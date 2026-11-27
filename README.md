@@ -36,6 +36,8 @@ It never changes your drawing (it does not request `document.write`).
   the target, peak by peak. With nothing drawn it says *Start drawing*; with more than one molecule on
   the page it asks you to keep one.
 - To change an atom's element, hover over it and type its symbol (O, N, S, Cl, Br...).
+- Where a spectrum has increment estimates (predicted spectra and new puzzle codes), a dropdown switches
+  between the HOSE shifts, the additive-increment shifts, or both. The score always uses the HOSE shifts.
 - Hover a predicted peak to highlight its atoms. The target has no structure, so its peaks link to
   nothing.
 - Paste a code or a peak list from your teacher into the **New target** box and press **Load**.
@@ -51,7 +53,7 @@ It never changes your drawing (it does not request `document.write`).
 2. Choose **Analyze → Spectrum Match: Make Puzzle from Selection**.
 3. Copy the whole **Puzzle code** from the panel and give it to your students.
 
-A code looks like `SM1.eyJk…`. It holds:
+A code looks like `SM3.eyJk…`. It holds:
 
 - the predicted ¹H peaks (shift to 0.01 ppm, number of protons, multiplicity, J values) and ¹³C peaks
   (shift to 0.1 ppm);

@@ -4,7 +4,8 @@ import type { Spectrum } from "../domain/spectrum";
 import { decodePuzzleCode, encodePuzzleCode, roundSpectrum } from "../puzzles/code";
 import { predictionToSpectra } from "../puzzles/fromPrediction";
 import { parsePeakList } from "../puzzles/peakList";
-import { sharedDomain, targetFigure } from "../report/figures";
+import { predictedFigure, predictionShifts, sharedDomain, spectrumShifts, targetFigure } from "../report/figures";
+import { scoreSpectra } from "../scoring";
 import { fakeResult } from "./harness";
 
 const ETHANOL: Spectrum[] = [
@@ -33,5 +34,55 @@ describe("estimated peaks in target figures", () => {
     const figure = targetFigure(spectrum, "measured", sharedDomain("1H", spectrum.peaks.map((peak) => peak.ppm)));
     expect(figure.spectrum.peaks.some((peak) => peak.estimated)).toBe(false);
     expect(figure.caption).not.toMatch(/rule estimates/);
+  });
+});
+
+describe("HOSE / increment comparison", () => {
+  const WITH_ALT: Spectrum[] = [
+    { nucleus: "1H", peaks: [{ ppm: 3.69, nH: 2, multiplicity: "q", jHz: [7.1], alternativePpm: 3.9 }, { ppm: 1.22, nH: 3, multiplicity: "t", jHz: [7.1] }] },
+    { nucleus: "13C", peaks: [{ ppm: 58.3, nC: 1, alternativePpm: 80.2 }, { ppm: 18.4, nC: 1 }] }
+  ];
+  const LABELS = { primaryLabel: "HOSE", alternativeLabel: "increment", alternativeMarker: "ᵢ" };
+
+  it("puts alternativePpm and the comparison labels on the predicted figure", () => {
+    const result = fakeResult(WITH_ALT);
+    const figure = predictedFigure(result, "13C", sharedDomain("13C", predictionShifts(result, "13C")));
+    expect(figure.spectrum.peaks.map((peak) => peak.alternativePpm)).toEqual([80.2, undefined]);
+    expect(figure.spectrum.comparison).toEqual(LABELS);
+  });
+
+  it("puts alternativePpm and the comparison labels on a code target", async () => {
+    const puzzle = await decodePuzzleCode(await encodePuzzleCode({ spectra: WITH_ALT, salt: "x", hashes: {} }));
+    const spectrum = puzzle.spectra[1];
+    const figure = targetFigure(spectrum, "code", sharedDomain("13C", spectrumShifts(spectrum)));
+    expect(figure.spectrum.peaks.map((peak) => peak.alternativePpm)).toEqual([80.2, undefined]);
+    expect(figure.spectrum.comparison).toEqual(LABELS);
+  });
+
+  it("shows no dropdown without alternatives (measured lists, SM1/SM2 targets)", () => {
+    const spectrum = parsePeakList("3.69, q, 2, 7.1\n1.22, t, 3, 7.1").spectra[0];
+    const figure = targetFigure(spectrum, "measured", sharedDomain("1H", spectrumShifts(spectrum)));
+    expect(figure.spectrum.comparison).toBeUndefined();
+    expect(figure.spectrum.peaks.some((peak) => peak.alternativePpm !== undefined)).toBe(false);
+  });
+
+  it("includes alternatives in the shared domain", () => {
+    const result = fakeResult(WITH_ALT);
+    const shifts = [...spectrumShifts(WITH_ALT[1]), ...predictionShifts(result, "13C")];
+    const domain = sharedDomain("13C", shifts);
+    expect(domain.max).toBeGreaterThanOrEqual(80.2);
+    const without = sharedDomain("13C", WITH_ALT[1].peaks.map((peak) => peak.ppm));
+    expect(domain.max).toBeGreaterThan(without.max);
+  });
+
+  it("does not change the score", () => {
+    const plain: Spectrum[] = WITH_ALT.map((spectrum) => ({
+      ...spectrum,
+      peaks: spectrum.peaks.map(({ alternativePpm: _alternative, ...peak }) => peak)
+    }));
+    const tolerances = { "1H": 0.1, "13C": 1 };
+    const flat = scoreSpectra(plain, plain, tolerances);
+    expect(scoreSpectra(WITH_ALT, WITH_ALT, tolerances)).toEqual(flat);
+    expect(scoreSpectra(WITH_ALT, plain, tolerances)).toEqual(flat);
   });
 });

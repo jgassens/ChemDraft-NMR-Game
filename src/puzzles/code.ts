@@ -1,19 +1,20 @@
 /**
- * Puzzle codes: "SM2." + base64url(JSON). The JSON is `{ d: payload, c: checksum }` where
+ * Puzzle codes: "SM3." + base64url(JSON). The JSON is `{ d: payload, c: checksum }` where
  *
  *   payload = {
  *     n: ["1H", "13C"],                                    nuclei
  *     p: { "1H":  [[ppm(2dp), nH, multiplicity, [J...]], ...],
  *          "13C": [[ppm(1dp), nC], ...] },                 peaks
- *     e?: { "1H": [index, ...], "13C": [...] },          rule-estimated peaks (indices into p; SM2 only)
+ *     e?: { "1H": [index, ...], "13C": [...] },          rule-estimated peaks (indices into p; SM2 and later)
+ *     a?: { "1H": [[index, ppm], ...], "13C": [...] },   increment (alternative) shifts, sparse (SM3 only)
      f?: "C2H6O",                                         molecular formula hint (optional)
  *     s: "<salt>",                                         random salt
  *     h: { s?: sha256(salt + canonical isomeric SMILES), o?: sha256(salt + "ocl:" + OCL ID code) }
  *   }
- *   checksum = first 16 hex digits of SHA-256("SM2|" + JSON.stringify(payload)).
+ *   checksum = first 16 hex digits of SHA-256("SM3|" + JSON.stringify(payload)).
  *
- * Version 1 ("SM1.", checksum over "SM1|...") is the same without `e`; it is still read, and its peaks
- * carry no estimated flag. Every decoded code is validated (peak and coupling caps, shift windows,
+ * Version 2 ("SM2.") is the same without `a`, version 1 ("SM1.") also without `e`; both are still read,
+ * and their targets carry no alternative shifts (so no comparison dropdown). Every decoded code is validated (peak and coupling caps, shift windows,
  * counts, multiplicities, J values) before it is stored or scored.
  *
  * A code NEVER contains a structure, SMILES, molfile or atom indices: only peaks, the optional formula,
@@ -33,9 +34,9 @@ import {
 import { base64UrlDecode, base64UrlEncode, sha256Hex } from "./encoding";
 import { PEAK_LIST_MULTIPLICITIES } from "./peakList";
 
-export const PUZZLE_CODE_VERSION = 2;
+export const PUZZLE_CODE_VERSION = 3;
 export const PUZZLE_CODE_PREFIX = `SM${PUZZLE_CODE_VERSION}.`;
-const READABLE_VERSIONS = new Set(["1", "2"]);
+const READABLE_VERSIONS = new Set(["1", "2", "3"]);
 
 /** Most peaks a code may carry per nucleus: the same cap as a measured peak list. */
 export const MAX_CODE_PEAKS = MAX_TARGET_PEAKS;
@@ -56,6 +57,7 @@ interface CodePayload {
   n: Nucleus[];
   p: Partial<Record<Nucleus, (ProtonPeakTuple | CarbonPeakTuple)[]>>;
   e?: Partial<Record<Nucleus, number[]>>;
+  a?: Partial<Record<Nucleus, [number, number][]>>;
   f?: string;
   s: string;
   h: { s?: string; o?: string };
@@ -101,6 +103,7 @@ export function roundSpectrum(spectrum: Spectrum): Spectrum {
             }
           : { ppm: roundPpm("13C", peak.ppm), ...(peak.nC !== undefined ? { nC: peak.nC } : {}) };
       if (peak.estimated) rounded.estimated = true;
+      if (peak.alternativePpm !== undefined) rounded.alternativePpm = roundPpm(spectrum.nucleus, peak.alternativePpm);
       return rounded;
     })
   };
@@ -123,6 +126,10 @@ export async function encodePuzzleCode(input: PuzzleCodeInput): Promise<string> 
     );
     const estimated = spectrum.peaks.flatMap((peak, index) => (peak.estimated ? [index] : []));
     if (estimated.length > 0) (payload.e ??= {})[spectrum.nucleus] = estimated;
+    const alternatives = spectrum.peaks.flatMap((peak, index): [number, number][] =>
+      peak.alternativePpm === undefined ? [] : [[index, peak.alternativePpm]]
+    );
+    if (alternatives.length > 0) (payload.a ??= {})[spectrum.nucleus] = alternatives;
   }
   if (input.formula) payload.f = input.formula;
   if (input.hashes.smiles) payload.h.s = input.hashes.smiles;
@@ -185,11 +192,11 @@ export async function decodePuzzleCode(text: string): Promise<Puzzle> {
   // Codes are often wrapped or indented when pasted: drop all whitespace.
   const compact = text.replace(/\s+/g, "");
   const match = CODE_PATTERN.exec(compact);
-  if (!match) throw new PuzzleCodeError('This is not a Spectrum Match puzzle code: a code starts with "SM2." (or "SM1.").');
+  if (!match) throw new PuzzleCodeError('This is not a Spectrum Match puzzle code: a code starts with "SM3." (or "SM2." / "SM1.").');
   const version = match[1];
   if (!READABLE_VERSIONS.has(version)) {
     throw new PuzzleCodeError(
-      `This puzzle code is version ${version}, but this plugin reads version 1 and 2 codes. Update the Spectrum Match plugin.`
+      `This puzzle code is version ${version}, but this plugin reads version 1, 2 and 3 codes. Update the Spectrum Match plugin.`
     );
   }
   if (match[2].length === 0) throw damaged(`nothing follows SM${version}.`);
@@ -260,6 +267,29 @@ function estimatedIndices(raw: unknown, nucleus: Nucleus, peakCount: number): Se
   return indices;
 }
 
+/** Sparse per-peak alternative shifts: [index, ppm] pairs, each ppm inside the nucleus's plausible range. */
+function alternativeShifts(raw: unknown, nucleus: Nucleus, peakCount: number): Map<number, number> {
+  const result = new Map<number, number>();
+  if (raw === undefined) return result;
+  if (!Array.isArray(raw) || raw.length > peakCount) throw damaged(`malformed ${nucleus} alternative list`);
+  const [low, high] = PLAUSIBLE_PPM_RANGE[nucleus];
+  for (const entry of raw) {
+    if (!Array.isArray(entry) || entry.length !== 2) throw damaged(`malformed ${nucleus} alternative list`);
+    const [index, ppm] = entry as unknown[];
+    if (!Number.isInteger(index) || (index as number) < 0 || (index as number) >= peakCount || result.has(index as number)) {
+      throw damaged(`malformed ${nucleus} alternative list`);
+    }
+    if (!isFiniteNumber(ppm)) throw damaged(`malformed ${nucleus} alternative list`);
+    if (ppm < low || ppm > high) {
+      throw invalid(
+        `${nucleus} peak ${(index as number) + 1} has an increment value at ${formatPpm(ppm)} ppm, outside the ${nucleus} range (${low} to ${high} ppm)`
+      );
+    }
+    result.set(index as number, ppm);
+  }
+  return result;
+}
+
 /** Validate a checksum-verified payload (and, from encodePuzzleCode, a payload about to be emitted). */
 function payloadToPuzzle(version: string, payload: Record<string, unknown>): Puzzle {
   const nuclei = payload.n;
@@ -275,6 +305,12 @@ function payloadToPuzzle(version: string, payload: Record<string, unknown>): Puz
     estimateMap = payload.e as Record<string, unknown>;
     if (Object.keys(estimateMap).some((key) => !nuclei.includes(key))) throw damaged("malformed estimate list");
   }
+  let alternativeMap: Record<string, unknown> = {};
+  if (version === "3" && payload.a !== undefined) {
+    if (!payload.a || typeof payload.a !== "object" || Array.isArray(payload.a)) throw damaged("malformed alternative list");
+    alternativeMap = payload.a as Record<string, unknown>;
+    if (Object.keys(alternativeMap).some((key) => !nuclei.includes(key))) throw damaged("malformed alternative list");
+  }
   const spectra: Spectrum[] = (nuclei as Nucleus[]).map((nucleus) => {
     const rows = peakMap[nucleus];
     if (!Array.isArray(rows) || rows.length === 0) throw damaged(`no ${nucleus} peaks`);
@@ -283,6 +319,7 @@ function payloadToPuzzle(version: string, payload: Record<string, unknown>): Puz
     }
     const [low, high] = PLAUSIBLE_PPM_RANGE[nucleus];
     const estimated = estimatedIndices(estimateMap[nucleus], nucleus, rows.length);
+    const alternatives = alternativeShifts(alternativeMap[nucleus], nucleus, rows.length);
     return {
       nucleus,
       peaks: rows.map((row, index): SpectrumPeak => {
@@ -294,6 +331,8 @@ function payloadToPuzzle(version: string, payload: Record<string, unknown>): Puz
         }
         const peak = nucleus === "1H" ? protonPeak(row, position) : carbonPeak(row, position);
         if (estimated.has(index)) peak.estimated = true;
+        const alternative = alternatives.get(index);
+        if (alternative !== undefined) peak.alternativePpm = alternative;
         return peak;
       })
     };

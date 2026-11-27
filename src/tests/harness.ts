@@ -183,6 +183,9 @@ export function fakeResult(spectra: Spectrum[], warnings: string[] = []): NmrPre
               }
             }
           : {}),
+        ...(peak.alternativePpm !== undefined
+          ? { crossCheck: { incrementPpm: peak.alternativePpm, disagrees: false } }
+          : {}),
         flags: []
       });
     });

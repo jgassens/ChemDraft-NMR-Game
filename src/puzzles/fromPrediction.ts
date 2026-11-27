@@ -12,13 +12,16 @@ export function predictionToSpectra(result: NmrPredictionResult, nuclei: readonl
         const count = resonance.equivalentNuclei ?? resonance.atomRefs.length ?? 1;
         // Keep the predictor's disclosure: a rule-estimated shift stays labelled as one in a target.
         const estimated = resonance.evidence?.method === "rule-estimated" ? { estimated: true } : {};
-        if (nucleus === "13C") return { ppm: resonance.deltaPpm, nC: Math.max(1, count), ...estimated };
+        // The increment estimate rides along for the comparison dropdown; it is never scored.
+        const alternative = resonance.crossCheck ? { alternativePpm: resonance.crossCheck.incrementPpm } : {};
+        if (nucleus === "13C") return { ppm: resonance.deltaPpm, nC: Math.max(1, count), ...estimated, ...alternative };
         return {
           ppm: resonance.deltaPpm,
           nH: Math.max(1, count),
           multiplicity: resonance.multiplet?.label ?? "m",
           jHz: (resonance.multiplet?.couplings ?? []).map((coupling) => coupling.jHz),
-          ...estimated
+          ...estimated,
+          ...alternative
         };
       })
       .sort((a, b) => b.ppm - a.ppm)

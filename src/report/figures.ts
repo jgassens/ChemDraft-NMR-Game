@@ -20,6 +20,23 @@ export function sharedDomain(nucleus: Nucleus, shifts: readonly number[]): PpmDo
   return { min: Math.floor(lo / snap) * snap, max: Math.ceil(hi / snap) * snap };
 }
 
+/** Every shift a target spectrum can draw: primary values and, when present, increment alternatives. */
+export function spectrumShifts(spectrum: Spectrum): number[] {
+  return spectrum.peaks.flatMap((peak) => (peak.alternativePpm === undefined ? [peak.ppm] : [peak.ppm, peak.alternativePpm]));
+}
+
+/** Every shift the predicted figure of a nucleus can draw, alternatives included. */
+export function predictionShifts(result: NmrPredictionResult, nucleus: Nucleus): number[] {
+  return result.resonances
+    .filter((resonance) => resonance.nucleus === nucleus)
+    .flatMap((resonance) =>
+      resonance.crossCheck ? [resonance.deltaPpm, resonance.crossCheck.incrementPpm] : [resonance.deltaPpm]
+    );
+}
+
+/** Labels for the host's HOSE / increment dropdown (same wording as the NMR predictor plugin). */
+const COMPARISON = { primaryLabel: "HOSE", alternativeLabel: "increment", alternativeMarker: "ᵢ" } as const;
+
 function targetPeakLabel(nucleus: Nucleus, peak: SpectrumPeak): string {
   const decimals = nucleus === "1H" ? 2 : 1;
   const parts: string[] = [];
@@ -53,6 +70,7 @@ export function targetFigure(spectrum: Spectrum, kind: PuzzleKind, domain: PpmDo
     };
     // A target made from a prediction keeps the predictor's rule-estimate flag; measured peaks never have it.
     if (peak.estimated) figurePeak.estimated = true;
+    if (peak.alternativePpm !== undefined) figurePeak.alternativePpm = peak.alternativePpm;
     const couplings = targetCouplings(peak);
     if (couplings) figurePeak.couplings = couplings;
     return figurePeak;
@@ -67,7 +85,13 @@ export function targetFigure(spectrum: Spectrum, kind: PuzzleKind, domain: PpmDo
           (anyEstimated ? "Muted italic peaks are rule estimates, not database matches. " : "") +
           "Peak height is the number of nuclei."
         : "Target: measured peak list entered by your teacher. Peak height is the number of nuclei given in the list.",
-    spectrum: { nucleus: spectrum.nucleus, domain, reversed: true, peaks }
+    spectrum: {
+      nucleus: spectrum.nucleus,
+      domain,
+      reversed: true,
+      peaks,
+      ...(peaks.some((peak) => peak.alternativePpm !== undefined) ? { comparison: { ...COMPARISON } } : {})
+    }
   };
 }
 
@@ -93,6 +117,7 @@ export function predictedFigure(
     };
     // Keep the predictor's own disclosure: rule estimates are flagged on the peak itself.
     if (resonance.evidence?.method === "rule-estimated") peak.estimated = true;
+    if (resonance.crossCheck) peak.alternativePpm = resonance.crossCheck.incrementPpm;
     const couplings = resonance.multiplet?.couplings ?? [];
     if (couplings.length > 0) {
       peak.couplings = couplings.map((coupling) => ({ jHz: coupling.jHz, partnerCount: coupling.partnerCount }));
@@ -108,7 +133,13 @@ export function predictedFigure(
       (estimatedCount > 0 ? "Muted italic peaks are rule estimates, not database matches. " : "") +
       (nucleus === "1H" ? "Multiplicities and J are first-order estimates. " : "") +
       "Peak height is the predicted number of equivalent nuclei, not an integral. Hover a peak to highlight its atoms.",
-    spectrum: { nucleus, domain, reversed: true, peaks }
+    spectrum: {
+      nucleus,
+      domain,
+      reversed: true,
+      peaks,
+      ...(peaks.some((peak) => peak.alternativePpm !== undefined) ? { comparison: { ...COMPARISON } } : {})
+    }
   };
   if (result.depiction) {
     section.structure = {
