@@ -137,7 +137,12 @@ export async function encodePuzzleCode(input: PuzzleCodeInput): Promise<string> 
     throw error;
   }
   const c = await checksumOf(String(PUZZLE_CODE_VERSION), payload);
-  return PUZZLE_CODE_PREFIX + base64UrlEncode(JSON.stringify({ d: payload, c }));
+  const code = PUZZLE_CODE_PREFIX + base64UrlEncode(JSON.stringify({ d: payload, c }));
+  if (code.length > MAX_CODE_LENGTH) {
+    const detail = `it is ${code.length} characters long, more than the ${MAX_CODE_LENGTH} a puzzle code may have`;
+    throw new PuzzleCodeError(`This molecule cannot become a puzzle code: ${detail}.`, detail);
+  }
+  return code;
 }
 
 /** Whether a pasted text looks like a puzzle code (of any version) rather than a peak list. */

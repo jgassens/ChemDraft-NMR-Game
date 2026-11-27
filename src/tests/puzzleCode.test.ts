@@ -178,6 +178,19 @@ describe("puzzle code limits", () => {
   });
 });
 
+describe("puzzle code size on encode", () => {
+  it("refuses to encode a code longer than decode accepts", async () => {
+    await expect(
+      encodePuzzleCode({
+        spectra: [{ nucleus: "13C", peaks: [{ ppm: 50, nC: 1 }] }],
+        formula: "C".repeat(50_000),
+        salt: "x",
+        hashes: {}
+      })
+    ).rejects.toThrow(/This molecule cannot become a puzzle code: it is \d+ characters long, more than the 65536/);
+  });
+});
+
 describe("puzzle code peak validation", () => {
   it("rejects the negative proton count {n:['1H'], p:{'1H':[[1,-1,'s',[]]]}} even with a recomputed checksum", async () => {
     const code = await forgedCode({ n: ["1H"], p: { "1H": [[1, -1, "s", []]] } }, 1);
