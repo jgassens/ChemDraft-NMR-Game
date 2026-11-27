@@ -303,12 +303,33 @@ describe("SM3 increment alternatives", () => {
     }
   });
 
-  it("keeps the code-size limit on encode", async () => {
-    const many: Spectrum[] = [
-      { nucleus: "13C", peaks: Array.from({ length: 200 }, (_, index) => ({ ppm: 100 + index / 10, nC: 1, alternativePpm: 101 + index / 10 })) }
+  it("keeps the code-size limit on encode, counting the alternatives", async () => {
+    const make = (alternatives: boolean): Spectrum[] => [
+      {
+        nucleus: "13C",
+        peaks: Array.from({ length: 200 }, (_, index) => ({
+          ppm: 100 + index / 10,
+          nC: 1,
+          ...(alternatives ? { alternativePpm: 101 + index / 10 } : {})
+        }))
+      }
     ];
-    const code = await encodePuzzleCode({ spectra: many, salt: "x", hashes: {} });
-    expect(code.length).toBeLessThanOrEqual(64 * 1024);
+    const LIMIT = 64 * 1024;
+    const base = (await encodePuzzleCode({ spectra: make(false), salt: "x", hashes: {} })).length;
+    // Base64 turns 3 bytes into 4 characters; leave 100 characters of headroom without alternatives.
+    const formula = "C".repeat(Math.floor(((LIMIT - base - 100) * 3) / 4));
+    const without = await encodePuzzleCode({ spectra: make(false), formula, salt: "x", hashes: {} });
+    expect(without.length).toBeLessThanOrEqual(LIMIT);
+    expect(without.length).toBeGreaterThan(LIMIT - 200);
+    const attempt = encodePuzzleCode({ spectra: make(true), formula, salt: "x", hashes: {} });
+    await expect(attempt).rejects.toThrow(PuzzleCodeError);
+    await expect(attempt).rejects.toThrow(/more than the 65536 a puzzle code may have/);
+  });
+
+  it("rejects an over-limit SM3 code on decode", async () => {
+    const code = `SM3.${base64UrlEncode("x".repeat(64 * 1024))}`;
+    expect(code.length).toBeGreaterThan(64 * 1024);
+    await expectRejected(code, /more than the 65536 a puzzle code may have/);
   });
 
   it("carries alternatives in the regenerated starter set", async () => {
