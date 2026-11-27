@@ -21,6 +21,7 @@ The plugin asks for:
 | Permission | Why |
 | --- | --- |
 | `document.read` | read the molecule drawn on the page |
+| `selection.read` | read the selected molecule when a teacher makes a puzzle |
 | `chemistry.compute` | canonicalise structures (to recognise the answer) and compute the formula hint |
 | `ui.menu`, `ui.panel` | the Analyze menu items and the game panel |
 | `plugin.storage` | remember the current puzzle and the move count |
@@ -45,8 +46,7 @@ It never changes your drawing (it does not request `document.write`).
 
 ## Teachers: making a puzzle
 
-1. Draw the answer molecule and select it. (The plugin does not request `selection.read`; on a host
-   that does not share the selection with it, keep the answer as the **only** molecule on the page.)
+1. Draw the answer molecule and select it (exactly one molecule).
 2. Choose **Analyze → Spectrum Match: Make Puzzle from Selection**.
 3. Copy the whole **Puzzle code** from the panel and give it to your students.
 

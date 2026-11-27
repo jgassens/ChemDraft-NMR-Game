@@ -26,7 +26,7 @@ export const nmrGameManifest: PluginManifest = {
     "Predictions come from the ChemDraft NMR predictor (nmrshiftdb2-derived data).",
   license: "MIT (code); bundled nmrshiftdb2-derived prediction data: nmrshiftdb2 Database License (ODbL-derived)",
   entry: "dist/plugin.js",
-  permissions: ["document.read", "chemistry.compute", "ui.menu", "ui.panel", "plugin.storage"],
+  permissions: ["document.read", "selection.read", "chemistry.compute", "ui.menu", "ui.panel", "plugin.storage"],
   contributes: {
     commands: [
       {
@@ -42,7 +42,7 @@ export const nmrGameManifest: PluginManifest = {
         title: "Spectrum Match: Make Puzzle",
         category: "Analyze",
         description: "Turn one molecule into a puzzle code that holds its predicted spectra but not its structure.",
-        requiredPermissions: ["document.read", "chemistry.compute", "ui.panel"],
+        requiredPermissions: ["document.read", "selection.read", "chemistry.compute", "ui.panel"],
         enabled: true
       },
       {

@@ -14,7 +14,7 @@ describe("manifest", () => {
     expect(manifest.name).toBe("Spectrum Match");
     expect(manifest.apiVersion).toBe("^0.1.30");
     expect([...manifest.permissions].sort()).toEqual(
-      ["chemistry.compute", "document.read", "plugin.storage", "ui.menu", "ui.panel"].sort()
+      ["chemistry.compute", "document.read", "plugin.storage", "selection.read", "ui.menu", "ui.panel"].sort()
     );
     expect(manifest.permissions).not.toContain("document.write");
     expect(manifest.contributes.panels.map((panel) => panel.id)).toEqual(["panel.nmrGame.board"]);

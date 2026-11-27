@@ -322,11 +322,18 @@ M  END
     expect(await createGameCommands(services(predictorTable())).makePuzzle(two.context)).toMatchObject({ ok: false });
   });
 
-  it("without selection access uses the single molecule on the page", async () => {
-    const harness = makeHarness({ molecules: [molecule("CCO"), molecule("COC", { objectId: "m2" })] });
+  it("without selection access refuses, even with one molecule on the page", async () => {
+    const harness = makeHarness({ molecules: [molecule("CCO")] });
     const result = await createGameCommands(services(predictorTable())).makePuzzle(harness.context);
     expect(result).toMatchObject({ ok: false, error: { code: "GAME_NEED_ONE_MOLECULE" } });
-    if (!result.ok) expect(result.error.message).toMatch(/this page has 2/);
+    if (!result.ok) expect(result.error.message).toMatch(/selection/);
+  });
+
+  it("reports how many molecules are selected", async () => {
+    const two = makeHarness({ selection: [molecule("CCO"), molecule("COC", { objectId: "m2" })] });
+    const result = await createGameCommands(services(predictorTable())).makePuzzle(two.context);
+    if (!result.ok) expect(result.error.message).toMatch(/2 are selected/);
+    expect(result.ok).toBe(false);
   });
 
   it("makes a code holding peaks, formula and hashes but never the structure", async () => {

@@ -28,32 +28,21 @@ function failure(code: string, message: string) {
   return { ok: false as const, error: { code, message } };
 }
 
-/**
- * The molecule to turn into a puzzle: the selected one when the host exposes the selection to this
- * plugin, otherwise the only molecule on the page (the plugin does not request selection.read).
- */
+/** The molecule to turn into a puzzle: exactly one selected molecule (needs selection.read). */
 async function pickMolecule(
   context: PluginCommandContext
 ): Promise<{ ok: true; molecule: PluginSelectedMolecule } | { ok: false; message: string }> {
-  if (context.selection) {
-    const molecules = (await context.selection.getSelection()).molecules;
-    if (molecules.length === 1) return { ok: true, molecule: molecules[0] };
-    return {
-      ok: false,
-      message:
-        molecules.length === 0
-          ? "Select the molecule to turn into a puzzle, then choose Make puzzle again."
-          : `Select exactly one molecule (${molecules.length} are selected).`
-    };
+  if (!context.selection) {
+    return { ok: false, message: "Make puzzle needs access to the selection; reinstall the plugin and allow selection.read." };
   }
-  const molecules = await context.documents.getMolecules();
+  const molecules = (await context.selection.getSelection()).molecules;
   if (molecules.length === 1) return { ok: true, molecule: molecules[0] };
   return {
     ok: false,
     message:
       molecules.length === 0
-        ? "Draw the molecule to turn into a puzzle first."
-        : `Make puzzle uses the one molecule on the page, but this page has ${molecules.length}. Keep only the answer molecule on the page.`
+        ? "Select the molecule to turn into a puzzle, then choose Make puzzle again."
+        : `Select exactly one molecule (${molecules.length} are selected).`
   };
 }
 
