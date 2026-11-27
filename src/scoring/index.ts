@@ -1,6 +1,7 @@
 export { solveAssignment } from "./assignment";
 export {
   CODE_TOLERANCES,
+  MAX_SCORED_PEAKS,
   MEASURED_TOLERANCES,
   MULTIPLICITY_MISMATCH_COST,
   PROTON_COUNT_MISMATCH_COST,

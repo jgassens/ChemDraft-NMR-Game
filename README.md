@@ -7,7 +7,7 @@ A teacher gives students a target spectrum, either as a **puzzle code** made in 
 spectrum above the **predicted** spectrum of the drawing, which updates as bonds are placed, with a
 game score. The goal is to get as close to the target as possible.
 
-Plugin id `org.chemdraft.nmr.game`, plugin API `^0.1.30`.
+Plugin id `org.chemdraft.nmr.game`, plugin API `^0.1.28`.
 
 ## Install
 
@@ -147,13 +147,13 @@ npm run generate:starters   # regenerate src/puzzles/starter.json with the real 
 npm run package      # → dist/plugin-packages/nmr-game-<version>.zip and .zip.sha256
 ```
 
-- **SDK:** `@chemdraft/plugin-api` and `@chemdraft/plugin-host` 0.1.30 are vendored as tarballs in
+- **SDK:** `@chemdraft/plugin-api` and `@chemdraft/plugin-host` 0.1.28 are vendored as tarballs in
   `vendor/` (see `vendor/README.md`).
 - **Predictor:** `"@chemdraft/plugin-nmr-predictor": "github:jgassens/ChemDraft-NMR-Plugin#v0.2.0"`.
   The game imports `OclHosePredictor` from its source
   (`@chemdraft/plugin-nmr-predictor/src/providers/ocl/OclHosePredictor`) and keeps one instance per
   worker. No predictor source is copied into this repository. The `overrides` entry makes the
-  predictor use this repository's plugin-api 0.1.30 rather than its own vendored 0.1.0.
+  predictor use this repository's plugin-api 0.1.28 rather than its own vendored 0.1.0.
 - `npm run package` refuses a dirty or uncommitted tree: commit first. `dist/` is git-ignored.
 - `tsconfig.typecheck.json` points `tsc` (only) at `types/oclHosePredictor.d.ts`, because one line of
   the predictor's TypeScript source does not pass this repository's strict settings.

@@ -11,7 +11,7 @@ Spectrum Match's own code is MIT (see `LICENSE`). The built package also contain
   `THIRD_PARTY_NOTICES.md`.
 - **openchemlib** (BSD-3-Clause): molecule parsing and environment codes inside the predictor; the
   game also uses it for the OpenChemLib ID code behind the salted answer hash.
-- **@chemdraft/plugin-api** 0.1.30 (MIT): the ChemDraft plugin SDK (manifest, worker runtime, panel
+- **@chemdraft/plugin-api** 0.1.28 (MIT): the ChemDraft plugin SDK (manifest, worker runtime, panel
   report contracts).
 - **zod** (MIT): runtime validation inside the SDK and the predictor.
 
@@ -37,5 +37,5 @@ lists derived from the nmrshiftdb2-based predictor, plus formula hints and salte
 
 ## Development-only tools (not shipped)
 
-TypeScript (Apache-2.0), Vite (MIT), Vitest (MIT), tsx (MIT), @chemdraft/plugin-host 0.1.30 (MIT,
+TypeScript (Apache-2.0), Vite (MIT), Vitest (MIT), tsx (MIT), @chemdraft/plugin-host 0.1.28 (MIT,
 tests only). `tools/` is adapted from the NMR predictor's v0.2.0 packaging tooling (MIT).

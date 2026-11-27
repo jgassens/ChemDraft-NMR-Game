@@ -11,7 +11,7 @@ import {
   nmrGameNextPuzzleCommandId,
   nmrGamePlayCommandId
 } from "../manifest";
-import type { SpectraScore } from "../scoring";
+import { MAX_SCORED_PEAKS, type SpectraScore } from "../scoring";
 import { predictedFigure, sharedDomain, targetFigure } from "./figures";
 
 export const BOARD_TITLE = "Spectrum Match";
@@ -149,6 +149,20 @@ export function composeBoard(input: BoardInput): PluginPanelReport {
     rows.push({ label: "Solved", value: `Yes, in ${moves} move${moves === 1 ? "" : "s"}` });
   }
   sections.push({ kind: "keyValue", title: "Game", rows });
+
+  if (scored && input.score) {
+    const tooMany = input.score.nuclei.filter((nucleus) => nucleus.tooManyPeaks);
+    if (tooMany.length > 0) {
+      const names = tooMany.map((nucleus) => nucleusLabel(nucleus.nucleus)).join(" and ");
+      sections.push({
+        kind: "text",
+        title: "Too many peaks to score",
+        body:
+          `The ${names} spectrum has more than ${MAX_SCORED_PEAKS} peaks, so its peaks were not matched and ` +
+          "it scores 0. Draw a smaller molecule (or only the one you mean to play) to get a score."
+      });
+    }
+  }
 
   if (input.hintShown) sections.push({ kind: "text", title: "Given up", body: hintText(puzzle) });
 

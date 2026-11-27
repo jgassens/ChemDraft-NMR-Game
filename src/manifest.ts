@@ -20,7 +20,7 @@ export const nmrGameManifest: PluginManifest = {
   id: nmrGamePluginId,
   name: "Spectrum Match",
   version: "0.1.0",
-  apiVersion: "^0.1.30",
+  apiVersion: "^0.1.28",
   description:
     "NMR teaching game: draw the molecule whose predicted 1H/13C spectrum matches a target spectrum. " +
     "Predictions come from the ChemDraft NMR predictor (nmrshiftdb2-derived data).",

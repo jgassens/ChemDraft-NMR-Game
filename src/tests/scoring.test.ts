@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import type { SpectrumPeak } from "../domain/spectrum";
+import type { Puzzle } from "../domain/puzzle";
+import type { Spectrum, SpectrumPeak } from "../domain/spectrum";
+import { composeBoard } from "../report/board";
 import {
   CODE_TOLERANCES,
+  MAX_SCORED_PEAKS,
   MEASURED_TOLERANCES,
   pairCost,
   scoreNucleus,
   scoreSpectra,
   solveAssignment
 } from "../scoring";
+import { fakeResult, keyValue, sectionTexts } from "./harness";
 
 const ethanol: SpectrumPeak[] = [
   { ppm: 3.69, nH: 2, multiplicity: "q", jHz: [7.1] },
@@ -198,5 +202,30 @@ describe("scoring edge cases", () => {
     expect(result.tooManyPeaks).toBe(true);
     expect(result.score).toBe(0);
     expect(result.unmatchedTarget).toEqual([0, 1]);
+  });
+});
+
+describe("board with an oversized prediction", () => {
+  it("explains why the score is 0 when a nucleus has too many peaks", () => {
+    const target: Spectrum[] = [{ nucleus: "1H", peaks: [{ ppm: 1.2, nH: 3 }] }];
+    const predicted: Spectrum[] = [
+      { nucleus: "1H", peaks: Array.from({ length: MAX_SCORED_PEAKS + 1 }, (_, index) => ({ ppm: index / 50, nH: 1 })) }
+    ];
+    const score = scoreSpectra(predicted, target, CODE_TOLERANCES);
+    expect(score.nuclei[0].tooManyPeaks).toBe(true);
+    const puzzle: Puzzle = { kind: "code", spectra: target } as Puzzle;
+    const report = composeBoard({ puzzle, status: "scored", prediction: fakeResult(predicted), score, moves: 1, hintShown: false });
+    expect(keyValue(report, "Score (0–100)")).toBe("0");
+    const text = sectionTexts(report);
+    expect(text).toContain("Too many peaks to score");
+    expect(text).toContain(`more than ${MAX_SCORED_PEAKS} peaks`);
+  });
+
+  it("adds no too-many-peaks note to an ordinary score", () => {
+    const target: Spectrum[] = [{ nucleus: "1H", peaks: [{ ppm: 1.2, nH: 3 }] }];
+    const score = scoreSpectra(target, target, CODE_TOLERANCES);
+    const puzzle: Puzzle = { kind: "code", spectra: target } as Puzzle;
+    const report = composeBoard({ puzzle, status: "scored", prediction: fakeResult(target), score, moves: 1, hintShown: false });
+    expect(sectionTexts(report)).not.toContain("Too many peaks");
   });
 });

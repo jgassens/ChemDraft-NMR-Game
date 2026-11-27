@@ -7,12 +7,12 @@ import { nmrGameManifest } from "../manifest";
 import { createNmrGameRegistration } from "../register";
 
 describe("manifest", () => {
-  it("is a valid 0.1.30 manifest with exactly the game's permissions", () => {
+  it("is a valid 0.1.28 manifest with exactly the game's permissions", () => {
     expect(PluginManifestSchema.safeParse(nmrGameManifest).success).toBe(true);
     const manifest = parsePluginManifest(nmrGameManifest);
     expect(manifest.id).toBe("org.chemdraft.nmr.game");
     expect(manifest.name).toBe("Spectrum Match");
-    expect(manifest.apiVersion).toBe("^0.1.30");
+    expect(manifest.apiVersion).toBe("^0.1.28");
     expect([...manifest.permissions].sort()).toEqual(
       ["chemistry.compute", "document.read", "plugin.storage", "selection.read", "ui.menu", "ui.panel"].sort()
     );
