@@ -12,7 +12,7 @@ import {
   nmrGamePlayCommandId
 } from "../manifest";
 import { MAX_SCORED_PEAKS, type SpectraScore } from "../scoring";
-import { predictedFigure, sharedDomain, targetFigure } from "./figures";
+import { predictedFigure, predictionShifts, sharedDomain, spectrumShifts, targetFigure } from "./figures";
 
 export const BOARD_TITLE = "Spectrum Match";
 
@@ -37,12 +37,14 @@ export interface BoardInput {
 export const SCORE_EXPLANATION_CODE =
   "The score is a game score: how closely the predicted spectrum of your molecule matches the target " +
   "peak list (shift, multiplicity and proton count of each peak, paired one-to-one). It is not a confidence " +
-  "or a probability that your structure is right.";
+  "or a probability that your structure is right. The score always uses the HOSE (primary) shifts, " +
+  "whichever view you pick in a spectrum's comparison menu.";
 
 export const SCORE_EXPLANATION_MEASURED =
   "The score is a game score: closeness to a measured spectrum, comparing the predicted spectrum of your " +
   "molecule with the measured peak list. The predictor is approximate, so even the right molecule rarely " +
-  "scores 100, and the score is not a confidence or a probability that your structure is right.";
+  "scores 100, and the score is not a confidence or a probability that your structure is right. " +
+  "The score always uses the HOSE (primary) shifts, whichever view you pick in a spectrum's comparison menu.";
 
 export const ELEMENT_HINT =
   "To change an atom's element, hover over it and type its symbol (O, N, S, Cl, Br...).";
@@ -111,12 +113,9 @@ export function composeBoard(input: BoardInput): PluginPanelReport {
 
   const scored = input.status === "scored" && input.prediction !== undefined;
   for (const spectrum of puzzle.spectra) {
-    const shifts = spectrum.peaks.map((peak) => peak.ppm);
-    if (scored) {
-      for (const resonance of input.prediction!.resonances) {
-        if (resonance.nucleus === spectrum.nucleus) shifts.push(resonance.deltaPpm);
-      }
-    }
+    // One domain for both figures, alternatives included so "Show both" cannot push a peak off-canvas.
+    const shifts = spectrumShifts(spectrum);
+    if (scored) shifts.push(...predictionShifts(input.prediction!, spectrum.nucleus));
     const domain = sharedDomain(spectrum.nucleus, shifts);
     sections.push(targetFigure(spectrum, puzzle.kind, domain));
     if (scored) sections.push(predictedFigure(input.prediction!, spectrum.nucleus, domain));

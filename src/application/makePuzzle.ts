@@ -16,7 +16,7 @@ import { encodePuzzleCode, PuzzleCodeError, roundSpectrum } from "../puzzles/cod
 import { randomSalt } from "../puzzles/encoding";
 import { predictionToSpectra } from "../puzzles/fromPrediction";
 import { hashCanonicalSmiles, hashOclIdCode } from "../puzzles/identity";
-import { sharedDomain, targetFigure } from "../report/figures";
+import { sharedDomain, spectrumShifts, targetFigure } from "../report/figures";
 import { nmrGameBoardPanelId, nmrGameMakePuzzleCommandId, nmrGamePlayCommandId } from "../manifest";
 import type { GameServices } from "./game";
 import { hostCanonicalSmiles, safeOclIdCode, structureSourceOf } from "./structure";
@@ -161,7 +161,7 @@ export function composeMadePuzzleReport(
     }
   ];
   for (const spectrum of rounded) {
-    sections.push(targetFigure(spectrum, "code", sharedDomain(spectrum.nucleus, spectrum.peaks.map((peak) => peak.ppm))));
+    sections.push(targetFigure(spectrum, "code", sharedDomain(spectrum.nucleus, spectrumShifts(spectrum))));
   }
   sections.push({
     kind: "keyValue",

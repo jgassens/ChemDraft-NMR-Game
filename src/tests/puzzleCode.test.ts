@@ -54,7 +54,7 @@ async function expectRejected(code: string, pattern: RegExp): Promise<void> {
 describe("puzzle codes", () => {
   it("round-trips the rounded peaks, formula, salt and hashes", async () => {
     const code = await ethanolCode();
-    expect(code.startsWith("SM2.")).toBe(true);
+    expect(code.startsWith("SM3.")).toBe(true);
     const puzzle = await decodePuzzleCode(code);
     expect(puzzle.kind).toBe("code");
     expect(puzzle.spectra).toEqual(spectra.map(roundSpectrum));
@@ -103,7 +103,7 @@ describe("puzzle codes", () => {
     await expectRejected("SM1.", /nothing follows SM1/);
     await expectRejected("SM1.***", /characters that are not part of a code/);
     await expectRejected("hello", /not a Spectrum Match puzzle code/);
-    await expectRejected(`SM3.${code.slice(4)}`, /version 3.*Update the Spectrum Match plugin/);
+    await expectRejected(`SM4.${code.slice(4)}`, /version 4.*Update the Spectrum Match plugin/);
   });
 
   it("rejects a well-formed payload with invalid contents even when its checksum is right", async () => {
@@ -222,9 +222,9 @@ describe("estimated peaks in codes", () => {
     { nucleus: "13C", peaks: [{ ppm: 58.3, nC: 1 }, { ppm: 18.4, nC: 1, estimated: true }] }
   ];
 
-  it("carries the estimated flag through an SM2 code", async () => {
+  it("carries the estimated flag through an SM3 code", async () => {
     const code = await encodePuzzleCode({ spectra: withEstimate, salt: "x", hashes: {} });
-    expect(code.startsWith("SM2.")).toBe(true);
+    expect(code.startsWith("SM3.")).toBe(true);
     expect(JSON.parse(decodedJson(code)).d.e).toEqual({ "1H": [0], "13C": [1] });
     const puzzle = await decodePuzzleCode(code);
     expect(puzzle.spectra[0].peaks.map((peak) => peak.estimated === true)).toEqual([true, false]);
@@ -249,5 +249,74 @@ describe("estimated peaks in codes", () => {
       )
     );
     expect(flagged.some(Boolean)).toBe(true);
+  });
+});
+
+describe("SM3 increment alternatives", () => {
+  const withAlternatives: Spectrum[] = [
+    { nucleus: "1H", peaks: [{ ppm: 3.69, nH: 2, multiplicity: "q", jHz: [7], alternativePpm: 3.714 }, { ppm: 1.22, nH: 3, multiplicity: "t", jHz: [7] }] },
+    { nucleus: "13C", peaks: [{ ppm: 58.3, nC: 1, alternativePpm: 57.84 }, { ppm: 18.4, nC: 1 }] }
+  ];
+
+  it("round-trips sparse alternatives, rounded like the primary shifts", async () => {
+    const code = await encodePuzzleCode({ spectra: withAlternatives, salt: "x", hashes: {} });
+    expect(code.startsWith("SM3.")).toBe(true);
+    expect(JSON.parse(decodedJson(code)).d.a).toEqual({ "1H": [[0, 3.71]], "13C": [[0, 57.8]] });
+    const puzzle = await decodePuzzleCode(code);
+    expect(puzzle.spectra[0].peaks.map((peak) => peak.alternativePpm)).toEqual([3.71, undefined]);
+    expect(puzzle.spectra[1].peaks.map((peak) => peak.alternativePpm)).toEqual([57.8, undefined]);
+  });
+
+  it("emits no `a` field when no peak has an alternative", async () => {
+    const code = await encodePuzzleCode({ spectra, salt: "x", hashes: {} });
+    expect(JSON.parse(decodedJson(code)).d.a).toBeUndefined();
+  });
+
+  it("still decodes SM1 and SM2 codes, without alternatives", async () => {
+    const d = { n: ["1H"], p: { "1H": [[1.22, 3, "t", [7]]] }, s: "x", h: {} };
+    for (const version of [1, 2]) {
+      const puzzle = await decodePuzzleCode(await forgedCode(d, version));
+      expect(puzzle.spectra[0].peaks).toEqual([{ ppm: 1.22, nH: 3, multiplicity: "t", jHz: [7] }]);
+    }
+    // An `a` field in an older version is not read.
+    const sneaky = { ...d, a: { "1H": [[0, 2.5]] } };
+    const old = await decodePuzzleCode(await forgedCode(sneaky, 2));
+    expect(old.spectra[0].peaks[0].alternativePpm).toBeUndefined();
+  });
+
+  it("rejects a tampered SM3 code", async () => {
+    const code = await encodePuzzleCode({ spectra: withAlternatives, salt: "x", hashes: {} });
+    const wrapper = JSON.parse(decodedJson(code));
+    wrapper.d.a["1H"][0][1] = 4.5;
+    await expectRejected(`SM3.${base64UrlEncode(JSON.stringify(wrapper))}`, /fails its checksum/);
+  });
+
+  it("rejects an out-of-range alternative", async () => {
+    const d = { n: ["1H"], p: { "1H": [[1.22, 3, "t", [7]]] }, a: { "1H": [[0, 25]] }, s: "x", h: {} };
+    await expectRejected(await forgedCode(d, 3), /increment value at 25 ppm, outside the 1H range/);
+  });
+
+  it("rejects malformed alternative lists", async () => {
+    const base = { n: ["1H"], p: { "1H": [[1.22, 3, "t", [7]]] }, s: "x", h: {} };
+    for (const a of [{ "1H": [[1, 2]] }, { "1H": [[0, "x"]] }, { "1H": [[0, 2], [0, 3]] }, { "13C": [[0, 2]] }, { "1H": [[0]] }, [1]]) {
+      await expectRejected(await forgedCode({ ...base, a }, 3), /malformed .*alternative list/);
+    }
+  });
+
+  it("keeps the code-size limit on encode", async () => {
+    const many: Spectrum[] = [
+      { nucleus: "13C", peaks: Array.from({ length: 200 }, (_, index) => ({ ppm: 100 + index / 10, nC: 1, alternativePpm: 101 + index / 10 })) }
+    ];
+    const code = await encodePuzzleCode({ spectra: many, salt: "x", hashes: {} });
+    expect(code.length).toBeLessThanOrEqual(64 * 1024);
+  });
+
+  it("carries alternatives in the regenerated starter set", async () => {
+    const withAlt = await Promise.all(
+      STARTER_PUZZLES.codes.map(async (code) =>
+        (await decodePuzzleCode(code)).spectra.some((spectrum) => spectrum.peaks.some((peak) => peak.alternativePpm !== undefined))
+      )
+    );
+    expect(withAlt.some(Boolean)).toBe(true);
   });
 });

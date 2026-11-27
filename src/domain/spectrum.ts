@@ -24,6 +24,11 @@ export interface SpectrumPeak {
    * predicted peaks (and targets made from a prediction); a measured peak list is never estimated.
    */
   estimated?: boolean;
+  /**
+   * The additive-increment estimate for this peak, shown next to the primary (HOSE / lookup) shift in
+   * the figure's comparison dropdown. Display only: scoring always uses `ppm`. Absent on measured peaks.
+   */
+  alternativePpm?: number;
 }
 
 export interface Spectrum {
