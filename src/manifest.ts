@@ -1,0 +1,121 @@
+import type { PluginManifest } from "@chemdraft/plugin-api";
+
+/**
+ * Spectrum Match: an NMR teaching game. The student draws a molecule; the panel shows a target
+ * spectrum above the predicted spectrum of the drawing, updated live, with a game score.
+ *
+ * The game only reads the drawing (document.read); it never changes it, so it does not request
+ * document.write.
+ */
+export const nmrGamePluginId = "org.chemdraft.nmr.game";
+
+export const nmrGamePlayCommandId = "plugin.nmrGame.play";
+export const nmrGameMakePuzzleCommandId = "plugin.nmrGame.makePuzzle";
+export const nmrGameLoadPuzzleCommandId = "plugin.nmrGame.loadPuzzle";
+export const nmrGameNextPuzzleCommandId = "plugin.nmrGame.nextPuzzle";
+export const nmrGameGiveUpCommandId = "plugin.nmrGame.giveUp";
+export const nmrGameBoardPanelId = "panel.nmrGame.board";
+
+export const nmrGameManifest: PluginManifest = {
+  id: nmrGamePluginId,
+  name: "Spectrum Match",
+  version: "0.1.0",
+  apiVersion: "^0.1.30",
+  description:
+    "NMR teaching game: draw the molecule whose predicted 1H/13C spectrum matches a target spectrum. " +
+    "Predictions come from the ChemDraft NMR predictor (nmrshiftdb2-derived data).",
+  license: "MIT (code); bundled nmrshiftdb2-derived prediction data: nmrshiftdb2 Database License (ODbL-derived)",
+  entry: "dist/plugin.js",
+  permissions: ["document.read", "chemistry.compute", "ui.menu", "ui.panel", "plugin.storage"],
+  contributes: {
+    commands: [
+      {
+        id: nmrGamePlayCommandId,
+        title: "Spectrum Match: Play",
+        category: "Analyze",
+        description: "Show the target spectrum and the live predicted spectrum of the molecule on the page.",
+        requiredPermissions: ["document.read", "ui.panel", "plugin.storage"],
+        enabled: true
+      },
+      {
+        id: nmrGameMakePuzzleCommandId,
+        title: "Spectrum Match: Make Puzzle",
+        category: "Analyze",
+        description: "Turn one molecule into a puzzle code that holds its predicted spectra but not its structure.",
+        requiredPermissions: ["document.read", "chemistry.compute", "ui.panel"],
+        enabled: true
+      },
+      {
+        id: nmrGameLoadPuzzleCommandId,
+        title: "Spectrum Match: Load Puzzle",
+        category: "Analyze",
+        description: "Load a puzzle code or a measured peak list pasted into the game panel.",
+        requiredPermissions: ["ui.panel", "plugin.storage"],
+        enabled: true
+      },
+      {
+        id: nmrGameNextPuzzleCommandId,
+        title: "Spectrum Match: Next Puzzle",
+        category: "Analyze",
+        description: "Load the next puzzle from the starter set.",
+        requiredPermissions: ["ui.panel", "plugin.storage"],
+        enabled: true
+      },
+      {
+        id: nmrGameGiveUpCommandId,
+        title: "Spectrum Match: Give Up",
+        category: "Analyze",
+        description: "Show what the game can reveal about the current puzzle.",
+        requiredPermissions: ["ui.panel", "plugin.storage"],
+        enabled: true
+      }
+    ],
+    menus: [
+      {
+        id: "menu.nmrGame.play",
+        title: "Spectrum Match: Play",
+        commandId: nmrGamePlayCommandId,
+        location: "analyze",
+        requiredPermissions: ["ui.menu"]
+      },
+      {
+        id: "menu.nmrGame.makePuzzle",
+        title: "Spectrum Match: Make Puzzle from Selection",
+        commandId: nmrGameMakePuzzleCommandId,
+        location: "analyze",
+        requiredPermissions: ["ui.menu"]
+      },
+      {
+        id: "menu.nmrGame.nextPuzzle",
+        title: "Spectrum Match: Next Puzzle",
+        commandId: nmrGameNextPuzzleCommandId,
+        location: "analyze",
+        requiredPermissions: ["ui.menu"]
+      },
+      {
+        id: "menu.nmrGame.giveUp",
+        title: "Spectrum Match: Give Up",
+        commandId: nmrGameGiveUpCommandId,
+        location: "analyze",
+        requiredPermissions: ["ui.menu"]
+      }
+    ],
+    panels: [
+      {
+        id: nmrGameBoardPanelId,
+        title: "Spectrum Match",
+        commandId: nmrGamePlayCommandId,
+        requiredPermissions: ["ui.panel"]
+      }
+    ],
+    analyzers: [],
+    toolbarButtons: [],
+    toolsets: [],
+    inspectors: [],
+    templates: [],
+    importers: [],
+    exporters: [],
+    transformers: [],
+    recognizers: []
+  }
+};
