@@ -1,0 +1,222 @@
+/** Test doubles: a mocked PluginCommandContext and a mocked predictor. */
+import type {
+  PluginCommandContext,
+  PluginCommandInput,
+  PluginPanelReport,
+  PluginSelectedMolecule
+} from "@chemdraft/plugin-api";
+import { PluginPanelReportSchema } from "@chemdraft/plugin-api";
+import type {
+  NmrPredictionRequest,
+  NmrPredictionResult,
+  NmrPredictor,
+  NmrResonance
+} from "@chemdraft/plugin-nmr-predictor/src/domain/contracts";
+
+import type { Spectrum } from "../domain/spectrum";
+
+export function molecule(structure: string, overrides: Partial<PluginSelectedMolecule> = {}): PluginSelectedMolecule {
+  return {
+    objectId: overrides.objectId ?? "m1",
+    documentId: "doc1",
+    pageId: "p1",
+    structureFormat: "smiles",
+    structure,
+    sourceFingerprint: `fp-${structure}`,
+    ...overrides
+  };
+}
+
+export interface Harness {
+  context: PluginCommandContext;
+  reports: { panelId: string; report: PluginPanelReport }[];
+  storage: Map<string, unknown>;
+  setMolecules(molecules: PluginSelectedMolecule[]): void;
+  setInput(text: string | undefined): void;
+}
+
+export function makeHarness(
+  options: {
+    molecules?: PluginSelectedMolecule[];
+    selection?: PluginSelectedMolecule[];
+    canonicalSmiles?: (structure: string) => string | undefined;
+    formula?: string;
+  } = {}
+): Harness {
+  let molecules = options.molecules ?? [];
+  let input: PluginCommandInput | undefined;
+  const reports: Harness["reports"] = [];
+  const storage = new Map<string, unknown>();
+  const context = {
+    get input() {
+      return input;
+    },
+    plugin: { id: "org.chemdraft.nmr.game", name: "Spectrum Match", version: "0.1.0", permissions: [] },
+    documents: {
+      getActiveDocument: async () => undefined,
+      getMolecules: async () => molecules,
+      proposePatch: async () => {
+        throw new Error("the game never proposes patches");
+      }
+    },
+    storage: {
+      get: async (key: string) => structuredClone(storage.get(key)),
+      set: async (key: string, value: unknown) => {
+        storage.set(key, structuredClone(value));
+      },
+      delete: async (key: string) => {
+        storage.delete(key);
+      },
+      listKeys: async () => [...storage.keys()]
+    },
+    ...(options.selection
+      ? { selection: { getSelection: async () => ({ objectIds: options.selection!.map((m) => m.objectId), molecules: options.selection! }) } }
+      : {}),
+    chemistry: {
+      isotopeEnvelope: async () => ({ available: false, reason: "test" }),
+      ...(options.canonicalSmiles
+        ? {
+            inspectStructure: async (request: { source: { structure: string } }) => {
+              const smiles = options.canonicalSmiles!(request.source.structure);
+              return smiles
+                ? {
+                    ok: true,
+                    value: { source: request.source, canonicalIsomericSmiles: smiles, formula: "x", stereochemistry: [], heavyAtoms: 1, warnings: [] }
+                  }
+                : { ok: false, error: { code: "chemistry", message: "cannot parse" } };
+            }
+          }
+        : {}),
+      ...(options.formula
+        ? {
+            properties: async () => ({
+              available: true,
+              formula: options.formula!,
+              averageMass: 1,
+              monoisotopicMass: 1,
+              formalCharge: 0,
+              isotopeLabelled: false,
+              method: { engine: "RDKit", version: "test", conventions: [] }
+            })
+          }
+        : {})
+    },
+    panels: {
+      showReport: async (panelId: string, report: PluginPanelReport) => {
+        // Every report must pass the host's own schema, including the 0.1.19 size limits.
+        const parsed = PluginPanelReportSchema.safeParse(report);
+        if (!parsed.success) throw new Error(`invalid report: ${parsed.error.message}`);
+        reports.push({ panelId, report });
+      }
+    },
+    hasPermission: () => true,
+    requirePermission: () => undefined
+  } as unknown as PluginCommandContext;
+  return {
+    context,
+    reports,
+    storage,
+    setMolecules: (next) => {
+      molecules = next;
+    },
+    setInput: (text) => {
+      input =
+        text === undefined
+          ? undefined
+          : { source: "panel", panelId: "panel.nmrGame.board", sectionId: "load-puzzle", control: "prompt", text };
+    }
+  };
+}
+
+/** A predictor double that returns fixed spectra per input structure. */
+export class FakePredictor implements NmrPredictor {
+  readonly calls: { request: NmrPredictionRequest; signal?: AbortSignal }[] = [];
+  /** When set, predict() waits on this before answering. */
+  gate: Promise<void> | undefined;
+  onPredict: (() => void) | undefined;
+
+  constructor(private readonly table: Record<string, Spectrum[]>) {}
+
+  getCapabilities() {
+    return {
+      id: "fake",
+      version: "0",
+      execution: "worker-js" as const,
+      nuclei: ["1H", "13C"] as const,
+      supportsAtomAssignments: true,
+      supportsUncertainty: false,
+      supportsCouplings: true,
+      supportsSolvent: false,
+      supportsConformers: false,
+      supportsStereochemistry: false
+    };
+  }
+
+  async predict(request: NmrPredictionRequest, signal?: AbortSignal): Promise<NmrPredictionResult> {
+    this.calls.push({ request, signal });
+    this.onPredict?.();
+    if (this.gate) await this.gate;
+    const spectra = this.table[request.structure.value];
+    if (!spectra) throw new Error(`no fake prediction for ${request.structure.value}`);
+    return fakeResult(spectra.filter((spectrum) => request.nuclei.includes(spectrum.nucleus)));
+  }
+}
+
+export function fakeResult(spectra: Spectrum[], warnings: string[] = []): NmrPredictionResult {
+  let atom = 0;
+  const resonances: NmrResonance[] = [];
+  for (const spectrum of spectra) {
+    spectrum.peaks.forEach((peak, index) => {
+      const atomIndex = atom++;
+      resonances.push({
+        id: `${spectrum.nucleus}-${index}`,
+        nucleus: spectrum.nucleus,
+        deltaPpm: peak.ppm,
+        atomRefs: [{ sourceAtomIndex: atomIndex, element: "C" }],
+        equivalentNuclei: spectrum.nucleus === "1H" ? peak.nH : (peak.nC ?? 1),
+        evidence: index === 0 ? { method: "rule-estimated" } : { method: "hose-fragment", matchedSphere: 3, sampleCount: 20 },
+        ...(spectrum.nucleus === "1H"
+          ? {
+              multiplet: {
+                label: peak.multiplicity ?? "s",
+                couplings: (peak.jHz ?? []).map((jHz) => ({ jHz, partnerCount: 2, kind: "vicinal" as const }))
+              }
+            }
+          : {}),
+        flags: []
+      });
+    });
+  }
+  return {
+    schemaVersion: "1",
+    sourceFingerprint: "fp",
+    backend: { id: "fake", version: "0", method: "fake" },
+    resonances,
+    warnings: warnings.map((message) => ({ code: "NMR_NO_FRAGMENT_MATCH", message, severity: "warning" as const })),
+    generatedAt: "1970-01-01T00:00:00.000Z",
+    depiction: {
+      atoms: Array.from({ length: atom }, (_, index) => ({ index, x: index, y: 0, element: "C" })),
+      bonds: []
+    }
+  };
+}
+
+export function sectionTexts(report: PluginPanelReport): string {
+  return report.sections
+    .map((section) => {
+      if (section.kind === "text") return `${section.title ?? ""}\n${section.body}`;
+      if (section.kind === "keyValue") return section.rows.map((row) => `${row.label}: ${row.value}`).join("\n");
+      if (section.kind === "linkedFigure") return section.title ?? "";
+      return "";
+    })
+    .join("\n");
+}
+
+export function keyValue(report: PluginPanelReport, label: string): string | undefined {
+  for (const section of report.sections) {
+    if (section.kind !== "keyValue") continue;
+    const row = section.rows.find((candidate) => candidate.label === label);
+    if (row) return row.value;
+  }
+  return undefined;
+}

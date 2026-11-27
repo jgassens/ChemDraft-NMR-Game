@@ -1,0 +1,205 @@
+/**
+ * The game's command handlers. Each is a plain function of a PluginCommandContext plus injected
+ * services, so tests can drive them with a mocked context and a mocked predictor.
+ */
+import type { PluginCommandContext, PluginCommandResult } from "@chemdraft/plugin-api";
+
+import type { Puzzle } from "../domain/puzzle";
+import { decodePuzzleCode, looksLikePuzzleCode, PuzzleCodeError, roundSpectrum } from "../puzzles/code";
+import { predictionToSpectra } from "../puzzles/fromPrediction";
+import { matchesHashes } from "../puzzles/identity";
+import { parsePeakList, PeakListError } from "../puzzles/peakList";
+import { starterLabel } from "../puzzles/starter";
+import { composeBoard, type BoardInput } from "../report/board";
+import { nmrGameBoardPanelId } from "../manifest";
+import { CODE_TOLERANCES, MEASURED_TOLERANCES, scoreSpectra, type SpectraScore } from "../scoring";
+import { createMakePuzzle } from "./makePuzzle";
+import { isAbortError, PREDICTION_OPTIONS, type NmrPredictionResult, type NmrPredictor } from "./predictor";
+import { hostCanonicalSmiles, safeOclIdCode, structureSourceOf } from "./structure";
+import { GameStateStore, type GameState, type MemoryStateHolder } from "./state";
+
+export interface GameServices {
+  /** The predictor (production: the shared OclHosePredictor singleton). */
+  getPredictor(): Promise<NmrPredictor>;
+  /** Starter puzzle codes, in order. */
+  starterCodes: readonly string[];
+  /** Salt source for makePuzzle (tests pass a fixed one). */
+  randomSalt?: () => string;
+}
+
+export interface PlayData {
+  status: BoardInput["status"];
+  score?: SpectraScore;
+  solved?: boolean;
+  moves: number;
+}
+
+export interface GameCommands {
+  play(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
+  loadPuzzle(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
+  nextPuzzle(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
+  giveUp(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
+  makePuzzle(context: PluginCommandContext): Promise<PluginCommandResult<{ code: string }>>;
+}
+
+const CANCELLED = { ok: false as const, error: { code: "GAME_PLAY_SUPERSEDED", message: "A newer play replaced this one." } };
+
+export function createGameCommands(services: GameServices): GameCommands {
+  const memory: MemoryStateHolder = {};
+  let current: AbortController | undefined;
+
+  const storeFor = (context: PluginCommandContext) => new GameStateStore(context.storage, memory);
+
+  async function starterPuzzle(index: number): Promise<Puzzle> {
+    const count = services.starterCodes.length;
+    const puzzle = await decodePuzzleCode(services.starterCodes[index]);
+    return { ...puzzle, label: starterLabel(index, count) };
+  }
+
+  async function ensurePuzzle(store: GameStateStore): Promise<GameState> {
+    const state = await store.load();
+    if (state.puzzle) return state;
+    if (services.starterCodes.length === 0) {
+      throw new Error("No puzzle is loaded and the starter set is empty.");
+    }
+    return store.startPuzzle(await starterPuzzle(0), 0);
+  }
+
+  async function play(context: PluginCommandContext, notice?: string): Promise<PluginCommandResult<PlayData>> {
+    // A newer play supersedes any still running: abort its prediction and drop its result.
+    current?.abort();
+    const controller = new AbortController();
+    current = controller;
+    const { signal } = controller;
+
+    const store = storeFor(context);
+    let state = await ensurePuzzle(store);
+    const puzzle = state.puzzle!;
+    const show = async (input: Omit<BoardInput, "puzzle" | "moves" | "hintShown" | "solvedInMoves" | "notice">) => {
+      if (signal.aborted) return false;
+      await context.panels?.showReport(
+        nmrGameBoardPanelId,
+        composeBoard({
+          puzzle,
+          moves: state.moves,
+          solvedInMoves: state.solvedInMoves,
+          hintShown: state.hintShown,
+          notice,
+          ...input
+        })
+      );
+      return true;
+    };
+
+    const molecules = await context.documents.getMolecules();
+    if (signal.aborted) return CANCELLED;
+    if (molecules.length === 0) {
+      await show({ status: "noMolecule" });
+      return { ok: true, data: { status: "noMolecule", moves: state.moves } };
+    }
+    if (molecules.length > 1) {
+      await show({ status: "multipleMolecules" });
+      return { ok: true, data: { status: "multipleMolecules", moves: state.moves } };
+    }
+
+    const molecule = molecules[0];
+    const source = structureSourceOf(molecule);
+    const sourceRef = { objectId: molecule.objectId, sourceFingerprint: molecule.sourceFingerprint };
+    if (!source) {
+      await show({ status: "unsupported", message: "This drawing has no structure the predictor can read.", source: sourceRef });
+      return { ok: true, data: { status: "unsupported", moves: state.moves } };
+    }
+
+    const nuclei = puzzle.spectra.map((spectrum) => spectrum.nucleus);
+    let prediction: NmrPredictionResult;
+    try {
+      const predictor = await services.getPredictor();
+      if (signal.aborted) return CANCELLED;
+      prediction = await predictor.predict(
+        { structure: source, nuclei, options: PREDICTION_OPTIONS, sourceFingerprint: molecule.sourceFingerprint },
+        signal
+      );
+    } catch (error) {
+      if (signal.aborted || isAbortError(error)) return CANCELLED;
+      const message = `The spectrum of this drawing could not be predicted: ${error instanceof Error ? error.message : String(error)}`;
+      await show({ status: "predictionFailed", message, source: sourceRef });
+      return { ok: true, data: { status: "predictionFailed", moves: state.moves } };
+    }
+    if (signal.aborted) return CANCELLED;
+
+    const tolerances = puzzle.kind === "code" ? CODE_TOLERANCES : MEASURED_TOLERANCES;
+    // A code stores its peaks rounded (0.01 ppm ¹H, 0.1 ppm ¹³C); compare at that same precision so the
+    // answer scores exactly 100.
+    const predicted = predictionToSpectra(prediction, nuclei);
+    const score = scoreSpectra(puzzle.kind === "code" ? predicted.map(roundSpectrum) : predicted, puzzle.spectra, tolerances);
+
+    let solved = false;
+    if (puzzle.kind === "code" && puzzle.salt && puzzle.hashes) {
+      const identity = {
+        canonicalIsomericSmiles: puzzle.hashes.smiles ? await hostCanonicalSmiles(context, source) : undefined,
+        oclIdCode: puzzle.hashes.ocl ? safeOclIdCode(source) : undefined
+      };
+      solved = await matchesHashes(puzzle.salt, puzzle.hashes, identity);
+      if (signal.aborted) return CANCELLED;
+    }
+
+    // Re-read and update the counters only now, so a superseded play never counts.
+    const latest = await store.load();
+    state = {
+      ...latest,
+      moves: latest.moves + 1,
+      ...(solved && latest.solvedInMoves === undefined ? { solvedInMoves: latest.moves + 1 } : {})
+    };
+    if (signal.aborted) return CANCELLED;
+    await store.save(state);
+
+    const shown = await show({ status: "scored", prediction, score, solved, source: sourceRef });
+    if (!shown) return CANCELLED;
+    return { ok: true, data: { status: "scored", score, solved, moves: state.moves } };
+  }
+
+  async function loadPuzzle(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>> {
+    const text = context.input?.text?.trim() ?? "";
+    if (text.length === 0) {
+      return play(context, "Paste a puzzle code or a measured peak list into the box below, then press Load.");
+    }
+    let puzzle: Puzzle;
+    try {
+      puzzle = looksLikePuzzleCode(text) ? await decodePuzzleCode(text) : parsePeakList(text);
+    } catch (error) {
+      if (error instanceof PuzzleCodeError || error instanceof PeakListError) {
+        const message = error instanceof PeakListError ? `The peak list was not loaded:\n${error.problems.join("\n")}` : error.message;
+        await play(context, message);
+        return { ok: false, error: { code: error instanceof PeakListError ? "GAME_BAD_PEAK_LIST" : "GAME_BAD_PUZZLE_CODE", message } };
+      }
+      throw error;
+    }
+    await storeFor(context).startPuzzle(puzzle);
+    return play(
+      context,
+      puzzle.kind === "code" ? "Puzzle code loaded." : `Measured ${puzzle.spectra[0].nucleus} peak list loaded.`
+    );
+  }
+
+  async function nextPuzzle(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>> {
+    const count = services.starterCodes.length;
+    if (count === 0) return { ok: false, error: { code: "GAME_NO_STARTERS", message: "The starter set is empty." } };
+    const store = storeFor(context);
+    const state = await store.load();
+    const index = (state.starterIndex + 1) % count;
+    const puzzle = await starterPuzzle(index);
+    await store.startPuzzle(puzzle, index);
+    return play(context, `${puzzle.label} loaded.`);
+  }
+
+  async function giveUp(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>> {
+    const store = storeFor(context);
+    const state = await ensurePuzzle(store);
+    await store.save({ ...state, hintShown: true });
+    return play(context);
+  }
+
+  const makePuzzle = createMakePuzzle(services);
+
+  return { play: (context) => play(context), loadPuzzle, nextPuzzle, giveUp, makePuzzle };
+}
