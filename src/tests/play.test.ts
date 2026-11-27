@@ -298,6 +298,15 @@ describe("loadPuzzle, nextPuzzle, giveUp", () => {
     expect(sectionTexts(harness.reports.at(-1)!.report)).toContain("Starter puzzle 1 of 2 loaded.");
   });
 
+  it("says the puzzle label once in the opening message and shows the element hint", async () => {
+    const harness = makeHarness({ molecules: [] });
+    const commands = createGameCommands(services(predictorTable()));
+    await commands.nextPuzzle(harness.context);
+    const text = JSON.stringify(harness.reports.at(-1)!.report.sections);
+    expect(text.match(/Starter puzzle 1 of 2/g)).toHaveLength(1);
+    expect(text).toContain("hover over it and type its symbol");
+  });
+
   it("give up shows the formula hint for codes and reveals nothing structural", async () => {
     const harness = makeHarness({ molecules: [] });
     const commands = createGameCommands(services(predictorTable()));

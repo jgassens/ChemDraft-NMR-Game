@@ -44,9 +44,12 @@ export const SCORE_EXPLANATION_MEASURED =
   "molecule with the measured peak list. The predictor is approximate, so even the right molecule rarely " +
   "scores 100, and the score is not a confidence or a probability that your structure is right.";
 
+export const ELEMENT_HINT =
+  "To change an atom's element, hover over it and type its symbol (O, N, S, Cl, Br...).";
+
 function statusText(input: BoardInput): string {
   const { puzzle } = input;
-  const lead = puzzle.label ? `${puzzle.label}. ` : "";
+  const lead = puzzle.label && !input.notice?.startsWith(puzzle.label) ? `${puzzle.label}. ` : "";
   const goal =
     puzzle.kind === "code"
       ? "Draw a molecule whose predicted spectrum matches the target."
@@ -101,6 +104,10 @@ export function composeBoard(input: BoardInput): PluginPanelReport {
   const sections: PluginPanelSection[] = [];
 
   sections.push({ kind: "text", body: input.notice ? `${input.notice}\n\n${statusText(input)}` : statusText(input) });
+
+  if (!(puzzle.kind === "code" && input.solved === true)) {
+    sections.push({ kind: "text", body: ELEMENT_HINT });
+  }
 
   const scored = input.status === "scored" && input.prediction !== undefined;
   for (const spectrum of puzzle.spectra) {
