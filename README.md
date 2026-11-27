@@ -35,6 +35,7 @@ It never changes your drawing (it does not request `document.write`).
 - Draw **one** molecule on the page. The panel predicts its spectrum as you draw and compares it with
   the target, peak by peak. With nothing drawn it says *Start drawing*; with more than one molecule on
   the page it asks you to keep one.
+- To change an atom's element, hover over it and type its symbol (O, N, S, Cl, Br...).
 - Hover a predicted peak to highlight its atoms. The target has no structure, so its peaks link to
   nothing.
 - Paste a code or a peak list from your teacher into the **New target** box and press **Load**.
