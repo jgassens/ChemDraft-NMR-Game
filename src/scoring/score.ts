@@ -11,9 +11,12 @@
  *                         + 0.25 · |ΔnH| / max(nH)            (¹H only)
  *     times the mean weight of the two peaks. An unmatched peak costs its own weight.
  *  4. Score = round(100 · (1 − total cost / total weight of the larger side)), clamped to 0–100.
- *  5. Several nuclei: mean of the per-nucleus scores weighted by the number of target peaks.
+ *  5. Several nuclei: mean of the per-nucleus scores weighted by the number of target peaks (a nucleus
+ *     with no target peaks has weight 0). If every weight is 0, the score is 100 when nothing was
+ *     predicted and 0 otherwise.
  *
- * Identical spectra score exactly 100.
+ * Identical spectra (including two empty ones) score exactly 100. The assignment is O((n+m)³), so a
+ * side with more than MAX_SCORED_PEAKS peaks is not assigned at all: every peak counts as unmatched.
  */
 import type { Nucleus, SpectrumPeak, Spectrum } from "../domain/spectrum";
 import { solveAssignment } from "./assignment";
@@ -27,6 +30,13 @@ export const MEASURED_TOLERANCES: Tolerances = { "1H": 0.3, "13C": 5 };
 
 export const MULTIPLICITY_MISMATCH_COST = 0.25;
 export const PROTON_COUNT_MISMATCH_COST = 0.25;
+
+/**
+ * Most peaks per side that go through the assignment. Targets are capped at 200 per nucleus when
+ * loaded; this also bounds the predicted side (a very large drawing) and any target restored from
+ * storage written by an older version.
+ */
+export const MAX_SCORED_PEAKS = 300;
 
 /** Tolerance comparisons allow for decimal rounding of the inputs. */
 const EPSILON = 1e-9;
@@ -56,6 +66,8 @@ export interface NucleusScore {
   /** Target peaks whose assigned predicted peak lies within tolerance. */
   matchedPeaks: number;
   targetPeaks: number;
+  /** A side had more than MAX_SCORED_PEAKS peaks, so no assignment was attempted. */
+  tooManyPeaks?: boolean;
 }
 
 export interface SpectraScore {
@@ -108,6 +120,24 @@ export function scoreNucleus(
   const sumP = wp.reduce((a, b) => a + b, 0);
   const sumT = wt.reduce((a, b) => a + b, 0);
   const totalWeight = Math.max(sumP, sumT);
+
+  if (n > MAX_SCORED_PEAKS || m > MAX_SCORED_PEAKS) {
+    const totalCost = sumP + sumT;
+    const rawScore = totalWeight > 0 ? 100 * (1 - totalCost / totalWeight) : 100;
+    return {
+      nucleus,
+      score: clampScore(rawScore),
+      rawScore,
+      totalCost,
+      totalWeight,
+      pairs: [],
+      unmatchedPredicted: predicted.map((_, index) => index),
+      unmatchedTarget: target.map((_, index) => index),
+      matchedPeaks: 0,
+      targetPeaks: m,
+      tooManyPeaks: true
+    };
+  }
 
   // Square matrix of size n + m: rows = predicted peaks then m "unmatched target" slots,
   // columns = target peaks then n "unmatched predicted" slots.
@@ -202,12 +232,14 @@ export function scoreSpectra(
   let weighted = 0;
   let weights = 0;
   for (const nucleus of nuclei) {
-    const weight = Math.max(nucleus.targetPeaks, 1);
+    const weight = nucleus.targetPeaks;
     weighted += Math.min(100, Math.max(0, nucleus.rawScore)) * weight;
     weights += weight;
   }
+  // No target peaks anywhere: a match only if nothing was predicted either.
+  const nothingPredicted = predicted.every((spectrum) => spectrum.peaks.length === 0);
   return {
-    score: weights > 0 ? clampScore(weighted / weights) : 0,
+    score: weights > 0 ? clampScore(weighted / weights) : nothingPredicted ? 100 : 0,
     nuclei,
     matchedPeaks: nuclei.reduce((sum, nucleus) => sum + nucleus.matchedPeaks, 0),
     targetPeaks: nuclei.reduce((sum, nucleus) => sum + nucleus.targetPeaks, 0)

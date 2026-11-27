@@ -50,4 +50,25 @@ describe("manifest", () => {
     );
     expect(notice).toBe(upstream);
   });
+
+  it("licenses this code under plain MIT and points to the notices for bundled data", () => {
+    const license = readFileSync(new URL("../../LICENSE", import.meta.url), "utf8");
+    expect(license).toMatch(/^MIT License\n\nCopyright \(c\) 2026 Jeremiah J\. Gassensmith\n/);
+    expect(license).toContain("THIRD_PARTY_NOTICES.md");
+    // Nothing copied from the predictor's licence: no datasets or paths that do not exist here.
+    for (const foreign of ["ilm-nmr-p31", "Ilm-NMR-P31", "31P", "src/providers", "nmrWorker", "BSD-3-Clause", "zod"]) {
+      expect(license).not.toContain(foreign);
+    }
+  });
+
+  it("declares exactly the data the predictor v0.2.0 bundles: nmrshiftdb2, no ³¹P database", () => {
+    const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as {
+      dataLicenses: { noticeFile?: string }[];
+    };
+    expect(pkg.dataLicenses.map((entry) => entry.noticeFile)).toEqual(["NMRSHIFTDB2_LICENSE.md"]);
+    const notices = readFileSync(new URL("../../THIRD_PARTY_NOTICES.md", import.meta.url), "utf8");
+    expect(notices).not.toMatch(/ilm-nmr-p31|31P|³¹P/i);
+    const upstream = readFileSync(new URL("../../node_modules/@chemdraft/plugin-nmr-predictor/package.json", import.meta.url), "utf8");
+    expect(JSON.parse(upstream).version).toBe("0.2.0");
+  });
 });

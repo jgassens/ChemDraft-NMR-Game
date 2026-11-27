@@ -1,24 +1,52 @@
 /**
- * Puzzle codes: "SM1." + base64url(JSON). The JSON is `{ d: payload, c: checksum }` where
+ * Puzzle codes: "SM2." + base64url(JSON). The JSON is `{ d: payload, c: checksum }` where
  *
  *   payload = {
  *     n: ["1H", "13C"],                                    nuclei
  *     p: { "1H":  [[ppm(2dp), nH, multiplicity, [J...]], ...],
  *          "13C": [[ppm(1dp), nC], ...] },                 peaks
- *     f?: "C2H6O",                                         molecular formula hint (optional)
+ *     e?: { "1H": [index, ...], "13C": [...] },          rule-estimated peaks (indices into p; SM2 only)
+     f?: "C2H6O",                                         molecular formula hint (optional)
  *     s: "<salt>",                                         random salt
  *     h: { s?: sha256(salt + canonical isomeric SMILES), o?: sha256(salt + "ocl:" + OCL ID code) }
  *   }
- *   checksum = first 16 hex digits of SHA-256("SM1|" + JSON.stringify(payload)).
+ *   checksum = first 16 hex digits of SHA-256("SM2|" + JSON.stringify(payload)).
+ *
+ * Version 1 ("SM1.", checksum over "SM1|...") is the same without `e`; it is still read, and its peaks
+ * carry no estimated flag. Every decoded code is validated (peak and coupling caps, shift windows,
+ * counts, multiplicities, J values) before it is stored or scored.
  *
  * A code NEVER contains a structure, SMILES, molfile or atom indices: only peaks, the optional formula,
  * and salted one-way hashes. The checksum makes a hand-edited code fail with a specific message.
  */
-import type { Puzzle, StructureHashes } from "../domain/puzzle";
-import type { Nucleus, Spectrum, SpectrumPeak } from "../domain/spectrum";
-import { base64UrlDecode, base64UrlEncode, sha256Hex } from "./encoding";
+import { PluginPanelReportLimits } from "@chemdraft/plugin-api";
 
-export const PUZZLE_CODE_PREFIX = "SM1.";
+import type { Puzzle, StructureHashes } from "../domain/puzzle";
+import {
+  MAX_TARGET_PEAKS,
+  multiplicityPartners,
+  PLAUSIBLE_PPM_RANGE,
+  type Nucleus,
+  type Spectrum,
+  type SpectrumPeak
+} from "../domain/spectrum";
+import { base64UrlDecode, base64UrlEncode, sha256Hex } from "./encoding";
+import { PEAK_LIST_MULTIPLICITIES } from "./peakList";
+
+export const PUZZLE_CODE_VERSION = 2;
+export const PUZZLE_CODE_PREFIX = `SM${PUZZLE_CODE_VERSION}.`;
+const READABLE_VERSIONS = new Set(["1", "2"]);
+
+/** Most peaks a code may carry per nucleus: the same cap as a measured peak list. */
+export const MAX_CODE_PEAKS = MAX_TARGET_PEAKS;
+/** Most coupling constants per peak: the SDK's per-peak limit for a linked figure. */
+export const MAX_CODE_COUPLINGS = PluginPanelReportLimits.couplingsPerPeak;
+/** Longest code (whitespace removed) that is decoded at all. */
+export const MAX_CODE_LENGTH = 64 * 1024;
+/** Largest nH / nC a code peak may state. */
+export const MAX_CODE_NUCLEUS_COUNT = 1000;
+/** Longest multiplicity label a code peak may carry. */
+const MAX_MULTIPLICITY_LENGTH = 32;
 const CODE_PATTERN = /^SM(\d+)\.(.*)$/s;
 
 type ProtonPeakTuple = [number, number, string, number[]];
@@ -27,15 +55,19 @@ type CarbonPeakTuple = [number] | [number, number];
 interface CodePayload {
   n: Nucleus[];
   p: Partial<Record<Nucleus, (ProtonPeakTuple | CarbonPeakTuple)[]>>;
+  e?: Partial<Record<Nucleus, number[]>>;
   f?: string;
   s: string;
   h: { s?: string; o?: string };
 }
 
 export class PuzzleCodeError extends Error {
-  constructor(message: string) {
+  /** The specific problem, without the advice around it. */
+  readonly detail: string;
+  constructor(message: string, detail = message) {
     super(message);
     this.name = "PuzzleCodeError";
+    this.detail = detail;
   }
 }
 
@@ -58,21 +90,24 @@ function roundJ(j: number): number {
 export function roundSpectrum(spectrum: Spectrum): Spectrum {
   return {
     nucleus: spectrum.nucleus,
-    peaks: spectrum.peaks.map((peak) =>
-      spectrum.nucleus === "1H"
-        ? {
-            ppm: roundPpm("1H", peak.ppm),
-            nH: peak.nH ?? 1,
-            multiplicity: peak.multiplicity ?? "m",
-            jHz: (peak.jHz ?? []).map(roundJ)
-          }
-        : { ppm: roundPpm("13C", peak.ppm), ...(peak.nC !== undefined ? { nC: peak.nC } : {}) }
-    )
+    peaks: spectrum.peaks.map((peak): SpectrumPeak => {
+      const rounded: SpectrumPeak =
+        spectrum.nucleus === "1H"
+          ? {
+              ppm: roundPpm("1H", peak.ppm),
+              nH: peak.nH ?? 1,
+              multiplicity: peak.multiplicity ?? "m",
+              jHz: (peak.jHz ?? []).map(roundJ)
+            }
+          : { ppm: roundPpm("13C", peak.ppm), ...(peak.nC !== undefined ? { nC: peak.nC } : {}) };
+      if (peak.estimated) rounded.estimated = true;
+      return rounded;
+    })
   };
 }
 
-function checksumOf(payload: CodePayload): Promise<string> {
-  return sha256Hex(`SM1|${JSON.stringify(payload)}`).then((hex) => hex.slice(0, 16));
+function checksumOf(version: string, payload: unknown): Promise<string> {
+  return sha256Hex(`SM${version}|${JSON.stringify(payload)}`).then((hex) => hex.slice(0, 16));
 }
 
 export async function encodePuzzleCode(input: PuzzleCodeInput): Promise<string> {
@@ -86,11 +121,22 @@ export async function encodePuzzleCode(input: PuzzleCodeInput): Promise<string> 
           ? ([peak.ppm, peak.nC] as CarbonPeakTuple)
           : ([peak.ppm] as CarbonPeakTuple)
     );
+    const estimated = spectrum.peaks.flatMap((peak, index) => (peak.estimated ? [index] : []));
+    if (estimated.length > 0) (payload.e ??= {})[spectrum.nucleus] = estimated;
   }
   if (input.formula) payload.f = input.formula;
   if (input.hashes.smiles) payload.h.s = input.hashes.smiles;
   if (input.hashes.ocl) payload.h.o = input.hashes.ocl;
-  const c = await checksumOf(payload);
+  // Never emit a code this plugin would refuse to read.
+  try {
+    payloadToPuzzle(String(PUZZLE_CODE_VERSION), payload as unknown as Record<string, unknown>);
+  } catch (error) {
+    if (error instanceof PuzzleCodeError) {
+      throw new PuzzleCodeError(`This molecule cannot become a puzzle code: ${error.detail}.`, error.detail);
+    }
+    throw error;
+  }
+  const c = await checksumOf(String(PUZZLE_CODE_VERSION), payload);
   return PUZZLE_CODE_PREFIX + base64UrlEncode(JSON.stringify({ d: payload, c }));
 }
 
@@ -103,7 +149,26 @@ const isFiniteNumber = (value: unknown): value is number => typeof value === "nu
 const isHex = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 
 function damaged(detail: string): PuzzleCodeError {
-  return new PuzzleCodeError(`This puzzle code is damaged (${detail}). Copy the whole code again from your teacher.`);
+  return new PuzzleCodeError(`This puzzle code is damaged (${detail}). Copy the whole code again from your teacher.`, detail);
+}
+
+function invalid(detail: string): PuzzleCodeError {
+  return new PuzzleCodeError(`This puzzle code cannot be used: ${detail}. Ask your teacher for a new code.`, detail);
+}
+
+const ALLOWED_MULTIPLICITIES = new Set<string>(PEAK_LIST_MULTIPLICITIES);
+
+/**
+ * A multiplicity a code may carry: any label a peak list accepts, or a first-order compound label the
+ * predictor writes (ddd, qd, dq, ...).
+ */
+function isAllowedMultiplicity(label: string): boolean {
+  if (label.length === 0 || label.length > MAX_MULTIPLICITY_LENGTH) return false;
+  return ALLOWED_MULTIPLICITIES.has(label) || multiplicityPartners(label) !== undefined;
+}
+
+function formatPpm(ppm: number): string {
+  return String(Math.round(ppm * 1000) / 1000);
 }
 
 /**
@@ -111,16 +176,21 @@ function damaged(detail: string): PuzzleCodeError {
  * @throws PuzzleCodeError with a message naming the specific problem.
  */
 export async function decodePuzzleCode(text: string): Promise<Puzzle> {
+  if (text.length > MAX_CODE_LENGTH * 4) throw invalid(`it is far longer than any puzzle code (${text.length} characters)`);
   // Codes are often wrapped or indented when pasted: drop all whitespace.
   const compact = text.replace(/\s+/g, "");
   const match = CODE_PATTERN.exec(compact);
-  if (!match) throw new PuzzleCodeError('This is not a Spectrum Match puzzle code: a code starts with "SM1.".');
-  if (match[1] !== "1") {
+  if (!match) throw new PuzzleCodeError('This is not a Spectrum Match puzzle code: a code starts with "SM2." (or "SM1.").');
+  const version = match[1];
+  if (!READABLE_VERSIONS.has(version)) {
     throw new PuzzleCodeError(
-      `This puzzle code is version ${match[1]}, but this plugin reads version 1 codes. Update the Spectrum Match plugin.`
+      `This puzzle code is version ${version}, but this plugin reads version 1 and 2 codes. Update the Spectrum Match plugin.`
     );
   }
-  if (match[2].length === 0) throw damaged("nothing follows SM1.");
+  if (match[2].length === 0) throw damaged(`nothing follows SM${version}.`);
+  if (compact.length > MAX_CODE_LENGTH) {
+    throw invalid(`it is ${compact.length} characters long, more than the ${MAX_CODE_LENGTH} a puzzle code may have`);
+  }
   const json = base64UrlDecode(match[2]);
   if (json === undefined) throw damaged("it contains characters that are not part of a code, or it is cut short");
   let wrapper: unknown;
@@ -134,16 +204,59 @@ export async function decodePuzzleCode(text: string): Promise<Puzzle> {
   }
   const { d, c } = wrapper as { d: unknown; c: unknown };
   if (typeof c !== "string" || !d || typeof d !== "object") throw damaged("its contents are incomplete");
-  const expected = await sha256Hex(`SM1|${JSON.stringify(d)}`).then((hex) => hex.slice(0, 16));
+  const expected = await checksumOf(version, d);
   if (expected !== c) {
     throw new PuzzleCodeError(
       "This puzzle code fails its checksum: it was edited or mistyped. Copy the whole code again from your teacher."
     );
   }
-  return payloadToPuzzle(d as Record<string, unknown>);
+  return payloadToPuzzle(version, d as Record<string, unknown>);
 }
 
-function payloadToPuzzle(payload: Record<string, unknown>): Puzzle {
+function protonPeak(row: unknown[], position: string): SpectrumPeak {
+  const [ppm, nH, multiplicity, j] = row;
+  if (row.length !== 4 || !isFiniteNumber(nH) || typeof multiplicity !== "string" || !Array.isArray(j)) {
+    throw damaged("a 1H peak is malformed");
+  }
+  if (!Number.isInteger(nH) || nH < 1 || nH > MAX_CODE_NUCLEUS_COUNT) {
+    throw invalid(`${position} has ${String(nH)} protons; nH must be a whole number from 1 to ${MAX_CODE_NUCLEUS_COUNT}`);
+  }
+  if (!isAllowedMultiplicity(multiplicity)) {
+    throw invalid(`${position} has the unknown multiplicity "${multiplicity.slice(0, MAX_MULTIPLICITY_LENGTH)}"`);
+  }
+  if (j.length > MAX_CODE_COUPLINGS) {
+    throw invalid(`${position} has ${j.length} coupling constants; at most ${MAX_CODE_COUPLINGS} are allowed`);
+  }
+  if (!j.every((value) => isFiniteNumber(value) && value > 0)) {
+    throw invalid(`${position} has a coupling constant that is not a positive number of Hz`);
+  }
+  return { ppm: ppm as number, nH, multiplicity, jHz: j as number[] };
+}
+
+function carbonPeak(row: unknown[], position: string): SpectrumPeak {
+  const [ppm, nC] = row;
+  if (row.length > 2 || (nC !== undefined && !isFiniteNumber(nC))) throw damaged("a 13C peak is malformed");
+  if (nC !== undefined && (!Number.isInteger(nC) || nC < 1 || nC > MAX_CODE_NUCLEUS_COUNT)) {
+    throw invalid(`${position} has ${String(nC)} carbons; nC must be a whole number from 1 to ${MAX_CODE_NUCLEUS_COUNT}`);
+  }
+  return nC === undefined ? { ppm: ppm as number } : { ppm: ppm as number, nC: nC as number };
+}
+
+function estimatedIndices(raw: unknown, nucleus: Nucleus, peakCount: number): Set<number> {
+  if (raw === undefined) return new Set();
+  if (!Array.isArray(raw) || raw.length > peakCount) throw damaged(`malformed ${nucleus} estimate list`);
+  const indices = new Set<number>();
+  for (const index of raw) {
+    if (!Number.isInteger(index) || (index as number) < 0 || (index as number) >= peakCount || indices.has(index as number)) {
+      throw damaged(`malformed ${nucleus} estimate list`);
+    }
+    indices.add(index as number);
+  }
+  return indices;
+}
+
+/** Validate a checksum-verified payload (and, from encodePuzzleCode, a payload about to be emitted). */
+function payloadToPuzzle(version: string, payload: Record<string, unknown>): Puzzle {
   const nuclei = payload.n;
   if (!Array.isArray(nuclei) || nuclei.length === 0 || nuclei.some((n) => n !== "1H" && n !== "13C")) {
     throw damaged("unknown nucleus list");
@@ -151,23 +264,34 @@ function payloadToPuzzle(payload: Record<string, unknown>): Puzzle {
   if (new Set(nuclei).size !== nuclei.length) throw damaged("a nucleus is listed twice");
   const peakMap = payload.p as Record<string, unknown> | undefined;
   if (!peakMap || typeof peakMap !== "object") throw damaged("no peaks");
+  let estimateMap: Record<string, unknown> = {};
+  if (version !== "1" && payload.e !== undefined) {
+    if (!payload.e || typeof payload.e !== "object" || Array.isArray(payload.e)) throw damaged("malformed estimate list");
+    estimateMap = payload.e as Record<string, unknown>;
+    if (Object.keys(estimateMap).some((key) => !nuclei.includes(key))) throw damaged("malformed estimate list");
+  }
   const spectra: Spectrum[] = (nuclei as Nucleus[]).map((nucleus) => {
     const rows = peakMap[nucleus];
     if (!Array.isArray(rows) || rows.length === 0) throw damaged(`no ${nucleus} peaks`);
-    const peaks: SpectrumPeak[] = rows.map((row) => {
-      if (!Array.isArray(row) || !isFiniteNumber(row[0])) throw damaged(`a ${nucleus} peak is malformed`);
-      if (nucleus === "1H") {
-        const [ppm, nH, multiplicity, j] = row as unknown[];
-        if (!isFiniteNumber(nH) || typeof multiplicity !== "string" || !Array.isArray(j) || !j.every(isFiniteNumber)) {
-          throw damaged("a 1H peak is malformed");
+    if (rows.length > MAX_CODE_PEAKS) {
+      throw invalid(`it has ${rows.length} ${nucleus} peaks; at most ${MAX_CODE_PEAKS} are allowed`);
+    }
+    const [low, high] = PLAUSIBLE_PPM_RANGE[nucleus];
+    const estimated = estimatedIndices(estimateMap[nucleus], nucleus, rows.length);
+    return {
+      nucleus,
+      peaks: rows.map((row, index): SpectrumPeak => {
+        if (!Array.isArray(row) || !isFiniteNumber(row[0])) throw damaged(`a ${nucleus} peak is malformed`);
+        const position = `${nucleus} peak ${index + 1}`;
+        const ppm = row[0];
+        if (ppm < low || ppm > high) {
+          throw invalid(`${position} is at ${formatPpm(ppm)} ppm, outside the ${nucleus} range (${low} to ${high} ppm)`);
         }
-        return { ppm: ppm as number, nH, multiplicity, jHz: j as number[] };
-      }
-      const [ppm, nC] = row as unknown[];
-      if (nC !== undefined && !isFiniteNumber(nC)) throw damaged("a 13C peak is malformed");
-      return nC === undefined ? { ppm: ppm as number } : { ppm: ppm as number, nC: nC as number };
-    });
-    return { nucleus, peaks };
+        const peak = nucleus === "1H" ? protonPeak(row, position) : carbonPeak(row, position);
+        if (estimated.has(index)) peak.estimated = true;
+        return peak;
+      })
+    };
   });
   const salt = payload.s;
   if (typeof salt !== "string" || salt.length === 0) throw damaged("no salt");

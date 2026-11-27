@@ -10,12 +10,15 @@ export function predictionToSpectra(result: NmrPredictionResult, nuclei: readonl
       .filter((resonance) => resonance.nucleus === nucleus)
       .map((resonance): SpectrumPeak => {
         const count = resonance.equivalentNuclei ?? resonance.atomRefs.length ?? 1;
-        if (nucleus === "13C") return { ppm: resonance.deltaPpm, nC: Math.max(1, count) };
+        // Keep the predictor's disclosure: a rule-estimated shift stays labelled as one in a target.
+        const estimated = resonance.evidence?.method === "rule-estimated" ? { estimated: true } : {};
+        if (nucleus === "13C") return { ppm: resonance.deltaPpm, nC: Math.max(1, count), ...estimated };
         return {
           ppm: resonance.deltaPpm,
           nH: Math.max(1, count),
           multiplicity: resonance.multiplet?.label ?? "m",
-          jHz: (resonance.multiplet?.couplings ?? []).map((coupling) => coupling.jHz)
+          jHz: (resonance.multiplet?.couplings ?? []).map((coupling) => coupling.jHz),
+          ...estimated
         };
       })
       .sort((a, b) => b.ppm - a.ppm)

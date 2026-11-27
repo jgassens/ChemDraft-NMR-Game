@@ -5,7 +5,7 @@ import { GAME_STATE_KEY, type GameState } from "../application/state";
 import type { Spectrum } from "../domain/spectrum";
 import { nmrGameBoardPanelId, nmrGameLoadPuzzleCommandId, nmrGamePlayCommandId } from "../manifest";
 import { decodePuzzleCode, encodePuzzleCode } from "../puzzles/code";
-import { base64UrlDecode } from "../puzzles/encoding";
+import { base64UrlDecode, sha256Hex } from "../puzzles/encoding";
 import { hashCanonicalSmiles, hashOclIdCode, oclIdCode } from "../puzzles/identity";
 import { FakePredictor, keyValue, makeHarness, molecule, sectionTexts } from "./harness";
 
@@ -262,6 +262,22 @@ describe("loadPuzzle, nextPuzzle, giveUp", () => {
     const result = await commands.loadPuzzle(harness.context);
     expect(result).toMatchObject({ ok: false, error: { code: "GAME_BAD_PUZZLE_CODE" } });
     if (!result.ok) expect(result.error.message).toMatch(/checksum/);
+  });
+
+  it("shows a checksum-valid but invalid code as a puzzle-code error in the board", async () => {
+    const harness = makeHarness({ molecules: [molecule("CCO")] });
+    const commands = createGameCommands(services(predictorTable()));
+    await commands.play(harness.context);
+    const d = { n: ["1H"], p: { "1H": [[1, -1, "s", []]] } };
+    const c = (await sha256Hex(`SM1|${JSON.stringify(d)}`)).slice(0, 16);
+    harness.setInput(`SM1.${Buffer.from(JSON.stringify({ d, c })).toString("base64url")}`);
+    const result = await commands.loadPuzzle(harness.context);
+    expect(result).toMatchObject({ ok: false, error: { code: "GAME_BAD_PUZZLE_CODE" } });
+    if (!result.ok) expect(result.error.message).toMatch(/1H peak 1 has -1 protons/);
+    const report = harness.reports.at(-1)!.report;
+    expect(sectionTexts(report)).toMatch(/This puzzle code cannot be used: 1H peak 1 has -1 protons/);
+    // The previous puzzle stays loaded and still scores.
+    expect(keyValue(report, "Target type")).toBe("Puzzle code");
   });
 
   it("loads a code, resets moves, and cycles the starter set", async () => {

@@ -12,7 +12,7 @@ import type {
 
 import type { Nucleus, Spectrum } from "../domain/spectrum";
 import { nucleusLabel } from "../domain/spectrum";
-import { encodePuzzleCode, roundSpectrum } from "../puzzles/code";
+import { encodePuzzleCode, PuzzleCodeError, roundSpectrum } from "../puzzles/code";
 import { randomSalt } from "../puzzles/encoding";
 import { predictionToSpectra } from "../puzzles/fromPrediction";
 import { hashCanonicalSmiles, hashOclIdCode } from "../puzzles/identity";
@@ -105,7 +105,14 @@ export function createMakePuzzle(services: GameServices) {
       ...(idCode !== undefined ? { ocl: await hashOclIdCode(salt, idCode) } : {})
     };
     const formula = await formulaHint(context, molecule);
-    const code = await encodePuzzleCode({ spectra, formula, salt, hashes });
+    let code: string;
+    try {
+      code = await encodePuzzleCode({ spectra, formula, salt, hashes });
+    } catch (error) {
+      if (!(error instanceof PuzzleCodeError)) throw error;
+      await showMessage(context, error.message);
+      return failure("GAME_PUZZLE_TOO_LARGE", error.message);
+    }
 
     await context.panels?.showReport(nmrGameBoardPanelId, composeMadePuzzleReport(code, spectra, warnings, formula, hashes));
     return { ok: true, data: { code } };

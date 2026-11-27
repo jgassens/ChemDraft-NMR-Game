@@ -12,7 +12,7 @@
  * Every error names its line number and the problem.
  */
 import type { Puzzle } from "../domain/puzzle";
-import type { Nucleus, SpectrumPeak } from "../domain/spectrum";
+import { MAX_TARGET_PEAKS, PLAUSIBLE_PPM_RANGE, type Nucleus, type SpectrumPeak } from "../domain/spectrum";
 
 export const PEAK_LIST_MULTIPLICITIES = ["s", "d", "t", "q", "quint", "sext", "sept", "m", "dd", "dt", "td"] as const;
 
@@ -31,8 +31,8 @@ const MAX_J: Record<(typeof PEAK_LIST_MULTIPLICITIES)[number], number> = {
   td: 2
 };
 
-export const MAX_PEAK_LIST_PEAKS = 200;
-const PPM_RANGE: Record<Nucleus, [number, number]> = { "1H": [-5, 20], "13C": [-50, 300] };
+export const MAX_PEAK_LIST_PEAKS = MAX_TARGET_PEAKS;
+const PPM_RANGE = PLAUSIBLE_PPM_RANGE;
 
 export class PeakListError extends Error {
   readonly problems: readonly string[];

@@ -51,16 +51,21 @@ export function targetFigure(spectrum: Spectrum, kind: PuzzleKind, domain: PpmDo
       label: targetPeakLabel(spectrum.nucleus, peak),
       atomIndices: []
     };
+    // A target made from a prediction keeps the predictor's rule-estimate flag; measured peaks never have it.
+    if (peak.estimated) figurePeak.estimated = true;
     const couplings = targetCouplings(peak);
     if (couplings) figurePeak.couplings = couplings;
     return figurePeak;
   });
+  const anyEstimated = peaks.some((peak) => peak.estimated);
   return {
     kind: "linkedFigure",
     title: `Target spectrum · ${nucleusLabel(spectrum.nucleus)}`,
     caption:
       kind === "code"
-        ? "Target from the puzzle code (itself a predicted spectrum). Peak height is the number of nuclei."
+        ? "Target from the puzzle code (itself a predicted spectrum). " +
+          (anyEstimated ? "Muted italic peaks are rule estimates, not database matches. " : "") +
+          "Peak height is the number of nuclei."
         : "Target: measured peak list entered by your teacher. Peak height is the number of nuclei given in the list.",
     spectrum: { nucleus: spectrum.nucleus, domain, reversed: true, peaks }
   };

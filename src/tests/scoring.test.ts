@@ -167,3 +167,36 @@ describe("scoring", () => {
     expect(scoreNucleus("1H", [], ethanol, CODE_TOLERANCES["1H"]).score).toBe(0);
   });
 });
+
+describe("scoring edge cases", () => {
+  it("scores two empty spectra lists 100", () => {
+    expect(scoreSpectra([], [], CODE_TOLERANCES).score).toBe(100);
+    expect(scoreSpectra([{ nucleus: "1H", peaks: [] }], [{ nucleus: "1H", peaks: [] }], CODE_TOLERANCES).score).toBe(100);
+  });
+
+  it("gives a nucleus with no target peaks weight 0", () => {
+    const carbon = [{ ppm: 58.3 }, { ppm: 18.4 }];
+    const result = scoreSpectra(
+      [{ nucleus: "1H", peaks: ethanol }, { nucleus: "13C", peaks: carbon }],
+      [{ nucleus: "1H", peaks: [] }, { nucleus: "13C", peaks: carbon }],
+      CODE_TOLERANCES
+    );
+    // The empty ¹H target (scored 0 against five predicted protons) does not pull the score down.
+    expect(result.score).toBe(100);
+  });
+
+  it("with every weight 0 scores 0 when anything was predicted", () => {
+    expect(scoreSpectra([{ nucleus: "1H", peaks: ethanol }], [{ nucleus: "1H", peaks: [] }], CODE_TOLERANCES).score).toBe(0);
+    expect(scoreSpectra([{ nucleus: "1H", peaks: ethanol }], [], CODE_TOLERANCES).score).toBe(0);
+  });
+
+  it("does not run the assignment for an oversized predicted side", () => {
+    const predicted = Array.from({ length: 1000 }, (_, index) => ({ ppm: index / 100, nH: 1 }));
+    const started = Date.now();
+    const result = scoreNucleus("1H", predicted, ethanol, CODE_TOLERANCES["1H"]);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(result.tooManyPeaks).toBe(true);
+    expect(result.score).toBe(0);
+    expect(result.unmatchedTarget).toEqual([0, 1]);
+  });
+});

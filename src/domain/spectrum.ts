@@ -19,12 +19,29 @@ export interface SpectrumPeak {
   multiplicity?: string;
   /** Coupling constants in Hz, one per distinct J group, in the order of the multiplicity letters. */
   jHz?: number[];
+  /**
+   * The predictor estimated this shift from rules rather than matching it in its database. Set only on
+   * predicted peaks (and targets made from a prediction); a measured peak list is never estimated.
+   */
+  estimated?: boolean;
 }
 
 export interface Spectrum {
   nucleus: Nucleus;
   peaks: SpectrumPeak[];
 }
+
+/**
+ * Plausible chemical-shift window per nucleus. Peak lists and puzzle codes both reject shifts outside
+ * it, so every target the figures draw lies inside it.
+ */
+export const PLAUSIBLE_PPM_RANGE: Readonly<Record<Nucleus, readonly [number, number]>> = {
+  "1H": [-5, 20],
+  "13C": [-50, 300]
+};
+
+/** Most peaks a target may have per nucleus (peak lists and puzzle codes alike). */
+export const MAX_TARGET_PEAKS = 200;
 
 export function nucleusLabel(nucleus: Nucleus): string {
   return nucleus === "1H" ? "¹H" : "¹³C";
