@@ -133,7 +133,7 @@ Limits to keep in mind:
   [`@chemdraft/plugin-nmr-predictor`](https://github.com/jgassens/ChemDraft-NMR-Plugin) v0.2.0 and its
   database of shift statistics compiled from **nmrshiftdb2**. That database is **not** MIT: it is a
   derivative database under the **nmrshiftdb2 Database License** (ODbL-derived: share-alike and
-  attribution), © nmrshiftdb2 contributors. Its notice is `licenses/NMRSHIFTDB2_LICENSE.md`, shipped in
+  attribution), © nmrshiftdb2 contributors. Its notice is `NMRSHIFTDB2_LICENSE.md`, shipped in
   the package. It is declared separately in `package.json` under `dataLicenses`.
 - See `THIRD_PARTY_NOTICES.md` for every dependency.
 

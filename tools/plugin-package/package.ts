@@ -60,7 +60,7 @@ import {
   PluginManifestSchema,
   type PluginManifest
 } from "@chemdraft/plugin-api";
-import { PLUGIN_SDK_PACKAGE } from "../plugin-extract/checkBoundary";
+import { ALLOWED_PREDICTOR_PACKAGE, PLUGIN_SDK_PACKAGE } from "../plugin-extract/checkBoundary";
 import {
   assertPluginBoundary,
   canonicalPath,
@@ -454,7 +454,7 @@ async function runCli(): Promise<void> {
   try {
     const result = await packagePlugin(parseCliArgs(process.argv.slice(2)));
     console.log(`packaged ${result.packageName}@${result.version} (${result.pluginId})`);
-    console.log(`  boundary : clean (only ${PLUGIN_SDK_PACKAGE})`);
+    console.log(`  boundary : clean (only ${PLUGIN_SDK_PACKAGE}, ${ALLOWED_PREDICTOR_PACKAGE} and npm packages)`);
     console.log(`  source   : ${result.sourceCommit} (clean)`);
     console.log(`  sdk      : ${result.sdkVersion}`);
     console.log(`  entry    : ${result.entryFile}`);

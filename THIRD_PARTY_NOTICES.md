@@ -24,7 +24,7 @@ share-alike for derivative databases; attribution to nmrshiftdb2). Shift data ©
 contributors. Upstream terms:
 https://nmrshiftdb.nmr.uni-koeln.de/nmrshiftdbhtml/nmrshiftdb2datalicense.txt
 
-Provenance, licence summary and attribution: `licenses/NMRSHIFTDB2_LICENSE.md` (the predictor's own
+Provenance, licence summary and attribution: `NMRSHIFTDB2_LICENSE.md` (the predictor's own
 notice, copied unchanged and shipped in the package). The data is declared separately from the code
 licence in `package.json` under `dataLicenses`, and the game panel credits nmrshiftdb2 at runtime.
 The MIT licence of this plugin's code does not extend to that data.
