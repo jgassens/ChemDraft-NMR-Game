@@ -161,9 +161,9 @@ Limits to keep in mind:
   share-alike and attribution), © nmrshiftdb2 contributors. Their notice is `NMRSHIFTDB2_LICENSE.md`,
   shipped in the package, and both are declared separately in `package.json` under `dataLicenses`.
   The predictor's ¹⁹F and ³¹P data are left out of the package (the game never uses them).
-- **Runtime:** ONNX Runtime Web 1.22.0 (MIT, Microsoft) runs the models; its licence ships in
-  `third-party/onnxruntime-web/LICENSE`, and the predictor's own licence and notices in
-  `third-party/nmr-predictor/`.
+- **Runtime:** ONNX Runtime Web 1.22.0 (MIT, Microsoft) runs the models. The predictor's own licence
+  and notices ship in `third-party/nmr-predictor/`; its `THIRD_PARTY_NOTICES.md` carries the ONNX
+  Runtime Web licence text.
 - See `THIRD_PARTY_NOTICES.md` for every dependency.
 
 ## Developers

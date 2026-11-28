@@ -18,7 +18,8 @@ contains the following, under their own terms.
 - **onnxruntime-web** 1.22.0 (MIT, Copyright (c) Microsoft Corporation): runs the GNN models on its
   single-threaded WebAssembly backend inside the plugin worker. The package ships its JavaScript, its
   WebAssembly loader module (`ort-wasm-simd-threaded-*.mjs`) and its WebAssembly binary
-  (`ort-wasm-simd-threaded-*.wasm`), unmodified; its licence is in `third-party/onnxruntime-web/LICENSE`.
+  (`ort-wasm-simd-threaded-*.wasm`), unmodified. Its npm package ships no licence file; the full MIT
+  licence text is in `third-party/nmr-predictor/THIRD_PARTY_NOTICES.md`.
   The WebAssembly binary statically links open-source components listed, with their licences, in ONNX
   Runtime's [ThirdPartyNotices.txt for v1.22.0](https://github.com/microsoft/onnxruntime/blob/v1.22.0/ThirdPartyNotices.txt).
 - **openchemlib** (BSD-3-Clause): molecule parsing, features and environment codes inside the
