@@ -141,6 +141,8 @@ function sourcePhrase(source: NucleusSource): string {
       return `model (${GNN_PREDICTOR_ID})`;
     case "model-declined":
       return `model (${GNN_PREDICTOR_ID}), which declined every atom, so lookup values`;
+    case "no-atoms":
+      return "no atoms of this nucleus";
     case "lookup":
       return `lookup tables (${HOSE_PREDICTOR_ID})`;
     case "model-unavailable":
@@ -163,7 +165,7 @@ export function predictionLabel(
   if (prediction && choice === "model" && !isLookupResult(prediction)) {
     const sources = predictedNuclei(prediction, nuclei).map((nucleus) => [nucleus, nucleusSource(prediction, nucleus)] as const);
     const kinds = [...new Set(sources.map(([, source]) => source))];
-    if (kinds.length === 1 && kinds[0] === "gnn") return `Model (${GNN_PREDICTOR_ID})`;
+    if (kinds.length === 1 && (kinds[0] === "gnn" || kinds[0] === "no-atoms")) return `Model (${GNN_PREDICTOR_ID})`;
     if (kinds.length === 1 && (kinds[0] === "model-unavailable" || kinds[0] === "inference-failed")) {
       const reason = kinds[0] === "model-unavailable" ? "could not load" : "failed to run";
       return `Model chosen; this spectrum used lookup tables (${HOSE_PREDICTOR_ID}) because the model ${reason}`;

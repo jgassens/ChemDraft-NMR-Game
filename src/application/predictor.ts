@@ -79,9 +79,17 @@ export const GNN_METHOD_LABEL = "GNN prediction";
  * - `lookup`: the lookup tables the student chose (no model involved);
  * - `model-unavailable`: the model for this nucleus could not load, so every shift is a HOSE value;
  * - `inference-failed`: the model loaded but failed to run for this nucleus, so every shift is HOSE;
- * - `model-declined`: the model ran and declined every atom, so every shift is HOSE.
+ * - `model-declined`: the model ran and declined every atom, so every shift is HOSE;
+ * - `no-atoms`: the molecule has no atoms of this nucleus (no carbon in water, no hydrogen in CCl4), so
+ *   there are no resonances and nothing for any predictor to claim or decline.
  */
-export type NucleusSource = "gnn" | "lookup" | "model-unavailable" | "inference-failed" | "model-declined";
+export type NucleusSource =
+  | "gnn"
+  | "lookup"
+  | "model-unavailable"
+  | "inference-failed"
+  | "model-declined"
+  | "no-atoms";
 
 /** The game's nuclei, in the order a mixed predictor id lists them. */
 const ID_NUCLEI: readonly ("1H" | "13C")[] = ["1H", "13C"];
@@ -114,6 +122,7 @@ export function nucleusSource(result: NmrPredictionResult, nucleus: NmrNucleus):
   if (gnn) return "gnn";
   if (warnsFor(result, GNN_INFERENCE_FAILED_CODE, nucleus)) return "inference-failed";
   if (warnsFor(result, GNN_MODEL_UNAVAILABLE_CODE, nucleus)) return "model-unavailable";
+  if (!result.resonances.some((resonance) => resonance.nucleus === nucleus)) return "no-atoms";
   return "model-declined";
 }
 
@@ -135,11 +144,13 @@ export function predictedNuclei<N extends NmrNucleus = "1H" | "13C">(
  * The predictor id of one nucleus of a result. `hose-0.4.0` when the lookup tables were chosen or the
  * model could not load or run for this nucleus; otherwise `gnn-0.4.0`. A nucleus whose every atom the
  * running GNN declined is still `gnn-0.4.0`: the declines are the GNN predictor's own deterministic
- * output, the same on every machine where the model loads, unlike a load or inference failure.
+ * output, the same on every machine where the model loads, unlike a load or inference failure. A nucleus
+ * with no atoms at all is also `gnn-0.4.0` (the chosen predictor's id, as before this state existed):
+ * there is nothing to produce, so the id only records which predictor ran and keeps puzzle codes stable.
  */
 export function nucleusPredictorId(result: NmrPredictionResult, nucleus: NmrNucleus): PredictorId {
   const source = nucleusSource(result, nucleus);
-  return source === "gnn" || source === "model-declined" ? GNN_PREDICTOR_ID : HOSE_PREDICTOR_ID;
+  return source === "gnn" || source === "model-declined" || source === "no-atoms" ? GNN_PREDICTOR_ID : HOSE_PREDICTOR_ID;
 }
 
 /**

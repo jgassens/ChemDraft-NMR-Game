@@ -130,6 +130,7 @@ export const PREDICTED_SOURCE_CAPTION: Record<NucleusSource, string> = {
     "Predicted spectrum of the molecule you drew (HOSE-code lookup in NMRShiftDB2-derived statistics, because the neural-network model failed to run; approximate). ",
   "model-declined":
     "Predicted spectrum of the molecule you drew (HOSE-code lookup in NMRShiftDB2-derived statistics: the neural-network model declined every atom of this spectrum; approximate). ",
+  "no-atoms": "The molecule you drew has no atoms of this nucleus, so there is no predicted spectrum. ",
   gnn: "Predicted spectrum of the molecule you drew (graph neural network trained on NMRShiftDB2 shifts, HOSE lookup where it declines; approximate). "
 };
 

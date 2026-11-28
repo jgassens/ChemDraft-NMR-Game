@@ -234,3 +234,37 @@ describe("starter generation checks actual GNN resonances", () => {
     );
   });
 });
+
+describe("a nucleus with no atoms is not called model-declined", () => {
+  const WATER: Spectrum[] = [{ nucleus: "1H", peaks: [{ ppm: 4.8, nH: 2 }, { ppm: 1.0, nH: 1 }] }];
+  const NO_H: Spectrum[] = [{ nucleus: "13C", peaks: [{ ppm: 96, nC: 1 }] }];
+  const nothing = fakeResult([]);
+  const domain = { min: 0, max: 100 };
+
+  it("water has no 13C: no-atoms, no declined claim, id stays the chosen predictor's", () => {
+    const result = fakeResult(WATER);
+    expect(nucleusSource(result, "13C")).toBe("no-atoms");
+    expect(nucleusSource(result, "1H")).toBe("gnn");
+    const text = predictedFigure(result, "13C", domain).caption ?? "";
+    expect(text).toMatch(/no atoms of this nucleus/);
+    expect(text).not.toMatch(/declined/);
+    expect(predictorIdOf(result, ["1H", "13C"])).toBe("gnn-0.4.0");
+    expect(predictionLabel("model", result, ["1H", "13C"])).toBe("Model (gnn-0.4.0)");
+  });
+
+  it("a molecule with no hydrogen has no 1H", () => {
+    const result = fakeResult(NO_H);
+    expect(nucleusSource(result, "1H")).toBe("no-atoms");
+    expect(predictedFigure(result, "1H", domain).caption ?? "").not.toMatch(/declined/);
+  });
+
+  it("an all-empty board says nothing false in the Prediction row", () => {
+    expect(nucleusSource(nothing, "1H")).toBe("no-atoms");
+    expect(nucleusSource(nothing, "13C")).toBe("no-atoms");
+    const label = predictionLabel("model", nothing, ["1H", "13C"]);
+    expect(label).toBe("Model (gnn-0.4.0)");
+    expect(label).not.toMatch(/declined/);
+    expect(predictorIdOf(nothing)).toBe("gnn-0.4.0");
+  });
+});
+
