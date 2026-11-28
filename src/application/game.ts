@@ -67,7 +67,7 @@ export function createGameCommands(services: GameServices): GameCommands {
     return store.startPuzzle(await starterPuzzle(0), 0);
   }
 
-  async function play(context: PluginCommandContext, notice?: string): Promise<PluginCommandResult<PlayData>> {
+  async function play(context: PluginCommandContext, notice?: string, countMove = true): Promise<PluginCommandResult<PlayData>> {
     // A newer play supersedes any still running: abort its prediction and drop its result.
     current?.abort();
     const controller = new AbortController();
@@ -151,8 +151,8 @@ export function createGameCommands(services: GameServices): GameCommands {
     const latest = await store.load();
     state = {
       ...latest,
-      moves: latest.moves + 1,
-      ...(solved && latest.solvedInMoves === undefined ? { solvedInMoves: latest.moves + 1 } : {})
+      moves: countMove ? latest.moves + 1 : latest.moves,
+      ...(countMove && solved && latest.solvedInMoves === undefined ? { solvedInMoves: latest.moves + 1 } : {})
     };
     if (signal.aborted) return CANCELLED;
     await store.save(state);
@@ -205,12 +205,12 @@ export function createGameCommands(services: GameServices): GameCommands {
 
   async function showIntro(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>> {
     await writeIntroSeen(context.storage, false);
-    return play(context);
+    return play(context, undefined, false);
   }
 
   async function dismissIntro(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>> {
     await writeIntroSeen(context.storage, true);
-    return play(context);
+    return play(context, undefined, false);
   }
 
   const makePuzzle = createMakePuzzle(services);

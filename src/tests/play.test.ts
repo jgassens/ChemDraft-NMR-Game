@@ -444,8 +444,32 @@ describe("how-to-play card", () => {
     expect((await commands.dismissIntro(harness.context)).ok).toBe(true);
     expect(cardShown(harness.reports.at(-1)!.report)).toBe(true);
 
+    const sync = () => {
+      throw new Error("sync storage down");
+    };
+    (harness.context as unknown as { storage: unknown }).storage = { get: sync, set: sync, delete: sync, listKeys: sync };
+    expect((await commands.play(harness.context)).ok).toBe(true);
+    expect(cardShown(harness.reports.at(-1)!.report)).toBe(true);
+    expect((await commands.dismissIntro(harness.context)).ok).toBe(true);
+    expect((await commands.showIntro(harness.context)).ok).toBe(true);
+    expect(cardShown(harness.reports.at(-1)!.report)).toBe(true);
+
     (harness.context as unknown as { storage: unknown }).storage = undefined;
     expect((await commands.showIntro(harness.context)).ok).toBe(true);
     expect(cardShown(harness.reports.at(-1)!.report)).toBe(true);
+  });
+
+  it("help clicks never count a move or change solvedInMoves", async () => {
+    const harness = makeHarness({ molecules: [molecule("COC")] });
+    const commands = createGameCommands(services(predictorTable()));
+    await commands.play(harness.context);
+    const before = harness.storage.get(GAME_STATE_KEY) as GameState;
+    await commands.dismissIntro(harness.context);
+    await commands.showIntro(harness.context);
+    const after = harness.storage.get(GAME_STATE_KEY) as GameState;
+    expect(after.moves).toBe(before.moves);
+    expect(after.solvedInMoves).toBe(before.solvedInMoves);
+    await commands.play(harness.context);
+    expect((harness.storage.get(GAME_STATE_KEY) as GameState).moves).toBe(before.moves + 1);
   });
 });
