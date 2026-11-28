@@ -70,7 +70,7 @@ import {
   type PluginManifest
 } from "@chemdraft/plugin-api";
 import { ALLOWED_PREDICTOR_PACKAGE, PLUGIN_SDK_PACKAGE } from "../plugin-extract/checkBoundary";
-import { OMITTED_PREDICTOR_DATA, predictorScopePlugin } from "./predictorScope";
+import { OMITTED_PREDICTOR_DATA, packageRoot, predictorScopePlugin } from "./predictorScope";
 import {
   assertPluginBoundary,
   canonicalPath,
@@ -500,7 +500,7 @@ function assertGnnAssets(staging: string, dataLicenses: readonly { name: string;
 function copyThirdPartyNotices(repoRoot: string, staging: string): void {
   const requireFromRepo = createRequire(join(repoRoot, "package.json"));
   const predictorRoot = dirname(requireFromRepo.resolve(`${ALLOWED_PREDICTOR_PACKAGE}/package.json`));
-  const ortRoot = dirname(requireFromRepo.resolve("onnxruntime-web/package.json"));
+  const ortRoot = packageRoot(repoRoot, "onnxruntime-web");
   const scratch = join(tmpdir(), `nmr-game-notices-${process.pid}-${Date.now()}`);
   const generated = join(scratch, "staging");
   mkdirSync(generated, { recursive: true });

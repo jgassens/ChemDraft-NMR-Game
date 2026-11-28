@@ -19,8 +19,25 @@
  * Every rewrite must match exactly once; a predictor upgrade that moves any of these fails packaging
  * instead of silently shipping (or dropping) something.
  */
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative, sep } from "node:path";
+
+/**
+ * The installed root directory of `name`, resolved from the repo. Walks up from its resolved entry,
+ * because packages with an exports map (onnxruntime-web) do not export their package.json.
+ */
+export function packageRoot(repoRoot: string, name: string): string {
+  const requireFromRepo = createRequire(join(repoRoot, "package.json"));
+  let dir = dirname(requireFromRepo.resolve(name));
+  for (;;) {
+    const manifest = join(dir, "package.json");
+    if (existsSync(manifest) && (JSON.parse(readFileSync(manifest, "utf8")) as { name?: string }).name === name) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) throw new Error(`could not find the installed root of ${name}`);
+    dir = parent;
+  }
+}
 
 const PREDICTOR = `${sep}@chemdraft${sep}plugin-nmr-predictor${sep}src${sep}`;
 const RUNTIME = join("providers", "gnn", "runtime.ts");
@@ -60,8 +77,7 @@ function replaceExactlyOnce(code: string, search: string, replacement: string, w
 }
 
 export function predictorScopePlugin(repoRoot: string): VitePluginLike {
-  const requireFromRepo = createRequire(join(repoRoot, "package.json"));
-  const ortDist = join(dirname(requireFromRepo.resolve("onnxruntime-web/package.json")), "dist");
+  const ortDist = join(packageRoot(repoRoot, "onnxruntime-web"), "dist");
   const seen = new Set<string>();
   return {
     name: "spectrum-match-predictor-scope",
