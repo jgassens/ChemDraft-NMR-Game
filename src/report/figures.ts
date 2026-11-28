@@ -2,6 +2,9 @@
 import type { PluginLinkedFigurePeak, PluginLinkedFigureSection } from "@chemdraft/plugin-api";
 import type { NmrPredictionResult } from "@chemdraft/plugin-nmr-predictor/src/domain/contracts";
 
+import { nucleusSource, predictorForNucleus, type NucleusSource } from "../application/predictor";
+import { comparisonPpm, isRuleEstimatedResonance } from "../puzzles/fromPrediction";
+
 import type { PuzzleKind } from "../domain/puzzle";
 import { multiplicityPartners, nucleusLabel, type Nucleus, type Spectrum, type SpectrumPeak } from "../domain/spectrum";
 
@@ -20,7 +23,7 @@ export function sharedDomain(nucleus: Nucleus, shifts: readonly number[]): PpmDo
   return { min: Math.floor(lo / snap) * snap, max: Math.ceil(hi / snap) * snap };
 }
 
-/** Every shift a target spectrum can draw: primary values and, when present, increment alternatives. */
+/** Every shift a target spectrum can draw: primary values and, when present, comparison alternatives. */
 export function spectrumShifts(spectrum: Spectrum): number[] {
   return spectrum.peaks.flatMap((peak) => (peak.alternativePpm === undefined ? [peak.ppm] : [peak.ppm, peak.alternativePpm]));
 }
@@ -29,13 +32,23 @@ export function spectrumShifts(spectrum: Spectrum): number[] {
 export function predictionShifts(result: NmrPredictionResult, nucleus: Nucleus): number[] {
   return result.resonances
     .filter((resonance) => resonance.nucleus === nucleus)
-    .flatMap((resonance) =>
-      resonance.crossCheck ? [resonance.deltaPpm, resonance.crossCheck.incrementPpm] : [resonance.deltaPpm]
-    );
+    .flatMap((resonance) => {
+      const alternative = comparisonPpm(resonance);
+      return alternative === undefined ? [resonance.deltaPpm] : [resonance.deltaPpm, alternative];
+    });
 }
 
-/** Labels for the host's HOSE / increment dropdown (same wording as the NMR predictor plugin). */
-const COMPARISON = { primaryLabel: "HOSE", alternativeLabel: "increment", alternativeMarker: "ᵢ" } as const;
+/** Labels for the host's GNN / HOSE lookup dropdown (same wording as the NMR predictor plugin v0.4.0). */
+export const GNN_COMPARISON = { primaryLabel: "GNN", alternativeLabel: "HOSE lookup", alternativeMarker: "ₕ" } as const;
+/** Labels for an SM3 code target, made by the HOSE predictor v0.2.0: HOSE shifts beside increment estimates. */
+export const LEGACY_COMPARISON = { primaryLabel: "HOSE", alternativeLabel: "increment", alternativeMarker: "ᵢ" } as const;
+
+/** The dropdown labels for a target made by `predictor` (a code target's predictor id). */
+function comparisonFor(predictor: string | undefined) {
+  return predictor?.startsWith("gnn-") ? GNN_COMPARISON : LEGACY_COMPARISON;
+}
+
+export const DISAGREEMENT_FLAG = "model-lookup-disagreement";
 
 const ESTIMATE_MARK = "≈";
 export const ESTIMATE_CAPTION = "≈ marks a rough estimate (no database match).";
@@ -61,8 +74,16 @@ function targetCouplings(peak: SpectrumPeak): PluginLinkedFigurePeak["couplings"
   return partners.map((partnerCount, index) => ({ jHz: j[index], partnerCount }));
 }
 
-/** "Target spectrum": peaks only, no structure and no atom links. */
-export function targetFigure(spectrum: Spectrum, kind: PuzzleKind, domain: PpmDomain): PluginLinkedFigureSection {
+/**
+ * "Target spectrum": peaks only, no structure and no atom links. `predictor` is a code target's
+ * predictor id; it picks the comparison labels (GNN / HOSE lookup, or HOSE / increment for SM3 codes).
+ */
+export function targetFigure(
+  spectrum: Spectrum,
+  kind: PuzzleKind,
+  domain: PpmDomain,
+  predictor?: string
+): PluginLinkedFigureSection {
   const peaks: PluginLinkedFigurePeak[] = spectrum.peaks.map((peak, index) => {
     const figurePeak: PluginLinkedFigurePeak = {
       id: `target-${spectrum.nucleus}-${index}`,
@@ -92,10 +113,26 @@ export function targetFigure(spectrum: Spectrum, kind: PuzzleKind, domain: PpmDo
       domain,
       reversed: true,
       peaks,
-      ...(peaks.some((peak) => peak.alternativePpm !== undefined) ? { comparison: { ...COMPARISON } } : {})
+      ...(peaks.some((peak) => peak.alternativePpm !== undefined)
+        ? { comparison: { ...comparisonFor(predictor === undefined ? undefined : predictorForNucleus(predictor, spectrum.nucleus)) } }
+        : {})
     }
   };
 }
+
+/** The opening of a predicted figure's caption: what actually produced this nucleus's shifts. */
+export const PREDICTED_SOURCE_CAPTION: Record<NucleusSource, string> = {
+  lookup:
+    "Predicted spectrum of the molecule you drew (HOSE-code lookup tables in NMRShiftDB2-derived statistics, as you chose; approximate). ",
+  "model-unavailable":
+    "Predicted spectrum of the molecule you drew (HOSE-code lookup in NMRShiftDB2-derived statistics, because the neural-network model could not load; approximate). ",
+  "inference-failed":
+    "Predicted spectrum of the molecule you drew (HOSE-code lookup in NMRShiftDB2-derived statistics, because the neural-network model failed to run; approximate). ",
+  "model-declined":
+    "Predicted spectrum of the molecule you drew (HOSE-code lookup in NMRShiftDB2-derived statistics: the neural-network model declined every atom of this spectrum; approximate). ",
+  "no-atoms": "The molecule you drew has no atoms of this nucleus, so there is no predicted spectrum. ",
+  gnn: "Predicted spectrum of the molecule you drew (graph neural network trained on NMRShiftDB2 shifts, HOSE lookup where it declines; approximate). "
+};
 
 /** "Your molecule (predicted)": the predictor's resonances, linked to the drawn structure's atoms. */
 export function predictedFigure(
@@ -105,7 +142,8 @@ export function predictedFigure(
 ): PluginLinkedFigureSection {
   const depictionAtoms = result.depiction ? new Set(result.depiction.atoms.map((atom) => atom.index)) : undefined;
   const resonances = result.resonances.filter((resonance) => resonance.nucleus === nucleus);
-  const estimatedCount = resonances.filter((resonance) => resonance.evidence?.method === "rule-estimated").length;
+  const estimatedCount = resonances.filter(isRuleEstimatedResonance).length;
+  const disagreements = resonances.filter((resonance) => resonance.flags.includes(DISAGREEMENT_FLAG)).length;
   const peaks: PluginLinkedFigurePeak[] = resonances.map((resonance) => {
     const atomIndices = resonance.atomRefs
       .map((ref) => ref.sourceAtomIndex)
@@ -114,10 +152,11 @@ export function predictedFigure(
       id: resonance.id,
       ppm: resonance.deltaPpm,
       intensity: resonance.equivalentNuclei ?? 1,
-      label: `${resonance.evidence?.method === "rule-estimated" ? ESTIMATE_MARK : ""}${resonance.deltaPpm.toFixed(2)}`,
+      label: `${isRuleEstimatedResonance(resonance) ? ESTIMATE_MARK : ""}${resonance.deltaPpm.toFixed(2)}`,
       atomIndices
     };
-    if (resonance.crossCheck) peak.alternativePpm = resonance.crossCheck.incrementPpm;
+    const alternative = comparisonPpm(resonance);
+    if (alternative !== undefined) peak.alternativePpm = alternative;
     const couplings = resonance.multiplet?.couplings ?? [];
     if (couplings.length > 0) {
       peak.couplings = couplings.map((coupling) => ({ jHz: coupling.jHz, partnerCount: coupling.partnerCount }));
@@ -129,8 +168,11 @@ export function predictedFigure(
     kind: "linkedFigure",
     title: `Your molecule (predicted) · ${nucleusLabel(nucleus)}`,
     caption:
-      "Predicted spectrum of the molecule you drew (HOSE-code lookup in nmrshiftdb2-derived statistics; approximate). " +
+      PREDICTED_SOURCE_CAPTION[nucleusSource(result, nucleus)] +
       (estimatedCount > 0 ? ESTIMATE_CAPTION + " " : "") +
+      (disagreements > 0
+        ? `The predictor flags ${disagreements === 1 ? "1 peak" : `${disagreements} peaks`} where the GNN and the HOSE lookup disagree; those shifts are less certain. `
+        : "") +
       (nucleus === "1H" ? "Multiplicities and J are first-order estimates. " : "") +
       "Hover a peak to highlight its atoms.",
     spectrum: {
@@ -138,7 +180,7 @@ export function predictedFigure(
       domain,
       reversed: true,
       peaks,
-      ...(peaks.some((peak) => peak.alternativePpm !== undefined) ? { comparison: { ...COMPARISON } } : {})
+      ...(peaks.some((peak) => peak.alternativePpm !== undefined) ? { comparison: { ...GNN_COMPARISON } } : {})
     }
   };
   if (result.depiction) {

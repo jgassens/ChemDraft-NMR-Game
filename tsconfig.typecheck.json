@@ -1,11 +1,14 @@
 {
-  "//": "tsc only: maps the predictor's OclHosePredictor to a type-only declaration (see types/oclHosePredictor.d.ts). Runtime tools (vite, tsx, vitest) read tsconfig.json, which has no paths.",
+  "//": "tsc only: maps the predictor's GnnShiftPredictor and GNN runtime to type-only declarations (see types/*.d.ts). Runtime tools (vite, tsx, vitest) read tsconfig.json, which has no paths.",
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "baseUrl": ".",
     "paths": {
-      "@chemdraft/plugin-nmr-predictor/src/providers/ocl/OclHosePredictor": [
-        "types/oclHosePredictor.d.ts"
+      "@chemdraft/plugin-nmr-predictor/src/providers/gnn/GnnShiftPredictor": [
+        "types/gnnShiftPredictor.d.ts"
+      ],
+      "@chemdraft/plugin-nmr-predictor/src/providers/gnn/runtime": [
+        "types/gnnRuntime.d.ts"
       ]
     }
   },

@@ -6,6 +6,8 @@ export {
   nmrGameLoadPuzzleCommandId,
   nmrGameNextPuzzleCommandId,
   nmrGameGiveUpCommandId,
+  nmrGameUseModelCommandId,
+  nmrGameUseLookupCommandId,
   nmrGameBoardPanelId
 } from "./manifest";
 export { createNmrGameRegistration, type NmrGamePluginRegistration } from "./register";

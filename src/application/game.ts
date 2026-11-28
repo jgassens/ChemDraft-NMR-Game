@@ -2,7 +2,7 @@
  * The game's command handlers. Each is a plain function of a PluginCommandContext plus injected
  * services, so tests can drive them with a mocked context and a mocked predictor.
  */
-import type { PluginCommandContext, PluginCommandResult } from "@chemdraft/plugin-api";
+import type { PluginAskRequest, PluginAskResult, PluginCommandContext, PluginCommandResult } from "@chemdraft/plugin-api";
 
 import type { Puzzle } from "../domain/puzzle";
 import { decodePuzzleCode, looksLikePuzzleCode, PuzzleCodeError, roundSpectrum } from "../puzzles/code";
@@ -10,21 +10,47 @@ import { predictionToSpectra } from "../puzzles/fromPrediction";
 import { matchesHashes } from "../puzzles/identity";
 import { parsePeakList, PeakListError } from "../puzzles/peakList";
 import { starterLabel } from "../puzzles/starter";
-import { composeBoard, type BoardInput } from "../report/board";
+import { ASK_LOOKUP_ID, ASK_MODEL_ID, composeBoard, introQuestion, predictorQuestion, type BoardInput } from "../report/board";
 import { nmrGameBoardPanelId } from "../manifest";
 import { CODE_TOLERANCES, MEASURED_TOLERANCES, scoreSpectra, type SpectraScore } from "../scoring";
 import { createMakePuzzle } from "./makePuzzle";
-import { isAbortError, PREDICTION_OPTIONS, type NmrPredictionResult, type NmrPredictor } from "./predictor";
+import {
+  isAbortError,
+  MODEL_DOWNLOAD_MB,
+  PREDICTION_OPTIONS,
+  type ModelActivity,
+  type NmrPredictionResult,
+  type NmrPredictor,
+  type PredictorChoice
+} from "./predictor";
 import { hostCanonicalSmiles, safeOclIdCode, structureSourceOf } from "./structure";
-import { GameStateStore, readIntroSeen, writeIntroSeen, type GameState, type MemoryStateHolder } from "./state";
+import {
+  GameStateStore,
+  readIntroSeen,
+  readPredictorChoice,
+  writeIntroSeen,
+  writePredictorChoice,
+  type GameState,
+  type MemoryChoiceHolder,
+  type MemoryStateHolder
+} from "./state";
 
 export interface GameServices {
-  /** The predictor (production: the shared OclHosePredictor singleton). */
-  getPredictor(): Promise<NmrPredictor>;
+  /**
+   * The predictor for the student's choice (production: the shared GNN predictor for "model", the
+   * shared lookup-tables predictor for "lookup"). Before the student chooses, the game asks for "lookup".
+   */
+  getPredictor(choice: PredictorChoice): Promise<NmrPredictor>;
   /** Starter puzzle codes, in order. */
   starterCodes: readonly string[];
   /** Salt source for makePuzzle (tests pass a fixed one). */
   randomSalt?: () => string;
+  /**
+   * Whether the model is being fetched or imported, or is already loaded (production: modelActivity()).
+   * Model fetches cannot be aborted, so switching to the lookup tables words its notice by this.
+   * Without it the game does not know, and says nothing about model files.
+   */
+  modelActivity?: () => ModelActivity;
 }
 
 export interface PlayData {
@@ -35,20 +61,69 @@ export interface PlayData {
 }
 
 export interface GameCommands {
+  /**
+   * The explicit play (menu, opening the panel): shows the board, then asks the one-time how-to-play
+   * guide and, while no predictor is chosen, the predictor question, each in a host question box.
+   */
   play(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
+  /** The board's live re-run after an edit (and "Run again"): the board only, never a question. */
+  refresh(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
   loadPuzzle(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
   nextPuzzle(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
   giveUp(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
   showIntro(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
   dismissIntro(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
+  useModel(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
+  useLookup(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
   makePuzzle(context: PluginCommandContext): Promise<PluginCommandResult<{ code: string }>>;
 }
 
 const CANCELLED = { ok: false as const, error: { code: "GAME_PLAY_SUPERSEDED", message: "A newer play replaced this one." } };
 
+/**
+ * The notice after "Use lookup tables". A model download already under way cannot be aborted, so it is
+ * never called "not loaded": the game says it may finish and is ignored.
+ */
+export function lookupNotice(activity: ModelActivity | undefined): string {
+  switch (activity) {
+    case "idle":
+      return "Prediction: lookup tables. No model file is loaded.";
+    case "loading":
+      return (
+        "Prediction: lookup tables. A model download that had already started may finish in the background; " +
+        "the game ignores it and uses the lookup tables."
+      );
+    case "loaded":
+      return "Prediction: lookup tables. The model files already downloaded are not used.";
+    default:
+      return "Prediction: lookup tables. The model is not used.";
+  }
+}
+
+/** Whether the host offers question boxes (PluginDialogsAPI.ask, API 0.1.29) to this command. */
+export function canAsk(context: PluginCommandContext): boolean {
+  return typeof context.dialogs?.ask === "function";
+}
+
 export function createGameCommands(services: GameServices): GameCommands {
   const memory: MemoryStateHolder = {};
+  const choiceMemory: MemoryChoiceHolder = {};
+  const choiceFor = (context: PluginCommandContext) => readPredictorChoice(context.storage, choiceMemory);
+  // Set once a question is rejected: the host has no question UI, so later plays use the panel cards.
+  let questionsUnavailable = false;
+  const askable = (context: PluginCommandContext) => canAsk(context) && !questionsUnavailable;
   let current: AbortController | undefined;
+
+  /**
+   * Start a new generation of the board: play and makePuzzle share it, so a newer command aborts any
+   * older one's prediction and the older one never shows its board.
+   */
+  function begin(): AbortSignal {
+    current?.abort();
+    const controller = new AbortController();
+    current = controller;
+    return controller.signal;
+  }
 
   const storeFor = (context: PluginCommandContext) => new GameStateStore(context.storage, memory);
 
@@ -68,17 +143,22 @@ export function createGameCommands(services: GameServices): GameCommands {
   }
 
   async function play(context: PluginCommandContext, notice?: string, countMove = true): Promise<PluginCommandResult<PlayData>> {
-    // A newer play supersedes any still running: abort its prediction and drop its result.
-    current?.abort();
-    const controller = new AbortController();
-    current = controller;
-    const { signal } = controller;
+    // A newer play (or makePuzzle) supersedes any still running: abort its prediction and drop its result.
+    const signal = begin();
 
     const store = storeFor(context);
     let state = await ensurePuzzle(store);
-    const showIntro = !(await readIntroSeen(context.storage));
+    // With question boxes the guide and the predictor question are asked there, never shown as cards.
+    const questionsInDialogs = askable(context);
+    const showIntro = !questionsInDialogs && !(await readIntroSeen(context.storage));
+    const predictorChoice = await choiceFor(context);
     const puzzle = state.puzzle!;
-    const show = async (input: Omit<BoardInput, "puzzle" | "moves" | "hintShown" | "solvedInMoves" | "notice" | "showIntro">) => {
+    const show = async (
+      input: Omit<
+        BoardInput,
+        "puzzle" | "moves" | "hintShown" | "solvedInMoves" | "notice" | "showIntro" | "predictorChoice" | "questionsInDialogs"
+      >
+    ) => {
       if (signal.aborted) return false;
       await context.panels?.showReport(
         nmrGameBoardPanelId,
@@ -89,6 +169,8 @@ export function createGameCommands(services: GameServices): GameCommands {
           hintShown: state.hintShown,
           notice,
           showIntro,
+          predictorChoice,
+          questionsInDialogs,
           ...input
         })
       );
@@ -117,7 +199,7 @@ export function createGameCommands(services: GameServices): GameCommands {
     const nuclei = puzzle.spectra.map((spectrum) => spectrum.nucleus);
     let prediction: NmrPredictionResult;
     try {
-      const predictor = await services.getPredictor();
+      const predictor = await services.getPredictor(predictorChoice ?? "lookup");
       if (signal.aborted) return CANCELLED;
       prediction = await predictor.predict(
         { structure: source, nuclei, options: PREDICTION_OPTIONS, sourceFingerprint: molecule.sourceFingerprint },
@@ -203,7 +285,50 @@ export function createGameCommands(services: GameServices): GameCommands {
     return play(context);
   }
 
+  /** Ask one question; undefined when the host refused it (e.g. another question is still open). */
+  async function ask(context: PluginCommandContext, request: PluginAskRequest): Promise<PluginAskResult | undefined> {
+    try {
+      return await context.dialogs!.ask!(request);
+    } catch {
+      questionsUnavailable = true;
+      return undefined;
+    }
+  }
+
+  /** The guide as a question box. Either answer (Got it, or closing it) marks it seen. */
+  async function askIntro(context: PluginCommandContext): Promise<void> {
+    const answer = await ask(context, introQuestion());
+    if (answer) await writeIntroSeen(context.storage, true);
+  }
+
+  /**
+   * After an explicit play has shown the board (so it never waits on an answer): the one-time guide, then
+   * the predictor question while none is chosen. Closing the predictor question stores nothing; the
+   * lookup tables keep predicting and the next explicit play asks again. Answers are not moves.
+   */
+  async function askAfterPlay(
+    context: PluginCommandContext,
+    shown: PluginCommandResult<PlayData>
+  ): Promise<PluginCommandResult<PlayData>> {
+    if (!askable(context)) return shown;
+    if (!(await readIntroSeen(context.storage))) await askIntro(context);
+    if (questionsUnavailable) return play(context, undefined, false);
+    if ((await choiceFor(context)) !== undefined) return shown;
+    const answer = await ask(context, predictorQuestion());
+    if (questionsUnavailable) return play(context, undefined, false);
+    if (answer?.status !== "chosen") return shown;
+    if (answer.buttonId === ASK_MODEL_ID) return useModel(context);
+    if (answer.buttonId === ASK_LOOKUP_ID) return useLookup(context);
+    return shown;
+  }
+
   async function showIntro(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>> {
+    if (askable(context)) {
+      // Board first (not a move), then the guide; the board has no card to change afterwards.
+      const shown = await play(context, undefined, false);
+      await askIntro(context);
+      if (!questionsUnavailable) return shown;
+    }
     await writeIntroSeen(context.storage, false);
     return play(context, undefined, false);
   }
@@ -213,7 +338,33 @@ export function createGameCommands(services: GameServices): GameCommands {
     return play(context, undefined, false);
   }
 
-  const makePuzzle = createMakePuzzle(services);
+  // Choosing (or switching) the predictor is not a move, like the help buttons.
+  async function useModel(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>> {
+    await writePredictorChoice(context.storage, choiceMemory, "model");
+    return play(
+      context,
+      `Prediction: model. The ${MODEL_DOWNLOAD_MB} MB of model files load with the next prediction; the HOSE lookup stays as fallback.`,
+      false
+    );
+  }
 
-  return { play: (context) => play(context), loadPuzzle, nextPuzzle, giveUp, showIntro, dismissIntro, makePuzzle };
+  async function useLookup(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>> {
+    await writePredictorChoice(context.storage, choiceMemory, "lookup");
+    return play(context, lookupNotice(services.modelActivity?.()), false);
+  }
+
+  const makePuzzle = createMakePuzzle(services, choiceFor, begin);
+
+  return {
+    play: async (context) => askAfterPlay(context, await play(context)),
+    refresh: (context) => play(context),
+    loadPuzzle,
+    nextPuzzle,
+    giveUp,
+    showIntro,
+    dismissIntro,
+    useModel,
+    useLookup,
+    makePuzzle
+  };
 }

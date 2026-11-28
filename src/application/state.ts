@@ -2,6 +2,7 @@
 import type { PluginStorage } from "@chemdraft/plugin-api";
 
 import type { Puzzle } from "../domain/puzzle";
+import type { PredictorChoice } from "./predictor";
 
 export const GAME_STATE_KEY = "game.state.v1";
 
@@ -24,6 +25,54 @@ export async function writeIntroSeen(storage: PluginStorage | undefined, seen: b
   try {
     if (seen) await storage.set(INTRO_KEY, { introSeen: true });
     else await storage.delete(INTRO_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const PREDICTOR_CHOICE_KEY = "game.predictor.v1";
+
+/** Holder for the choice when the host provides no plugin storage (or storage fails). */
+export interface MemoryChoiceHolder {
+  choice?: PredictorChoice;
+}
+
+function isChoice(value: unknown): value is PredictorChoice {
+  return value === "model" || value === "lookup";
+}
+
+/**
+ * The student's predictor choice, or undefined before they chose. Never throws; unreadable storage
+ * falls back to what this session holds in memory.
+ */
+export async function readPredictorChoice(
+  storage: PluginStorage | undefined,
+  memory: MemoryChoiceHolder
+): Promise<PredictorChoice | undefined> {
+  if (storage) {
+    try {
+      const stored = await storage.get<{ choice?: unknown }>(PREDICTOR_CHOICE_KEY);
+      if (isChoice(stored?.choice)) return stored.choice;
+      if (stored === undefined || stored === null) return memory.choice;
+      return undefined;
+    } catch {
+      return memory.choice;
+    }
+  }
+  return memory.choice;
+}
+
+/** Remember the choice (in memory always, in storage when it takes it). Never throws. */
+export async function writePredictorChoice(
+  storage: PluginStorage | undefined,
+  memory: MemoryChoiceHolder,
+  choice: PredictorChoice
+): Promise<boolean> {
+  memory.choice = choice;
+  if (!storage) return false;
+  try {
+    await storage.set(PREDICTOR_CHOICE_KEY, { choice });
     return true;
   } catch {
     return false;

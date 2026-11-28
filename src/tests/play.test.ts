@@ -3,10 +3,11 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { createGameCommands, type GameServices } from "../application/game";
 import { GAME_STATE_KEY, type GameState } from "../application/state";
 import type { Spectrum } from "../domain/spectrum";
-import { nmrGameBoardPanelId, nmrGameLoadPuzzleCommandId, nmrGamePlayCommandId } from "../manifest";
+import { nmrGameBoardPanelId, nmrGameLoadPuzzleCommandId, nmrGameRefreshCommandId } from "../manifest";
 import { decodePuzzleCode, encodePuzzleCode } from "../puzzles/code";
-import { base64UrlDecode, sha256Hex } from "../puzzles/encoding";
+import { base64UrlDecode, base64UrlEncode, sha256Hex } from "../puzzles/encoding";
 import { hashCanonicalSmiles, hashOclIdCode, oclIdCode } from "../puzzles/identity";
+import { MODEL_UNAVAILABLE_NOTICE } from "../report/board";
 import { FakePredictor, keyValue, makeHarness, molecule, sectionTexts } from "./harness";
 
 const ETHANOL: Spectrum[] = [
@@ -35,17 +36,20 @@ let acetoneCode: string;
 beforeAll(async () => {
   const salt = "salt-ethanol";
   ethanolOclCode = await encodePuzzleCode({
+    predictor: "gnn-0.4.0",
     spectra: ETHANOL,
     formula: "C2H6O",
     salt,
     hashes: { ocl: await hashOclIdCode(salt, oclIdCode({ format: "smiles", value: "CCO" })) }
   });
   ethanolSmilesOnlyCode = await encodePuzzleCode({
+    predictor: "gnn-0.4.0",
     spectra: ETHANOL,
     salt,
     hashes: { smiles: await hashCanonicalSmiles(salt, "CCO") }
   });
   acetoneCode = await encodePuzzleCode({
+    predictor: "gnn-0.4.0",
     spectra: ACETONE,
     formula: "C3H6O",
     salt: "salt-acetone",
@@ -74,7 +78,7 @@ describe("play", () => {
     expect(predictor.calls).toHaveLength(0);
     const { panelId, report } = harness.reports.at(-1)!;
     expect(panelId).toBe(nmrGameBoardPanelId);
-    expect(report.rerunCommandId).toBe(nmrGamePlayCommandId);
+    expect(report.rerunCommandId).toBe(nmrGameRefreshCommandId);
     expect(report.liveRerun).toBe(true);
     expect(sectionTexts(report)).toContain("Start drawing");
     expect(sectionTexts(report)).toContain("Starter puzzle 1 of 2");
@@ -379,11 +383,14 @@ M  END
     const report = harness.reports.at(-1)!.report;
     expect(report.liveRerun).toBeUndefined();
     expect(report.sections[0]).toEqual({ kind: "text", title: "Puzzle code", body: code });
+    expect(keyValue(report, "Predictor")).toBe("gnn-0.4.0");
 
     const json = base64UrlDecode(code.slice(4))!;
     for (const forbidden of ["CCO", "V2000", "M  END", "ChemDraft", "0.0000"]) expect(json).not.toContain(forbidden);
     const puzzle = await decodePuzzleCode(code);
     expect(puzzle.formula).toBe("C2H6O");
+    expect(code.startsWith("SM4.")).toBe(true);
+    expect(puzzle.predictor).toBe("gnn-0.4.0");
     expect(puzzle.salt).toBe("fixed-salt");
     expect(puzzle.hashes?.smiles).toBe(await hashCanonicalSmiles("fixed-salt", "CCO"));
     expect(puzzle.hashes?.ocl).toMatch(/^[0-9a-f]{64}$/);
@@ -394,6 +401,102 @@ M  END
     student.setInput(code);
     const played = await studentCommands.loadPuzzle(student.context);
     expect(played).toMatchObject({ ok: true, data: { solved: true } });
+  });
+});
+
+describe("makePuzzle with the model unavailable", () => {
+  it("stamps the code hose-0.4.0 and says the model could not load", async () => {
+    const harness = makeHarness({ selection: [molecule("CCO")] });
+    const predictor = predictorTable();
+    predictor.modelUnavailable = true;
+    const result = await createGameCommands(services(predictor)).makePuzzle(harness.context);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect((await decodePuzzleCode(result.data!.code)).predictor).toBe("hose-0.4.0");
+    const report = harness.reports.at(-1)!.report;
+    expect(report.sections[0]).toEqual({ kind: "text", body: MODEL_UNAVAILABLE_NOTICE });
+    expect(keyValue(report, "Predictor")).toBe("hose-0.4.0");
+  });
+});
+
+describe("GNN predictor notices", () => {
+  /** An SM3 code (always made by the HOSE predictor v0.2.0), with a correct checksum. */
+  async function sm3Code(): Promise<string> {
+    const salt = "salt-ethanol";
+    const d = {
+      n: ["1H", "13C"],
+      p: { "1H": [[3.69, 2, "q", [7.1]], [1.22, 3, "t", [7.1]]], "13C": [[58.3, 1], [18.4, 1]] },
+      a: { "13C": [[0, 60.1]] },
+      s: salt,
+      h: { o: await hashOclIdCode(salt, oclIdCode({ format: "smiles", value: "CCO" })) }
+    };
+    const c = (await sha256Hex(`SM3|${JSON.stringify(d)}`)).slice(0, 16);
+    return `SM3.${base64UrlEncode(JSON.stringify({ d, c }))}`;
+  }
+
+  it("shows the plain model-unavailable notice and keeps playing on the HOSE lookup", async () => {
+    const predictor = predictorTable();
+    predictor.modelUnavailable = true;
+    const harness = makeHarness({ molecules: [molecule("COC")] });
+    const result = await createGameCommands(services(predictor)).play(harness.context);
+    expect(result).toMatchObject({ ok: true, data: { status: "scored", moves: 1 } });
+    const report = harness.reports.at(-1)!.report;
+    expect(report.sections.filter((section) => section.kind === "text" && section.body === MODEL_UNAVAILABLE_NOTICE)).toHaveLength(1);
+    const predicted = report.sections.find((section) => section.kind === "linkedFigure" && section.title?.startsWith("Your molecule"));
+    expect(predicted?.kind === "linkedFigure" && predicted.caption).toMatch(/neural-network model could not load/);
+  });
+
+  it("shows no model notice while the GNN runs", async () => {
+    const harness = makeHarness({ molecules: [molecule("COC")] });
+    await createGameCommands(services(predictorTable())).play(harness.context);
+    const texts = sectionTexts(harness.reports.at(-1)!.report);
+    expect(texts).not.toContain(MODEL_UNAVAILABLE_NOTICE);
+    expect(texts).not.toMatch(/older predictor|different predictor/);
+  });
+
+  it("says in one line that an SM3 target was made with an older predictor, and Solved still works", async () => {
+    const harness = makeHarness({ molecules: [molecule("CCO")] });
+    harness.setInput(await sm3Code());
+    const result = await createGameCommands(services(predictorTable())).loadPuzzle(harness.context);
+    expect(result).toMatchObject({ ok: true, data: { status: "scored", solved: true } });
+    const report = harness.reports.at(-1)!.report;
+    const lines = report.sections.filter(
+      (section) => section.kind === "text" && section.body.includes("made with an older predictor")
+    );
+    expect(lines).toHaveLength(1);
+    expect(lines[0].kind === "text" && lines[0].body).toBe(
+      "This puzzle was made with an older predictor (hose-0.2.0; now gnn-0.4.0), so even the right molecule may score below 100; Solved still recognises the answer."
+    );
+    // Its alternatives are increments, labelled as such.
+    const target = report.sections.find((section) => section.kind === "linkedFigure" && section.title === "Target spectrum · ¹³C");
+    expect(target?.kind === "linkedFigure" && target.spectrum.comparison?.primaryLabel).toBe("HOSE");
+  });
+
+  it("treats a stored code puzzle from before SM4 as hose-0.2.0", async () => {
+    const harness = makeHarness({ molecules: [] });
+    const legacy = await decodePuzzleCode(ethanolOclCode);
+    delete legacy.predictor;
+    const state: GameState = { puzzle: legacy, moves: 0, hintShown: false, starterIndex: 0 };
+    harness.storage.set(GAME_STATE_KEY, state);
+    await createGameCommands(services(predictorTable())).play(harness.context);
+    expect(sectionTexts(harness.reports.at(-1)!.report)).toContain("made with an older predictor (hose-0.2.0");
+  });
+
+  it("gives no predictor note for a gnn-0.4.0 target when this browser fell back to the HOSE lookup", async () => {
+    const predictor = predictorTable();
+    predictor.modelUnavailable = true;
+    const harness = makeHarness({ molecules: [molecule("CCO")] });
+    await createGameCommands(services(predictor)).play(harness.context);
+    const texts = sectionTexts(harness.reports.at(-1)!.report);
+    expect(texts).not.toMatch(/older predictor|different predictor/);
+    expect(texts).toContain(MODEL_UNAVAILABLE_NOTICE);
+  });
+
+  it("never says it for a measured peak list", async () => {
+    const harness = makeHarness({ molecules: [molecule("CCO")] });
+    harness.setInput("3.69, q, 2, 7.1\n1.22, t, 3, 7.1");
+    await createGameCommands(services(predictorTable())).loadPuzzle(harness.context);
+    expect(sectionTexts(harness.reports.at(-1)!.report)).not.toMatch(/predictor \(/);
   });
 });
 
