@@ -208,16 +208,15 @@ export function targetPredictor(puzzle: Puzzle): string | undefined {
 }
 
 /**
- * One line when a code target was made by a different predictor than the one scoring the drawing: even
- * the right molecule may then score below 100. Solved (by structure hash) is unaffected. Only a
- * hose-0.2.0 target (every SM1-SM3 code) is "older"; the v0.4.0 GNN and v0.4.0 lookup tables are
- * different predictors of the same release, in either direction.
+ * One line when a code target was made by an older predictor release than the one scoring the drawing:
+ * even the right molecule may then score below 100. Solved (by structure hash) is unaffected. Only a
+ * hose-0.2.0 target (every SM1-SM3 code) is "older"; the v0.4.0 GNN and v0.4.0 lookup tables are the
+ * same release and get no note, in either direction.
  */
 export function predictorMismatchText(targetId: string | undefined, currentId: string): string | undefined {
-  if (targetId === undefined || targetId === currentId) return undefined;
-  const older = targetId === LEGACY_PREDICTOR_ID;
+  if (targetId !== LEGACY_PREDICTOR_ID || targetId === currentId) return undefined;
   return (
-    `This puzzle was made with ${older ? "an older" : "a different"} predictor (${targetId}; now ${currentId}), so even ` +
+    `This puzzle was made with an older predictor (${targetId}; now ${currentId}), so even ` +
     "the right molecule may score below 100; Solved still recognises the answer."
   );
 }

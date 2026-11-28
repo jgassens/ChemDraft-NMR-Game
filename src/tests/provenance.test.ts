@@ -183,7 +183,7 @@ describe("the board reports what produced the shown spectrum", () => {
       "Model chosen; ¹H: lookup tables (hose-0.4.0) because the model could not load; ¹³C: model (gnn-0.4.0)"
     );
     const texts = sectionTexts(report);
-    expect(texts).toContain(`made with a different predictor (gnn-0.4.0; now ${MIXED})`);
+    expect(texts).not.toMatch(/older predictor|different predictor/);
     const predicted = report.sections.filter(
       (section): section is PluginLinkedFigureSection => section.kind === "linkedFigure" && (section.title ?? "").startsWith("Your molecule")
     );
@@ -203,19 +203,19 @@ describe("the board reports what produced the shown spectrum", () => {
     expect(sectionTexts(report)).not.toMatch(/older predictor|different predictor/);
   });
 
-  it("a hose-0.4.0 target scored by the GNN is 'a different', not 'an older', predictor", async () => {
+  it("a hose-0.4.0 target scored by the GNN gets no predictor note", async () => {
     const texts = sectionTexts(await board({}, "hose-0.4.0"));
-    expect(texts).toContain("made with a different predictor (hose-0.4.0; now gnn-0.4.0)");
+    expect(texts).not.toMatch(/older predictor|different predictor/);
   });
 });
 
 describe("older vs different predictor wording", () => {
   it("only hose-0.2.0 (SM1-SM3) targets are older", () => {
-    expect(predictorMismatchText("hose-0.4.0", "gnn-0.4.0")).toMatch(/^This puzzle was made with a different predictor \(hose-0.4.0; now gnn-0.4.0\)/);
-    expect(predictorMismatchText("gnn-0.4.0", "hose-0.4.0")).toMatch(/^This puzzle was made with a different predictor \(gnn-0.4.0; now hose-0.4.0\)/);
+    expect(predictorMismatchText("hose-0.4.0", "gnn-0.4.0")).toBeUndefined();
+    expect(predictorMismatchText("gnn-0.4.0", "hose-0.4.0")).toBeUndefined();
     expect(predictorMismatchText("hose-0.2.0", "gnn-0.4.0")).toMatch(/^This puzzle was made with an older predictor/);
     expect(predictorMismatchText("hose-0.2.0", "hose-0.4.0")).toMatch(/^This puzzle was made with an older predictor/);
-    expect(predictorMismatchText(MIXED, "gnn-0.4.0")).toMatch(/a different predictor/);
+    expect(predictorMismatchText(MIXED, "gnn-0.4.0")).toBeUndefined();
     expect(predictorMismatchText("gnn-0.4.0", "gnn-0.4.0")).toBeUndefined();
   });
 });

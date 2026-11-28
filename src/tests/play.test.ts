@@ -482,13 +482,13 @@ describe("GNN predictor notices", () => {
     expect(sectionTexts(harness.reports.at(-1)!.report)).toContain("made with an older predictor (hose-0.2.0");
   });
 
-  it("says a gnn-0.4.0 target differs when this browser fell back to the HOSE lookup", async () => {
+  it("gives no predictor note for a gnn-0.4.0 target when this browser fell back to the HOSE lookup", async () => {
     const predictor = predictorTable();
     predictor.modelUnavailable = true;
     const harness = makeHarness({ molecules: [molecule("CCO")] });
     await createGameCommands(services(predictor)).play(harness.context);
     const texts = sectionTexts(harness.reports.at(-1)!.report);
-    expect(texts).toContain("made with a different predictor (gnn-0.4.0; now hose-0.4.0)");
+    expect(texts).not.toMatch(/older predictor|different predictor/);
     expect(texts).toContain(MODEL_UNAVAILABLE_NOTICE);
   });
 
