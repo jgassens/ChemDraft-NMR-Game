@@ -24,7 +24,7 @@ describe("estimated peaks in target figures", () => {
     for (const spectrum of puzzle.spectra) {
       const figure = targetFigure(spectrum, "code", sharedDomain(spectrum.nucleus, spectrum.peaks.map((peak) => peak.ppm)));
       expect(figure.spectrum.peaks.map((peak) => peak.estimated === true)).toEqual([true, false]);
-      expect(figure.caption).toMatch(/rule estimates/);
+      expect(figure.caption).toMatch(/Gray dashed peaks are rough estimates \(no database match\)\./);
     }
   });
 
@@ -33,7 +33,7 @@ describe("estimated peaks in target figures", () => {
     const spectrum = measured.spectra[0];
     const figure = targetFigure(spectrum, "measured", sharedDomain("1H", spectrum.peaks.map((peak) => peak.ppm)));
     expect(figure.spectrum.peaks.some((peak) => peak.estimated)).toBe(false);
-    expect(figure.caption).not.toMatch(/rule estimates/);
+    expect(figure.caption).not.toMatch(/rough estimates/);
   });
 });
 
