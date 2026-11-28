@@ -119,8 +119,8 @@ How it is computed:
 Limits to keep in mind:
 
 - Every predicted spectrum comes from an approximate predictor (HOSE-code lookup in statistics
-  compiled from nmrshiftdb2, with labelled rule estimates where the database has no match). Peaks shown
-  as gray dashed lines are rough estimates; warnings from the predictor (for example an environment with no database
+  compiled from nmrshiftdb2, with labelled rule estimates where the database has no match). Gray dashed
+  peaks are rough estimates (no database match); warnings from the predictor (for example an environment with no database
   match) are shown as text, and no shift is invented for an environment the predictor cannot handle.
 - Against a **puzzle code** both spectra come from the same predictor, so the answer scores 100 and is
   marked *Solved*. A different molecule with a very similar predicted spectrum can also score high.
