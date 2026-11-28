@@ -32,6 +32,7 @@ It never changes your drawing (it does not request `document.write`).
 
 - **Analyze → Spectrum Match: Play** opens the game. With no puzzle loaded it starts the first of eight
   built-in starter puzzles; **Next puzzle** moves through them.
+  Opening or reloading the site resumes your current puzzle; only **Next puzzle** advances.
 - The first time the board opens it shows a short **How to play** card above the targets. Press **Got it**
   to hide it; the game remembers that (in plugin storage). The **How to play** button (or **Analyze →
   Spectrum Match: How to Play**) brings it back. If the host has no storage the card shows every time.

@@ -476,3 +476,43 @@ describe("how-to-play card", () => {
     expect((harness.storage.get(GAME_STATE_KEY) as GameState).moves).toBe(before.moves + 1);
   });
 });
+
+describe("play resumes", () => {
+  const starterOf = (h: ReturnType<typeof makeHarness>) => sectionTexts(h.reports.at(-1)!.report);
+
+  it("fresh storage: play shows starter puzzle 1 of 2", async () => {
+    const harness = makeHarness({ molecules: [] });
+    harness.storage.set("game.intro.v1", { introSeen: true });
+    await createGameCommands(services(predictorTable())).play(harness.context);
+    expect((harness.storage.get(GAME_STATE_KEY) as GameState).starterIndex).toBe(0);
+    expect(keyValue(harness.reports.at(-1)!.report, "Target type")).toBe("Puzzle code");
+  });
+
+  it("stored puzzle 2 stays on 2 across repeated play, keeping moves", async () => {
+    const harness = makeHarness({ molecules: [molecule("COC")] });
+    const commands = createGameCommands(services(predictorTable()));
+    await commands.play(harness.context);
+    await commands.nextPuzzle(harness.context);
+    const stored = harness.storage.get(GAME_STATE_KEY) as GameState;
+    expect(stored.starterIndex).toBe(1);
+    const movesBefore = stored.moves;
+    await commands.play(harness.context);
+    await commands.play(harness.context);
+    const after = harness.storage.get(GAME_STATE_KEY) as GameState;
+    expect(after.starterIndex).toBe(1);
+    expect(after.puzzle).toEqual(stored.puzzle);
+    expect(after.moves).toBe(movesBefore + 2);
+    expect(starterOf(harness)).not.toContain("Starter puzzle 1 of 2 loaded.");
+  });
+
+  it("storage that throws: play shows puzzle 1 without error", async () => {
+    const harness = makeHarness({ molecules: [] });
+    const boom = async () => {
+      throw new Error("storage unavailable");
+    };
+    Object.assign(harness.context.storage!, { get: boom, set: boom, delete: boom, listKeys: boom });
+    const result = await createGameCommands(services(predictorTable())).play(harness.context);
+    expect(result.ok).toBe(true);
+    expect(keyValue(harness.reports.at(-1)!.report, "Target type")).toBe("Puzzle code");
+  });
+});
