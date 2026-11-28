@@ -19,7 +19,7 @@ describe("manifest", () => {
     expect(manifest.permissions).not.toContain("document.write");
     expect(manifest.contributes.panels.map((panel) => panel.id)).toEqual(["panel.nmrGame.board"]);
     expect(manifest.contributes.commands.map((command) => command.id).sort()).toEqual(
-      ["giveUp", "loadPuzzle", "makePuzzle", "nextPuzzle", "play"].map((action) => `plugin.nmrGame.${action}`).sort()
+      ["dismissIntro", "giveUp", "loadPuzzle", "makePuzzle", "nextPuzzle", "play", "showIntro"].map((action) => `plugin.nmrGame.${action}`).sort()
     );
     expect(manifest.contributes.menus.every((menu) => menu.location === "analyze")).toBe(true);
   });

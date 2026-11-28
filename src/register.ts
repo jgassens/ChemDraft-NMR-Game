@@ -3,11 +3,13 @@ import type { PluginCommandHandler } from "@chemdraft/plugin-api";
 import { createGameCommands, type GameServices } from "./application/game";
 import { sharedOclPredictor } from "./application/predictor";
 import {
+  nmrGameDismissIntroCommandId,
   nmrGameGiveUpCommandId,
   nmrGameLoadPuzzleCommandId,
   nmrGameMakePuzzleCommandId,
   nmrGameNextPuzzleCommandId,
-  nmrGamePlayCommandId
+  nmrGamePlayCommandId,
+  nmrGameShowIntroCommandId
 } from "./manifest";
 import { STARTER_PUZZLES } from "./puzzles/starter";
 
@@ -27,7 +29,9 @@ export function createNmrGameRegistration(overrides: Partial<GameServices> = {})
       [nmrGameMakePuzzleCommandId]: (context) => commands.makePuzzle(context),
       [nmrGameLoadPuzzleCommandId]: (context) => commands.loadPuzzle(context),
       [nmrGameNextPuzzleCommandId]: (context) => commands.nextPuzzle(context),
-      [nmrGameGiveUpCommandId]: (context) => commands.giveUp(context)
+      [nmrGameGiveUpCommandId]: (context) => commands.giveUp(context),
+      [nmrGameShowIntroCommandId]: (context) => commands.showIntro(context),
+      [nmrGameDismissIntroCommandId]: (context) => commands.dismissIntro(context)
     }
   };
 }

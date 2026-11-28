@@ -5,11 +5,13 @@ import type { NmrPredictionResult } from "@chemdraft/plugin-nmr-predictor/src/do
 import type { Puzzle } from "../domain/puzzle";
 import { nucleusLabel } from "../domain/spectrum";
 import {
+  nmrGameDismissIntroCommandId,
   nmrGameGiveUpCommandId,
   nmrGameLoadPuzzleCommandId,
   nmrGameMakePuzzleCommandId,
   nmrGameNextPuzzleCommandId,
-  nmrGamePlayCommandId
+  nmrGamePlayCommandId,
+  nmrGameShowIntroCommandId
 } from "../manifest";
 import { MAX_SCORED_PEAKS, type SpectraScore } from "../scoring";
 import { predictedFigure, predictionShifts, sharedDomain, spectrumShifts, targetFigure } from "./figures";
@@ -31,6 +33,8 @@ export interface BoardInput {
   moves: number;
   solvedInMoves?: number;
   hintShown: boolean;
+  /** Show the one-time "How to play" card (and drop the separate element hint, which it contains). */
+  showIntro?: boolean;
   source?: { objectId: string; sourceFingerprint: string };
 }
 
@@ -48,6 +52,16 @@ export const SCORE_EXPLANATION_MEASURED =
 
 export const ELEMENT_HINT =
   "To change an atom's element, hover over it and type its symbol (O, N, S, Cl, Br...).";
+
+export const INTRO_LINES = [
+  "1. Goal: draw a molecule whose predicted spectrum matches the target.",
+  "2. Drawing: pick the bond tool, click the canvas, click an atom to grow from it, click a bond to make it double or triple. Rings and chains are on the toolbar.",
+  "3. Elements: hover an atom and type its symbol (O, N, S, Cl, Br...).",
+  "4. Spectra: the target is on top, your molecule's predicted spectrum below, updating as you draw. Gray dashed peaks are rough estimates (no database match).",
+  "5. Score: 0-100 for how close you are; puzzle codes also show 'Solved' when you find the answer.",
+  "6. Buttons: Next puzzle, Give up, Make puzzle from selection.",
+  "7. Paste a puzzle code or a measured peak list in the box at the bottom."
+];
 
 function statusText(input: BoardInput): string {
   const { puzzle } = input;
@@ -107,7 +121,14 @@ export function composeBoard(input: BoardInput): PluginPanelReport {
 
   sections.push({ kind: "text", body: input.notice ? `${input.notice}\n\n${statusText(input)}` : statusText(input) });
 
-  if (!(puzzle.kind === "code" && input.solved === true)) {
+  if (input.showIntro) {
+    sections.push({ kind: "text", title: "How to play", body: INTRO_LINES.join("\n") });
+    sections.push({
+      kind: "actions",
+      id: "intro-actions",
+      buttons: [{ id: "intro-dismiss", label: "Got it", commandId: nmrGameDismissIntroCommandId, disabled: false, tone: "primary" }]
+    });
+  } else if (!(puzzle.kind === "code" && input.solved === true)) {
     sections.push({ kind: "text", body: ELEMENT_HINT });
   }
 
@@ -190,7 +211,8 @@ export function composeBoard(input: BoardInput): PluginPanelReport {
         commandId: nmrGameMakePuzzleCommandId,
         disabled: false,
         tone: "default"
-      }
+      },
+      { id: "how-to-play", label: "How to play", commandId: nmrGameShowIntroCommandId, disabled: false, tone: "default" }
     ]
   });
 
