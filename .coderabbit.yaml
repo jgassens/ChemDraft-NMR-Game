@@ -1,0 +1,57 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-US
+tone_instructions: >-
+  Concise. Report findings only, each with file, line, and fix. No praise,
+  no summaries of unchanged code, no restating the diff.
+chat:
+  auto_reply: false
+  art: false
+reviews:
+  profile: assertive
+  high_level_summary: true
+  changed_files_summary: false
+  sequence_diagrams: false
+  poem: false
+  in_progress_fortune: false
+  auto_review:
+    enabled: true
+    drafts: true
+    auto_incremental_review: true
+    auto_pause_after_reviewed_commits: 0
+    base_branches:
+      - ".*"
+  path_filters:
+    - "!package-lock.json"
+    - "!vendor/*.tgz"
+    - "!src/puzzles/starter.json"
+    - "!dist/**"
+  path_instructions:
+    - path: "src/**"
+      instructions: |
+        - The plugin imports only @chemdraft/plugin-api, ordinary npm packages and the pinned NMR predictor package. Never another @chemdraft/* package or ChemDraft app code.
+        - Manifest permissions are least-privilege: no document.write, no network.
+        - Never fabricate a shift for an unmatched environment.
+        - Rule-estimated peaks stay visibly labelled ('gray dashed = rough estimate (no database match)').
+        - The score is a game score, never a confidence or probability.
+        - Measured-spectrum targets never claim 'Solved'.
+        - Peak height needs no disclaimer (owner decision); do not flag its absence.
+    - path: "src/puzzles/**"
+      instructions: |
+        - Puzzle codes never contain a structure, SMILES, molfile or atom indices.
+        - Every decoded field is validated and capped (64 KiB code, 200 peaks per nucleus, 16 couplings per peak) on both encode and decode.
+        - Tampering is rejected with a specific error.
+        - Old code versions keep decoding.
+    - path: "src/scoring/**"
+      instructions: |
+        - Pure functions; no plugin-api imports.
+        - Scoring uses primary (HOSE/lookup) shifts only.
+        - Identical spectra score 100.
+    - path: "{README.md,THIRD_PARTY_NOTICES.md,NMRSHIFTDB2_LICENSE.md,LICENSE,package.json}"
+      instructions: |
+        - The code is MIT.
+        - The bundled predictor data carries nmrshiftdb2 Database License (ODbL-derived) terms and is never called MIT.
+        - Public text never names or compares to a commercial competitor.
+        - American spelling.
+    - path: "tools/**"
+      instructions: |
+        - Packaging gates are fail-closed: any error, missing input or unexpected state must fail the build, never pass.
