@@ -124,7 +124,10 @@ describe("play", () => {
     expect(predictedH.spectrum.domain).toEqual(targetH.spectrum.domain);
     expect(predictedH.structure).toBeDefined();
     expect(predictedH.spectrum.peaks[0].atomIndices.length).toBeGreaterThan(0);
-    expect(predictedH.spectrum.peaks[0].estimated).toBe(true); // the predictor's rule-estimate flag is kept
+    expect(predictedH.spectrum.peaks.some((peak) => peak.estimated)).toBe(false);
+    expect(predictedH.spectrum.peaks[0]?.label?.startsWith("≈")).toBe(true);
+    expect(predictedH.spectrum.peaks.slice(1).every((peak) => !peak.label?.startsWith("≈"))).toBe(true);
+    expect(predictedH.caption).toContain("≈ marks a rough estimate (no database match).");
     expect(predictedH.caption).toMatch(/predicted|Predicted/);
 
     expect(keyValue(report, "Moves")).toBe("1");

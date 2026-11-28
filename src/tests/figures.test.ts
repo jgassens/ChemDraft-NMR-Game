@@ -23,8 +23,10 @@ describe("estimated peaks in target figures", () => {
     const puzzle = await decodePuzzleCode(await encodePuzzleCode({ spectra, salt: "x", hashes: {} }));
     for (const spectrum of puzzle.spectra) {
       const figure = targetFigure(spectrum, "code", sharedDomain(spectrum.nucleus, spectrum.peaks.map((peak) => peak.ppm)));
-      expect(figure.spectrum.peaks.map((peak) => peak.estimated === true)).toEqual([true, false]);
-      expect(figure.caption).toMatch(/Gray dashed peaks are rough estimates \(no database match\)\./);
+      expect(figure.spectrum.peaks.some((peak) => peak.estimated)).toBe(false);
+      expect(figure.spectrum.peaks.map((peak) => peak.label?.startsWith("≈"))).toEqual([true, false]);
+      expect(figure.caption).toContain("≈ marks a rough estimate (no database match).");
+      expect(figure.caption).not.toMatch(/[Gg]ray|dashed/);
     }
   });
 

@@ -57,7 +57,7 @@ export const INTRO_LINES = [
   "1. Goal: draw a molecule whose predicted spectrum matches the target.",
   "2. Drawing: pick the bond tool, click the canvas, click an atom to grow from it, click a bond to make it double or triple. Rings and chains are on the toolbar.",
   "3. Elements: hover an atom and type its symbol (O, N, S, Cl, Br...).",
-  "4. Spectra: the target is on top, your molecule's predicted spectrum below, updating as you draw. Gray dashed peaks are rough estimates (no database match).",
+  "4. Spectra: the target is on top, your molecule's predicted spectrum below, updating as you draw. ≈ marks a rough estimate (no database match).",
   "5. Score: 0-100 for how close you are; puzzle codes also show 'Solved' when you find the answer.",
   "6. Buttons: Next puzzle, Give up, Make puzzle from selection.",
   "7. Paste a puzzle code or a measured peak list in the box at the bottom."

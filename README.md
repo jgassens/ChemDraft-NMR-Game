@@ -122,7 +122,7 @@ How it is computed:
 Limits to keep in mind:
 
 - Every predicted spectrum comes from an approximate predictor (HOSE-code lookup in statistics
-  compiled from nmrshiftdb2, with labelled rule estimates where the database has no match). Gray dashed peaks are rough estimates (no database match).
+  compiled from nmrshiftdb2, with labelled rule estimates where the database has no match). ≈ marks a rough estimate (no database match).
   Warnings from the predictor (for example an environment with no database
   match) are shown as text, and no shift is invented for an environment the predictor cannot handle.
 - Against a **puzzle code** both spectra come from the same predictor, so the answer scores 100 and is
