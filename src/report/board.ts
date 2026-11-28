@@ -5,14 +5,18 @@ import type { NmrPredictionResult } from "@chemdraft/plugin-nmr-predictor/src/do
 import {
   GNN_PREDICTOR_ID,
   HOSE_PREDICTOR_ID,
-  isModelUnavailable,
+  isLookupResult,
   LEGACY_PREDICTOR_ID,
   MODEL_DOWNLOAD_MB,
+  nucleusSource,
+  predictedNuclei,
   predictorIdOf,
+  restrictPredictorId,
+  type NucleusSource,
   type PredictorChoice
 } from "../application/predictor";
 import type { Puzzle } from "../domain/puzzle";
-import { nucleusLabel } from "../domain/spectrum";
+import { nucleusLabel, type Nucleus } from "../domain/spectrum";
 import {
   nmrGameDismissIntroCommandId,
   nmrGameGiveUpCommandId,
@@ -130,8 +134,42 @@ export function predictorChoiceCard(): PluginPanelSection[] {
   ];
 }
 
-/** The "Prediction" row of the Game table. */
-export function predictionLabel(choice: PredictorChoice | undefined): string {
+/** What produced one nucleus of a shown spectrum, for the "Prediction" row. */
+function sourcePhrase(source: NucleusSource): string {
+  switch (source) {
+    case "gnn":
+      return `model (${GNN_PREDICTOR_ID})`;
+    case "model-declined":
+      return `model (${GNN_PREDICTOR_ID}), which declined every atom, so lookup values`;
+    case "lookup":
+      return `lookup tables (${HOSE_PREDICTOR_ID})`;
+    case "model-unavailable":
+      return `lookup tables (${HOSE_PREDICTOR_ID}) because the model could not load`;
+    case "inference-failed":
+      return `lookup tables (${HOSE_PREDICTOR_ID}) because the model failed to run`;
+  }
+}
+
+/**
+ * The "Prediction" row of the Game table. Before any prediction (and whenever the lookup tables were
+ * chosen, which never involve the model) it shows the chosen mode. Once the model's spectrum is shown it
+ * reports what actually produced it, per nucleus when the nuclei differ.
+ */
+export function predictionLabel(
+  choice: PredictorChoice | undefined,
+  prediction?: NmrPredictionResult,
+  nuclei?: readonly Nucleus[]
+): string {
+  if (prediction && choice === "model" && !isLookupResult(prediction)) {
+    const sources = predictedNuclei(prediction, nuclei).map((nucleus) => [nucleus, nucleusSource(prediction, nucleus)] as const);
+    const kinds = [...new Set(sources.map(([, source]) => source))];
+    if (kinds.length === 1 && kinds[0] === "gnn") return `Model (${GNN_PREDICTOR_ID})`;
+    if (kinds.length === 1 && (kinds[0] === "model-unavailable" || kinds[0] === "inference-failed")) {
+      const reason = kinds[0] === "model-unavailable" ? "could not load" : "failed to run";
+      return `Model chosen; this spectrum used lookup tables (${HOSE_PREDICTOR_ID}) because the model ${reason}`;
+    }
+    return `Model chosen; ${sources.map(([nucleus, source]) => `${nucleusLabel(nucleus)}: ${sourcePhrase(source)}`).join("; ")}`;
+  }
   if (choice === "model") return `Model (${GNN_PREDICTOR_ID})`;
   if (choice === "lookup") return `Lookup tables (${HOSE_PREDICTOR_ID})`;
   return `Lookup tables (${HOSE_PREDICTOR_ID}) until you choose`;
@@ -140,6 +178,28 @@ export function predictionLabel(choice: PredictorChoice | undefined): string {
 export const MODEL_UNAVAILABLE_NOTICE =
   "The neural-network model could not load in this browser; shifts come from the HOSE lookup.";
 
+/**
+ * One notice when the model fell back to the HOSE lookup for some nucleus because it could not load or
+ * could not run; undefined when nothing fell back. Every nucleus failing to load gets the plain notice.
+ */
+export function modelFallbackNotice(prediction: NmrPredictionResult, nuclei?: readonly Nucleus[]): string | undefined {
+  const shown = predictedNuclei(prediction, nuclei);
+  const sources = shown.map((nucleus) => [nucleus, nucleusSource(prediction, nucleus)] as const);
+  const failed = sources.filter(([, source]) => source === "model-unavailable" || source === "inference-failed");
+  if (failed.length === 0) return undefined;
+  if (failed.length === shown.length && failed.every(([, source]) => source === "model-unavailable")) {
+    return MODEL_UNAVAILABLE_NOTICE;
+  }
+  return failed
+    .map(([nucleus, source]) => {
+      const label = nucleusLabel(nucleus);
+      return source === "model-unavailable"
+        ? `The ${label} neural-network model could not load in this browser; ${label} shifts come from the HOSE lookup.`
+        : `The ${label} neural-network model failed to run; ${label} shifts come from the HOSE lookup.`;
+    })
+    .join(" ");
+}
+
 /** The predictor id of a code target; stored code puzzles from before SM4 have none and are hose-0.2.0. */
 export function targetPredictor(puzzle: Puzzle): string | undefined {
   return puzzle.kind === "code" ? (puzzle.predictor ?? LEGACY_PREDICTOR_ID) : undefined;
@@ -147,11 +207,13 @@ export function targetPredictor(puzzle: Puzzle): string | undefined {
 
 /**
  * One line when a code target was made by a different predictor than the one scoring the drawing: even
- * the right molecule may then score below 100. Solved (by structure hash) is unaffected.
+ * the right molecule may then score below 100. Solved (by structure hash) is unaffected. Only a
+ * hose-0.2.0 target (every SM1-SM3 code) is "older"; the v0.4.0 GNN and v0.4.0 lookup tables are
+ * different predictors of the same release, in either direction.
  */
 export function predictorMismatchText(targetId: string | undefined, currentId: string): string | undefined {
   if (targetId === undefined || targetId === currentId) return undefined;
-  const older = targetId === LEGACY_PREDICTOR_ID || (targetId.startsWith("hose-") && currentId === GNN_PREDICTOR_ID);
+  const older = targetId === LEGACY_PREDICTOR_ID;
   return (
     `This puzzle was made with ${older ? "an older" : "a different"} predictor (${targetId}; now ${currentId}), so even ` +
     "the right molecule may score below 100; Solved still recognises the answer."
@@ -189,16 +251,19 @@ export function composeBoard(input: BoardInput): PluginPanelReport {
 
   sections.push({ kind: "text", body: input.notice ? `${input.notice}\n\n${statusText(input)}` : statusText(input) });
 
-  if (input.prediction && isModelUnavailable(input.prediction)) {
-    sections.push({ kind: "text", body: MODEL_UNAVAILABLE_NOTICE });
-  }
-  // Before the first prediction, compare with the predictor the student's choice runs.
+  const puzzleNuclei = puzzle.spectra.map((spectrum) => spectrum.nucleus);
+  const fallback = input.prediction ? modelFallbackNotice(input.prediction, puzzleNuclei) : undefined;
+  if (fallback) sections.push({ kind: "text", body: fallback });
+  // Compare nucleus by nucleus with what produced the drawing's spectrum; before the first prediction,
+  // with the predictor the student's choice runs.
+  const comparedNuclei = input.prediction ? predictedNuclei(input.prediction, puzzleNuclei) : puzzleNuclei;
   const current = input.prediction
-    ? predictorIdOf(input.prediction)
+    ? predictorIdOf(input.prediction, comparedNuclei)
     : input.predictorChoice === "model"
       ? GNN_PREDICTOR_ID
       : HOSE_PREDICTOR_ID;
-  const mismatch = predictorMismatchText(targetPredictor(puzzle), current);
+  const target = targetPredictor(puzzle);
+  const mismatch = predictorMismatchText(target === undefined ? undefined : restrictPredictorId(target, comparedNuclei), current);
   if (mismatch) sections.push({ kind: "text", body: mismatch });
 
   if (input.showIntro) {
@@ -253,7 +318,7 @@ export function composeBoard(input: BoardInput): PluginPanelReport {
   }
   rows.push({ label: "Moves", value: String(input.moves) });
   rows.push({ label: "Target type", value: puzzle.kind === "code" ? "Puzzle code" : "Measured spectrum" });
-  rows.push({ label: "Prediction", value: predictionLabel(input.predictorChoice) });
+  rows.push({ label: "Prediction", value: predictionLabel(input.predictorChoice, input.prediction, puzzleNuclei) });
   if (solved) {
     const moves = input.solvedInMoves ?? input.moves;
     rows.push({ label: "Solved", value: `Yes, in ${moves} move${moves === 1 ? "" : "s"}` });

@@ -18,6 +18,7 @@ import {
   isAbortError,
   MODEL_DOWNLOAD_MB,
   PREDICTION_OPTIONS,
+  type ModelActivity,
   type NmrPredictionResult,
   type NmrPredictor,
   type PredictorChoice
@@ -44,6 +45,12 @@ export interface GameServices {
   starterCodes: readonly string[];
   /** Salt source for makePuzzle (tests pass a fixed one). */
   randomSalt?: () => string;
+  /**
+   * Whether the model is being fetched or imported, or is already loaded (production: modelActivity()).
+   * Model fetches cannot be aborted, so switching to the lookup tables words its notice by this.
+   * Without it the game does not know, and says nothing about model files.
+   */
+  modelActivity?: () => ModelActivity;
 }
 
 export interface PlayData {
@@ -67,11 +74,42 @@ export interface GameCommands {
 
 const CANCELLED = { ok: false as const, error: { code: "GAME_PLAY_SUPERSEDED", message: "A newer play replaced this one." } };
 
+/**
+ * The notice after "Use lookup tables". A model download already under way cannot be aborted, so it is
+ * never called "not loaded": the game says it may finish and is ignored.
+ */
+export function lookupNotice(activity: ModelActivity | undefined): string {
+  switch (activity) {
+    case "idle":
+      return "Prediction: lookup tables. No model file is loaded.";
+    case "loading":
+      return (
+        "Prediction: lookup tables. A model download that had already started may finish in the background; " +
+        "the game ignores it and uses the lookup tables."
+      );
+    case "loaded":
+      return "Prediction: lookup tables. The model files already downloaded are not used.";
+    default:
+      return "Prediction: lookup tables. The model is not used.";
+  }
+}
+
 export function createGameCommands(services: GameServices): GameCommands {
   const memory: MemoryStateHolder = {};
   const choiceMemory: MemoryChoiceHolder = {};
   const choiceFor = (context: PluginCommandContext) => readPredictorChoice(context.storage, choiceMemory);
   let current: AbortController | undefined;
+
+  /**
+   * Start a new generation of the board: play and makePuzzle share it, so a newer command aborts any
+   * older one's prediction and the older one never shows its board.
+   */
+  function begin(): AbortSignal {
+    current?.abort();
+    const controller = new AbortController();
+    current = controller;
+    return controller.signal;
+  }
 
   const storeFor = (context: PluginCommandContext) => new GameStateStore(context.storage, memory);
 
@@ -91,11 +129,8 @@ export function createGameCommands(services: GameServices): GameCommands {
   }
 
   async function play(context: PluginCommandContext, notice?: string, countMove = true): Promise<PluginCommandResult<PlayData>> {
-    // A newer play supersedes any still running: abort its prediction and drop its result.
-    current?.abort();
-    const controller = new AbortController();
-    current = controller;
-    const { signal } = controller;
+    // A newer play (or makePuzzle) supersedes any still running: abort its prediction and drop its result.
+    const signal = begin();
 
     const store = storeFor(context);
     let state = await ensurePuzzle(store);
@@ -252,10 +287,10 @@ export function createGameCommands(services: GameServices): GameCommands {
 
   async function useLookup(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>> {
     await writePredictorChoice(context.storage, choiceMemory, "lookup");
-    return play(context, "Prediction: lookup tables. No model file is loaded.", false);
+    return play(context, lookupNotice(services.modelActivity?.()), false);
   }
 
-  const makePuzzle = createMakePuzzle(services, choiceFor);
+  const makePuzzle = createMakePuzzle(services, choiceFor, begin);
 
   return {
     play: (context) => play(context),

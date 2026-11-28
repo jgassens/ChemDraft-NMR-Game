@@ -2,7 +2,7 @@
 import type { PluginLinkedFigurePeak, PluginLinkedFigureSection } from "@chemdraft/plugin-api";
 import type { NmrPredictionResult } from "@chemdraft/plugin-nmr-predictor/src/domain/contracts";
 
-import { isLookupResult, isModelUnavailable } from "../application/predictor";
+import { nucleusSource, predictorForNucleus, type NucleusSource } from "../application/predictor";
 import { comparisonPpm, isRuleEstimatedResonance } from "../puzzles/fromPrediction";
 
 import type { PuzzleKind } from "../domain/puzzle";
@@ -113,10 +113,25 @@ export function targetFigure(
       domain,
       reversed: true,
       peaks,
-      ...(peaks.some((peak) => peak.alternativePpm !== undefined) ? { comparison: { ...comparisonFor(predictor) } } : {})
+      ...(peaks.some((peak) => peak.alternativePpm !== undefined)
+        ? { comparison: { ...comparisonFor(predictor === undefined ? undefined : predictorForNucleus(predictor, spectrum.nucleus)) } }
+        : {})
     }
   };
 }
+
+/** The opening of a predicted figure's caption: what actually produced this nucleus's shifts. */
+export const PREDICTED_SOURCE_CAPTION: Record<NucleusSource, string> = {
+  lookup:
+    "Predicted spectrum of the molecule you drew (HOSE-code lookup tables in NMRShiftDB2-derived statistics, as you chose; approximate). ",
+  "model-unavailable":
+    "Predicted spectrum of the molecule you drew (HOSE-code lookup in NMRShiftDB2-derived statistics, because the neural-network model could not load; approximate). ",
+  "inference-failed":
+    "Predicted spectrum of the molecule you drew (HOSE-code lookup in NMRShiftDB2-derived statistics, because the neural-network model failed to run; approximate). ",
+  "model-declined":
+    "Predicted spectrum of the molecule you drew (HOSE-code lookup in NMRShiftDB2-derived statistics: the neural-network model declined every atom of this spectrum; approximate). ",
+  gnn: "Predicted spectrum of the molecule you drew (graph neural network trained on NMRShiftDB2 shifts, HOSE lookup where it declines; approximate). "
+};
 
 /** "Your molecule (predicted)": the predictor's resonances, linked to the drawn structure's atoms. */
 export function predictedFigure(
@@ -152,11 +167,7 @@ export function predictedFigure(
     kind: "linkedFigure",
     title: `Your molecule (predicted) · ${nucleusLabel(nucleus)}`,
     caption:
-      (isLookupResult(result)
-        ? "Predicted spectrum of the molecule you drew (HOSE-code lookup tables in NMRShiftDB2-derived statistics, as you chose; approximate). "
-        : isModelUnavailable(result)
-        ? "Predicted spectrum of the molecule you drew (HOSE-code lookup in NMRShiftDB2-derived statistics, because the neural-network model could not load; approximate). "
-        : "Predicted spectrum of the molecule you drew (graph neural network trained on NMRShiftDB2 shifts, HOSE lookup where it declines; approximate). ") +
+      PREDICTED_SOURCE_CAPTION[nucleusSource(result, nucleus)] +
       (estimatedCount > 0 ? ESTIMATE_CAPTION + " " : "") +
       (disagreements > 0
         ? `The predictor flags ${disagreements === 1 ? "1 peak" : `${disagreements} peaks`} where the GNN and the HOSE lookup disagree; those shifts are less certain. `

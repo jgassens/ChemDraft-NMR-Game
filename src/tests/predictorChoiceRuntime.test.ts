@@ -112,7 +112,10 @@ describe("predictor choice: the model runtime stays untouched until Download", (
     expect(trip.runtimeConstructed).toBe(1);
     const report = harness.reports.at(-1)!.report;
     expect(sectionTexts(report)).toContain(MODEL_UNAVAILABLE_NOTICE);
-    expect(keyValue(report, "Prediction")).toBe("Model (gnn-0.4.0)");
+    // The row reports what produced the shown spectrum, not only the choice.
+    expect(keyValue(report, "Prediction")).toBe(
+      "Model chosen; this spectrum used lookup tables (hose-0.4.0) because the model could not load"
+    );
 
     const made = (await handlers[nmrGameMakePuzzleCommandId](harness.context)) as MadeResult;
     const code = made.data!.code;

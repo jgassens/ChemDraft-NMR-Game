@@ -136,6 +136,8 @@ export class FakePredictor implements NmrPredictor {
   onPredict: (() => void) | undefined;
   /** Answer as GnnShiftPredictor does when its model could not load. */
   modelUnavailable = false;
+  /** Per-nucleus outcome, shaped like GnnShiftPredictor v0.4.0's (see fakeResult). */
+  sources: FakeSources | undefined;
 
   constructor(private readonly table: Record<string, Spectrum[]>) {}
 
@@ -163,7 +165,7 @@ export class FakePredictor implements NmrPredictor {
     return fakeResult(
       spectra.filter((spectrum) => request.nuclei.includes(spectrum.nucleus)),
       [],
-      { modelUnavailable: this.modelUnavailable }
+      { modelUnavailable: this.modelUnavailable, sources: this.sources }
     );
   }
 }
@@ -175,18 +177,44 @@ export class FakePredictor implements NmrPredictor {
  * With `modelUnavailable`, every resonance is a HOSE lookup value (estimates included) and the result
  * carries NMR_GNN_MODEL_UNAVAILABLE, as when the model cannot load.
  */
+/**
+ * What made each nucleus, as GnnShiftPredictor v0.4.0 reports it: `gnn` (default: the first resonance a
+ * declined rule estimate, the rest GNN values), `model-unavailable` / `inference-failed` (every
+ * resonance a HOSE value plus that nucleus's NMR_GNN_MODEL_UNAVAILABLE / NMR_GNN_INFERENCE_FAILED
+ * warning, with details.nucleus), `model-declined` (every resonance HOSE, no warning of either kind).
+ */
+export type FakeSources = Partial<Record<"1H" | "13C", "gnn" | "model-unavailable" | "inference-failed" | "model-declined">>;
+
 export function fakeResult(
   spectra: Spectrum[],
   warnings: string[] = [],
-  options: { modelUnavailable?: boolean } = {}
+  options: { modelUnavailable?: boolean; sources?: FakeSources } = {}
 ): NmrPredictionResult {
   let atom = 0;
   const resonances: NmrResonance[] = [];
+  const sourceWarnings: NmrPredictionResult["warnings"][number][] = [];
   for (const spectrum of spectra) {
+    const source = options.sources?.[spectrum.nucleus] ?? "gnn";
+    const label = spectrum.nucleus === "1H" ? "¹H" : "¹³C";
+    if (source === "model-unavailable") {
+      sourceWarnings.push({
+        code: "NMR_GNN_MODEL_UNAVAILABLE",
+        message: `The ${label} GNN model is unavailable (load-failed); ${label} shifts are HOSE lookup values.`,
+        severity: "warning",
+        details: { nucleus: spectrum.nucleus, reason: "load-failed" }
+      });
+    } else if (source === "inference-failed") {
+      sourceWarnings.push({
+        code: "NMR_GNN_INFERENCE_FAILED",
+        message: `GNN inference failed for ${label}; ${label} shifts are HOSE lookup values.`,
+        severity: "warning",
+        details: { nucleus: spectrum.nucleus }
+      });
+    }
     spectrum.peaks.forEach((peak, index) => {
       const atomIndex = atom++;
       const estimate = index === 0;
-      const gnn = !estimate && !options.modelUnavailable;
+      const gnn = !estimate && !options.modelUnavailable && source === "gnn";
       resonances.push({
         id: `${spectrum.nucleus}-${index}`,
         nucleus: spectrum.nucleus,
@@ -237,6 +265,7 @@ export function fakeResult(
             }
           ]
         : []),
+      ...sourceWarnings,
       ...warnings.map((message) => ({ code: "NMR_NO_FRAGMENT_MATCH", message, severity: "warning" as const }))
     ],
     generatedAt: "1970-01-01T00:00:00.000Z",

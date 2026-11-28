@@ -75,9 +75,10 @@ A code looks like `SM4.eyJk…`. It holds:
 - the predicted ¹H peaks (shift to 0.01 ppm, number of protons, multiplicity, J values) and ¹³C peaks
   (shift to 0.1 ppm);
 - the HOSE lookup value beside each GNN shift, where there is one (for the dropdown; never scored);
-- which predictor made it (`gnn-0.4.0` with the model, or `hose-0.4.0` with the lookup tables or
-  if the network could not load on the teacher's machine); Make puzzle uses the same predictor choice as
-  the board;
+- which predictor made it, judged per nucleus from the peaks themselves: `gnn-0.4.0` with the model,
+  `hose-0.4.0` with the lookup tables or where the network could not load or run on the teacher's
+  machine, and a mixed id such as `h.hose-0.4.0.c.gnn-0.4.0` when the two nuclei differ (here ¹H from
+  the lookup, ¹³C from the model); Make puzzle uses the same predictor choice as the board;
 - the molecular formula, as an optional hint (when the host can compute it);
 - a random salt and a salted SHA-256 hash of the answer's canonical structure, so the game can say
   *Solved* without knowing the answer;

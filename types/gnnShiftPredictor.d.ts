@@ -1,6 +1,6 @@
 /**
  * Type-only view of @chemdraft/plugin-nmr-predictor@0.4.0's GnnShiftPredictor, used by `tsc` alone
- * (tsconfig.typecheck.json `paths`), for the same reason as oclHosePredictor.d.ts: the predictor ships
+ * (tsconfig.typecheck.json `paths`), because the predictor ships
  * TypeScript source that does not pass this repo's strict settings everywhere. Only the options the
  * game uses are declared. Vite, tsx and vitest ignore `paths` and load the real module.
  */

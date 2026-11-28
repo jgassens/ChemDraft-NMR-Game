@@ -20,8 +20,8 @@ import { sharedDomain, spectrumShifts, targetFigure } from "../report/figures";
 import { nmrGameBoardPanelId, nmrGameMakePuzzleCommandId, nmrGamePlayCommandId } from "../manifest";
 import type { GameServices } from "./game";
 import { hostCanonicalSmiles, safeOclIdCode, structureSourceOf } from "./structure";
-import { isModelUnavailable, PREDICTION_OPTIONS, predictorIdOf, type PredictorChoice } from "./predictor";
-import { MODEL_UNAVAILABLE_NOTICE } from "../report/board";
+import { isAbortError, PREDICTION_OPTIONS, predictorIdOf, type PredictorChoice } from "./predictor";
+import { modelFallbackNotice } from "../report/board";
 
 const PUZZLE_NUCLEI: readonly Nucleus[] = ["1H", "13C"];
 
@@ -60,49 +60,73 @@ async function formulaHint(context: PluginCommandContext, molecule: PluginSelect
   }
 }
 
+const SUPERSEDED = failure("GAME_PLAY_SUPERSEDED", "A newer command replaced this one.");
+
+/**
+ * `begin` starts a new generation of the board (the game shares one with play), aborting any older
+ * command; a makePuzzle that is superseded predicts no further and never shows its report.
+ */
 export function createMakePuzzle(
   services: GameServices,
-  choiceFor: (context: PluginCommandContext) => Promise<PredictorChoice | undefined> = async () => undefined
+  choiceFor: (context: PluginCommandContext) => Promise<PredictorChoice | undefined> = async () => undefined,
+  begin: () => AbortSignal = () => new AbortController().signal
 ) {
   return async function makePuzzle(context: PluginCommandContext): Promise<PluginCommandResult<{ code: string }>> {
+    const signal = begin();
+    const show = async (report: () => PluginPanelReport): Promise<boolean> => {
+      if (signal.aborted) return false;
+      await context.panels?.showReport(nmrGameBoardPanelId, report());
+      return true;
+    };
+    const showMessage = (message: string) => show(() => messageReport(message));
+
     const picked = await pickMolecule(context);
+    if (signal.aborted) return SUPERSEDED;
     if (!picked.ok) {
-      await showMessage(context, picked.message);
+      await showMessage(picked.message);
       return failure("GAME_NEED_ONE_MOLECULE", picked.message);
     }
     const molecule = picked.molecule;
     const source = structureSourceOf(molecule);
     if (!source) {
       const message = "This molecule has no structure the predictor can read.";
-      await showMessage(context, message);
+      await showMessage(message);
       return failure("GAME_UNSUPPORTED_STRUCTURE", message);
     }
 
     let spectra: Spectrum[];
     let warnings: string[];
     let predictor: string;
-    let modelUnavailable: boolean;
+    let fallbackNotice: string | undefined;
     try {
       // The student's predictor choice; before any choice, the lookup tables (never the model).
       const nmr = await services.getPredictor((await choiceFor(context)) ?? "lookup");
-      const result = await nmr.predict({
-        structure: source,
-        nuclei: PUZZLE_NUCLEI,
-        options: PREDICTION_OPTIONS,
-        sourceFingerprint: molecule.sourceFingerprint
-      });
+      if (signal.aborted) return SUPERSEDED;
+      const result = await nmr.predict(
+        {
+          structure: source,
+          nuclei: PUZZLE_NUCLEI,
+          options: PREDICTION_OPTIONS,
+          sourceFingerprint: molecule.sourceFingerprint
+        },
+        signal
+      );
+      if (signal.aborted) return SUPERSEDED;
       spectra = predictionToSpectra(result, PUZZLE_NUCLEI).filter((spectrum) => spectrum.peaks.length > 0);
       warnings = result.warnings.map((warning) => warning.message);
-      predictor = predictorIdOf(result);
-      modelUnavailable = isModelUnavailable(result);
+      // Per nucleus, from what actually produced the peaks the code stores.
+      const nuclei = spectra.map((spectrum) => spectrum.nucleus);
+      predictor = predictorIdOf(result, nuclei.length > 0 ? nuclei : PUZZLE_NUCLEI);
+      fallbackNotice = modelFallbackNotice(result, nuclei.length > 0 ? nuclei : PUZZLE_NUCLEI);
     } catch (error) {
+      if (signal.aborted || isAbortError(error)) return SUPERSEDED;
       const message = `The spectrum of this molecule could not be predicted: ${error instanceof Error ? error.message : String(error)}`;
-      await showMessage(context, message);
+      await showMessage(message);
       return failure("GAME_PREDICTION_FAILED", message);
     }
     if (spectra.length === 0) {
       const message = "The predictor found no ¹H or ¹³C peaks for this molecule, so it cannot become a puzzle.";
-      await showMessage(context, message);
+      await showMessage(message);
       return failure("GAME_NO_PEAKS", message);
     }
 
@@ -114,32 +138,31 @@ export function createMakePuzzle(
       ...(idCode !== undefined ? { ocl: await hashOclIdCode(salt, idCode) } : {})
     };
     const formula = await formulaHint(context, molecule);
+    if (signal.aborted) return SUPERSEDED;
     let code: string;
     try {
       code = await encodePuzzleCode({ spectra, formula, salt, hashes, predictor });
     } catch (error) {
       if (!(error instanceof PuzzleCodeError)) throw error;
-      await showMessage(context, error.message);
+      await showMessage(error.message);
       return failure("GAME_PUZZLE_TOO_LARGE", error.message);
     }
 
-    await context.panels?.showReport(
-      nmrGameBoardPanelId,
-      composeMadePuzzleReport(code, spectra, warnings, formula, hashes, predictor, modelUnavailable)
-    );
+    const shown = await show(() => composeMadePuzzleReport(code, spectra, warnings, formula, hashes, predictor, fallbackNotice));
+    if (!shown) return SUPERSEDED;
     return { ok: true, data: { code } };
   };
 }
 
-async function showMessage(context: PluginCommandContext, message: string): Promise<void> {
-  await context.panels?.showReport(nmrGameBoardPanelId, {
+function messageReport(message: string): PluginPanelReport {
+  return {
     title: "Spectrum Match: make a puzzle",
     sections: [
       { kind: "text", body: message },
       backToGame()
     ],
     rerunCommandId: nmrGameMakePuzzleCommandId
-  });
+  };
 }
 
 function backToGame(): PluginPanelSection {
@@ -157,11 +180,11 @@ export function composeMadePuzzleReport(
   formula: string | undefined,
   hashes: { smiles?: string; ocl?: string },
   predictor: string,
-  modelUnavailable = false
+  fallbackNotice?: string
 ): PluginPanelReport {
   const rounded = spectra.map(roundSpectrum);
   const sections: PluginPanelSection[] = [
-    ...(modelUnavailable ? [{ kind: "text" as const, body: MODEL_UNAVAILABLE_NOTICE }] : []),
+    ...(fallbackNotice ? [{ kind: "text" as const, body: fallbackNotice }] : []),
     { kind: "text", title: "Puzzle code", body: code },
     {
       kind: "text",

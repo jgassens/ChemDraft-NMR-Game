@@ -17,8 +17,10 @@ import * as OCL from "openchemlib";
 import {
   createGamePredictor,
   GNN_PREDICTOR_ID,
-  isModelUnavailable,
+  nucleusSource,
   PREDICTION_OPTIONS,
+  predictorIdOf,
+  type NmrPredictionResult,
   type NmrPredictor
 } from "../src/application/predictor";
 import type { Nucleus } from "../src/domain/spectrum";
@@ -56,6 +58,18 @@ export function createNodeGamePredictor(): Promise<NmrPredictor> {
   );
 }
 
+/** Throw unless every nucleus a starter stores was produced by the GNN (see nucleusSource). */
+export function assertGnnStarter(result: NmrPredictionResult, nuclei: readonly Nucleus[], index: number): void {
+  if (nuclei.length === 0) throw new Error(`starter ${index + 1} has no peaks`);
+  for (const nucleus of nuclei) {
+    const source = nucleusSource(result, nucleus);
+    if (source !== "gnn") {
+      throw new Error(`starter ${index + 1}: the ${nucleus} peaks came from the HOSE lookup (${source}), not the GNN`);
+    }
+  }
+  if (predictorIdOf(result, nuclei) !== GNN_PREDICTOR_ID) throw new Error(`starter ${index + 1} is not all GNN`);
+}
+
 /** A fixed salt per puzzle position so the generated file is reproducible. */
 async function starterSalt(index: number): Promise<string> {
   return (await sha256Hex(`spectrum-match-starter-v1:${index}`)).slice(0, 16);
@@ -70,9 +84,10 @@ export async function generateStarterPuzzles(): Promise<StarterPuzzleFile> {
       nuclei: NUCLEI,
       options: PREDICTION_OPTIONS
     });
-    // A starter made from the HOSE fallback would be stamped with the wrong predictor id.
-    if (isModelUnavailable(result)) throw new Error(`the GNN model did not load while generating starter ${index + 1}`);
     const spectra = predictionToSpectra(result, NUCLEI).filter((spectrum) => spectrum.peaks.length > 0);
+    // Every starter is stamped gnn-0.4.0, so every nucleus it stores must hold actual GNN resonances
+    // (not only "the model loaded": inference can fail, or the model can decline every atom).
+    assertGnnStarter(result, spectra.map((spectrum) => spectrum.nucleus), index);
     const salt = await starterSalt(index);
     const formula = OCL.Molecule.fromSmiles(smiles).getMolecularFormula().formula;
     const ocl = await hashOclIdCode(salt, oclIdCode({ format: "smiles", value: smiles }));
