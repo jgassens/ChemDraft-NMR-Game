@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { createGameCommands, type GameServices } from "../application/game";
 import { GAME_STATE_KEY, type GameState } from "../application/state";
 import type { Spectrum } from "../domain/spectrum";
-import { nmrGameBoardPanelId, nmrGameLoadPuzzleCommandId, nmrGamePlayCommandId } from "../manifest";
+import { nmrGameBoardPanelId, nmrGameLoadPuzzleCommandId, nmrGameRefreshCommandId } from "../manifest";
 import { decodePuzzleCode, encodePuzzleCode } from "../puzzles/code";
 import { base64UrlDecode, base64UrlEncode, sha256Hex } from "../puzzles/encoding";
 import { hashCanonicalSmiles, hashOclIdCode, oclIdCode } from "../puzzles/identity";
@@ -78,7 +78,7 @@ describe("play", () => {
     expect(predictor.calls).toHaveLength(0);
     const { panelId, report } = harness.reports.at(-1)!;
     expect(panelId).toBe(nmrGameBoardPanelId);
-    expect(report.rerunCommandId).toBe(nmrGamePlayCommandId);
+    expect(report.rerunCommandId).toBe(nmrGameRefreshCommandId);
     expect(report.liveRerun).toBe(true);
     expect(sectionTexts(report)).toContain("Start drawing");
     expect(sectionTexts(report)).toContain("Starter puzzle 1 of 2");

@@ -2,7 +2,7 @@
  * The game's command handlers. Each is a plain function of a PluginCommandContext plus injected
  * services, so tests can drive them with a mocked context and a mocked predictor.
  */
-import type { PluginCommandContext, PluginCommandResult } from "@chemdraft/plugin-api";
+import type { PluginAskRequest, PluginAskResult, PluginCommandContext, PluginCommandResult } from "@chemdraft/plugin-api";
 
 import type { Puzzle } from "../domain/puzzle";
 import { decodePuzzleCode, looksLikePuzzleCode, PuzzleCodeError, roundSpectrum } from "../puzzles/code";
@@ -10,7 +10,7 @@ import { predictionToSpectra } from "../puzzles/fromPrediction";
 import { matchesHashes } from "../puzzles/identity";
 import { parsePeakList, PeakListError } from "../puzzles/peakList";
 import { starterLabel } from "../puzzles/starter";
-import { composeBoard, type BoardInput } from "../report/board";
+import { ASK_LOOKUP_ID, ASK_MODEL_ID, composeBoard, introQuestion, predictorQuestion, type BoardInput } from "../report/board";
 import { nmrGameBoardPanelId } from "../manifest";
 import { CODE_TOLERANCES, MEASURED_TOLERANCES, scoreSpectra, type SpectraScore } from "../scoring";
 import { createMakePuzzle } from "./makePuzzle";
@@ -61,7 +61,13 @@ export interface PlayData {
 }
 
 export interface GameCommands {
+  /**
+   * The explicit play (menu, opening the panel): shows the board, then asks the one-time how-to-play
+   * guide and, while no predictor is chosen, the predictor question, each in a host question box.
+   */
   play(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
+  /** The board's live re-run after an edit (and "Run again"): the board only, never a question. */
+  refresh(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
   loadPuzzle(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
   nextPuzzle(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
   giveUp(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
@@ -92,6 +98,11 @@ export function lookupNotice(activity: ModelActivity | undefined): string {
     default:
       return "Prediction: lookup tables. The model is not used.";
   }
+}
+
+/** Whether the host offers question boxes (PluginDialogsAPI.ask, API 0.1.29) to this command. */
+export function canAsk(context: PluginCommandContext): boolean {
+  return typeof context.dialogs?.ask === "function";
 }
 
 export function createGameCommands(services: GameServices): GameCommands {
@@ -134,11 +145,16 @@ export function createGameCommands(services: GameServices): GameCommands {
 
     const store = storeFor(context);
     let state = await ensurePuzzle(store);
-    const showIntro = !(await readIntroSeen(context.storage));
+    // With question boxes the guide and the predictor question are asked there, never shown as cards.
+    const questionsInDialogs = canAsk(context);
+    const showIntro = !questionsInDialogs && !(await readIntroSeen(context.storage));
     const predictorChoice = await choiceFor(context);
     const puzzle = state.puzzle!;
     const show = async (
-      input: Omit<BoardInput, "puzzle" | "moves" | "hintShown" | "solvedInMoves" | "notice" | "showIntro" | "predictorChoice">
+      input: Omit<
+        BoardInput,
+        "puzzle" | "moves" | "hintShown" | "solvedInMoves" | "notice" | "showIntro" | "predictorChoice" | "questionsInDialogs"
+      >
     ) => {
       if (signal.aborted) return false;
       await context.panels?.showReport(
@@ -151,6 +167,7 @@ export function createGameCommands(services: GameServices): GameCommands {
           notice,
           showIntro,
           predictorChoice,
+          questionsInDialogs,
           ...input
         })
       );
@@ -265,7 +282,47 @@ export function createGameCommands(services: GameServices): GameCommands {
     return play(context);
   }
 
+  /** Ask one question; undefined when the host refused it (e.g. another question is still open). */
+  async function ask(context: PluginCommandContext, request: PluginAskRequest): Promise<PluginAskResult | undefined> {
+    try {
+      return await context.dialogs!.ask!(request);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The guide as a question box. Either answer (Got it, or closing it) marks it seen. */
+  async function askIntro(context: PluginCommandContext): Promise<void> {
+    const answer = await ask(context, introQuestion());
+    if (answer) await writeIntroSeen(context.storage, true);
+  }
+
+  /**
+   * After an explicit play has shown the board (so it never waits on an answer): the one-time guide, then
+   * the predictor question while none is chosen. Closing the predictor question stores nothing; the
+   * lookup tables keep predicting and the next explicit play asks again. Answers are not moves.
+   */
+  async function askAfterPlay(
+    context: PluginCommandContext,
+    shown: PluginCommandResult<PlayData>
+  ): Promise<PluginCommandResult<PlayData>> {
+    if (!canAsk(context)) return shown;
+    if (!(await readIntroSeen(context.storage))) await askIntro(context);
+    if ((await choiceFor(context)) !== undefined) return shown;
+    const answer = await ask(context, predictorQuestion());
+    if (answer?.status !== "chosen") return shown;
+    if (answer.buttonId === ASK_MODEL_ID) return useModel(context);
+    if (answer.buttonId === ASK_LOOKUP_ID) return useLookup(context);
+    return shown;
+  }
+
   async function showIntro(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>> {
+    if (canAsk(context)) {
+      // Board first (not a move), then the guide; the board has no card to change afterwards.
+      const shown = await play(context, undefined, false);
+      await askIntro(context);
+      return shown;
+    }
     await writeIntroSeen(context.storage, false);
     return play(context, undefined, false);
   }
@@ -293,7 +350,8 @@ export function createGameCommands(services: GameServices): GameCommands {
   const makePuzzle = createMakePuzzle(services, choiceFor, begin);
 
   return {
-    play: (context) => play(context),
+    play: async (context) => askAfterPlay(context, await play(context)),
+    refresh: (context) => play(context),
     loadPuzzle,
     nextPuzzle,
     giveUp,

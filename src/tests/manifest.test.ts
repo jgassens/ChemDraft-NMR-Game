@@ -7,12 +7,12 @@ import { nmrGameManifest } from "../manifest";
 import { createNmrGameRegistration } from "../register";
 
 describe("manifest", () => {
-  it("is a valid 0.1.28 manifest with exactly the game's permissions", () => {
+  it("is a valid 0.1.29 manifest with exactly the game's permissions", () => {
     expect(PluginManifestSchema.safeParse(nmrGameManifest).success).toBe(true);
     const manifest = parsePluginManifest(nmrGameManifest);
     expect(manifest.id).toBe("org.chemdraft.nmr.game");
     expect(manifest.name).toBe("Spectrum Match");
-    expect(manifest.apiVersion).toBe("^0.1.28");
+    expect(manifest.apiVersion).toBe("^0.1.29");
     expect([...manifest.permissions].sort()).toEqual(
       ["chemistry.compute", "document.read", "model.load", "plugin.storage", "selection.read", "ui.menu", "ui.panel"].sort()
     );
@@ -22,7 +22,7 @@ describe("manifest", () => {
     expect(manifest.permissions).not.toContain("network.fetch");
     expect(manifest.contributes.panels.map((panel) => panel.id)).toEqual(["panel.nmrGame.board"]);
     expect(manifest.contributes.commands.map((command) => command.id).sort()).toEqual(
-      ["dismissIntro", "giveUp", "loadPuzzle", "makePuzzle", "nextPuzzle", "play", "showIntro", "useLookup", "useModel"].map((action) => `plugin.nmrGame.${action}`).sort()
+      ["dismissIntro", "giveUp", "loadPuzzle", "makePuzzle", "nextPuzzle", "play", "refresh", "showIntro", "useLookup", "useModel"].map((action) => `plugin.nmrGame.${action}`).sort()
     );
     expect(manifest.contributes.menus.every((menu) => menu.location === "analyze")).toBe(true);
   });

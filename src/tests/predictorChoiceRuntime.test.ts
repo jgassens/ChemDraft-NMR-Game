@@ -30,7 +30,7 @@ vi.mock("@chemdraft/plugin-nmr-predictor/src/providers/gnn/runtime", async (impo
 });
 
 import { GNN_MODEL_UNAVAILABLE_CODE, resetSharedPredictorForTests, sharedLookupPredictor, PREDICTION_OPTIONS } from "../application/predictor";
-import { nmrGameMakePuzzleCommandId, nmrGamePlayCommandId, nmrGameUseLookupCommandId, nmrGameUseModelCommandId } from "../manifest";
+import { nmrGameMakePuzzleCommandId, nmrGamePlayCommandId, nmrGameRefreshCommandId, nmrGameUseLookupCommandId, nmrGameUseModelCommandId } from "../manifest";
 import { decodePuzzleCode } from "../puzzles/code";
 import { createNmrGameRegistration } from "../register";
 import { MODEL_UNAVAILABLE_NOTICE } from "../report/board";
@@ -100,6 +100,30 @@ describe("predictor choice: the model runtime stays untouched until Download", (
     await handlers[nmrGamePlayCommandId](harness.context);
     expect(keyValue(harness.reports.at(-1)!.report, "Prediction")).toBe("Lookup tables (hose-0.4.0)");
     untouched();
+  });
+
+  it("question boxes: nothing touches the model until Download is chosen; closing the question loads nothing", { timeout: 60_000 }, async () => {
+    const handlers = createNmrGameRegistration().commandHandlers;
+    let answer: "dismissed" | "model" = "dismissed";
+    let touchedAtQuestion = -1;
+    const harness = makeHarness({
+      molecules: [molecule("CCO")],
+      ask: async (request) => {
+        if (request.title !== "Choose the predictor") return { status: "dismissed" };
+        touchedAtQuestion = trip.runtimeConstructed;
+        return answer === "model" ? { status: "chosen", buttonId: "model" } : { status: "dismissed" };
+      }
+    });
+    await handlers[nmrGamePlayCommandId](harness.context);
+    // Live re-runs after edits never ask and never load the model.
+    await handlers[nmrGameRefreshCommandId](harness.context);
+    untouched();
+
+    answer = "model";
+    await handlers[nmrGamePlayCommandId](harness.context);
+    expect(touchedAtQuestion).toBe(0);
+    expect(trip.runtimeConstructed).toBe(1);
+    expect(sectionTexts(harness.reports.at(-1)!.report)).toContain(MODEL_UNAVAILABLE_NOTICE);
   });
 
   it("Download enables the GNN path; a failed load falls back to HOSE and says so", { timeout: 60_000 }, async () => {

@@ -1,11 +1,13 @@
 /** Test doubles: a mocked PluginCommandContext and a mocked predictor. */
 import type {
+  PluginAskRequest,
+  PluginAskResult,
   PluginCommandContext,
   PluginCommandInput,
   PluginPanelReport,
   PluginSelectedMolecule
 } from "@chemdraft/plugin-api";
-import { PluginPanelReportSchema } from "@chemdraft/plugin-api";
+import { PluginAskRequestSchema, PluginPanelReportSchema } from "@chemdraft/plugin-api";
 import type {
   NmrPredictionRequest,
   NmrPredictionResult,
@@ -31,6 +33,8 @@ export interface Harness {
   context: PluginCommandContext;
   reports: { panelId: string; report: PluginPanelReport }[];
   storage: Map<string, unknown>;
+  /** Every question box asked (only with the `ask` option), with how many reports had been shown by then. */
+  asks: { request: PluginAskRequest; reportsBefore: number }[];
   setMolecules(molecules: PluginSelectedMolecule[]): void;
   setInput(text: string | undefined): void;
 }
@@ -41,12 +45,15 @@ export function makeHarness(
     selection?: PluginSelectedMolecule[];
     canonicalSmiles?: (structure: string) => string | undefined;
     formula?: string;
+    /** Give the context PluginDialogsAPI.ask (API 0.1.29), answering with this. Without it there is no `dialogs`. */
+    ask?: (request: PluginAskRequest) => Promise<PluginAskResult>;
   } = {}
 ): Harness {
   let molecules = options.molecules ?? [];
   let input: PluginCommandInput | undefined;
   const reports: Harness["reports"] = [];
   const storage = new Map<string, unknown>();
+  const asks: Harness["asks"] = [];
   const context = {
     get input() {
       return input;
@@ -101,6 +108,20 @@ export function makeHarness(
           }
         : {})
     },
+    ...(options.ask
+      ? {
+          dialogs: {
+            promptText: async () => ({ status: "cancelled" }),
+            ask: async (request: PluginAskRequest) => {
+              // Every question must pass the host's own schema (limits included).
+              const parsed = PluginAskRequestSchema.safeParse(request);
+              if (!parsed.success) throw new Error(`invalid question: ${parsed.error.message}`);
+              asks.push({ request, reportsBefore: reports.length });
+              return options.ask!(request);
+            }
+          }
+        }
+      : {}),
     panels: {
       showReport: async (panelId: string, report: PluginPanelReport) => {
         // Every report must pass the host's own schema, including the 0.1.19 size limits.
@@ -116,6 +137,7 @@ export function makeHarness(
     context,
     reports,
     storage,
+    asks,
     setMolecules: (next) => {
       molecules = next;
     },

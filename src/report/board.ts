@@ -1,5 +1,5 @@
 /** The game board: a declarative panel report (the host renders it). */
-import type { PluginPanelReport, PluginPanelSection } from "@chemdraft/plugin-api";
+import type { PluginAskRequest, PluginPanelReport, PluginPanelSection } from "@chemdraft/plugin-api";
 import type { NmrPredictionResult } from "@chemdraft/plugin-nmr-predictor/src/domain/contracts";
 
 import {
@@ -23,7 +23,7 @@ import {
   nmrGameLoadPuzzleCommandId,
   nmrGameMakePuzzleCommandId,
   nmrGameNextPuzzleCommandId,
-  nmrGamePlayCommandId,
+  nmrGameRefreshCommandId,
   nmrGameShowIntroCommandId,
   nmrGameUseLookupCommandId,
   nmrGameUseModelCommandId
@@ -50,8 +50,13 @@ export interface BoardInput {
   hintShown: boolean;
   /** Show the one-time "How to play" card (and drop the separate element hint, which it contains). */
   showIntro?: boolean;
-  /** The student's predictor choice; undefined until they choose (the board then asks, and uses the lookup). */
+  /** The student's predictor choice; undefined until they choose (the game then asks, and uses the lookup). */
   predictorChoice?: PredictorChoice;
+  /**
+   * The host has question boxes (PluginDialogsAPI.ask, API 0.1.29): the how-to-play guide and the predictor
+   * question are asked there, so the board shows neither card. Without them (older hosts) both stay cards.
+   */
+  questionsInDialogs?: boolean;
   source?: { objectId: string; sourceFingerprint: string };
 }
 
@@ -71,13 +76,15 @@ export const SCORE_EXPLANATION_MEASURED =
 export const ELEMENT_HINT =
   "To change an atom's element, hover over it and type its symbol (O, N, S, Cl, Br...).";
 
+export const INTRO_TITLE = "How to play";
+
 export const INTRO_LINES = [
   "1. Goal: draw a molecule whose predicted spectrum matches the target.",
   "2. Drawing: pick the bond tool, click the canvas, click an atom to grow from it, click a bond to make it double or triple. Rings and chains are on the toolbar.",
   "3. Elements: hover an atom and type its symbol (O, N, S, Cl, Br...).",
   "4. Spectra: the target is on top, your molecule's predicted spectrum below, updating as you draw. You choose the predictor: a graph neural network trained on NMRShiftDB2 shifts (a one-time model download, HOSE lookup as fallback; a spectrum's menu compares the GNN with the lookup), or the smaller but weaker HOSE lookup tables. ≈ marks a rough estimate (no database match).",
   "5. Score: 0-100 for how close you are; puzzle codes also show 'Solved' when you find the answer.",
-  "6. Buttons: Next puzzle, Give up, Make puzzle from selection, and Prediction to switch between the model and the lookup tables.",
+  "6. Buttons: Next puzzle, Give up, Make puzzle from selection, How to play (this guide again), and Prediction to switch between the model and the lookup tables.",
   "7. Paste a puzzle code or a measured peak list in the box at the bottom."
 ];
 
@@ -112,15 +119,45 @@ function statusText(input: BoardInput): string {
 export const PREDICTOR_QUESTION =
   `Download ${MODEL_DOWNLOAD_MB} MB of model weight files for better NMR prediction, or use weaker, but smaller, lookup tables?`;
 
+export const PREDICTOR_TITLE = "Choose the predictor";
+
 export const DOWNLOAD_MODEL_LABEL = `Download model (${MODEL_DOWNLOAD_MB} MB)`;
 export const USE_LOOKUP_LABEL = "Use lookup tables";
+
+/** Button ids of the predictor question box. */
+export const ASK_MODEL_ID = "model";
+export const ASK_LOOKUP_ID = "lookup";
+export const ASK_GOT_IT_ID = "got-it";
+
+/** The how-to-play guide as a question box (API 0.1.29): the numbered lines render as a list. */
+export function introQuestion(): PluginAskRequest {
+  return {
+    title: INTRO_TITLE,
+    message: INTRO_LINES.join("\n"),
+    buttons: [{ id: ASK_GOT_IT_ID, label: "Got it", primary: true }],
+    dismissible: true
+  };
+}
+
+/** The predictor question as a question box (API 0.1.29). */
+export function predictorQuestion(): PluginAskRequest {
+  return {
+    title: PREDICTOR_TITLE,
+    message: PREDICTOR_QUESTION,
+    buttons: [
+      { id: ASK_MODEL_ID, label: DOWNLOAD_MODEL_LABEL, primary: true },
+      { id: ASK_LOOKUP_ID, label: USE_LOOKUP_LABEL }
+    ],
+    dismissible: true
+  };
+}
 
 /** The choice card shown until the student picks a predictor. */
 export function predictorChoiceCard(): PluginPanelSection[] {
   return [
     {
       kind: "text",
-      title: "Choose the predictor",
+      title: PREDICTOR_TITLE,
       body: `${PREDICTOR_QUESTION}\nUntil you choose, spectra come from the lookup tables. You can switch later.`
     },
     {
@@ -267,8 +304,8 @@ export function composeBoard(input: BoardInput): PluginPanelReport {
   const mismatch = predictorMismatchText(target === undefined ? undefined : restrictPredictorId(target, comparedNuclei), current);
   if (mismatch) sections.push({ kind: "text", body: mismatch });
 
-  if (input.showIntro) {
-    sections.push({ kind: "text", title: "How to play", body: INTRO_LINES.join("\n") });
+  if (input.showIntro && !input.questionsInDialogs) {
+    sections.push({ kind: "text", title: INTRO_TITLE, body: INTRO_LINES.join("\n") });
     sections.push({
       kind: "actions",
       id: "intro-actions",
@@ -278,7 +315,7 @@ export function composeBoard(input: BoardInput): PluginPanelReport {
     sections.push({ kind: "text", body: ELEMENT_HINT });
   }
 
-  if (input.predictorChoice === undefined) sections.push(...predictorChoiceCard());
+  if (input.predictorChoice === undefined && !input.questionsInDialogs) sections.push(...predictorChoiceCard());
 
   const scored = input.status === "scored" && input.prediction !== undefined;
   for (const spectrum of puzzle.spectra) {
@@ -362,7 +399,13 @@ export function composeBoard(input: BoardInput): PluginPanelReport {
         tone: "default"
       },
       { id: "how-to-play", label: "How to play", commandId: nmrGameShowIntroCommandId, disabled: false, tone: "default" },
-      ...(input.predictorChoice === undefined ? [] : [switchPredictorButton(input.predictorChoice)])
+      // Until the student chooses, the lookup tables predict: with question boxes the switch offers the
+      // model from the start; without them the choice card does.
+      ...(input.predictorChoice !== undefined
+        ? [switchPredictorButton(input.predictorChoice)]
+        : input.questionsInDialogs
+          ? [switchPredictorButton("lookup")]
+          : [])
     ]
   });
 
@@ -382,7 +425,8 @@ export function composeBoard(input: BoardInput): PluginPanelReport {
     title: BOARD_TITLE,
     sections,
     ...(input.source ? { source: input.source } : {}),
-    rerunCommandId: nmrGamePlayCommandId,
+    // Live re-runs (and "Run again") use the refresh command, which never asks a question.
+    rerunCommandId: nmrGameRefreshCommandId,
     liveRerun: true
   };
 }

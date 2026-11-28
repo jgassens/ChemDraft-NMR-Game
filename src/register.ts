@@ -9,6 +9,7 @@ import {
   nmrGameMakePuzzleCommandId,
   nmrGameNextPuzzleCommandId,
   nmrGamePlayCommandId,
+  nmrGameRefreshCommandId,
   nmrGameShowIntroCommandId,
   nmrGameUseLookupCommandId,
   nmrGameUseModelCommandId
@@ -29,6 +30,7 @@ export function createNmrGameRegistration(overrides: Partial<GameServices> = {})
   return {
     commandHandlers: {
       [nmrGamePlayCommandId]: (context) => commands.play(context),
+      [nmrGameRefreshCommandId]: (context) => commands.refresh(context),
       [nmrGameMakePuzzleCommandId]: (context) => commands.makePuzzle(context),
       [nmrGameLoadPuzzleCommandId]: (context) => commands.loadPuzzle(context),
       [nmrGameNextPuzzleCommandId]: (context) => commands.nextPuzzle(context),

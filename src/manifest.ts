@@ -10,6 +10,8 @@ import type { PluginManifest } from "@chemdraft/plugin-api";
 export const nmrGamePluginId = "org.chemdraft.nmr.game";
 
 export const nmrGamePlayCommandId = "plugin.nmrGame.play";
+/** What the board re-runs after each edit (and on "Run again"): play without any question box. */
+export const nmrGameRefreshCommandId = "plugin.nmrGame.refresh";
 export const nmrGameMakePuzzleCommandId = "plugin.nmrGame.makePuzzle";
 export const nmrGameLoadPuzzleCommandId = "plugin.nmrGame.loadPuzzle";
 export const nmrGameNextPuzzleCommandId = "plugin.nmrGame.nextPuzzle";
@@ -24,7 +26,7 @@ export const nmrGameManifest: PluginManifest = {
   id: nmrGamePluginId,
   name: "Spectrum Match",
   version: "0.1.0",
-  apiVersion: "^0.1.28",
+  apiVersion: "^0.1.29",
   description:
     "NMR teaching game: draw the molecule whose predicted 1H/13C spectrum matches a target spectrum. " +
     "Predictions come from the ChemDraft NMR predictor. The student chooses: a graph neural network trained on " +
@@ -35,7 +37,7 @@ export const nmrGameManifest: PluginManifest = {
     "nmrshiftdb2 Database License (ODbL-derived)",
   entry: "dist/plugin.js",
   // model.load: the bundled GNN model files are loaded from the installed package, and only after the
-  // student chooses the model on the board (until then, and with the lookup tables, nothing is loaded).
+  // student chooses the model (question box or Prediction button; until then, and with the lookup tables, nothing is loaded).
   permissions: ["document.read", "selection.read", "chemistry.compute", "ui.menu", "ui.panel", "plugin.storage", "model.load"],
   contributes: {
     commands: [
@@ -44,6 +46,14 @@ export const nmrGameManifest: PluginManifest = {
         title: "Spectrum Match: Play",
         category: "Analyze",
         description: "Show the target spectrum and the live predicted spectrum of the molecule on the page.",
+        requiredPermissions: ["document.read", "ui.panel", "plugin.storage"],
+        enabled: true
+      },
+      {
+        id: nmrGameRefreshCommandId,
+        title: "Spectrum Match: Refresh",
+        category: "Analyze",
+        description: "Re-score the molecule on the page; the board runs this after every edit. Never asks a question.",
         requiredPermissions: ["document.read", "ui.panel", "plugin.storage"],
         enabled: true
       },
@@ -83,7 +93,7 @@ export const nmrGameManifest: PluginManifest = {
         id: nmrGameShowIntroCommandId,
         title: "Spectrum Match: How to Play",
         category: "Analyze",
-        description: "Show the short how-to-play card on the game board.",
+        description: "Show the short how-to-play guide (a question box, or a card on the board in hosts without one).",
         requiredPermissions: ["ui.panel", "plugin.storage"],
         enabled: true
       },
@@ -91,7 +101,7 @@ export const nmrGameManifest: PluginManifest = {
         id: nmrGameDismissIntroCommandId,
         title: "Spectrum Match: Hide How to Play",
         category: "Analyze",
-        description: "Hide the how-to-play card and remember that it was seen.",
+        description: "Hide the how-to-play card (hosts without question boxes) and remember that it was seen.",
         requiredPermissions: ["ui.panel", "plugin.storage"],
         enabled: true
       },

@@ -7,7 +7,7 @@ A teacher gives students a target spectrum, either as a **puzzle code** made in 
 spectrum above the **predicted** spectrum of the drawing, which updates as bonds are placed, with a
 game score. The goal is to get as close to the target as possible.
 
-Plugin id `org.chemdraft.nmr.game`, plugin API `^0.1.28`.
+Plugin id `org.chemdraft.nmr.game`, plugin API `^0.1.29`.
 
 ## Install
 
@@ -34,22 +34,30 @@ It never changes your drawing (it does not request `document.write`).
 - **Analyze → Spectrum Match: Play** opens the game. With no puzzle loaded it starts the first of eight
   built-in starter puzzles; **Next puzzle** moves through them.
   Opening or reloading the site resumes your current puzzle; only **Next puzzle** advances.
-- The first time the board opens it shows a short **How to play** card above the targets. Press **Got it**
-  to hide it; the game remembers that (in plugin storage). The **How to play** button (or **Analyze →
-  Spectrum Match: How to Play**) brings it back. If the host has no storage the card shows every time.
+- The first time you play, the board appears and then a **How to play** question box opens over the page
+  with the short guide as a numbered list. Press **Got it** (or close the box); the game remembers that
+  (in plugin storage) and does not show it again on its own. The **How to play** button on the board (or
+  **Analyze → Spectrum Match: How to Play**) opens it again. If the host has no storage the guide shows
+  on every play.
+- Question boxes open only when you start the game (**Play**, or opening the panel) or press a button,
+  never from the board's live update after an edit: the board keeps updating as you draw, even while a
+  question is open. Answering a question is not a move.
+- On a ChemDraft host without question boxes (plugin API before 0.1.29) the guide and the predictor
+  question appear as cards on the board instead, with the same buttons.
 - Draw **one** molecule on the page. The panel predicts its spectrum as you draw and compares it with
   the target, peak by peak. With nothing drawn it says *Start drawing*; with more than one molecule on
   the page it asks you to keep one.
 - To change an atom's element, hover over it and type its symbol (O, N, S, Cl, Br...).
-- **You choose the predictor.** Until you do, the board asks: *"Download 19 MB of model weight files for
+- **You choose the predictor.** After the guide, a **Choose the predictor** question box asks: *"Download 19 MB of model weight files for
   better NMR prediction, or use weaker, but smaller, lookup tables?"* (19 MB: the ¹H and ¹³C model files
   plus ONNX Runtime Web's loader and WebAssembly binary, loaded from the installed plugin). **Download
   model (19 MB)** predicts with a graph neural network (GNN) trained on NMRShiftDB2 shifts; **Use lookup
   tables** predicts with the HOSE lookup in NMRShiftDB2-derived statistics only. Until you choose, and
-  whenever you chose the lookup tables, spectra come from the lookup and no model file is loaded. The
-  game remembers the choice (in plugin storage) and does not ask again; the **Prediction** button in the
-  board's actions switches between the two whenever you like (it never switches by itself). Choosing is
-  not a move.
+  whenever you chose the lookup tables, spectra come from the lookup and no model file is loaded. Closing the
+  box without choosing stores nothing: the lookup tables keep predicting and the question comes back the
+  next time you start the game. Once you choose, the game remembers it (in plugin storage) and does not
+  ask again; the **Prediction** button in the board's actions switches between the two whenever you like
+  (it never switches by itself). Choosing is not a move.
 - With the model, the HOSE lookup is the fallback where the network declines an atom or cannot load.
   Where a spectrum has HOSE lookup values beside the GNN shifts (predicted spectra and new puzzle codes),
   a dropdown compares the GNN with the lookup: GNN shifts, HOSE lookup shifts, or both. The score always
@@ -188,18 +196,23 @@ npm run generate:starters   # regenerate src/puzzles/starter.json with the real 
 npm run package      # → dist/plugin-packages/nmr-game-<version>.zip and .zip.sha256
 ```
 
-- **SDK:** `@chemdraft/plugin-api` and `@chemdraft/plugin-host` 0.1.28 are vendored as tarballs in
+- **SDK:** `@chemdraft/plugin-api` and `@chemdraft/plugin-host` 0.1.29 are vendored as tarballs in
   `vendor/` (see `vendor/README.md`).
 - **Predictor:** `"@chemdraft/plugin-nmr-predictor": "github:jgassens/ChemDraft-NMR-Plugin#v0.4.0"`.
   The game imports `GnnShiftPredictor` from its source
   (`@chemdraft/plugin-nmr-predictor/src/providers/gnn/GnnShiftPredictor`), asks it for ¹H and ¹³C only,
   and keeps one instance per worker. The models load only after the student chooses **Download model**
-  on the board, on the next prediction, and their SHA-256 is checked. Until then, and with **Use lookup
+  (in the question box, or with the **Prediction** button), on the next prediction, and their SHA-256 is checked. Until then, and with **Use lookup
   tables**, the game runs the same `GnnShiftPredictor` with a model provider that loads nothing, so every
   shift is its HOSE lookup value and no model runtime is constructed, imported or fetched
   (`src/tests/predictorChoiceRuntime.test.ts` trip-wires all three). The choice is stored under
   `game.predictor.v1` in plugin storage. No predictor source is copied into this repository. The `overrides` entry makes the
-  predictor use this repository's plugin-api 0.1.28 rather than its own vendored 0.1.0.
+  predictor use this repository's plugin-api 0.1.29 rather than its own vendored 0.1.0.
+- **Commands:** `plugin.nmrGame.play` (menu, panel) shows the board and then asks the question boxes
+  (`PluginDialogsAPI.ask`, API 0.1.29); the board's `rerunCommandId` is `plugin.nmrGame.refresh`, the
+  same play without any question, so the host's live re-run after each edit (and **Run again**) never
+  asks. Without `dialogs.ask` the guide and the predictor question fall back to board cards
+  (`plugin.nmrGame.dismissIntro`, `useModel`, `useLookup`).
 - `npm run package` refuses a dirty or uncommitted tree: commit first. `dist/` is git-ignored. It
   emits the two models and ONNX Runtime Web's `.mjs` loader and `.wasm` binary next to `entry.js`, and
   leaves the predictor's ¹⁹F model and table and its ³¹P table out

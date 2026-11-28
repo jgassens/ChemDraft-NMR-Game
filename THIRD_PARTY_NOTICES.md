@@ -24,7 +24,7 @@ contains the following, under their own terms.
   Runtime's [ThirdPartyNotices.txt for v1.22.0](https://github.com/microsoft/onnxruntime/blob/v1.22.0/ThirdPartyNotices.txt).
 - **openchemlib** (BSD-3-Clause): molecule parsing, features and environment codes inside the
   predictor; the game also uses it for the OpenChemLib ID code behind the salted answer hash.
-- **@chemdraft/plugin-api** 0.1.28 (MIT): the ChemDraft plugin SDK (manifest, worker runtime, panel
+- **@chemdraft/plugin-api** 0.1.29 (MIT): the ChemDraft plugin SDK (manifest, worker runtime, panel
   report contracts).
 - **zod** (MIT): runtime validation inside the SDK and the predictor.
 
@@ -60,5 +60,5 @@ formula hints and salted hashes.
 
 ## Development-only tools (not shipped)
 
-TypeScript (Apache-2.0), Vite (MIT), Vitest (MIT), tsx (MIT), @chemdraft/plugin-host 0.1.28 (MIT,
+TypeScript (Apache-2.0), Vite (MIT), Vitest (MIT), tsx (MIT), @chemdraft/plugin-host 0.1.29 (MIT,
 tests only). `tools/` is adapted from the NMR predictor's v0.2.0 packaging tooling (MIT).
