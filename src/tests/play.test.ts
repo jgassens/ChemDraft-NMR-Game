@@ -514,5 +514,6 @@ describe("play resumes", () => {
     const result = await createGameCommands(services(predictorTable())).play(harness.context);
     expect(result.ok).toBe(true);
     expect(keyValue(harness.reports.at(-1)!.report, "Target type")).toBe("Puzzle code");
+    expect(starterOf(harness)).toContain("Starter puzzle 1 of 2.");
   });
 });
