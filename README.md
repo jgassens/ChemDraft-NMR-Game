@@ -24,8 +24,8 @@ The plugin asks for:
 | `selection.read` | read the selected molecule when a teacher makes a puzzle |
 | `chemistry.compute` | canonicalise structures (to recognise the answer) and compute the formula hint |
 | `ui.menu`, `ui.panel` | the Analyze menu items and the game panel |
-| `plugin.storage` | remember the current puzzle and the move count |
-| `model.load` | load the bundled neural-network model files from the installed package (nothing is downloaded) |
+| `plugin.storage` | remember the current puzzle, the move count and the predictor choice |
+| `model.load` | load the bundled neural-network model files from the installed package, only after the student chooses the model (nothing comes from the network) |
 
 It never changes your drawing (it does not request `document.write`).
 
@@ -41,12 +41,20 @@ It never changes your drawing (it does not request `document.write`).
   the target, peak by peak. With nothing drawn it says *Start drawing*; with more than one molecule on
   the page it asks you to keep one.
 - To change an atom's element, hover over it and type its symbol (O, N, S, Cl, Br...).
-- Shifts come from a graph neural network (GNN) trained on NMRShiftDB2 shifts, with the HOSE lookup
-  as fallback where the network declines an atom or cannot load. Where a spectrum has HOSE lookup values
-  beside the GNN shifts (predicted spectra and new puzzle codes), a dropdown compares the GNN with the
-  lookup: GNN shifts, HOSE lookup shifts, or both. The score always uses the GNN (primary) shifts.
-  If the network cannot load in your browser, the board says so in one line and the game keeps playing
-  on the HOSE lookup.
+- **You choose the predictor.** Until you do, the board asks: *"Download 19 MB of model weight files for
+  better NMR prediction, or use weaker, but smaller, lookup tables?"* (19 MB: the ¹H and ¹³C model files
+  plus ONNX Runtime Web's loader and WebAssembly binary, loaded from the installed plugin). **Download
+  model (19 MB)** predicts with a graph neural network (GNN) trained on NMRShiftDB2 shifts; **Use lookup
+  tables** predicts with the HOSE lookup in NMRShiftDB2-derived statistics only. Until you choose, and
+  whenever you chose the lookup tables, spectra come from the lookup and no model file is loaded. The
+  game remembers the choice (in plugin storage) and does not ask again; the **Prediction** button in the
+  board's actions switches between the two whenever you like (it never switches by itself). Choosing is
+  not a move.
+- With the model, the HOSE lookup is the fallback where the network declines an atom or cannot load.
+  Where a spectrum has HOSE lookup values beside the GNN shifts (predicted spectra and new puzzle codes),
+  a dropdown compares the GNN with the lookup: GNN shifts, HOSE lookup shifts, or both. The score always
+  uses the primary shifts (the GNN's, or the lookup's with the lookup tables). If the network cannot load
+  in your browser, the board says so in one line and the game keeps playing on the HOSE lookup.
 - Hover a predicted peak to highlight its atoms. The target has no structure, so its peaks link to
   nothing.
 - Paste a code or a peak list from your teacher into the **New target** box and press **Load**.
@@ -67,8 +75,9 @@ A code looks like `SM4.eyJk…`. It holds:
 - the predicted ¹H peaks (shift to 0.01 ppm, number of protons, multiplicity, J values) and ¹³C peaks
   (shift to 0.1 ppm);
 - the HOSE lookup value beside each GNN shift, where there is one (for the dropdown; never scored);
-- which predictor made it (`gnn-0.4.0`, or `hose-0.4.0` if the network could not load on the
-  teacher's machine);
+- which predictor made it (`gnn-0.4.0` with the model, or `hose-0.4.0` with the lookup tables or
+  if the network could not load on the teacher's machine); Make puzzle uses the same predictor choice as
+  the board;
 - the molecular formula, as an optional hint (when the host can compute it);
 - a random salt and a salted SHA-256 hash of the answer's canonical structure, so the game can say
   *Solved* without knowing the answer;
@@ -80,7 +89,9 @@ could still guess small molecules and test them against the hash, as they could 
 Older codes (`SM1.`, `SM2.`, `SM3.`) still load; they were made with the earlier HOSE-lookup predictor
 (`hose-0.2.0`). When a code was made with a different predictor from the one scoring the drawing, the
 board says so in one line: even the right molecule may then score below 100, but *Solved* (which checks
-the structure hash) still works. Make a new code to get exact scores again.
+the structure hash) still works. Make a new code to get exact scores again. This also applies to the
+starter puzzles (made with `gnn-0.4.0`) when you play with the lookup tables, and to a `hose-0.4.0` code
+played with the model; either predictor can play any code.
 
 ## Teachers: pasting a measured peak list
 
@@ -181,8 +192,12 @@ npm run package      # → dist/plugin-packages/nmr-game-<version>.zip and .zip.
 - **Predictor:** `"@chemdraft/plugin-nmr-predictor": "github:jgassens/ChemDraft-NMR-Plugin#v0.4.0"`.
   The game imports `GnnShiftPredictor` from its source
   (`@chemdraft/plugin-nmr-predictor/src/providers/gnn/GnnShiftPredictor`), asks it for ¹H and ¹³C only,
-  and keeps one instance per worker; the models load lazily on the first prediction, and their SHA-256
-  is checked. No predictor source is copied into this repository. The `overrides` entry makes the
+  and keeps one instance per worker. The models load only after the student chooses **Download model**
+  on the board, on the next prediction, and their SHA-256 is checked. Until then, and with **Use lookup
+  tables**, the game runs the same `GnnShiftPredictor` with a model provider that loads nothing, so every
+  shift is its HOSE lookup value and no model runtime is constructed, imported or fetched
+  (`src/tests/predictorChoiceRuntime.test.ts` trip-wires all three). The choice is stored under
+  `game.predictor.v1` in plugin storage. No predictor source is copied into this repository. The `overrides` entry makes the
   predictor use this repository's plugin-api 0.1.28 rather than its own vendored 0.1.0.
 - `npm run package` refuses a dirty or uncommitted tree: commit first. `dist/` is git-ignored. It
   emits the two models and ONNX Runtime Web's `.mjs` loader and `.wasm` binary next to `entry.js`, and
@@ -197,7 +212,7 @@ Layout:
 
 ```
 src/manifest.ts, register.ts, workerEntry.ts, index.ts   plugin wiring
-src/application/   commands: play, makePuzzle, loadPuzzle, nextPuzzle, giveUp; predictor singleton; storage
+src/application/   commands: play, makePuzzle, loadPuzzle, nextPuzzle, giveUp, useModel, useLookup; predictors; storage
 src/scoring/       pure scoring (optimal one-to-one assignment)
 src/puzzles/       puzzle codes, peak-list parser, structure hashes, starter set (codes only)
 src/report/        the panel report (target and predicted linked figures, score, actions, prompt)

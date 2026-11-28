@@ -1,7 +1,7 @@
 import type { PluginCommandHandler } from "@chemdraft/plugin-api";
 
 import { createGameCommands, type GameServices } from "./application/game";
-import { sharedPredictor } from "./application/predictor";
+import { predictorFor } from "./application/predictor";
 import {
   nmrGameDismissIntroCommandId,
   nmrGameGiveUpCommandId,
@@ -9,7 +9,9 @@ import {
   nmrGameMakePuzzleCommandId,
   nmrGameNextPuzzleCommandId,
   nmrGamePlayCommandId,
-  nmrGameShowIntroCommandId
+  nmrGameShowIntroCommandId,
+  nmrGameUseLookupCommandId,
+  nmrGameUseModelCommandId
 } from "./manifest";
 import { STARTER_PUZZLES } from "./puzzles/starter";
 
@@ -19,7 +21,7 @@ export interface NmrGamePluginRegistration {
 
 export function createNmrGameRegistration(overrides: Partial<GameServices> = {}): NmrGamePluginRegistration {
   const commands = createGameCommands({
-    getPredictor: sharedPredictor,
+    getPredictor: predictorFor,
     starterCodes: STARTER_PUZZLES.codes,
     ...overrides
   });
@@ -31,7 +33,9 @@ export function createNmrGameRegistration(overrides: Partial<GameServices> = {})
       [nmrGameNextPuzzleCommandId]: (context) => commands.nextPuzzle(context),
       [nmrGameGiveUpCommandId]: (context) => commands.giveUp(context),
       [nmrGameShowIntroCommandId]: (context) => commands.showIntro(context),
-      [nmrGameDismissIntroCommandId]: (context) => commands.dismissIntro(context)
+      [nmrGameDismissIntroCommandId]: (context) => commands.dismissIntro(context),
+      [nmrGameUseModelCommandId]: (context) => commands.useModel(context),
+      [nmrGameUseLookupCommandId]: (context) => commands.useLookup(context)
     }
   };
 }

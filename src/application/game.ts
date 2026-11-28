@@ -14,13 +14,32 @@ import { composeBoard, type BoardInput } from "../report/board";
 import { nmrGameBoardPanelId } from "../manifest";
 import { CODE_TOLERANCES, MEASURED_TOLERANCES, scoreSpectra, type SpectraScore } from "../scoring";
 import { createMakePuzzle } from "./makePuzzle";
-import { isAbortError, PREDICTION_OPTIONS, type NmrPredictionResult, type NmrPredictor } from "./predictor";
+import {
+  isAbortError,
+  MODEL_DOWNLOAD_MB,
+  PREDICTION_OPTIONS,
+  type NmrPredictionResult,
+  type NmrPredictor,
+  type PredictorChoice
+} from "./predictor";
 import { hostCanonicalSmiles, safeOclIdCode, structureSourceOf } from "./structure";
-import { GameStateStore, readIntroSeen, writeIntroSeen, type GameState, type MemoryStateHolder } from "./state";
+import {
+  GameStateStore,
+  readIntroSeen,
+  readPredictorChoice,
+  writeIntroSeen,
+  writePredictorChoice,
+  type GameState,
+  type MemoryChoiceHolder,
+  type MemoryStateHolder
+} from "./state";
 
 export interface GameServices {
-  /** The predictor (production: the shared OclHosePredictor singleton). */
-  getPredictor(): Promise<NmrPredictor>;
+  /**
+   * The predictor for the student's choice (production: the shared GNN predictor for "model", the
+   * shared lookup-tables predictor for "lookup"). Before the student chooses, the game asks for "lookup".
+   */
+  getPredictor(choice: PredictorChoice): Promise<NmrPredictor>;
   /** Starter puzzle codes, in order. */
   starterCodes: readonly string[];
   /** Salt source for makePuzzle (tests pass a fixed one). */
@@ -41,6 +60,8 @@ export interface GameCommands {
   giveUp(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
   showIntro(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
   dismissIntro(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
+  useModel(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
+  useLookup(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
   makePuzzle(context: PluginCommandContext): Promise<PluginCommandResult<{ code: string }>>;
 }
 
@@ -48,6 +69,8 @@ const CANCELLED = { ok: false as const, error: { code: "GAME_PLAY_SUPERSEDED", m
 
 export function createGameCommands(services: GameServices): GameCommands {
   const memory: MemoryStateHolder = {};
+  const choiceMemory: MemoryChoiceHolder = {};
+  const choiceFor = (context: PluginCommandContext) => readPredictorChoice(context.storage, choiceMemory);
   let current: AbortController | undefined;
 
   const storeFor = (context: PluginCommandContext) => new GameStateStore(context.storage, memory);
@@ -77,8 +100,11 @@ export function createGameCommands(services: GameServices): GameCommands {
     const store = storeFor(context);
     let state = await ensurePuzzle(store);
     const showIntro = !(await readIntroSeen(context.storage));
+    const predictorChoice = await choiceFor(context);
     const puzzle = state.puzzle!;
-    const show = async (input: Omit<BoardInput, "puzzle" | "moves" | "hintShown" | "solvedInMoves" | "notice" | "showIntro">) => {
+    const show = async (
+      input: Omit<BoardInput, "puzzle" | "moves" | "hintShown" | "solvedInMoves" | "notice" | "showIntro" | "predictorChoice">
+    ) => {
       if (signal.aborted) return false;
       await context.panels?.showReport(
         nmrGameBoardPanelId,
@@ -89,6 +115,7 @@ export function createGameCommands(services: GameServices): GameCommands {
           hintShown: state.hintShown,
           notice,
           showIntro,
+          predictorChoice,
           ...input
         })
       );
@@ -117,7 +144,7 @@ export function createGameCommands(services: GameServices): GameCommands {
     const nuclei = puzzle.spectra.map((spectrum) => spectrum.nucleus);
     let prediction: NmrPredictionResult;
     try {
-      const predictor = await services.getPredictor();
+      const predictor = await services.getPredictor(predictorChoice ?? "lookup");
       if (signal.aborted) return CANCELLED;
       prediction = await predictor.predict(
         { structure: source, nuclei, options: PREDICTION_OPTIONS, sourceFingerprint: molecule.sourceFingerprint },
@@ -213,7 +240,32 @@ export function createGameCommands(services: GameServices): GameCommands {
     return play(context, undefined, false);
   }
 
-  const makePuzzle = createMakePuzzle(services);
+  // Choosing (or switching) the predictor is not a move, like the help buttons.
+  async function useModel(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>> {
+    await writePredictorChoice(context.storage, choiceMemory, "model");
+    return play(
+      context,
+      `Prediction: model. The ${MODEL_DOWNLOAD_MB} MB of model files load with the next prediction; the HOSE lookup stays as fallback.`,
+      false
+    );
+  }
 
-  return { play: (context) => play(context), loadPuzzle, nextPuzzle, giveUp, showIntro, dismissIntro, makePuzzle };
+  async function useLookup(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>> {
+    await writePredictorChoice(context.storage, choiceMemory, "lookup");
+    return play(context, "Prediction: lookup tables. No model file is loaded.", false);
+  }
+
+  const makePuzzle = createMakePuzzle(services, choiceFor);
+
+  return {
+    play: (context) => play(context),
+    loadPuzzle,
+    nextPuzzle,
+    giveUp,
+    showIntro,
+    dismissIntro,
+    useModel,
+    useLookup,
+    makePuzzle
+  };
 }

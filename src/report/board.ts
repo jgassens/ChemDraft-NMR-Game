@@ -2,7 +2,15 @@
 import type { PluginPanelReport, PluginPanelSection } from "@chemdraft/plugin-api";
 import type { NmrPredictionResult } from "@chemdraft/plugin-nmr-predictor/src/domain/contracts";
 
-import { GNN_PREDICTOR_ID, isModelUnavailable, LEGACY_PREDICTOR_ID, predictorIdOf } from "../application/predictor";
+import {
+  GNN_PREDICTOR_ID,
+  HOSE_PREDICTOR_ID,
+  isModelUnavailable,
+  LEGACY_PREDICTOR_ID,
+  MODEL_DOWNLOAD_MB,
+  predictorIdOf,
+  type PredictorChoice
+} from "../application/predictor";
 import type { Puzzle } from "../domain/puzzle";
 import { nucleusLabel } from "../domain/spectrum";
 import {
@@ -12,7 +20,9 @@ import {
   nmrGameMakePuzzleCommandId,
   nmrGameNextPuzzleCommandId,
   nmrGamePlayCommandId,
-  nmrGameShowIntroCommandId
+  nmrGameShowIntroCommandId,
+  nmrGameUseLookupCommandId,
+  nmrGameUseModelCommandId
 } from "../manifest";
 import { MAX_SCORED_PEAKS, type SpectraScore } from "../scoring";
 import { predictedFigure, predictionShifts, sharedDomain, spectrumShifts, targetFigure } from "./figures";
@@ -36,20 +46,23 @@ export interface BoardInput {
   hintShown: boolean;
   /** Show the one-time "How to play" card (and drop the separate element hint, which it contains). */
   showIntro?: boolean;
+  /** The student's predictor choice; undefined until they choose (the board then asks, and uses the lookup). */
+  predictorChoice?: PredictorChoice;
   source?: { objectId: string; sourceFingerprint: string };
 }
 
 export const SCORE_EXPLANATION_CODE =
   "The score is a game score: how closely the predicted spectrum of your molecule matches the target " +
   "peak list (shift, multiplicity and proton count of each peak, paired one-to-one). It is not a confidence " +
-  "or a probability that your structure is right. The score always uses the primary (GNN) shifts, " +
-  "whichever view you pick in a spectrum's comparison menu.";
+  "or a probability that your structure is right. The score always uses the primary shifts (the GNN's, " +
+  "or the lookup's when the lookup tables predict), whichever view you pick in a spectrum's comparison menu.";
 
 export const SCORE_EXPLANATION_MEASURED =
   "The score is a game score: closeness to a measured spectrum, comparing the predicted spectrum of your " +
   "molecule with the measured peak list. The predictor is approximate, so even the right molecule rarely " +
   "scores 100, and the score is not a confidence or a probability that your structure is right. " +
-  "The score always uses the primary (GNN) shifts, whichever view you pick in a spectrum's comparison menu.";
+  "The score always uses the primary shifts (the GNN's, or the lookup's when the lookup tables predict), " +
+  "whichever view you pick in a spectrum's comparison menu.";
 
 export const ELEMENT_HINT =
   "To change an atom's element, hover over it and type its symbol (O, N, S, Cl, Br...).";
@@ -58,9 +71,9 @@ export const INTRO_LINES = [
   "1. Goal: draw a molecule whose predicted spectrum matches the target.",
   "2. Drawing: pick the bond tool, click the canvas, click an atom to grow from it, click a bond to make it double or triple. Rings and chains are on the toolbar.",
   "3. Elements: hover an atom and type its symbol (O, N, S, Cl, Br...).",
-  "4. Spectra: the target is on top, your molecule's predicted spectrum below, updating as you draw. Shifts come from a graph neural network trained on NMRShiftDB2 shifts, with the HOSE lookup as fallback; a spectrum's menu compares the GNN with the lookup. ≈ marks a rough estimate (no database match).",
+  "4. Spectra: the target is on top, your molecule's predicted spectrum below, updating as you draw. You choose the predictor: a graph neural network trained on NMRShiftDB2 shifts (a one-time model download, HOSE lookup as fallback; a spectrum's menu compares the GNN with the lookup), or the smaller but weaker HOSE lookup tables. ≈ marks a rough estimate (no database match).",
   "5. Score: 0-100 for how close you are; puzzle codes also show 'Solved' when you find the answer.",
-  "6. Buttons: Next puzzle, Give up, Make puzzle from selection.",
+  "6. Buttons: Next puzzle, Give up, Make puzzle from selection, and Prediction to switch between the model and the lookup tables.",
   "7. Paste a puzzle code or a measured peak list in the box at the bottom."
 ];
 
@@ -89,6 +102,39 @@ function statusText(input: BoardInput): string {
       break;
   }
   return `${lead}${goal} ${state}`.trim();
+}
+
+/** The owner's question, with the measured download size. */
+export const PREDICTOR_QUESTION =
+  `Download ${MODEL_DOWNLOAD_MB} MB of model weight files for better NMR prediction, or use weaker, but smaller, lookup tables?`;
+
+export const DOWNLOAD_MODEL_LABEL = `Download model (${MODEL_DOWNLOAD_MB} MB)`;
+export const USE_LOOKUP_LABEL = "Use lookup tables";
+
+/** The choice card shown until the student picks a predictor. */
+export function predictorChoiceCard(): PluginPanelSection[] {
+  return [
+    {
+      kind: "text",
+      title: "Choose the predictor",
+      body: `${PREDICTOR_QUESTION}\nUntil you choose, spectra come from the lookup tables. You can switch later.`
+    },
+    {
+      kind: "actions",
+      id: "predictor-choice",
+      buttons: [
+        { id: "choose-model", label: DOWNLOAD_MODEL_LABEL, commandId: nmrGameUseModelCommandId, disabled: false, tone: "primary" },
+        { id: "choose-lookup", label: USE_LOOKUP_LABEL, commandId: nmrGameUseLookupCommandId, disabled: false, tone: "default" }
+      ]
+    }
+  ];
+}
+
+/** The "Prediction" row of the Game table. */
+export function predictionLabel(choice: PredictorChoice | undefined): string {
+  if (choice === "model") return `Model (${GNN_PREDICTOR_ID})`;
+  if (choice === "lookup") return `Lookup tables (${HOSE_PREDICTOR_ID})`;
+  return `Lookup tables (${HOSE_PREDICTOR_ID}) until you choose`;
 }
 
 export const MODEL_UNAVAILABLE_NOTICE =
@@ -146,8 +192,12 @@ export function composeBoard(input: BoardInput): PluginPanelReport {
   if (input.prediction && isModelUnavailable(input.prediction)) {
     sections.push({ kind: "text", body: MODEL_UNAVAILABLE_NOTICE });
   }
-  // Before the first prediction, compare with the predictor the game runs (the GNN).
-  const current = input.prediction ? predictorIdOf(input.prediction) : GNN_PREDICTOR_ID;
+  // Before the first prediction, compare with the predictor the student's choice runs.
+  const current = input.prediction
+    ? predictorIdOf(input.prediction)
+    : input.predictorChoice === "model"
+      ? GNN_PREDICTOR_ID
+      : HOSE_PREDICTOR_ID;
   const mismatch = predictorMismatchText(targetPredictor(puzzle), current);
   if (mismatch) sections.push({ kind: "text", body: mismatch });
 
@@ -161,6 +211,8 @@ export function composeBoard(input: BoardInput): PluginPanelReport {
   } else if (!(puzzle.kind === "code" && input.solved === true)) {
     sections.push({ kind: "text", body: ELEMENT_HINT });
   }
+
+  if (input.predictorChoice === undefined) sections.push(...predictorChoiceCard());
 
   const scored = input.status === "scored" && input.prediction !== undefined;
   for (const spectrum of puzzle.spectra) {
@@ -201,6 +253,7 @@ export function composeBoard(input: BoardInput): PluginPanelReport {
   }
   rows.push({ label: "Moves", value: String(input.moves) });
   rows.push({ label: "Target type", value: puzzle.kind === "code" ? "Puzzle code" : "Measured spectrum" });
+  rows.push({ label: "Prediction", value: predictionLabel(input.predictorChoice) });
   if (solved) {
     const moves = input.solvedInMoves ?? input.moves;
     rows.push({ label: "Solved", value: `Yes, in ${moves} move${moves === 1 ? "" : "s"}` });
@@ -242,7 +295,8 @@ export function composeBoard(input: BoardInput): PluginPanelReport {
         disabled: false,
         tone: "default"
       },
-      { id: "how-to-play", label: "How to play", commandId: nmrGameShowIntroCommandId, disabled: false, tone: "default" }
+      { id: "how-to-play", label: "How to play", commandId: nmrGameShowIntroCommandId, disabled: false, tone: "default" },
+      ...(input.predictorChoice === undefined ? [] : [switchPredictorButton(input.predictorChoice)])
     ]
   });
 
@@ -252,9 +306,9 @@ export function composeBoard(input: BoardInput): PluginPanelReport {
     kind: "text",
     title: "Data",
     body:
-      "Predicted spectra come from the ChemDraft NMR predictor v0.4.0: a graph neural network trained on " +
-      "NMRShiftDB2 shifts (the database does not mark which are experimental), with a HOSE lookup in " +
-      "NMRShiftDB2-derived statistics as fallback. Model weights and statistics derive from nmrshiftdb2 " +
+      "Predicted spectra come from the ChemDraft NMR predictor v0.4.0, as you choose: a graph neural network " +
+      "trained on NMRShiftDB2 shifts (the database does not mark which are experimental), with a HOSE lookup in " +
+      "NMRShiftDB2-derived statistics as fallback, or that HOSE lookup alone. Model weights and statistics derive from nmrshiftdb2 " +
       "(© nmrshiftdb2 contributors, nmrshiftdb2 Database License, ODbL-derived)."
   });
 
@@ -265,6 +319,25 @@ export function composeBoard(input: BoardInput): PluginPanelReport {
     rerunCommandId: nmrGamePlayCommandId,
     liveRerun: true
   };
+}
+
+/** "Prediction: model / lookup tables": shows the current predictor and switches to the other. Never automatic. */
+export function switchPredictorButton(choice: PredictorChoice) {
+  return choice === "model"
+    ? {
+        id: "switch-predictor",
+        label: "Prediction: model (switch to lookup tables)",
+        commandId: nmrGameUseLookupCommandId,
+        disabled: false,
+        tone: "default" as const
+      }
+    : {
+        id: "switch-predictor",
+        label: `Prediction: lookup tables (switch to model, ${MODEL_DOWNLOAD_MB} MB)`,
+        commandId: nmrGameUseModelCommandId,
+        disabled: false,
+        tone: "default" as const
+      };
 }
 
 export function loadPrompt(): PluginPanelSection {

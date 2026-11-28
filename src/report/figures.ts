@@ -2,7 +2,7 @@
 import type { PluginLinkedFigurePeak, PluginLinkedFigureSection } from "@chemdraft/plugin-api";
 import type { NmrPredictionResult } from "@chemdraft/plugin-nmr-predictor/src/domain/contracts";
 
-import { isModelUnavailable } from "../application/predictor";
+import { isLookupResult, isModelUnavailable } from "../application/predictor";
 import { comparisonPpm, isRuleEstimatedResonance } from "../puzzles/fromPrediction";
 
 import type { PuzzleKind } from "../domain/puzzle";
@@ -152,7 +152,9 @@ export function predictedFigure(
     kind: "linkedFigure",
     title: `Your molecule (predicted) · ${nucleusLabel(nucleus)}`,
     caption:
-      (isModelUnavailable(result)
+      (isLookupResult(result)
+        ? "Predicted spectrum of the molecule you drew (HOSE-code lookup tables in NMRShiftDB2-derived statistics, as you chose; approximate). "
+        : isModelUnavailable(result)
         ? "Predicted spectrum of the molecule you drew (HOSE-code lookup in NMRShiftDB2-derived statistics, because the neural-network model could not load; approximate). "
         : "Predicted spectrum of the molecule you drew (graph neural network trained on NMRShiftDB2 shifts, HOSE lookup where it declines; approximate). ") +
       (estimatedCount > 0 ? ESTIMATE_CAPTION + " " : "") +

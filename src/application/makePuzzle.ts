@@ -20,7 +20,7 @@ import { sharedDomain, spectrumShifts, targetFigure } from "../report/figures";
 import { nmrGameBoardPanelId, nmrGameMakePuzzleCommandId, nmrGamePlayCommandId } from "../manifest";
 import type { GameServices } from "./game";
 import { hostCanonicalSmiles, safeOclIdCode, structureSourceOf } from "./structure";
-import { isModelUnavailable, PREDICTION_OPTIONS, predictorIdOf } from "./predictor";
+import { isModelUnavailable, PREDICTION_OPTIONS, predictorIdOf, type PredictorChoice } from "./predictor";
 import { MODEL_UNAVAILABLE_NOTICE } from "../report/board";
 
 const PUZZLE_NUCLEI: readonly Nucleus[] = ["1H", "13C"];
@@ -60,7 +60,10 @@ async function formulaHint(context: PluginCommandContext, molecule: PluginSelect
   }
 }
 
-export function createMakePuzzle(services: GameServices) {
+export function createMakePuzzle(
+  services: GameServices,
+  choiceFor: (context: PluginCommandContext) => Promise<PredictorChoice | undefined> = async () => undefined
+) {
   return async function makePuzzle(context: PluginCommandContext): Promise<PluginCommandResult<{ code: string }>> {
     const picked = await pickMolecule(context);
     if (!picked.ok) {
@@ -80,7 +83,8 @@ export function createMakePuzzle(services: GameServices) {
     let predictor: string;
     let modelUnavailable: boolean;
     try {
-      const nmr = await services.getPredictor();
+      // The student's predictor choice; before any choice, the lookup tables (never the model).
+      const nmr = await services.getPredictor((await choiceFor(context)) ?? "lookup");
       const result = await nmr.predict({
         structure: source,
         nuclei: PUZZLE_NUCLEI,
