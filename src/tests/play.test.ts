@@ -124,7 +124,10 @@ describe("play", () => {
     expect(predictedH.spectrum.domain).toEqual(targetH.spectrum.domain);
     expect(predictedH.structure).toBeDefined();
     expect(predictedH.spectrum.peaks[0].atomIndices.length).toBeGreaterThan(0);
-    expect(predictedH.spectrum.peaks[0].estimated).toBe(true); // the predictor's rule-estimate flag is kept
+    expect(predictedH.spectrum.peaks.some((peak) => peak.estimated)).toBe(false);
+    expect(predictedH.spectrum.peaks[0]?.label?.startsWith("≈")).toBe(true);
+    expect(predictedH.spectrum.peaks.slice(1).every((peak) => !peak.label?.startsWith("≈"))).toBe(true);
+    expect(predictedH.caption).toContain("≈ marks a rough estimate (no database match).");
     expect(predictedH.caption).toMatch(/predicted|Predicted/);
 
     expect(keyValue(report, "Moves")).toBe("1");
@@ -300,6 +303,7 @@ describe("loadPuzzle, nextPuzzle, giveUp", () => {
 
   it("says the puzzle label once in the opening message and shows the element hint", async () => {
     const harness = makeHarness({ molecules: [] });
+    harness.storage.set("game.intro.v1", { introSeen: true });
     const commands = createGameCommands(services(predictorTable()));
     await commands.nextPuzzle(harness.context);
     const text = JSON.stringify(harness.reports.at(-1)!.report.sections);
@@ -390,5 +394,126 @@ M  END
     student.setInput(code);
     const played = await studentCommands.loadPuzzle(student.context);
     expect(played).toMatchObject({ ok: true, data: { solved: true } });
+  });
+});
+
+describe("how-to-play card", () => {
+  const cardShown = (report: import("@chemdraft/plugin-api").PluginPanelReport) =>
+    report.sections.some((section) => section.kind === "text" && section.title === "How to play");
+  const buttons = (report: import("@chemdraft/plugin-api").PluginPanelReport) =>
+    report.sections.flatMap((section) => (section.kind === "actions" ? section.buttons : []));
+
+  it("shows on the first board, with a Got it button and no separate element hint", async () => {
+    const harness = makeHarness({ molecules: [] });
+    await createGameCommands(services(predictorTable())).play(harness.context);
+    const report = harness.reports.at(-1)!.report;
+    expect(cardShown(report)).toBe(true);
+    expect(buttons(report).some((b) => b.label === "Got it" && b.commandId === "plugin.nmrGame.dismissIntro")).toBe(true);
+    const card = report.sections.find((s) => s.kind === "text" && s.title === "How to play");
+    expect(card && card.kind === "text" && card.body.split("\n").length).toBeLessThanOrEqual(8);
+    const hints = report.sections.filter((s) => s.kind === "text" && s.body.startsWith("To change an atom's element"));
+    expect(hints).toHaveLength(0);
+  });
+
+  it("Got it hides the card, persists across contexts, and How to play brings it back", async () => {
+    const first = makeHarness({ molecules: [] });
+    const commands = createGameCommands(services(predictorTable()));
+    await commands.dismissIntro(first.context);
+    const after = first.reports.at(-1)!.report;
+    expect(cardShown(after)).toBe(false);
+    expect(buttons(after).some((b) => b.label === "How to play" && b.commandId === "plugin.nmrGame.showIntro")).toBe(true);
+    expect(sectionTexts(after)).toContain("hover over it and type its symbol");
+
+    const second = makeHarness({ molecules: [] });
+    for (const [key, value] of first.storage) second.storage.set(key, structuredClone(value));
+    await createGameCommands(services(predictorTable())).play(second.context);
+    expect(cardShown(second.reports.at(-1)!.report)).toBe(false);
+
+    await commands.showIntro(second.context);
+    expect(cardShown(second.reports.at(-1)!.report)).toBe(true);
+    await createGameCommands(services(predictorTable())).play(second.context);
+    expect(cardShown(second.reports.at(-1)!.report)).toBe(true);
+  });
+
+  it("shows the card every time, without throwing, when storage throws or is missing", async () => {
+    const harness = makeHarness({ molecules: [] });
+    const boom = async () => {
+      throw new Error("storage down");
+    };
+    (harness.context as unknown as { storage: unknown }).storage = { get: boom, set: boom, delete: boom, listKeys: boom };
+    const commands = createGameCommands(services(predictorTable()));
+    expect((await commands.play(harness.context)).ok).toBe(true);
+    expect(cardShown(harness.reports.at(-1)!.report)).toBe(true);
+    expect((await commands.dismissIntro(harness.context)).ok).toBe(true);
+    expect(cardShown(harness.reports.at(-1)!.report)).toBe(true);
+
+    const sync = () => {
+      throw new Error("sync storage down");
+    };
+    (harness.context as unknown as { storage: unknown }).storage = { get: sync, set: sync, delete: sync, listKeys: sync };
+    expect((await commands.play(harness.context)).ok).toBe(true);
+    expect(cardShown(harness.reports.at(-1)!.report)).toBe(true);
+    expect((await commands.dismissIntro(harness.context)).ok).toBe(true);
+    expect((await commands.showIntro(harness.context)).ok).toBe(true);
+    expect(cardShown(harness.reports.at(-1)!.report)).toBe(true);
+
+    (harness.context as unknown as { storage: unknown }).storage = undefined;
+    expect((await commands.showIntro(harness.context)).ok).toBe(true);
+    expect(cardShown(harness.reports.at(-1)!.report)).toBe(true);
+  });
+
+  it("help clicks never count a move or change solvedInMoves", async () => {
+    const harness = makeHarness({ molecules: [molecule("COC")] });
+    const commands = createGameCommands(services(predictorTable()));
+    await commands.play(harness.context);
+    const before = harness.storage.get(GAME_STATE_KEY) as GameState;
+    await commands.dismissIntro(harness.context);
+    await commands.showIntro(harness.context);
+    const after = harness.storage.get(GAME_STATE_KEY) as GameState;
+    expect(after.moves).toBe(before.moves);
+    expect(after.solvedInMoves).toBe(before.solvedInMoves);
+    await commands.play(harness.context);
+    expect((harness.storage.get(GAME_STATE_KEY) as GameState).moves).toBe(before.moves + 1);
+  });
+});
+
+describe("play resumes", () => {
+  const starterOf = (h: ReturnType<typeof makeHarness>) => sectionTexts(h.reports.at(-1)!.report);
+
+  it("fresh storage: play shows starter puzzle 1 of 2", async () => {
+    const harness = makeHarness({ molecules: [] });
+    harness.storage.set("game.intro.v1", { introSeen: true });
+    await createGameCommands(services(predictorTable())).play(harness.context);
+    expect((harness.storage.get(GAME_STATE_KEY) as GameState).starterIndex).toBe(0);
+    expect(keyValue(harness.reports.at(-1)!.report, "Target type")).toBe("Puzzle code");
+  });
+
+  it("stored puzzle 2 stays on 2 across repeated play, keeping moves", async () => {
+    const harness = makeHarness({ molecules: [molecule("COC")] });
+    const commands = createGameCommands(services(predictorTable()));
+    await commands.play(harness.context);
+    await commands.nextPuzzle(harness.context);
+    const stored = harness.storage.get(GAME_STATE_KEY) as GameState;
+    expect(stored.starterIndex).toBe(1);
+    const movesBefore = stored.moves;
+    await commands.play(harness.context);
+    await commands.play(harness.context);
+    const after = harness.storage.get(GAME_STATE_KEY) as GameState;
+    expect(after.starterIndex).toBe(1);
+    expect(after.puzzle).toEqual(stored.puzzle);
+    expect(after.moves).toBe(movesBefore + 2);
+    expect(starterOf(harness)).not.toContain("Starter puzzle 1 of 2 loaded.");
+  });
+
+  it("storage that throws: play shows puzzle 1 without error", async () => {
+    const harness = makeHarness({ molecules: [] });
+    const boom = async () => {
+      throw new Error("storage unavailable");
+    };
+    Object.assign(harness.context.storage!, { get: boom, set: boom, delete: boom, listKeys: boom });
+    const result = await createGameCommands(services(predictorTable())).play(harness.context);
+    expect(result.ok).toBe(true);
+    expect(keyValue(harness.reports.at(-1)!.report, "Target type")).toBe("Puzzle code");
+    expect(starterOf(harness)).toContain("Starter puzzle 1 of 2.");
   });
 });

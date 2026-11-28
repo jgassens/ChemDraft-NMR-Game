@@ -32,6 +32,10 @@ It never changes your drawing (it does not request `document.write`).
 
 - **Analyze → Spectrum Match: Play** opens the game. With no puzzle loaded it starts the first of eight
   built-in starter puzzles; **Next puzzle** moves through them.
+  Opening or reloading the site resumes your current puzzle; only **Next puzzle** advances.
+- The first time the board opens it shows a short **How to play** card above the targets. Press **Got it**
+  to hide it; the game remembers that (in plugin storage). The **How to play** button (or **Analyze →
+  Spectrum Match: How to Play**) brings it back. If the host has no storage the card shows every time.
 - Draw **one** molecule on the page. The panel predicts its spectrum as you draw and compares it with
   the target, peak by peak. With nothing drawn it says *Start drawing*; with more than one molecule on
   the page it asks you to keep one.
@@ -119,15 +123,14 @@ How it is computed:
 Limits to keep in mind:
 
 - Every predicted spectrum comes from an approximate predictor (HOSE-code lookup in statistics
-  compiled from nmrshiftdb2, with labelled rule estimates where the database has no match). Peaks shown
-  muted are rule estimates; warnings from the predictor (for example an environment with no database
+  compiled from nmrshiftdb2, with labelled rule estimates where the database has no match). ≈ marks a rough estimate (no database match).
+  Warnings from the predictor (for example an environment with no database
   match) are shown as text, and no shift is invented for an environment the predictor cannot handle.
 - Against a **puzzle code** both spectra come from the same predictor, so the answer scores 100 and is
   marked *Solved*. A different molecule with a very similar predicted spectrum can also score high.
 - Against a **measured spectrum** the score is closeness to a measured spectrum. Because the predictor
   is approximate, even the right molecule rarely scores 100, and the game never says *Solved*.
-- ¹H multiplicities and J values are first-order estimates. Peak heights are numbers of nuclei, not
-  integrals.
+- ¹H multiplicities and J values are first-order estimates.
 
 ## Licences
 

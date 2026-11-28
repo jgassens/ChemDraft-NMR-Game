@@ -37,6 +37,9 @@ export function predictionShifts(result: NmrPredictionResult, nucleus: Nucleus):
 /** Labels for the host's HOSE / increment dropdown (same wording as the NMR predictor plugin). */
 const COMPARISON = { primaryLabel: "HOSE", alternativeLabel: "increment", alternativeMarker: "ᵢ" } as const;
 
+const ESTIMATE_MARK = "≈";
+export const ESTIMATE_CAPTION = "≈ marks a rough estimate (no database match).";
+
 function targetPeakLabel(nucleus: Nucleus, peak: SpectrumPeak): string {
   const decimals = nucleus === "1H" ? 2 : 1;
   const parts: string[] = [];
@@ -68,23 +71,22 @@ export function targetFigure(spectrum: Spectrum, kind: PuzzleKind, domain: PpmDo
       label: targetPeakLabel(spectrum.nucleus, peak),
       atomIndices: []
     };
-    // A target made from a prediction keeps the predictor's rule-estimate flag; measured peaks never have it.
-    if (peak.estimated) figurePeak.estimated = true;
+    // Rule estimates are shown by a leading ≈ in the label, never by the host's gray style.
+    if (peak.estimated) figurePeak.label = `${ESTIMATE_MARK}${figurePeak.label}`;
     if (peak.alternativePpm !== undefined) figurePeak.alternativePpm = peak.alternativePpm;
     const couplings = targetCouplings(peak);
     if (couplings) figurePeak.couplings = couplings;
     return figurePeak;
   });
-  const anyEstimated = peaks.some((peak) => peak.estimated);
+  const anyEstimated = spectrum.peaks.some((peak) => peak.estimated);
   return {
     kind: "linkedFigure",
     title: `Target spectrum · ${nucleusLabel(spectrum.nucleus)}`,
     caption:
       kind === "code"
         ? "Target from the puzzle code (itself a predicted spectrum). " +
-          (anyEstimated ? "Muted italic peaks are rule estimates, not database matches. " : "") +
-          "Peak height is the number of nuclei."
-        : "Target: measured peak list entered by your teacher. Peak height is the number of nuclei given in the list.",
+          (anyEstimated ? ESTIMATE_CAPTION + " " : "").trim()
+        : "Target: measured peak list entered by your teacher.",
     spectrum: {
       nucleus: spectrum.nucleus,
       domain,
@@ -112,11 +114,9 @@ export function predictedFigure(
       id: resonance.id,
       ppm: resonance.deltaPpm,
       intensity: resonance.equivalentNuclei ?? 1,
-      label: resonance.deltaPpm.toFixed(2),
+      label: `${resonance.evidence?.method === "rule-estimated" ? ESTIMATE_MARK : ""}${resonance.deltaPpm.toFixed(2)}`,
       atomIndices
     };
-    // Keep the predictor's own disclosure: rule estimates are flagged on the peak itself.
-    if (resonance.evidence?.method === "rule-estimated") peak.estimated = true;
     if (resonance.crossCheck) peak.alternativePpm = resonance.crossCheck.incrementPpm;
     const couplings = resonance.multiplet?.couplings ?? [];
     if (couplings.length > 0) {
@@ -130,9 +130,9 @@ export function predictedFigure(
     title: `Your molecule (predicted) · ${nucleusLabel(nucleus)}`,
     caption:
       "Predicted spectrum of the molecule you drew (HOSE-code lookup in nmrshiftdb2-derived statistics; approximate). " +
-      (estimatedCount > 0 ? "Muted italic peaks are rule estimates, not database matches. " : "") +
+      (estimatedCount > 0 ? ESTIMATE_CAPTION + " " : "") +
       (nucleus === "1H" ? "Multiplicities and J are first-order estimates. " : "") +
-      "Peak height is the predicted number of equivalent nuclei, not an integral. Hover a peak to highlight its atoms.",
+      "Hover a peak to highlight its atoms.",
     spectrum: {
       nucleus,
       domain,

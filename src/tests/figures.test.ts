@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import type { Spectrum } from "../domain/spectrum";
@@ -23,8 +24,10 @@ describe("estimated peaks in target figures", () => {
     const puzzle = await decodePuzzleCode(await encodePuzzleCode({ spectra, salt: "x", hashes: {} }));
     for (const spectrum of puzzle.spectra) {
       const figure = targetFigure(spectrum, "code", sharedDomain(spectrum.nucleus, spectrum.peaks.map((peak) => peak.ppm)));
-      expect(figure.spectrum.peaks.map((peak) => peak.estimated === true)).toEqual([true, false]);
-      expect(figure.caption).toMatch(/rule estimates/);
+      expect(figure.spectrum.peaks.some((peak) => peak.estimated)).toBe(false);
+      expect(figure.spectrum.peaks.map((peak) => peak.label?.startsWith("≈"))).toEqual([true, false]);
+      expect(figure.caption).toContain("≈ marks a rough estimate (no database match).");
+      expect(figure.caption).not.toMatch(/[Gg]ray|dashed/);
     }
   });
 
@@ -33,7 +36,7 @@ describe("estimated peaks in target figures", () => {
     const spectrum = measured.spectra[0];
     const figure = targetFigure(spectrum, "measured", sharedDomain("1H", spectrum.peaks.map((peak) => peak.ppm)));
     expect(figure.spectrum.peaks.some((peak) => peak.estimated)).toBe(false);
-    expect(figure.caption).not.toMatch(/rule estimates/);
+    expect(figure.caption).not.toMatch(/rough estimates/);
   });
 });
 
@@ -84,5 +87,108 @@ describe("HOSE / increment comparison", () => {
     const flat = scoreSpectra(plain, plain, tolerances);
     expect(scoreSpectra(WITH_ALT, WITH_ALT, tolerances)).toEqual(flat);
     expect(scoreSpectra(WITH_ALT, plain, tolerances)).toEqual(flat);
+  });
+});
+
+describe("≈ prefix on every rule-estimated peak", () => {
+  const SPECTRA: Spectrum[] = [
+    {
+      nucleus: "1H",
+      peaks: [
+        { ppm: 3.69, nH: 2, multiplicity: "q", jHz: [7.1], alternativePpm: 3.9 },
+        { ppm: 2.1, nH: 1, multiplicity: "s", jHz: [] },
+        { ppm: 1.22, nH: 3, multiplicity: "t", jHz: [7.1], alternativePpm: 1.4 }
+      ]
+    },
+    {
+      nucleus: "13C",
+      peaks: [{ ppm: 58.3, nC: 1, alternativePpm: 80.2 }, { ppm: 30.1, nC: 1 }, { ppm: 18.4, nC: 1 }]
+    }
+  ];
+
+  // Peaks 0 and 2 (of 3) are rule-estimated; peak 1 is a lookup.
+  function severalEstimated() {
+    const result = fakeResult(SPECTRA);
+    for (const resonance of result.resonances) {
+      const index = Number(resonance.id.split("-")[1]);
+      resonance.evidence = index === 1 ? { method: "hose-fragment", matchedSphere: 3, sampleCount: 20 } : { method: "rule-estimated" };
+    }
+    return result;
+  }
+
+  function sm1Code(): Promise<string> {
+    const payload = {
+      n: ["13C"],
+      p: { "13C": [[58.3, 1], [30.1, 1], [18.4, 1]] },
+      s: "x",
+      h: {}
+    };
+    const checksum = createHash("sha256").update(`SM1|${JSON.stringify(payload)}`).digest("hex").slice(0, 16);
+    const body = Buffer.from(JSON.stringify({ d: payload, c: checksum })).toString("base64url");
+    return Promise.resolve(`SM1.${body}`);
+  }
+
+  it("prefixes ≈ on every estimated predicted peak and on no lookup peak", () => {
+    const result = severalEstimated();
+    for (const nucleus of ["1H", "13C"] as const) {
+      const figure = predictedFigure(result, nucleus, sharedDomain(nucleus, predictionShifts(result, nucleus)));
+      expect(figure.spectrum.peaks.map((peak) => peak.label?.startsWith("≈"))).toEqual([true, false, true]);
+    }
+  });
+
+  it("keeps ≈ together with alternatives and comparison labels on estimated peaks", () => {
+    const result = severalEstimated();
+    const figure = predictedFigure(result, "13C", sharedDomain("13C", predictionShifts(result, "13C")));
+    expect(figure.spectrum.peaks.map((peak) => peak.alternativePpm)).toEqual([80.2, undefined, undefined]);
+    expect(figure.spectrum.peaks[0].label?.startsWith("≈")).toBe(true);
+    expect(figure.spectrum.comparison).toEqual({ primaryLabel: "HOSE", alternativeLabel: "increment", alternativeMarker: "ᵢ" });
+  });
+
+  it("keeps ≈ together with alternatives on an SM3 code target and never marks lookup peaks", async () => {
+    const estimated = SPECTRA.map((spectrum) => ({
+      ...spectrum,
+      peaks: spectrum.peaks.map((peak, index) => (index === 1 ? peak : { ...peak, estimated: true }))
+    }));
+    const puzzle = await decodePuzzleCode(await encodePuzzleCode({ spectra: estimated, salt: "x", hashes: {} }));
+    for (const spectrum of puzzle.spectra) {
+      const figure = targetFigure(spectrum, "code", sharedDomain(spectrum.nucleus, spectrumShifts(spectrum)));
+      expect(figure.spectrum.peaks.map((peak) => peak.label?.startsWith("≈"))).toEqual([true, false, true]);
+      expect(figure.spectrum.peaks.map((peak) => peak.alternativePpm !== undefined)).toEqual(
+        spectrum.nucleus === "1H" ? [true, false, true] : [true, false, false]
+      );
+      expect(figure.spectrum.comparison).toBeDefined();
+      expect(figure.spectrum.peaks.some((peak) => peak.estimated)).toBe(false);
+    }
+  });
+
+  it("an SM1 code target never gets ≈; an SM3 target with estimated flags does", async () => {
+    const sm1 = await decodePuzzleCode(await sm1Code());
+    const sm1Figure = targetFigure(sm1.spectra[0], "code", sharedDomain("13C", spectrumShifts(sm1.spectra[0])));
+    expect(sm1Figure.spectrum.peaks.some((peak) => peak.label?.includes("≈"))).toBe(false);
+    expect(sm1Figure.caption).not.toContain("≈");
+
+    const flagged = SPECTRA[1].peaks.map((peak) => ({ ...peak, estimated: true }));
+    const sm3 = await decodePuzzleCode(await encodePuzzleCode({ spectra: [{ nucleus: "13C", peaks: flagged }], salt: "x", hashes: {} }));
+    const sm3Figure = targetFigure(sm3.spectra[0], "code", sharedDomain("13C", spectrumShifts(sm3.spectra[0])));
+    expect(sm3Figure.spectrum.peaks.every((peak) => peak.label?.startsWith("≈"))).toBe(true);
+  });
+
+  it("no figure peak anywhere has estimated:true", async () => {
+    const result = severalEstimated();
+    const puzzle = await decodePuzzleCode(
+      await encodePuzzleCode({
+        spectra: predictionToSpectra(result, ["1H", "13C"]),
+        salt: "x",
+        hashes: {}
+      })
+    );
+    const figures = [
+      ...puzzle.spectra.map((spectrum) => targetFigure(spectrum, "code", sharedDomain(spectrum.nucleus, spectrumShifts(spectrum)))),
+      ...(["1H", "13C"] as const).map((nucleus) => predictedFigure(result, nucleus, sharedDomain(nucleus, predictionShifts(result, nucleus))))
+    ];
+    expect(figures.length).toBe(4);
+    for (const figure of figures) {
+      expect(figure.spectrum.peaks.some((peak) => (peak as { estimated?: boolean }).estimated)).toBe(false);
+    }
   });
 });

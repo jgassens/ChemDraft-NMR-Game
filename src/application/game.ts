@@ -16,7 +16,7 @@ import { CODE_TOLERANCES, MEASURED_TOLERANCES, scoreSpectra, type SpectraScore }
 import { createMakePuzzle } from "./makePuzzle";
 import { isAbortError, PREDICTION_OPTIONS, type NmrPredictionResult, type NmrPredictor } from "./predictor";
 import { hostCanonicalSmiles, safeOclIdCode, structureSourceOf } from "./structure";
-import { GameStateStore, type GameState, type MemoryStateHolder } from "./state";
+import { GameStateStore, readIntroSeen, writeIntroSeen, type GameState, type MemoryStateHolder } from "./state";
 
 export interface GameServices {
   /** The predictor (production: the shared OclHosePredictor singleton). */
@@ -39,6 +39,8 @@ export interface GameCommands {
   loadPuzzle(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
   nextPuzzle(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
   giveUp(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
+  showIntro(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
+  dismissIntro(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>>;
   makePuzzle(context: PluginCommandContext): Promise<PluginCommandResult<{ code: string }>>;
 }
 
@@ -65,7 +67,7 @@ export function createGameCommands(services: GameServices): GameCommands {
     return store.startPuzzle(await starterPuzzle(0), 0);
   }
 
-  async function play(context: PluginCommandContext, notice?: string): Promise<PluginCommandResult<PlayData>> {
+  async function play(context: PluginCommandContext, notice?: string, countMove = true): Promise<PluginCommandResult<PlayData>> {
     // A newer play supersedes any still running: abort its prediction and drop its result.
     current?.abort();
     const controller = new AbortController();
@@ -74,8 +76,9 @@ export function createGameCommands(services: GameServices): GameCommands {
 
     const store = storeFor(context);
     let state = await ensurePuzzle(store);
+    const showIntro = !(await readIntroSeen(context.storage));
     const puzzle = state.puzzle!;
-    const show = async (input: Omit<BoardInput, "puzzle" | "moves" | "hintShown" | "solvedInMoves" | "notice">) => {
+    const show = async (input: Omit<BoardInput, "puzzle" | "moves" | "hintShown" | "solvedInMoves" | "notice" | "showIntro">) => {
       if (signal.aborted) return false;
       await context.panels?.showReport(
         nmrGameBoardPanelId,
@@ -85,6 +88,7 @@ export function createGameCommands(services: GameServices): GameCommands {
           solvedInMoves: state.solvedInMoves,
           hintShown: state.hintShown,
           notice,
+          showIntro,
           ...input
         })
       );
@@ -147,8 +151,8 @@ export function createGameCommands(services: GameServices): GameCommands {
     const latest = await store.load();
     state = {
       ...latest,
-      moves: latest.moves + 1,
-      ...(solved && latest.solvedInMoves === undefined ? { solvedInMoves: latest.moves + 1 } : {})
+      moves: countMove ? latest.moves + 1 : latest.moves,
+      ...(countMove && solved && latest.solvedInMoves === undefined ? { solvedInMoves: latest.moves + 1 } : {})
     };
     if (signal.aborted) return CANCELLED;
     await store.save(state);
@@ -199,7 +203,17 @@ export function createGameCommands(services: GameServices): GameCommands {
     return play(context);
   }
 
+  async function showIntro(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>> {
+    await writeIntroSeen(context.storage, false);
+    return play(context, undefined, false);
+  }
+
+  async function dismissIntro(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>> {
+    await writeIntroSeen(context.storage, true);
+    return play(context, undefined, false);
+  }
+
   const makePuzzle = createMakePuzzle(services);
 
-  return { play: (context) => play(context), loadPuzzle, nextPuzzle, giveUp, makePuzzle };
+  return { play: (context) => play(context), loadPuzzle, nextPuzzle, giveUp, showIntro, dismissIntro, makePuzzle };
 }

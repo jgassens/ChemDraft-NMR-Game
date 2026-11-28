@@ -14,6 +14,8 @@ export const nmrGameMakePuzzleCommandId = "plugin.nmrGame.makePuzzle";
 export const nmrGameLoadPuzzleCommandId = "plugin.nmrGame.loadPuzzle";
 export const nmrGameNextPuzzleCommandId = "plugin.nmrGame.nextPuzzle";
 export const nmrGameGiveUpCommandId = "plugin.nmrGame.giveUp";
+export const nmrGameShowIntroCommandId = "plugin.nmrGame.showIntro";
+export const nmrGameDismissIntroCommandId = "plugin.nmrGame.dismissIntro";
 export const nmrGameBoardPanelId = "panel.nmrGame.board";
 
 export const nmrGameManifest: PluginManifest = {
@@ -68,6 +70,22 @@ export const nmrGameManifest: PluginManifest = {
         description: "Show what the game can reveal about the current puzzle.",
         requiredPermissions: ["ui.panel", "plugin.storage"],
         enabled: true
+      },
+      {
+        id: nmrGameShowIntroCommandId,
+        title: "Spectrum Match: How to Play",
+        category: "Analyze",
+        description: "Show the short how-to-play card on the game board.",
+        requiredPermissions: ["ui.panel", "plugin.storage"],
+        enabled: true
+      },
+      {
+        id: nmrGameDismissIntroCommandId,
+        title: "Spectrum Match: Hide How to Play",
+        category: "Analyze",
+        description: "Hide the how-to-play card and remember that it was seen.",
+        requiredPermissions: ["ui.panel", "plugin.storage"],
+        enabled: true
       }
     ],
     menus: [
@@ -96,6 +114,13 @@ export const nmrGameManifest: PluginManifest = {
         id: "menu.nmrGame.giveUp",
         title: "Spectrum Match: Give Up",
         commandId: nmrGameGiveUpCommandId,
+        location: "analyze",
+        requiredPermissions: ["ui.menu"]
+      },
+      {
+        id: "menu.nmrGame.showIntro",
+        title: "Spectrum Match: How to Play",
+        commandId: nmrGameShowIntroCommandId,
         location: "analyze",
         requiredPermissions: ["ui.menu"]
       }

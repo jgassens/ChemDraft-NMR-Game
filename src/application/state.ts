@@ -5,6 +5,31 @@ import type { Puzzle } from "../domain/puzzle";
 
 export const GAME_STATE_KEY = "game.state.v1";
 
+export const INTRO_KEY = "game.intro.v1";
+
+/** Whether the one-time "How to play" card was dismissed. Never throws; unreadable storage means "not seen". */
+export async function readIntroSeen(storage: PluginStorage | undefined): Promise<boolean> {
+  if (!storage) return false;
+  try {
+    const stored = await storage.get<{ introSeen?: boolean }>(INTRO_KEY);
+    return stored?.introSeen === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Remember (or clear) the flag. Never throws; returns false when storage could not take it. */
+export async function writeIntroSeen(storage: PluginStorage | undefined, seen: boolean): Promise<boolean> {
+  if (!storage) return false;
+  try {
+    if (seen) await storage.set(INTRO_KEY, { introSeen: true });
+    else await storage.delete(INTRO_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export interface GameState {
   puzzle?: Puzzle;
   /** Plays that scored a drawn molecule since the puzzle was loaded. */
@@ -34,14 +59,27 @@ export class GameStateStore {
   ) {}
 
   async load(): Promise<GameState> {
-    const stored = this.storage ? await this.storage.get<GameState>(GAME_STATE_KEY) : this.memory.state;
+    let stored: GameState | undefined = this.memory.state;
+    if (this.storage) {
+      try {
+        stored = await this.storage.get<GameState>(GAME_STATE_KEY);
+      } catch {
+        // Storage failed: carry on with what this session holds in memory.
+      }
+    }
     if (!stored || typeof stored !== "object") return initialGameState();
     return { ...initialGameState(), ...stored };
   }
 
   async save(state: GameState): Promise<void> {
-    if (this.storage) await this.storage.set(GAME_STATE_KEY, state);
-    else this.memory.state = state;
+    this.memory.state = state;
+    if (this.storage) {
+      try {
+        await this.storage.set(GAME_STATE_KEY, state);
+      } catch {
+        // Storage failed: the in-memory copy keeps the game going.
+      }
+    }
   }
 
   /** A freshly loaded puzzle: moves reset, hint hidden. */
