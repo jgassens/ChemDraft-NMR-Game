@@ -82,9 +82,8 @@ export function targetFigure(spectrum: Spectrum, kind: PuzzleKind, domain: PpmDo
     caption:
       kind === "code"
         ? "Target from the puzzle code (itself a predicted spectrum). " +
-          (anyEstimated ? "Muted italic peaks are rule estimates, not database matches. " : "") +
-          "Peak height is the number of nuclei."
-        : "Target: measured peak list entered by your teacher. Peak height is the number of nuclei given in the list.",
+          (anyEstimated ? "Gray dashed peaks are rough estimates (no database match). " : "").trim()
+        : "Target: measured peak list entered by your teacher.",
     spectrum: {
       nucleus: spectrum.nucleus,
       domain,
@@ -130,9 +129,9 @@ export function predictedFigure(
     title: `Your molecule (predicted) · ${nucleusLabel(nucleus)}`,
     caption:
       "Predicted spectrum of the molecule you drew (HOSE-code lookup in nmrshiftdb2-derived statistics; approximate). " +
-      (estimatedCount > 0 ? "Muted italic peaks are rule estimates, not database matches. " : "") +
+      (estimatedCount > 0 ? "Gray dashed peaks are rough estimates (no database match). " : "") +
       (nucleus === "1H" ? "Multiplicities and J are first-order estimates. " : "") +
-      "Peak height is the predicted number of equivalent nuclei, not an integral. Hover a peak to highlight its atoms.",
+      "Hover a peak to highlight its atoms.",
     spectrum: {
       nucleus,
       domain,
