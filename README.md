@@ -25,6 +25,7 @@ The plugin asks for:
 | `chemistry.compute` | canonicalise structures (to recognise the answer) and compute the formula hint |
 | `ui.menu`, `ui.panel` | the Analyze menu items and the game panel |
 | `plugin.storage` | remember the current puzzle and the move count |
+| `model.load` | load the bundled neural-network model files from the installed package (nothing is downloaded) |
 
 It never changes your drawing (it does not request `document.write`).
 
@@ -40,8 +41,12 @@ It never changes your drawing (it does not request `document.write`).
   the target, peak by peak. With nothing drawn it says *Start drawing*; with more than one molecule on
   the page it asks you to keep one.
 - To change an atom's element, hover over it and type its symbol (O, N, S, Cl, Br...).
-- Where a spectrum has increment estimates (predicted spectra and new puzzle codes), a dropdown switches
-  between the HOSE shifts, the additive-increment shifts, or both. The score always uses the HOSE shifts.
+- Shifts come from a graph neural network (GNN) trained on NMRShiftDB2 shifts, with the HOSE lookup
+  as fallback where the network declines an atom or cannot load. Where a spectrum has HOSE lookup values
+  beside the GNN shifts (predicted spectra and new puzzle codes), a dropdown compares the GNN with the
+  lookup: GNN shifts, HOSE lookup shifts, or both. The score always uses the GNN (primary) shifts.
+  If the network cannot load in your browser, the board says so in one line and the game keeps playing
+  on the HOSE lookup.
 - Hover a predicted peak to highlight its atoms. The target has no structure, so its peaks link to
   nothing.
 - Paste a code or a peak list from your teacher into the **New target** box and press **Load**.
@@ -57,10 +62,13 @@ It never changes your drawing (it does not request `document.write`).
 2. Choose **Analyze → Spectrum Match: Make Puzzle from Selection**.
 3. Copy the whole **Puzzle code** from the panel and give it to your students.
 
-A code looks like `SM3.eyJk…`. It holds:
+A code looks like `SM4.eyJk…`. It holds:
 
 - the predicted ¹H peaks (shift to 0.01 ppm, number of protons, multiplicity, J values) and ¹³C peaks
   (shift to 0.1 ppm);
+- the HOSE lookup value beside each GNN shift, where there is one (for the dropdown; never scored);
+- which predictor made it (`gnn-0.4.0`, or `hose-0.4.0` if the network could not load on the
+  teacher's machine);
 - the molecular formula, as an optional hint (when the host can compute it);
 - a random salt and a salted SHA-256 hash of the answer's canonical structure, so the game can say
   *Solved* without knowing the answer;
@@ -68,6 +76,11 @@ A code looks like `SM3.eyJk…`. It holds:
 
 It **never** contains the structure, a SMILES string, a molfile or atom numbers. A determined student
 could still guess small molecules and test them against the hash, as they could by drawing them.
+
+Older codes (`SM1.`, `SM2.`, `SM3.`) still load; they were made with the earlier HOSE-lookup predictor
+(`hose-0.2.0`). When a code was made with a different predictor from the one scoring the drawing, the
+board says so in one line: even the right molecule may then score below 100, but *Solved* (which checks
+the structure hash) still works. Make a new code to get exact scores again.
 
 ## Teachers: pasting a measured peak list
 
@@ -122,12 +135,18 @@ How it is computed:
 
 Limits to keep in mind:
 
-- Every predicted spectrum comes from an approximate predictor (HOSE-code lookup in statistics
-  compiled from nmrshiftdb2, with labelled rule estimates where the database has no match). ≈ marks a rough estimate (no database match).
+- Every predicted spectrum comes from an approximate predictor: a graph neural network trained on
+  NMRShiftDB2 shifts (the database does not mark which are experimental), with a HOSE-code lookup in
+  statistics compiled from NMRShiftDB2 as fallback. The predictor's own figures (mean absolute error
+  0.277 ppm ¹H, 1.75 ppm ¹³C) come from a scaffold-held-out test that was the second, non-independent
+  opening of that test set. Where the network declines an atom the HOSE value is shown instead, with
+  labelled rule estimates where the database has no match: ≈ marks a rough estimate (no database
+  match); a GNN value never carries it. Where the predictor flags that the GNN and the lookup disagree,
+  the caption says those peaks are less certain.
   Warnings from the predictor (for example an environment with no database
   match) are shown as text, and no shift is invented for an environment the predictor cannot handle.
-- Against a **puzzle code** both spectra come from the same predictor, so the answer scores 100 and is
-  marked *Solved*. A different molecule with a very similar predicted spectrum can also score high.
+- Against a **puzzle code** made with the same predictor, both spectra come from it, so the answer
+  scores 100 and is marked *Solved*. A different molecule with a very similar predicted spectrum can also score high.
 - Against a **measured spectrum** the score is closeness to a measured spectrum. Because the predictor
   is approximate, even the right molecule rarely scores 100, and the game never says *Solved*.
 - ¹H multiplicities and J values are first-order estimates.
@@ -136,18 +155,22 @@ Limits to keep in mind:
 
 - **Code:** MIT (see `LICENSE`).
 - **Prediction data:** the plugin bundles the NMR predictor
-  [`@chemdraft/plugin-nmr-predictor`](https://github.com/jgassens/ChemDraft-NMR-Plugin) v0.2.0 and its
-  database of shift statistics compiled from **nmrshiftdb2**. That database is **not** MIT: it is a
-  derivative database under the **nmrshiftdb2 Database License** (ODbL-derived: share-alike and
-  attribution), © nmrshiftdb2 contributors. Its notice is `NMRSHIFTDB2_LICENSE.md`, shipped in
-  the package. It is declared separately in `package.json` under `dataLicenses`.
+  [`@chemdraft/plugin-nmr-predictor`](https://github.com/jgassens/ChemDraft-NMR-Plugin) v0.4.0 with
+  its ¹H/¹³C GNN model weights and its database of HOSE shift statistics, both derived from
+  **NMRShiftDB2**. Neither is MIT: both are under the **nmrshiftdb2 Database License** (ODbL-derived:
+  share-alike and attribution), © nmrshiftdb2 contributors. Their notice is `NMRSHIFTDB2_LICENSE.md`,
+  shipped in the package, and both are declared separately in `package.json` under `dataLicenses`.
+  The predictor's ¹⁹F and ³¹P data are left out of the package (the game never uses them).
+- **Runtime:** ONNX Runtime Web 1.22.0 (MIT, Microsoft) runs the models; its licence ships in
+  `third-party/onnxruntime-web/LICENSE`, and the predictor's own licence and notices in
+  `third-party/nmr-predictor/`.
 - See `THIRD_PARTY_NOTICES.md` for every dependency.
 
 ## Developers
 
 ```bash
-npm install          # vendored SDK tarballs + the predictor from GitHub (tag v0.2.0)
-npm test             # vitest; SKIP_SLOW_TESTS=1 skips the real-predictor tests (a few seconds)
+npm install          # vendored SDK tarballs + the predictor from GitHub (tag v0.4.0)
+npm test             # vitest; SKIP_SLOW_TESTS=1 skips the real-predictor tests (a few seconds; they run the GNN in Node)
 npm run typecheck
 npm run generate:starters   # regenerate src/puzzles/starter.json with the real predictor
 npm run package      # → dist/plugin-packages/nmr-game-<version>.zip and .zip.sha256
@@ -155,14 +178,20 @@ npm run package      # → dist/plugin-packages/nmr-game-<version>.zip and .zip.
 
 - **SDK:** `@chemdraft/plugin-api` and `@chemdraft/plugin-host` 0.1.28 are vendored as tarballs in
   `vendor/` (see `vendor/README.md`).
-- **Predictor:** `"@chemdraft/plugin-nmr-predictor": "github:jgassens/ChemDraft-NMR-Plugin#v0.2.0"`.
-  The game imports `OclHosePredictor` from its source
-  (`@chemdraft/plugin-nmr-predictor/src/providers/ocl/OclHosePredictor`) and keeps one instance per
-  worker. No predictor source is copied into this repository. The `overrides` entry makes the
+- **Predictor:** `"@chemdraft/plugin-nmr-predictor": "github:jgassens/ChemDraft-NMR-Plugin#v0.4.0"`.
+  The game imports `GnnShiftPredictor` from its source
+  (`@chemdraft/plugin-nmr-predictor/src/providers/gnn/GnnShiftPredictor`), asks it for ¹H and ¹³C only,
+  and keeps one instance per worker; the models load lazily on the first prediction, and their SHA-256
+  is checked. No predictor source is copied into this repository. The `overrides` entry makes the
   predictor use this repository's plugin-api 0.1.28 rather than its own vendored 0.1.0.
-- `npm run package` refuses a dirty or uncommitted tree: commit first. `dist/` is git-ignored.
-- `tsconfig.typecheck.json` points `tsc` (only) at `types/oclHosePredictor.d.ts`, because one line of
-  the predictor's TypeScript source does not pass this repository's strict settings.
+- `npm run package` refuses a dirty or uncommitted tree: commit first. `dist/` is git-ignored. It
+  emits the two models and ONNX Runtime Web's `.mjs` loader and `.wasm` binary next to `entry.js`, and
+  leaves the predictor's ¹⁹F model and table and its ³¹P table out
+  (`tools/plugin-package/predictorScope.ts`). The worker fetches the models and dynamically imports the
+  `.mjs` from the package's own origin, so a host CSP must allow same-origin scripts and
+  `'wasm-unsafe-eval'`.
+- `tsconfig.typecheck.json` points `tsc` (only) at `types/*.d.ts` for the predictor modules the game
+  imports, because parts of the predictor's TypeScript source do not pass this repository's strict settings.
 
 Layout:
 

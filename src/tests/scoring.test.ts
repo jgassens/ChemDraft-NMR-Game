@@ -231,13 +231,13 @@ describe("board with an oversized prediction", () => {
 });
 
 describe("board score explanation", () => {
-  it("says the score always uses the primary (HOSE) shifts, for code and measured targets", () => {
+  it("says the score always uses the primary (GNN) shifts, for code and measured targets", () => {
     const target: Spectrum[] = [{ nucleus: "1H", peaks: [{ ppm: 1.2, nH: 3 }] }];
     const score = scoreSpectra(target, target, CODE_TOLERANCES);
     for (const kind of ["code", "measured"]) {
       const puzzle = { kind, spectra: target } as Puzzle;
       const report = composeBoard({ puzzle, status: "scored", prediction: fakeResult(target), score, moves: 1, hintShown: false });
-      expect(sectionTexts(report), kind).toContain("The score always uses the HOSE (primary) shifts");
+      expect(sectionTexts(report), kind).toContain("The score always uses the primary (GNN) shifts");
     }
   });
 });

@@ -2,6 +2,7 @@
 import type { PluginPanelReport, PluginPanelSection } from "@chemdraft/plugin-api";
 import type { NmrPredictionResult } from "@chemdraft/plugin-nmr-predictor/src/domain/contracts";
 
+import { GNN_PREDICTOR_ID, isModelUnavailable, LEGACY_PREDICTOR_ID, predictorIdOf } from "../application/predictor";
 import type { Puzzle } from "../domain/puzzle";
 import { nucleusLabel } from "../domain/spectrum";
 import {
@@ -41,14 +42,14 @@ export interface BoardInput {
 export const SCORE_EXPLANATION_CODE =
   "The score is a game score: how closely the predicted spectrum of your molecule matches the target " +
   "peak list (shift, multiplicity and proton count of each peak, paired one-to-one). It is not a confidence " +
-  "or a probability that your structure is right. The score always uses the HOSE (primary) shifts, " +
+  "or a probability that your structure is right. The score always uses the primary (GNN) shifts, " +
   "whichever view you pick in a spectrum's comparison menu.";
 
 export const SCORE_EXPLANATION_MEASURED =
   "The score is a game score: closeness to a measured spectrum, comparing the predicted spectrum of your " +
   "molecule with the measured peak list. The predictor is approximate, so even the right molecule rarely " +
   "scores 100, and the score is not a confidence or a probability that your structure is right. " +
-  "The score always uses the HOSE (primary) shifts, whichever view you pick in a spectrum's comparison menu.";
+  "The score always uses the primary (GNN) shifts, whichever view you pick in a spectrum's comparison menu.";
 
 export const ELEMENT_HINT =
   "To change an atom's element, hover over it and type its symbol (O, N, S, Cl, Br...).";
@@ -57,7 +58,7 @@ export const INTRO_LINES = [
   "1. Goal: draw a molecule whose predicted spectrum matches the target.",
   "2. Drawing: pick the bond tool, click the canvas, click an atom to grow from it, click a bond to make it double or triple. Rings and chains are on the toolbar.",
   "3. Elements: hover an atom and type its symbol (O, N, S, Cl, Br...).",
-  "4. Spectra: the target is on top, your molecule's predicted spectrum below, updating as you draw. ≈ marks a rough estimate (no database match).",
+  "4. Spectra: the target is on top, your molecule's predicted spectrum below, updating as you draw. Shifts come from a graph neural network trained on NMRShiftDB2 shifts, with the HOSE lookup as fallback; a spectrum's menu compares the GNN with the lookup. ≈ marks a rough estimate (no database match).",
   "5. Score: 0-100 for how close you are; puzzle codes also show 'Solved' when you find the answer.",
   "6. Buttons: Next puzzle, Give up, Make puzzle from selection.",
   "7. Paste a puzzle code or a measured peak list in the box at the bottom."
@@ -88,6 +89,27 @@ function statusText(input: BoardInput): string {
       break;
   }
   return `${lead}${goal} ${state}`.trim();
+}
+
+export const MODEL_UNAVAILABLE_NOTICE =
+  "The neural-network model could not load in this browser; shifts come from the HOSE lookup.";
+
+/** The predictor id of a code target; stored code puzzles from before SM4 have none and are hose-0.2.0. */
+export function targetPredictor(puzzle: Puzzle): string | undefined {
+  return puzzle.kind === "code" ? (puzzle.predictor ?? LEGACY_PREDICTOR_ID) : undefined;
+}
+
+/**
+ * One line when a code target was made by a different predictor than the one scoring the drawing: even
+ * the right molecule may then score below 100. Solved (by structure hash) is unaffected.
+ */
+export function predictorMismatchText(targetId: string | undefined, currentId: string): string | undefined {
+  if (targetId === undefined || targetId === currentId) return undefined;
+  const older = targetId === LEGACY_PREDICTOR_ID || (targetId.startsWith("hose-") && currentId === GNN_PREDICTOR_ID);
+  return (
+    `This puzzle was made with ${older ? "an older" : "a different"} predictor (${targetId}; now ${currentId}), so even ` +
+    "the right molecule may score below 100; Solved still recognises the answer."
+  );
 }
 
 function warningsText(prediction: NmrPredictionResult): PluginPanelSection | undefined {
@@ -121,6 +143,14 @@ export function composeBoard(input: BoardInput): PluginPanelReport {
 
   sections.push({ kind: "text", body: input.notice ? `${input.notice}\n\n${statusText(input)}` : statusText(input) });
 
+  if (input.prediction && isModelUnavailable(input.prediction)) {
+    sections.push({ kind: "text", body: MODEL_UNAVAILABLE_NOTICE });
+  }
+  // Before the first prediction, compare with the predictor the game runs (the GNN).
+  const current = input.prediction ? predictorIdOf(input.prediction) : GNN_PREDICTOR_ID;
+  const mismatch = predictorMismatchText(targetPredictor(puzzle), current);
+  if (mismatch) sections.push({ kind: "text", body: mismatch });
+
   if (input.showIntro) {
     sections.push({ kind: "text", title: "How to play", body: INTRO_LINES.join("\n") });
     sections.push({
@@ -138,7 +168,7 @@ export function composeBoard(input: BoardInput): PluginPanelReport {
     const shifts = spectrumShifts(spectrum);
     if (scored) shifts.push(...predictionShifts(input.prediction!, spectrum.nucleus));
     const domain = sharedDomain(spectrum.nucleus, shifts);
-    sections.push(targetFigure(spectrum, puzzle.kind, domain));
+    sections.push(targetFigure(spectrum, puzzle.kind, domain, targetPredictor(puzzle)));
     if (scored) sections.push(predictedFigure(input.prediction!, spectrum.nucleus, domain));
   }
 
@@ -222,7 +252,9 @@ export function composeBoard(input: BoardInput): PluginPanelReport {
     kind: "text",
     title: "Data",
     body:
-      "Predicted spectra come from the ChemDraft NMR predictor using statistics compiled from nmrshiftdb2 " +
+      "Predicted spectra come from the ChemDraft NMR predictor v0.4.0: a graph neural network trained on " +
+      "NMRShiftDB2 shifts (the database does not mark which are experimental), with a HOSE lookup in " +
+      "NMRShiftDB2-derived statistics as fallback. Model weights and statistics derive from nmrshiftdb2 " +
       "(© nmrshiftdb2 contributors, nmrshiftdb2 Database License, ODbL-derived)."
   });
 
@@ -242,7 +274,7 @@ export function loadPrompt(): PluginPanelSection {
     title: "New target",
     commandId: nmrGameLoadPuzzleCommandId,
     label: "Puzzle code or measured peak list",
-    placeholder: "SM1.… or one peak per line, e.g.\n1.25, t, 3, 7.1\n3.69, q, 2, 7.1",
+    placeholder: "SM4.… or one peak per line, e.g.\n1.25, t, 3, 7.1\n3.69, q, 2, 7.1",
     submitLabel: "Load",
     maxLength: 20000,
     rows: 4,

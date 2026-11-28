@@ -20,7 +20,8 @@ import { sharedDomain, spectrumShifts, targetFigure } from "../report/figures";
 import { nmrGameBoardPanelId, nmrGameMakePuzzleCommandId, nmrGamePlayCommandId } from "../manifest";
 import type { GameServices } from "./game";
 import { hostCanonicalSmiles, safeOclIdCode, structureSourceOf } from "./structure";
-import { PREDICTION_OPTIONS } from "./predictor";
+import { isModelUnavailable, PREDICTION_OPTIONS, predictorIdOf } from "./predictor";
+import { MODEL_UNAVAILABLE_NOTICE } from "../report/board";
 
 const PUZZLE_NUCLEI: readonly Nucleus[] = ["1H", "13C"];
 
@@ -76,9 +77,11 @@ export function createMakePuzzle(services: GameServices) {
 
     let spectra: Spectrum[];
     let warnings: string[];
+    let predictor: string;
+    let modelUnavailable: boolean;
     try {
-      const predictor = await services.getPredictor();
-      const result = await predictor.predict({
+      const nmr = await services.getPredictor();
+      const result = await nmr.predict({
         structure: source,
         nuclei: PUZZLE_NUCLEI,
         options: PREDICTION_OPTIONS,
@@ -86,6 +89,8 @@ export function createMakePuzzle(services: GameServices) {
       });
       spectra = predictionToSpectra(result, PUZZLE_NUCLEI).filter((spectrum) => spectrum.peaks.length > 0);
       warnings = result.warnings.map((warning) => warning.message);
+      predictor = predictorIdOf(result);
+      modelUnavailable = isModelUnavailable(result);
     } catch (error) {
       const message = `The spectrum of this molecule could not be predicted: ${error instanceof Error ? error.message : String(error)}`;
       await showMessage(context, message);
@@ -107,14 +112,17 @@ export function createMakePuzzle(services: GameServices) {
     const formula = await formulaHint(context, molecule);
     let code: string;
     try {
-      code = await encodePuzzleCode({ spectra, formula, salt, hashes });
+      code = await encodePuzzleCode({ spectra, formula, salt, hashes, predictor });
     } catch (error) {
       if (!(error instanceof PuzzleCodeError)) throw error;
       await showMessage(context, error.message);
       return failure("GAME_PUZZLE_TOO_LARGE", error.message);
     }
 
-    await context.panels?.showReport(nmrGameBoardPanelId, composeMadePuzzleReport(code, spectra, warnings, formula, hashes));
+    await context.panels?.showReport(
+      nmrGameBoardPanelId,
+      composeMadePuzzleReport(code, spectra, warnings, formula, hashes, predictor, modelUnavailable)
+    );
     return { ok: true, data: { code } };
   };
 }
@@ -143,10 +151,13 @@ export function composeMadePuzzleReport(
   spectra: readonly Spectrum[],
   warnings: readonly string[],
   formula: string | undefined,
-  hashes: { smiles?: string; ocl?: string }
+  hashes: { smiles?: string; ocl?: string },
+  predictor: string,
+  modelUnavailable = false
 ): PluginPanelReport {
   const rounded = spectra.map(roundSpectrum);
   const sections: PluginPanelSection[] = [
+    ...(modelUnavailable ? [{ kind: "text" as const, body: MODEL_UNAVAILABLE_NOTICE }] : []),
     { kind: "text", title: "Puzzle code", body: code },
     {
       kind: "text",
@@ -161,7 +172,7 @@ export function composeMadePuzzleReport(
     }
   ];
   for (const spectrum of rounded) {
-    sections.push(targetFigure(spectrum, "code", sharedDomain(spectrum.nucleus, spectrumShifts(spectrum))));
+    sections.push(targetFigure(spectrum, "code", sharedDomain(spectrum.nucleus, spectrumShifts(spectrum)), predictor));
   }
   sections.push({
     kind: "keyValue",
@@ -169,6 +180,7 @@ export function composeMadePuzzleReport(
     rows: [
       ...rounded.map((spectrum) => ({ label: `${nucleusLabel(spectrum.nucleus)} peaks`, value: String(spectrum.peaks.length) })),
       { label: "Formula hint", value: formula ?? "not available on this host" },
+      { label: "Predictor", value: predictor },
       {
         label: "Solved check",
         value: hashes.smiles || hashes.ocl ? "included (salted hash of the answer)" : "not available: students can score but not 'solve'"

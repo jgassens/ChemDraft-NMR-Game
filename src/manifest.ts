@@ -25,10 +25,15 @@ export const nmrGameManifest: PluginManifest = {
   apiVersion: "^0.1.28",
   description:
     "NMR teaching game: draw the molecule whose predicted 1H/13C spectrum matches a target spectrum. " +
-    "Predictions come from the ChemDraft NMR predictor (nmrshiftdb2-derived data).",
-  license: "MIT (code); bundled nmrshiftdb2-derived prediction data: nmrshiftdb2 Database License (ODbL-derived)",
+    "Predictions come from the ChemDraft NMR predictor: a graph neural network trained on NMRShiftDB2 shifts, " +
+    "run locally from model files bundled in the plugin, with a HOSE lookup in NMRShiftDB2-derived statistics as fallback.",
+  license:
+    "MIT (code); bundled NMRShiftDB2-derived prediction data (HOSE statistics and GNN model weights): " +
+    "nmrshiftdb2 Database License (ODbL-derived)",
   entry: "dist/plugin.js",
-  permissions: ["document.read", "selection.read", "chemistry.compute", "ui.menu", "ui.panel", "plugin.storage"],
+  // model.load: the bundled GNN model files are loaded (lazily, on the first prediction) from the
+  // installed package; nothing is downloaded.
+  permissions: ["document.read", "selection.read", "chemistry.compute", "ui.menu", "ui.panel", "plugin.storage", "model.load"],
   contributes: {
     commands: [
       {

@@ -14,10 +14,10 @@ export const PLUGIN_SDK_PACKAGE = "@chemdraft/plugin-api";
 
 /**
  * SPECTRUM MATCH ADAPTATION: the one other `@chemdraft/*` package this plugin's runtime may import is
- * the NMR predictor plugin, consumed as an ordinary npm dependency pinned to its v0.2.0 tag (it is a
- * standalone, MIT-licensed plugin repository, not a ChemDraft core package). Its subpaths are allowed
- * because the package has no exports map; the game imports `src/providers/ocl/OclHosePredictor` and
- * type-only contracts from it.
+ * the NMR predictor plugin, consumed as an ordinary npm dependency pinned to its v0.4.0 tag (a
+ * standalone plugin repository with MIT code and NMRShiftDB2-licensed data, not a ChemDraft core
+ * package). Its subpaths are allowed because the package has no exports map; the game imports
+ * `src/providers/gnn/GnnShiftPredictor`, `src/providers/gnn/runtime` and type-only contracts from it.
  */
 export const ALLOWED_PREDICTOR_PACKAGE = "@chemdraft/plugin-nmr-predictor";
 

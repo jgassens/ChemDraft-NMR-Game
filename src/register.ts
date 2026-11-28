@@ -1,7 +1,7 @@
 import type { PluginCommandHandler } from "@chemdraft/plugin-api";
 
 import { createGameCommands, type GameServices } from "./application/game";
-import { sharedOclPredictor } from "./application/predictor";
+import { sharedPredictor } from "./application/predictor";
 import {
   nmrGameDismissIntroCommandId,
   nmrGameGiveUpCommandId,
@@ -19,7 +19,7 @@ export interface NmrGamePluginRegistration {
 
 export function createNmrGameRegistration(overrides: Partial<GameServices> = {}): NmrGamePluginRegistration {
   const commands = createGameCommands({
-    getPredictor: sharedOclPredictor,
+    getPredictor: sharedPredictor,
     starterCodes: STARTER_PUZZLES.codes,
     ...overrides
   });

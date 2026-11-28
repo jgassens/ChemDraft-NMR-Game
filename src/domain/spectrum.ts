@@ -20,13 +20,16 @@ export interface SpectrumPeak {
   /** Coupling constants in Hz, one per distinct J group, in the order of the multiplicity letters. */
   jHz?: number[];
   /**
-   * The predictor estimated this shift from rules rather than matching it in its database. Set only on
+   * The predictor estimated this shift from rules rather than matching it in its database (only a HOSE
+   * fallback value can be one; a GNN prediction never is). Set only on
    * predicted peaks (and targets made from a prediction); a measured peak list is never estimated.
    */
   estimated?: boolean;
   /**
-   * The additive-increment estimate for this peak, shown next to the primary (HOSE / lookup) shift in
-   * the figure's comparison dropdown. Display only: scoring always uses `ppm`. Absent on measured peaks.
+   * The comparison value shown next to the primary shift in the figure's comparison dropdown. From the
+   * GNN predictor (SM4 codes and live predictions): the HOSE lookup value for the same atoms. In an SM3
+   * code (HOSE predictor v0.2.0): the additive-increment estimate. Display only: scoring always uses
+   * `ppm`. Absent on measured peaks.
    */
   alternativePpm?: number;
 }

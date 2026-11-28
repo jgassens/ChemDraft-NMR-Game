@@ -134,6 +134,8 @@ export class FakePredictor implements NmrPredictor {
   /** When set, predict() waits on this before answering. */
   gate: Promise<void> | undefined;
   onPredict: (() => void) | undefined;
+  /** Answer as GnnShiftPredictor does when its model could not load. */
+  modelUnavailable = false;
 
   constructor(private readonly table: Record<string, Spectrum[]>) {}
 
@@ -158,23 +160,56 @@ export class FakePredictor implements NmrPredictor {
     if (this.gate) await this.gate;
     const spectra = this.table[request.structure.value];
     if (!spectra) throw new Error(`no fake prediction for ${request.structure.value}`);
-    return fakeResult(spectra.filter((spectrum) => request.nuclei.includes(spectrum.nucleus)));
+    return fakeResult(
+      spectra.filter((spectrum) => request.nuclei.includes(spectrum.nucleus)),
+      [],
+      { modelUnavailable: this.modelUnavailable }
+    );
   }
 }
 
-export function fakeResult(spectra: Spectrum[], warnings: string[] = []): NmrPredictionResult {
+/**
+ * A result shaped like GnnShiftPredictor v0.4.0's. The first resonance of each nucleus is a HOSE
+ * fallback rule estimate (the GNN declined it); every other one is a GNN prediction whose `reference`
+ * (the HOSE lookup value for the same atoms) is the spectrum peak's `alternativePpm`, when set.
+ * With `modelUnavailable`, every resonance is a HOSE lookup value (estimates included) and the result
+ * carries NMR_GNN_MODEL_UNAVAILABLE, as when the model cannot load.
+ */
+export function fakeResult(
+  spectra: Spectrum[],
+  warnings: string[] = [],
+  options: { modelUnavailable?: boolean } = {}
+): NmrPredictionResult {
   let atom = 0;
   const resonances: NmrResonance[] = [];
   for (const spectrum of spectra) {
     spectrum.peaks.forEach((peak, index) => {
       const atomIndex = atom++;
+      const estimate = index === 0;
+      const gnn = !estimate && !options.modelUnavailable;
       resonances.push({
         id: `${spectrum.nucleus}-${index}`,
         nucleus: spectrum.nucleus,
         deltaPpm: peak.ppm,
         atomRefs: [{ sourceAtomIndex: atomIndex, element: "C" }],
         equivalentNuclei: spectrum.nucleus === "1H" ? peak.nH : (peak.nC ?? 1),
-        evidence: index === 0 ? { method: "rule-estimated" } : { method: "hose-fragment", matchedSphere: 3, sampleCount: 20 },
+        ...(gnn
+          ? {
+              source: "model" as const,
+              method: "GNN prediction" as const,
+              tier: "high" as const,
+              evidence: { method: "gnn" as const },
+              ...(peak.alternativePpm !== undefined
+                ? { reference: { method: "HOSE lookup" as const, deltaPpm: peak.alternativePpm, matchedSphere: 3, sampleCount: 20 } }
+                : {})
+            }
+          : estimate
+            ? { source: "rule-estimate" as const, method: "HOSE lookup" as const, evidence: { method: "rule-estimated" as const } }
+            : {
+                source: "lookup" as const,
+                method: "HOSE lookup" as const,
+                evidence: { method: "hose-fragment" as const, matchedSphere: 3, sampleCount: 20 }
+              }),
         ...(spectrum.nucleus === "1H"
           ? {
               multiplet: {
@@ -182,9 +217,6 @@ export function fakeResult(spectra: Spectrum[], warnings: string[] = []): NmrPre
                 couplings: (peak.jHz ?? []).map((jHz) => ({ jHz, partnerCount: 2, kind: "vicinal" as const }))
               }
             }
-          : {}),
-        ...(peak.alternativePpm !== undefined
-          ? { crossCheck: { incrementPpm: peak.alternativePpm, disagrees: false } }
           : {}),
         flags: []
       });
@@ -195,7 +227,18 @@ export function fakeResult(spectra: Spectrum[], warnings: string[] = []): NmrPre
     sourceFingerprint: "fp",
     backend: { id: "fake", version: "0", method: "fake" },
     resonances,
-    warnings: warnings.map((message) => ({ code: "NMR_NO_FRAGMENT_MATCH", message, severity: "warning" as const })),
+    warnings: [
+      ...(options.modelUnavailable
+        ? [
+            {
+              code: "NMR_GNN_MODEL_UNAVAILABLE",
+              message: "The ¹H GNN model is unavailable (load-failed); ¹H shifts are HOSE lookup values.",
+              severity: "warning" as const
+            }
+          ]
+        : []),
+      ...warnings.map((message) => ({ code: "NMR_NO_FRAGMENT_MATCH", message, severity: "warning" as const }))
+    ],
     generatedAt: "1970-01-01T00:00:00.000Z",
     depiction: {
       atoms: Array.from({ length: atom }, (_, index) => ({ index, x: index, y: 0, element: "C" })),

@@ -9,12 +9,18 @@
  * with the real predictor and checks the committed JSON is current.
  */
 import { writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
-import { OclHosePredictor } from "@chemdraft/plugin-nmr-predictor/src/providers/ocl/OclHosePredictor";
 import * as OCL from "openchemlib";
 
-import { PREDICTION_OPTIONS } from "../src/application/predictor";
+import {
+  createGamePredictor,
+  GNN_PREDICTOR_ID,
+  isModelUnavailable,
+  PREDICTION_OPTIONS,
+  type NmrPredictor
+} from "../src/application/predictor";
 import type { Nucleus } from "../src/domain/spectrum";
 import { encodePuzzleCode } from "../src/puzzles/code";
 import { sha256Hex } from "../src/puzzles/encoding";
@@ -36,7 +42,19 @@ export const STARTER_SMILES: readonly string[] = [
 
 const NUCLEI: readonly Nucleus[] = ["1H", "13C"];
 export const STARTER_GENERATOR = "scripts/generate-starter-puzzles.ts";
-export const STARTER_PREDICTOR = "@chemdraft/plugin-nmr-predictor v0.2.0 OclHosePredictor (median, HOSE spheres 4-1)";
+export const STARTER_PREDICTOR =
+  "@chemdraft/plugin-nmr-predictor v0.4.0 GnnShiftPredictor (GNN for 1H/13C, HOSE lookup fallback: median, HOSE spheres 4-1)";
+
+/**
+ * The game's GnnShiftPredictor in Node. Node's fetch cannot read file: URLs, so the model files are
+ * read from disk (the plugin worker fetches them from the package instead).
+ */
+export function createNodeGamePredictor(): Promise<NmrPredictor> {
+  return createGamePredictor(
+    { fetchAsset: async (url) => new Uint8Array(await readFile(url)) },
+    { now: () => "1970-01-01T00:00:00.000Z" }
+  );
+}
 
 /** A fixed salt per puzzle position so the generated file is reproducible. */
 async function starterSalt(index: number): Promise<string> {
@@ -44,7 +62,7 @@ async function starterSalt(index: number): Promise<string> {
 }
 
 export async function generateStarterPuzzles(): Promise<StarterPuzzleFile> {
-  const predictor = new OclHosePredictor({ now: () => "1970-01-01T00:00:00.000Z" });
+  const predictor = await createNodeGamePredictor();
   const codes: string[] = [];
   for (const [index, smiles] of STARTER_SMILES.entries()) {
     const result = await predictor.predict({
@@ -52,11 +70,13 @@ export async function generateStarterPuzzles(): Promise<StarterPuzzleFile> {
       nuclei: NUCLEI,
       options: PREDICTION_OPTIONS
     });
+    // A starter made from the HOSE fallback would be stamped with the wrong predictor id.
+    if (isModelUnavailable(result)) throw new Error(`the GNN model did not load while generating starter ${index + 1}`);
     const spectra = predictionToSpectra(result, NUCLEI).filter((spectrum) => spectrum.peaks.length > 0);
     const salt = await starterSalt(index);
     const formula = OCL.Molecule.fromSmiles(smiles).getMolecularFormula().formula;
     const ocl = await hashOclIdCode(salt, oclIdCode({ format: "smiles", value: smiles }));
-    codes.push(await encodePuzzleCode({ spectra, formula, salt, hashes: { ocl } }));
+    codes.push(await encodePuzzleCode({ spectra, formula, salt, hashes: { ocl }, predictor: GNN_PREDICTOR_ID }));
   }
   return { generator: STARTER_GENERATOR, predictor: STARTER_PREDICTOR, codes };
 }

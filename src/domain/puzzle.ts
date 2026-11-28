@@ -22,6 +22,11 @@ export interface Puzzle {
   formula?: string;
   salt?: string;
   hashes?: StructureHashes;
+  /**
+   * Code targets: which predictor made the target spectrum ("gnn-0.4.0", "hose-0.4.0", or "hose-0.2.0"
+   * for every SM1-SM3 code). A stored code puzzle without it predates SM4 and was made by "hose-0.2.0".
+   */
+  predictor?: string;
   /** Display label, e.g. "Starter puzzle 2 of 8". */
   label?: string;
 }
