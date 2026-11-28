@@ -214,7 +214,7 @@ describe("question boxes on play", () => {
     expect(asked).toEqual(["How to play", "Choose the predictor"]);
   });
 
-  it("3. while a question is open, the board's live re-runs keep rendering", async () => {
+  it("3. refresh never asks; an update queued behind an open question runs after the answer", async () => {
     let release!: (result: PluginAskResult) => void;
     const { harness, commands } = await setup(
       (request) =>
@@ -222,28 +222,42 @@ describe("question boxes on play", () => {
     );
     const playing = commands.play(harness.context);
     await waitFor(() => harness.asks.length === 1);
-    const shownBeforeQuestion = harness.reports.length;
-    expect(shownBeforeQuestion).toBeGreaterThanOrEqual(1);
 
-    // An edit while the guide is open: the re-run is not held up by the open question.
+    // In production the host queues the board's refresh behind play until the modal box is answered.
     harness.setMolecules([molecule("CCO", { sourceFingerprint: "fp-edited" })]);
-    await expect(commands.refresh(harness.context)).resolves.toMatchObject({ ok: true, data: { status: "scored" } });
-    expect(harness.reports.length).toBe(shownBeforeQuestion + 1);
-
     release(chosen("got-it"));
     await expect(playing).resolves.toMatchObject({ ok: true, data: { status: "scored" } });
+    const asksAfterPlay = harness.asks.length;
+    const reportsAfterPlay = harness.reports.length;
+    await expect(commands.refresh(harness.context)).resolves.toMatchObject({ ok: true, data: { status: "scored" } });
+    expect(harness.asks.length).toBe(asksAfterPlay);
+    expect(harness.reports.length).toBe(reportsAfterPlay + 1);
     expect(harness.storage.get(INTRO_KEY)).toEqual({ introSeen: true });
   });
 
-  it("a refused question (another one open) stores nothing and still shows the board", async () => {
+  it("a rejected question falls back to the panel cards, and later plays use cards directly", async () => {
     const { harness, commands } = await setup(() => {
-      throw new Error("a question is already open");
+      throw new Error("this host has no question UI");
     });
     const result = await commands.play(harness.context);
     expect(result).toMatchObject({ ok: true, data: { status: "scored" } });
     expect(harness.storage.has(INTRO_KEY)).toBe(false);
     expect(harness.storage.has(PREDICTOR_CHOICE_KEY)).toBe(false);
-    expect(harness.reports.length).toBeGreaterThanOrEqual(1);
+    const report = harness.reports.at(-1)!.report;
+    expect(sectionTexts(report)).toContain("How to play\n");
+    expect(actionButtons(report, "intro-actions")).toBeDefined();
+    expect(actionButtons(report, "predictor-choice")).toHaveLength(2);
+
+    // Questions are remembered as unavailable: the next play asks nothing and keeps the cards.
+    const asked = harness.asks.length;
+    await commands.play(harness.context);
+    expect(harness.asks.length).toBe(asked);
+    expect(actionButtons(harness.reports.at(-1)!.report, "predictor-choice")).toHaveLength(2);
+
+    // Choosing through the card works.
+    await commands.useModel(harness.context);
+    expect(harness.storage.get(PREDICTOR_CHOICE_KEY)).toBeDefined();
+    expect(actionButtons(harness.reports.at(-1)!.report, "predictor-choice")).toBeUndefined();
   });
 });
 

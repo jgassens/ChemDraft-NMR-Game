@@ -40,10 +40,10 @@ It never changes your drawing (it does not request `document.write`).
   **Analyze → Spectrum Match: How to Play**) opens it again. If the host has no storage the guide shows
   on every play.
 - Question boxes open only when you start the game (**Play**, or opening the panel) or press a button,
-  never from the board's live update after an edit: the board keeps updating as you draw, even while a
-  question is open. Answering a question is not a move.
-- On a ChemDraft host without question boxes (plugin API before 0.1.29) the guide and the predictor
-  question appear as cards on the board instead, with the same buttons.
+  never from the board's live update after an edit (the live update never asks). A question box is modal;
+  live updates that arrive while it is open run after you answer it. Answering a question is not a move.
+- When the host has no question UI (or refuses the question), the guide and the predictor question
+  appear as cards on the board instead, with the same buttons.
 - Draw **one** molecule on the page. The panel predicts its spectrum as you draw and compares it with
   the target, peak by peak. With nothing drawn it says *Start drawing*; with more than one molecule on
   the page it asks you to keep one.

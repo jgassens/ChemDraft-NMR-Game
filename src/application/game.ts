@@ -109,6 +109,9 @@ export function createGameCommands(services: GameServices): GameCommands {
   const memory: MemoryStateHolder = {};
   const choiceMemory: MemoryChoiceHolder = {};
   const choiceFor = (context: PluginCommandContext) => readPredictorChoice(context.storage, choiceMemory);
+  // Set once a question is rejected: the host has no question UI, so later plays use the panel cards.
+  let questionsUnavailable = false;
+  const askable = (context: PluginCommandContext) => canAsk(context) && !questionsUnavailable;
   let current: AbortController | undefined;
 
   /**
@@ -146,7 +149,7 @@ export function createGameCommands(services: GameServices): GameCommands {
     const store = storeFor(context);
     let state = await ensurePuzzle(store);
     // With question boxes the guide and the predictor question are asked there, never shown as cards.
-    const questionsInDialogs = canAsk(context);
+    const questionsInDialogs = askable(context);
     const showIntro = !questionsInDialogs && !(await readIntroSeen(context.storage));
     const predictorChoice = await choiceFor(context);
     const puzzle = state.puzzle!;
@@ -287,6 +290,7 @@ export function createGameCommands(services: GameServices): GameCommands {
     try {
       return await context.dialogs!.ask!(request);
     } catch {
+      questionsUnavailable = true;
       return undefined;
     }
   }
@@ -306,10 +310,12 @@ export function createGameCommands(services: GameServices): GameCommands {
     context: PluginCommandContext,
     shown: PluginCommandResult<PlayData>
   ): Promise<PluginCommandResult<PlayData>> {
-    if (!canAsk(context)) return shown;
+    if (!askable(context)) return shown;
     if (!(await readIntroSeen(context.storage))) await askIntro(context);
+    if (questionsUnavailable) return play(context, undefined, false);
     if ((await choiceFor(context)) !== undefined) return shown;
     const answer = await ask(context, predictorQuestion());
+    if (questionsUnavailable) return play(context, undefined, false);
     if (answer?.status !== "chosen") return shown;
     if (answer.buttonId === ASK_MODEL_ID) return useModel(context);
     if (answer.buttonId === ASK_LOOKUP_ID) return useLookup(context);
@@ -317,11 +323,11 @@ export function createGameCommands(services: GameServices): GameCommands {
   }
 
   async function showIntro(context: PluginCommandContext): Promise<PluginCommandResult<PlayData>> {
-    if (canAsk(context)) {
+    if (askable(context)) {
       // Board first (not a move), then the guide; the board has no card to change afterwards.
       const shown = await play(context, undefined, false);
       await askIntro(context);
-      return shown;
+      if (!questionsUnavailable) return shown;
     }
     await writeIntroSeen(context.storage, false);
     return play(context, undefined, false);
