@@ -1,0 +1,937 @@
+ChemDraft
+Copyright 2026 Jeremiah J. Gassensmith
+
+TanStack Hotkeys (@tanstack/react-hotkeys 0.27.1 and its TanStack Hotkeys core)
+  Used to record shortcut keys in Preferences.
+  Copyright (c) 2026 Tanner Linsley
+  License: MIT
+  Source: https://github.com/TanStack/hotkeys
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+This product includes software developed as part of the ChemDraft project,
+licensed under the Apache License, Version 2.0 (see LICENSE).
+
+--------------------------------------------------------------------------------
+Third-party components requiring attribution
+--------------------------------------------------------------------------------
+
+Octet Draw - Copyright 2026 Sam Ellis - Apache-2.0
+  Portions of structure search URL building (apps/desktop/src-tauri/src/structure_search.rs),
+  offline name/CAS lookup (packages/document-workflow-core), and CDX binary reader/writer
+  and tag table (packages/cdx-compat/src/cdxBinary.ts, cdxTags.ts), adapted.
+  https://github.com/SamChemMan/Octet-Draw
+  Modified for ChemDraft: fixed-host browser links, native preference enforcement, rate limiting,
+  injected lazy loading, OPSIN-first resolution and provenance, and binary compatibility mapping.
+
+Network transport and diagnostics (locked Rust dependencies)
+  webpki-roots 1.0.9: CDLA-Permissive-2.0 (Mozilla root certificate list).
+  rustls-native-certs 0.8.4: Apache-2.0 OR ISC OR MIT (MIT elected).
+  schannel 0.1.29: MIT.
+  security-framework 3.7.0: MIT OR Apache-2.0 (MIT elected).
+  openssl-probe 0.2.1: MIT OR Apache-2.0 (MIT elected).
+  rustls 0.23.42: Apache-2.0 OR ISC OR MIT (MIT elected).
+  hyper 1.10.1: MIT.
+  tokio 1.52.3: MIT.
+  hyper-util 0.1.20: MIT.
+  http 1.4.1: MIT OR Apache-2.0.
+  http-body-util 0.1.3: MIT.
+  bytes 1.11.1: MIT.
+  getrandom 0.3.4: MIT OR Apache-2.0.
+  httpdate 1.0.3: MIT (MIT elected).
+  Unmodified crates from crates.io. Copyright notices, source repositories and
+  full licence texts: docs/architecture/download-network-licenses.txt.
+  Versions and roles: docs/architecture/dependency-inventory.md.
+
+The following components are redistributed with this software. Most are permissively
+licensed and require that their copyright notice, conditions, and disclaimer be
+reproduced in the materials accompanying a binary distribution; the exceptions
+(LGPL-2.1-or-later jna-inchi, the GPL-2.0 WITH Classpath-exception runtime, and
+MPL-2.0 Eigen) say so in their own entries. Full terms are
+vendored alongside each artifact; the complete inventory, including build provenance
+and artifact hashes, is in docs/architecture/dependency-inventory.md.
+
+Adobe Core 14 font metrics (derived Helvetica and Symbol advance widths)
+  Copyright (c) 1985, 1987, 1989, 1990, 1997 Adobe Systems Incorporated.  All Rights Reserved.
+  Copyright (c) 1985, 1987, 1989, 1990, 1997 Adobe Systems Incorporated. All rights reserved.
+  Used by layout-engine for headless table text measurement and atom-label layout.
+  Only derived advance widths per Unicode code point are redistributed; no AFM
+  files or font outlines are bundled. Modified by
+  packages/layout-engine/scripts/generate-text-metrics.mjs. The original notices
+  and unmodified Adobe permission paragraph are retained in
+  packages/layout-engine/src/textMetrics.generated.ts.
+
+This file and the 14 PostScript(R) AFM files it accompanies may be used, copied,
+and distributed for any purpose and without charge, with or without modification,
+provided that all copyright notices are retained; that the AFM files are not
+distributed without this file; that all modifications to this file or any of
+the AFM files are prominently noted in the modified file(s); and that this
+paragraph is not modified. Adobe Systems has no responsibility or obligation
+to support the use of the AFM files.
+
+Patrick Hand Regular 1.003 (Sketch handwriting for canvas, SVG and PDF)
+  SIL Open Font License 1.1; no Reserved Font Name.
+  Copyright (c) 2010-2012 Patrick Wagesreiter (mail@patrickwagesreiter.at)
+  Unmodified owner-provided TrueType font, bundled locally. SVG includes the
+  original font; PDF embeds used outlines. No runtime network font access.
+  Provenance and SHA-256: packages/export-engine/src/fonts/README.md
+  Installed licence (macOS and Windows): licenses/LICENSE_PATRICK_HAND.txt
+  Source of truth: apps/desktop/src/assets/fonts/OFL.txt
+
+Noto Sans 2.015 (primary regular, bold, italic, bold-italic PDF fonts)
+  SIL Open Font License 1.1.
+  Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
+  Source: https://github.com/notofonts/latin-greek-cyrillic; unmodified TrueType
+  faces from the LibreOffice bundle, losslessly stored as base64 modules and
+  subset by jsPDF during export. Font and licence provenance and hashes:
+  packages/export-engine/src/fonts/README.md
+  Full licence text: packages/export-engine/src/fonts/LICENSE_NOTO.txt
+
+DejaVu Sans 2.35 (fallback regular, bold, oblique, bold-oblique PDF fonts)
+  Bitstream Vera and Arev font licences; DejaVu changes are public domain.
+  Copyright (c) 2003 Bitstream, Inc.; Copyright (c) 2006 Tavmjong Bah.
+  Source: https://dejavu-fonts.github.io/, release 2.35. Unmodified TrueType
+  files, losslessly stored as base64 modules and subset by jsPDF during export.
+  Full licence text: packages/export-engine/src/fonts/LICENSE_DEJAVU.txt
+
+RDKit MinimalLib (vendored WebAssembly build)
+  BSD-3-Clause. Copyright (c) 2006-2026 Rational Discovery LLC, Greg Landrum,
+  and other RDKit contributors.
+  Source: https://github.com/rdkit/rdkit, tag Release_2026_03_3.
+  Locally modified: 8 patches (rebuilt 2026-10-26), recorded in
+  packages/rdkit-adapter/vendor/patches/ and vendor/BUILD.md.
+  Full licence text: packages/rdkit-adapter/vendor/RDKit-LICENSE.txt
+
+IsoSpec (vendored WebAssembly build)
+  BSD-2-Clause. Copyright (c) 2015-2025 Michal Startek and Mateusz Lacki.
+  Source: https://github.com/MatteoLacki/IsoSpec, tag v2.3.5. Unmodified.
+  Full licence text: packages/isospec-adapter/vendor/IsoSpec-LICENCE.txt
+
+OPSIN (vendored Java archive, name-to-structure)
+  MIT. Copyright (c) 2017 Daniel Lowe.
+  Source: https://github.com/dan2097/opsin, release 2.9.0. Modified only by code
+  signing: the four macOS native libraries inside the jar are re-signed with our
+  Developer ID so Apple notarization accepts them; every other entry is
+  byte-identical to the upstream release (record: BUILD.md below).
+  Full licence text: apps/desktop/src-tauri/resources/opsin/OPSIN-LICENSE.txt
+
+  The released artifact is a shaded "jar-with-dependencies", and shading overwrites
+  META-INF, so the jar's own LICENSE/NOTICE files are incomplete. The components it
+  actually redistributes, and their terms, are therefore reproduced here:
+
+    Woodstox (woodstox-core 7.1.1)          Apache-2.0, (c) FasterXML
+    Apache Log4j API and Core (2.25.3)      Apache-2.0, (c) 1999-2025 The Apache
+                                              Software Foundation
+    Apache Commons IO (2.21.0)              Apache-2.0, (c) 2002-2025 The Apache
+                                              Software Foundation
+    Apache Commons CLI (1.11.0)             Apache-2.0, (c) The Apache Software
+                                              Foundation
+    Stax2 API (stax2-api 4.2.2)             BSD-2-Clause, (c) 2010- FasterXML.com
+                                              (text: Appendix A.6)
+    dk.brics automaton (1.12-4)             BSD-3-Clause (three conditions), (c) 2001-2022
+                                              Anders Moeller, Aarhus University
+                                              (text: Appendix A.5)
+    MSV msv-core and xsdlib (2022.7)        BSD-3-Clause, (c) 2001-2013 Oracle and/or
+                                              its affiliates (text: Appendix A.1); the
+                                              xsdlib package com.sun.msv.datatype.regexp
+                                              is under the Apache Software License 1.1,
+                                              (c) 1999-2002 The Apache Software
+                                              Foundation (text: Appendix A.2)
+    isorelax (20090621)                     MIT per iso-relax.sourceforge.net; the 9
+                                              source files that carry a header name
+                                              Kohsuke KAWAGUCHI and MURATA Makoto, 2001
+                                              (text: Appendix A.4)
+    relaxngDatatype (20020414)              BSD-3-Clause, (c) 2001 Thai Open Source
+                                              Software Center Ltd (text: Appendix A.3)
+
+  The last three entries are not separate files in the jar: woodstox-core 7.1.1 shades them, as
+  735 classes under com/ctc/wstx/shaded/, and the 176 *.aut files at the jar root are
+  the prebuilt datatype automata of dk.brics automaton. Sources and licence evidence:
+  Maven Central (msv-core, xsdlib, isorelax, relaxngDatatype and stax2-api sources jars),
+  https://github.com/xmlark/msv (LICENSE.md),
+  https://github.com/cs-au-dk/dk.brics.automaton (COPYING),
+  https://iso-relax.sourceforge.net/ and
+  https://github.com/relaxng/jing-trang (copying.txt); table in the OPSIN
+  BUILD.md. The licence texts themselves are in Appendix A at the end of this file.
+
+  This product includes software developed at The Apache Software Foundation
+  (https://www.apache.org/).
+
+  The jar also redistributes the three components in the entries that follow (JNA,
+  jna-inchi, InChI). Their licences were read from Maven Central POMs and the
+  upstream repositories; the table is in the OPSIN BUILD.md.
+
+JNA 5.10.0 (Java Native Access, inside the OPSIN jar)
+  Dual-licensed LGPL-2.1-or-later OR Apache-2.0; ChemDraft uses and redistributes it
+  under the Apache License 2.0.
+  Source: https://github.com/java-native-access/jna, tag 5.10.0
+  (also https://repo1.maven.org/maven2/net/java/dev/jna/jna/5.10.0/jna-5.10.0-sources.jar).
+  The licence statement is the LICENSE file at that tag.
+
+jna-inchi 1.3.1 (inside the OPSIN jar: jna-inchi-api, jna-inchi-core and the
+eight platform artifacts jna-inchi-{darwin-aarch64,darwin-x86-64,linux-aarch64,
+linux-arm,linux-x86,linux-x86-64,win32-x86,win32-x86-64})
+  GNU Lesser General Public License, version 2.1 or later (copyleft). The
+  licence text (LGPL 2.1) is META-INF/LGPL2.1 inside the jar.
+  Source: https://github.com/dan2097/jna-inchi, tag jna-inchi-1.3.1. Maven Central
+  has a sources jar for jna-inchi-api only
+  (https://repo1.maven.org/maven2/io/github/dan2097/jna-inchi-api/1.3.1/jna-inchi-api-1.3.1-sources.jar);
+  there is none for jna-inchi-core, and the source of jna-inchi-core and of the native
+  libraries exists only at that tag.
+  The only change ChemDraft makes is the code signature on the two macOS
+  libjnainchi.dylib files (arm64 and x86-64). The Windows and Linux libraries are
+  as upstream built them.
+
+  Written offer: for at least three years from the day you received ChemDraft, we
+  will give anyone who received it the complete corresponding source for the
+  jna-inchi version shipped, which is the tag above. Request it by opening an issue at
+  https://github.com/jgassens/ChemDraft/issues. The shipped jar is the upstream
+  jar-with-dependencies plus the signatures described above, so a user can replace
+  the jna-inchi classes and libraries by rebuilding that tag and substituting them
+  into a copy of the jar.
+
+InChI 1.07.2 (the chemistry library inside the jna-inchi native libraries)
+  MIT. Copyright (c) 2024 InChI Project.
+  Source: https://github.com/IUPAC-InChI/InChI, tag v1.07.2 (LICENSE at that tag).
+  The version is read from the binary ("InChI version 1, Software 1.07.2 (API
+  Library)") and from jna-inchi's jnainchi_build.props (inchi_version=1.07.2).
+  This entry is for the copy in the OPSIN jar; the separate copy inside the RDKit
+  MinimalLib build is the InChI entry further below.
+
+Bundled Java runtime (OpenJDK, produced with jlink)
+  GPL-2.0-only WITH Classpath-exception-2.0. The runtime is redistributed so the
+  name-to-structure feature works without a system Java; macOS ships none. The
+  Classpath Exception is what permits linking it with independently licensed code.
+  Build recipe and module list:
+  apps/desktop/src-tauri/resources/opsin/BUILD.md
+
+InChI (statically linked into the RDKit MinimalLib build above; not the copy in the OPSIN jar)
+  MIT. Copyright (c) 2024 InChI Project.
+  Source: https://github.com/IUPAC-InChI/InChI, tag v1.07.3 (LICENSE at that tag;
+  verified 2026-11-21). The binary self-identifies as "InChI version 1, Software
+  1.07.3 (API Library)". MIT text: Appendix A.7.
+
+FreeType 2.13.3 (statically linked into the RDKit MinimalLib build above)
+  Dual-licensed FTL OR GPL-2.0; ChemDraft uses and redistributes it under the
+  FreeType Project License (FTL).
+  Source: https://gitlab.freedesktop.org/freetype/freetype/-/tree/VER-2-13-3
+  Licence text: https://gitlab.freedesktop.org/freetype/freetype/-/raw/VER-2-13-3/docs/FTL.TXT
+  Credit, in the form docs/FTL.TXT asks for:
+    Portions of this software are copyright © 2024 The FreeType Project (www.freetype.org). All rights reserved.
+  (FTL.TXT leaves the year as "<year>"; 2024 is the year of the 2.13.3 release,
+  whose headers read "Copyright (C) 1996-2024".) Appendix A.8.
+
+zlib 1.3.2 (statically linked into the RDKit MinimalLib build above)
+  Zlib licence. Copyright (C) 1995-2026 Jean-loup Gailly and Mark Adler.
+  Source: https://github.com/madler/zlib, tag v1.3.2 (zlib.h header; also
+  https://zlib.net/zlib_license.html). Text: Appendix A.9.
+
+Telex Regular (font embedded in the RDKit MinimalLib build above)
+  SIL Open Font License 1.1; Reserved Font Name "Telex".
+  Copyright 2011 The Telex Project Authors (info@andrestorresi.com.ar)
+  Source: https://github.com/rdkit/rdkit/tree/Release_2026_03_3/Data/Fonts
+  (telex_font_license.txt). Embedded unmodified as data. Text: Appendix A.10.
+
+InChI 1.07.5 (inside the Intel Mac naming engine's RDKit wheel)
+  MIT. Copyright (c) 2024 InChI Project.
+  Source: https://github.com/IUPAC-InChI/InChI, tag v1.07.5.
+  Ships in the RDKit wheel installed by the Orthonym naming engine on Intel Macs
+  from https://github.com/jgassens/ChemDraft-Engines releases; not in the app bundle.
+  The wheel includes the InChI license text in its licenses folder.
+  The tbb Apache-2.0 text is included for reference only; tbb is not compiled in.
+
+Boost (compiled into the Intel Mac naming engine's RDKit wheel)
+  BSL-1.0 (Boost Software License 1.0). Source: https://www.boost.org/.
+  Installed only with the Intel wheel from https://github.com/jgassens/ChemDraft-Engines;
+  not bundled with ChemDraft. The wheel carries the Boost license text.
+
+Eigen (compiled into the Intel Mac naming engine's RDKit wheel)
+  MPL-2.0. Source: https://gitlab.com/libeigen/eigen.
+  Built MPL2-only with EIGEN_MPL2_ONLY, excluding Eigen's LGPL modules. The wheel
+  carries the MPL-2.0 license text; source for the MPL-2.0 files is available above.
+
+better-enums (compiled into the Intel Mac naming engine's RDKit wheel)
+  BSD-2-Clause. Source: https://github.com/aantron/better-enums.
+  The wheel carries the better-enums license text. Not bundled with ChemDraft.
+
+Avogadro libraries (avogadrolibs Core + Calc, statically linked into the
+avogadro3d-sidecar executable shipped beside the app on macOS, Windows and
+x86_64 Linux)
+  BSD-3-Clause. Copyright (c) 2011-2020, Kitware, Inc.
+  Source: https://github.com/OpenChemistry/avogadrolibs, commit
+  416651ddaef33a4e20392392e7c0b505d446491b. Built without Open Babel, GPL plugins,
+  or Python (guarded by pnpm audit:engine3d-sidecar).
+  Full licence text: native/avogadro3d-sidecar/licenses/avogadrolibs-LICENSE.txt
+  Installed licence (macOS, Windows and Linux): licenses/avogadrolibs-LICENSE.txt
+
+CppNumericalSolvers (cppoptlib)
+  Header-only L-BFGS minimizer and More-Thuente line search, compiled through
+  Avogadro Calc into the avogadro3d-sidecar executable shipped beside the app on
+  macOS, Windows and x86_64 Linux.
+  MIT. Copyright (c) 2014-2015 Patrick Wieschollek;
+  Copyright (c) 2015- Patrick Wieschollek+Contributors.
+  Source: https://github.com/PatWie/CppNumericalSolvers, as vendored by avogadrolibs
+  commit 416651ddaef33a4e20392392e7c0b505d446491b in thirdparty/cppoptlib/ (licence:
+  thirdparty/cppoptlib/LICENSE) and compiled as vendored there.
+  Full licence text: native/avogadro3d-sidecar/licenses/cppoptlib-LICENSE.txt
+  Installed licence (macOS, Windows and Linux): licenses/cppoptlib-LICENSE.txt
+
+Eigen 3.4.0 (header-only, compiled into the avogadro3d-sidecar executable)
+  MPL-2.0. Source: https://gitlab.com/libeigen/eigen, tag 3.4.0. Unmodified.
+  Source for the MPL-2.0 files is available at the URL above. Eigen also carries a
+  few LGPL-licensed modules. The sidecar is built with EIGEN_MPL2_ONLY, which makes
+  including any of them a compile error, so the shipped Windows and macOS arm64
+  binaries and the x86_64 Linux binary (built once from source by the
+  linux-sidecar-build.yml workflow and committed, as the others are), all built
+  with the flag, contain none.
+  Full licence text: native/avogadro3d-sidecar/licenses/Eigen-COPYING.MPL2.txt
+  Installed licence (macOS, Windows and Linux): licenses/Eigen-COPYING.MPL2.txt
+
+--------------------------------------------------------------------------------
+Optional components downloaded only at the user's request
+--------------------------------------------------------------------------------
+
+The following components are not bundled with ChemDraft. After explicit confirmation,
+the OCSR installer downloads them into the user's application-data folder. Their upstream
+licences govern those separately installed copies.
+
+MolScribe source code
+  MIT. Source: https://github.com/thomas0809/MolScribe,
+  commit 7296a30413eb55436702011efdff78131f66d162 (archive SHA-256
+  8e323f473b96c80ff88112f2653a064a443fcfd918654a0d7e0f7866bd5ee2d6).
+
+MolScribe model weights (swin_base_char_aux_1m.pth)
+  MIT, as stated by the yujieq/MolScribe Hugging Face model card.
+  Source revision: a0189776b7415b82795c7ee81eed311bf5c8724b.
+
+uv
+  MIT OR Apache-2.0. Source: https://github.com/astral-sh/uv,
+  release 0.12.18.
+
+PyTorch and torchvision
+  BSD-3-Clause. Source: https://github.com/pytorch/pytorch and
+  https://github.com/pytorch/vision. Installed into the private OCSR environment;
+  not bundled with ChemDraft.
+
+Naming engine (Name from Structure). Downloaded only when the user installs the naming
+engine; none of the following is distributed with ChemDraft. Each runs unmodified as a
+separate program (the Python packages in a private uv environment, the jars on the
+bundled JVM), and nothing is merged into the Apache-2.0 core. The engine install writes
+the licence texts to <engine>/LICENSES/ (the texts for the centres jar's contents ship in
+apps/desktop/src-tauri/resources/naming/licenses/). The versions below are the exact pins
+of resources/naming/requirements.txt on Apple silicon and Windows; Intel Macs use
+resources/naming/requirements-macos-x86_64.txt with the same input versions and a direct
+RDKit wheel reference (both locks installed with --require-hashes).
+
+Orthonym 1.0.8
+  MIT. Source: https://github.com/Steinbeck-Lab/Orthonym (tag v1.0.8, commit
+  461987b947f76e41ff0baa6c2aa19ecd79cacd0b). The wheel orthonym-1.0.8-py3-none-any.whl
+  (SHA-256 ffd4f69d95349887c3fd762197464dadff81a1cf494fe42f6a2bcd7d6674393d) is identical,
+  file for file, to src/orthonym at that commit.
+  Its LICENSE and NOTICE come from the installed wheel's dist-info.
+  On Intel Macs its RDKit dependency comes from the ChemDraft-Engines wheel below;
+  InChI 1.07.5, Boost, Eigen MPL2-only and better-enums notices are listed above.
+
+RDKit 2026.3.5
+  BSD-3-Clause. Source: https://github.com/rdkit/rdkit.
+  On Intel Macs the optional naming engine installs the CPython 3.12, macOS 11 wheel
+  built by the public https://github.com/jgassens/ChemDraft-Engines repository:
+  https://github.com/jgassens/ChemDraft-Engines/releases/download/rdkit-2026.3.5-macos-x86_64-1/rdkit-2026.3.5-cp312-cp312-macosx_11_0_x86_64.whl
+  Release rdkit-2026.3.5-macos-x86_64-1 is published; wheel SHA-256:
+  05e40941bf81748b58d3d80bd3c1bd37f52d6d1cf2ae816bbfe615eb43c9c304.
+  The wheel is pinned in the Intel lock and contains InChI 1.07.5 (MIT),
+  Boost (BSL-1.0), Eigen (MPL-2.0, MPL2-only) and better-enums (BSD-2-Clause), as
+  listed above. Not bundled with ChemDraft.
+
+JPype1 1.7.1
+  Apache-2.0. Source: https://github.com/jpype-project/jpype.
+
+lxml 6.1.3
+  BSD-3-Clause. Source: https://github.com/lxml/lxml. Its binary wheels bundle libxml2
+  and libxslt, which are MIT-licensed.
+
+NumPy 2.5.4
+  BSD-3-Clause. Source: https://github.com/numpy/numpy.
+
+Pillow 13.0.0
+  MIT-CMU. Source: https://github.com/python-pillow/Pillow.
+
+packaging 26.3
+  Apache-2.0 OR BSD-2-Clause. Source: https://github.com/pypa/packaging.
+
+CPython 3.12 (uv-managed)
+  PSF-2.0. Source: https://github.com/python/cpython. Installed by uv into the private
+  environment.
+
+centres 1.2.1 (centres.jar)
+  BSD-2-Clause, following its LICENSE file (Copyright (c) 2020, John Mayfield); its POM
+  says LGPL-3.0, and this notice follows the LICENSE file, as Orthonym's own NOTICE does.
+  Source: https://github.com/SiMolecule/centres, tag 1.2.1. Download:
+  https://github.com/SiMolecule/centres/releases/download/1.2.1/centres.jar
+  (SHA-256 6c5d5cafa9393ed7b667a2340222348cd15a9bbdd0d1b92518229f26cc5e87fb). The shaded
+  jar contains, unmodified:
+    - CDK 2.9: LGPL-2.1-or-later. Source: https://github.com/cdk/cdk.
+    - javax.vecmath 1.5.2: GPL-2.0 with the Classpath Exception.
+      Source: https://github.com/hharrison/vecmath.
+    - Beam 1.3.5: BSD-2-Clause. Source: https://github.com/johnmay/beam.
+
+--------------------------------------------------------------------------------
+Data under separate terms
+--------------------------------------------------------------------------------
+
+Bundled datasets are NOT covered by the licence above. A component that ships data
+under different terms states them separately in its own package metadata — see
+AGENTS.md section 8c. Most notably, the NMR predictor plugin's shift database is
+derived from nmrshiftdb2 and carries that database's own attribution and share-alike
+obligations; describing such a package by its code licence alone is incorrect.
+
+The pKa model's weights are trained in this repository and carry this repo's licence,
+but the DATA they were trained on does not. The shipped corpus is 12,096 labelled sites
+drawn from FOUR sources; a fifth is recorded and deliberately unused. None is vendored:
+
+  Dwar-iBond experimental pKa set, as distributed with Uni-pKa
+  https://github.com/dptech-corp/Uni-pKa -- no published data licence (code: Apache-2.0)
+  Values are measurements attributed per row in the source, predominantly
+  DataWarrior with literature DOIs for the remainder. 3,031 labels, as distributed
+  with Uni-pKa (code Apache-2.0). No separate data licence has been published for
+  this set; the Apache-2.0 licence covers Uni-pKa's code, not the dataset. The owner
+  reviewed this on 2026-11-21 and decided to redistribute the model trained on it,
+  with attribution to Uni-pKa (Luo et al., JACS Au 2024, doi:10.1021/jacsau.4c00271)
+  and the original DataWarrior and iBonD sources. The DataWarrior author has stated
+  that the original literature references for part of this set were lost.
+
+  QupKake experimental pKa set
+  https://github.com/Shualdon/QupKake -- CC BY 4.0, ATTRIBUTION REQUIRED
+  Originally Baltruschat & Czodrowski. The values are measurements; the per-site
+  index is ChemAxon Marvin's assignment and is recorded as such on every row.
+  BSD-3-Clause is QupKake's SOFTWARE licence and does not reach this dataset --
+  a repository's code licence is not a grant over the data inside it, the same
+  distinction recorded for Dwar-iBond above. See docs/benchmarks/pka/pka-provenance.md.
+
+  pKaCHU
+  https://zenodo.org/records/20089807 -- CC BY 4.0
+  Experimental aqueous values as acid/base microstate pairs. Attribution required.
+
+  D2A-pKa (AQUEOUS ROWS ONLY)
+  https://zenodo.org/records/15277342 -- CC BY 4.0
+  Attribution required. Only the neat-water rows are used; the DMSO, acetonitrile,
+  DMF and alcohol rows are a different measurement scale and are excluded.
+
+  IUPAC Dissociation-Constants v2.3e
+  https://zenodo.org/records/21533589 -- CC BY-NC 4.0, NON-COMMERCIAL
+  NOT USED BY ANY SHIPPED WEIGHT. The ingest is vendored and the data was evaluated;
+  it is the only source carrying weakly basic nitrogens in the numbers this model
+  needs, and it degrades the macroscopic fold on amino acids, so it is out. Recorded
+  here because that decision could be revisited: were it ever included, the
+  NonCommercial term would become a real constraint on redistributing the resulting
+  weights under this repository's own licence, and that must be settled before any
+  public release rather than discovered afterwards.
+
+
+APPENDIX A. Licence texts the OPSIN jar's shaded components and the RDKit MinimalLib
+build's statically linked components require us to reproduce
+  A.1-A.6 are reproduced exactly as read on 2026-10-21, and A.7-A.10 as read on
+  2026-11-21, from the source named above each (comment markers removed; wording,
+  order and punctuation unchanged). A.8 reproduces the full FreeType Project
+  License text; no separate FTL.TXT file ships.
+
+A.1 MSV (msv-core and xsdlib 2022.7) -- BSD-3-Clause
+  Read from LICENSE.md of https://github.com/xmlark/msv (branch main). Applies to
+  everything in com/ctc/wstx/shaded/msv_core/ and msv/xsd_util/ except 28 of the 30
+  com.sun.msv.datatype.regexp classes (A.2); the other two, InternalImpl and
+  InternalImpl$1, carry this Oracle BSD-3 header.
+
+    Copyright 2001-2013 Oracle and/or its affiliates. All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+    1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+    2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+    3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS “AS IS” AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+A.2 MSV xsdlib, package com.sun.msv.datatype.regexp (28 of its 30 classes; InternalImpl and InternalImpl$1 are under A.1) -- Apache Software License, Version 1.1
+  Read from the header of com/sun/msv/datatype/regexp/Op.java in
+  xsdlib-2022.7-sources.jar (Maven Central); the sibling files read (Token.java) carry
+  the identical header.
+
+    The Apache Software License, Version 1.1
+
+    Copyright (c) 1999-2002 The Apache Software Foundation.  All rights
+    reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions
+    are met:
+
+    1. Redistributions of source code must retain the above copyright
+       notice, this list of conditions and the following disclaimer.
+
+    2. Redistributions in binary form must reproduce the above copyright
+       notice, this list of conditions and the following disclaimer in
+       the documentation and/or other materials provided with the
+       distribution.
+
+    3. The end-user documentation included with the redistribution,
+       if any, must include the following acknowledgment:
+          "This product includes software developed by the
+           Apache Software Foundation (http://www.apache.org/)."
+       Alternately, this acknowledgment may appear in the software itself,
+       if and wherever such third-party acknowledgments normally appear.
+
+    4. The names "Xerces" and "Apache Software Foundation" must
+       not be used to endorse or promote products derived from this
+       software without prior written permission. For written
+       permission, please contact apache@apache.org.
+
+    5. Products derived from this software may not be called "Apache",
+       nor may "Apache" appear in their name, without prior written
+       permission of the Apache Software Foundation.
+
+    THIS SOFTWARE IS PROVIDED ``AS IS'' AND ANY EXPRESSED OR IMPLIED
+    WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
+    OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+    DISCLAIMED.  IN NO EVENT SHALL THE APACHE SOFTWARE FOUNDATION OR
+    ITS CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+    SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+    LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF
+    USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+    ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+    OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
+    OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+    SUCH DAMAGE.
+    ====================================================================
+
+    This software consists of voluntary contributions made by many
+    individuals on behalf of the Apache Software Foundation and was
+    originally based on software copyright (c) 1999, International
+    Business Machines, Inc., http://www.apache.org.  For more
+    information on the Apache Software Foundation, please see
+    <http://www.apache.org/>.
+
+  Condition 3 asks for this acknowledgment, which is also given in the entry above:
+    This product includes software developed by the Apache Software Foundation
+    (http://www.apache.org/).
+
+A.3 relaxngDatatype 20020414 -- BSD-3-Clause, Thai Open Source Software Center Ltd
+  Read from the header of org/relaxng/datatype/helpers/DatatypeLibraryLoader.java in
+  relaxngDatatype-20020414-sources.jar (Maven Central); the shaded jar contains that
+  class (com/ctc/wstx/shaded/msv/relaxng_datatype/helpers/DatatypeLibraryLoader.class).
+  The same terms, dated 2001-2003, are in copying.txt of https://github.com/relaxng/jing-trang.
+
+    Copyright (c) 2001, Thai Open Source Software Center Ltd
+    All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are
+    met:
+
+        Redistributions of source code must retain the above copyright
+        notice, this list of conditions and the following disclaimer.
+
+        Redistributions in binary form must reproduce the above copyright
+        notice, this list of conditions and the following disclaimer in
+        the documentation and/or other materials provided with the
+        distribution.
+
+        Neither the name of the Thai Open Source Software Center Ltd nor
+        the names of its contributors may be used to endorse or promote
+        products derived from this software without specific prior written
+        permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+    "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+    LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+    A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE REGENTS OR
+    CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+    EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+    PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+    PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+    LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+    NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+    SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+A.4 isorelax 20090621 -- MIT
+  Read from the header of org/iso_relax/dispatcher/SchemaProvider.java in
+  isorelax-20090621-sources.jar (Maven Central). 9 of the jar's 42 source files carry
+  this header, with holders "Kohsuke KAWAGUCHI" or "MURATA Makoto, KAWAGUCHI Kohsuke",
+  2001; the others (including jp.gr.xml.relax) carry no header. The MIT licence is the
+  project's own statement (https://iso-relax.sourceforge.net/).
+
+    Copyright 2001 Kohsuke KAWAGUCHI
+
+    Permission is hereby granted, free of charge, to any person obtaining
+    a copy of this software and associated documentation files (the
+    "Software"), to deal in the Software without restriction, including
+    without limitation the rights to use, copy, modify, merge, publish,
+    distribute, sublicense, and/or sell copies of the Software, and to
+    permit persons to whom the Software is furnished to do so, subject to
+    the following conditions:
+
+    The above copyright notice and this permission notice shall be included
+    in all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+    EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+    MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+    IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+    CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+    TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+    SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+A.5 dk.brics automaton 1.12-4 -- BSD-3-Clause (three conditions, not two)
+  Read from COPYING of https://github.com/cs-au-dk/dk.brics.automaton (branch master);
+  the 1.12-4 POM on Maven Central says only "BSD".
+
+    Copyright (c) 2001-2022 Anders Moeller
+    All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions
+    are met:
+    1. Redistributions of source code must retain the above copyright
+       notice, this list of conditions and the following disclaimer.
+    2. Redistributions in binary form must reproduce the above copyright
+       notice, this list of conditions and the following disclaimer in the
+       documentation and/or other materials provided with the distribution.
+    3. The name of the author may not be used to endorse or promote products
+       derived from this software without specific prior written permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
+    IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
+    OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+    IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT,
+    INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT
+    NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+    DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+    THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+    (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+    THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+A.6 Stax2 API 4.2.2 -- BSD-2-Clause (Simplified BSD), (c) 2010- FasterXML.com
+  META-INF/LICENSE of stax2-api-4.2.2-sources.jar names the Simplified BSD License,
+  holder FasterXML.com, year 2010-, and points to the opensource.org template; it does
+  not carry the text. The standard template text follows with that holder filled in.
+
+    Copyright (c) 2010- FasterXML.com
+    All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are met:
+
+    1. Redistributions of source code must retain the above copyright notice,
+       this list of conditions and the following disclaimer.
+
+    2. Redistributions in binary form must reproduce the above copyright notice,
+       this list of conditions and the following disclaimer in the documentation
+       and/or other materials provided with the distribution.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+    AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+    IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+    ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+    LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+    CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+    SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+    INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+    CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+    ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+    POSSIBILITY OF SUCH DAMAGE.
+
+A.7 InChI 1.07.3 (statically linked into RDKit_minimal.wasm) -- MIT
+  Read from LICENSE of https://github.com/IUPAC-InChI/InChI at tag v1.07.3.
+
+    MIT License
+
+    Copyright (c) 2024 InChI Project
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+
+A.8 FreeType 2.13.3 -- FreeType Project License (FTL)
+  Read from docs/FTL.TXT of https://github.com/freetype/freetype at tag VER-2-13-3.
+  The full, unaltered text follows; no separate FTL.TXT file ships. ChemDraft's own
+  terms do not alter it. Its credit clause (section 2, "credits") is met by:
+
+    Portions of this software are copyright © 2024 The FreeType Project (www.freetype.org). All rights reserved.
+
+                        The FreeType Project LICENSE
+                        ----------------------------
+
+                                2006-Jan-27
+
+                        Copyright 1996-2002, 2006 by
+              David Turner, Robert Wilhelm, and Werner Lemberg
+
+
+
+    Introduction
+    ============
+
+      The FreeType  Project is distributed in  several archive packages;
+      some of them may contain, in addition to the FreeType font engine,
+      various tools and  contributions which rely on, or  relate to, the
+      FreeType Project.
+
+      This  license applies  to all  files found  in such  packages, and
+      which do not  fall under their own explicit  license.  The license
+      affects  thus  the  FreeType   font  engine,  the  test  programs,
+      documentation and makefiles, at the very least.
+
+      This  license   was  inspired  by  the  BSD,   Artistic,  and  IJG
+      (Independent JPEG  Group) licenses, which  all encourage inclusion
+      and  use of  free  software in  commercial  and freeware  products
+      alike.  As a consequence, its main points are that:
+
+        o We don't promise that this software works. However, we will be
+          interested in any kind of bug reports. (`as is' distribution)
+
+        o You can  use this software for whatever you  want, in parts or
+          full form, without having to pay us. (`royalty-free' usage)
+
+        o You may not pretend that  you wrote this software.  If you use
+          it, or  only parts of it,  in a program,  you must acknowledge
+          somewhere  in  your  documentation  that  you  have  used  the
+          FreeType code. (`credits')
+
+      We  specifically  permit  and  encourage  the  inclusion  of  this
+      software, with  or without modifications,  in commercial products.
+      We  disclaim  all warranties  covering  The  FreeType Project  and
+      assume no liability related to The FreeType Project.
+
+
+      Finally,  many  people  asked  us  for  a  preferred  form  for  a
+      credit/disclaimer to use in compliance with this license.  We thus
+      encourage you to use the following text:
+
+       """
+        Portions of this software are copyright © <year> The FreeType
+        Project (www.freetype.org).  All rights reserved.
+       """
+
+      Please replace <year> with the value from the FreeType version you
+      actually use.
+
+
+    Legal Terms
+    ===========
+
+    0. Definitions
+    --------------
+
+      Throughout this license,  the terms `package', `FreeType Project',
+      and  `FreeType  archive' refer  to  the  set  of files  originally
+      distributed  by the  authors  (David Turner,  Robert Wilhelm,  and
+      Werner Lemberg) as the `FreeType Project', be they named as alpha,
+      beta or final release.
+
+      `You' refers to  the licensee, or person using  the project, where
+      `using' is a generic term including compiling the project's source
+      code as  well as linking it  to form a  `program' or `executable'.
+      This  program is  referred to  as  `a program  using the  FreeType
+      engine'.
+
+      This  license applies  to all  files distributed  in  the original
+      FreeType  Project,   including  all  source   code,  binaries  and
+      documentation,  unless  otherwise  stated   in  the  file  in  its
+      original, unmodified form as  distributed in the original archive.
+      If you are  unsure whether or not a particular  file is covered by
+      this license, you must contact us to verify this.
+
+      The FreeType  Project is copyright (C) 1996-2000  by David Turner,
+      Robert Wilhelm, and Werner Lemberg.  All rights reserved except as
+      specified below.
+
+    1. No Warranty
+    --------------
+
+      THE FREETYPE PROJECT  IS PROVIDED `AS IS' WITHOUT  WARRANTY OF ANY
+      KIND, EITHER  EXPRESS OR IMPLIED,  INCLUDING, BUT NOT  LIMITED TO,
+      WARRANTIES  OF  MERCHANTABILITY   AND  FITNESS  FOR  A  PARTICULAR
+      PURPOSE.  IN NO EVENT WILL ANY OF THE AUTHORS OR COPYRIGHT HOLDERS
+      BE LIABLE  FOR ANY DAMAGES CAUSED  BY THE USE OR  THE INABILITY TO
+      USE, OF THE FREETYPE PROJECT.
+
+    2. Redistribution
+    -----------------
+
+      This  license  grants  a  worldwide, royalty-free,  perpetual  and
+      irrevocable right  and license to use,  execute, perform, compile,
+      display,  copy,   create  derivative  works   of,  distribute  and
+      sublicense the  FreeType Project (in  both source and  object code
+      forms)  and  derivative works  thereof  for  any  purpose; and  to
+      authorize others  to exercise  some or all  of the  rights granted
+      herein, subject to the following conditions:
+
+        o Redistribution of  source code  must retain this  license file
+          (`FTL.TXT') unaltered; any  additions, deletions or changes to
+          the original  files must be clearly  indicated in accompanying
+          documentation.   The  copyright   notices  of  the  unaltered,
+          original  files must  be  preserved in  all  copies of  source
+          files.
+
+        o Redistribution in binary form must provide a  disclaimer  that
+          states  that  the software is based in part of the work of the
+          FreeType Team,  in  the  distribution  documentation.  We also
+          encourage you to put an URL to the FreeType web page  in  your
+          documentation, though this isn't mandatory.
+
+      These conditions  apply to any  software derived from or  based on
+      the FreeType Project,  not just the unmodified files.   If you use
+      our work, you  must acknowledge us.  However, no  fee need be paid
+      to us.
+
+    3. Advertising
+    --------------
+
+      Neither the  FreeType authors and  contributors nor you  shall use
+      the name of the  other for commercial, advertising, or promotional
+      purposes without specific prior written permission.
+
+      We suggest,  but do not require, that  you use one or  more of the
+      following phrases to refer  to this software in your documentation
+      or advertising  materials: `FreeType Project',  `FreeType Engine',
+      `FreeType library', or `FreeType Distribution'.
+
+      As  you have  not signed  this license,  you are  not  required to
+      accept  it.   However,  as  the FreeType  Project  is  copyrighted
+      material, only  this license, or  another one contracted  with the
+      authors, grants you  the right to use, distribute,  and modify it.
+      Therefore,  by  using,  distributing,  or modifying  the  FreeType
+      Project, you indicate that you understand and accept all the terms
+      of this license.
+
+    4. Contacts
+    -----------
+
+      There are two mailing lists related to FreeType:
+
+        o freetype@nongnu.org
+
+          Discusses general use and applications of FreeType, as well as
+          future and  wanted additions to the  library and distribution.
+          If  you are looking  for support,  start in  this list  if you
+          haven't found anything to help you in the documentation.
+
+        o freetype-devel@nongnu.org
+
+          Discusses bugs,  as well  as engine internals,  design issues,
+          specific licenses, porting, etc.
+
+      Our home page can be found at
+
+        https://www.freetype.org
+
+
+    --- end of FTL.TXT ---
+
+A.9 zlib 1.3.2 -- Zlib licence
+  Read from the header of zlib.h at tag v1.3.2 of https://github.com/madler/zlib.
+
+    Copyright (C) 1995-2026 Jean-loup Gailly and Mark Adler
+
+    This software is provided 'as-is', without any express or implied
+    warranty.  In no event will the authors be held liable for any damages
+    arising from the use of this software.
+
+    Permission is granted to anyone to use this software for any purpose,
+    including commercial applications, and to alter it and redistribute it
+    freely, subject to the following restrictions:
+
+    1. The origin of this software must not be misrepresented; you must not
+       claim that you wrote the original software. If you use this software
+       in a product, an acknowledgment in the product documentation would be
+       appreciated but is not required.
+    2. Altered source versions must be plainly marked as such, and must not be
+       misrepresented as being the original software.
+    3. This notice may not be removed or altered from any source distribution.
+
+    Jean-loup Gailly        Mark Adler
+    jloup@gzip.org          madler@alumni.caltech.edu
+
+A.10 Telex Regular -- SIL Open Font License 1.1
+  Read from Data/Fonts/telex_font_license.txt at tag Release_2026_03_3 of
+  https://github.com/rdkit/rdkit.
+
+    Copyright 2011 The Telex Project Authors (info@andrestorresi.com.ar), with Reserved Font Name Telex.
+
+    This Font Software is licensed under the SIL Open Font License, Version 1.1.
+    This license is copied below, and is also available with a FAQ at: http://scripts.sil.org/OFL
+
+    -----------------------------------------------------------
+    SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+    -----------------------------------------------------------
+
+    PREAMBLE
+    The goals of the Open Font License (OFL) are to stimulate worldwide development of collaborative font projects, to support the font creation efforts of academic and linguistic communities, and to provide a free and open framework in which fonts may be shared and improved in partnership with others.
+
+    The OFL allows the licensed fonts to be used, studied, modified and redistributed freely as long as they are not sold by themselves. The fonts, including any derivative works, can be bundled, embedded, redistributed and/or sold with any software provided that any reserved names are not used by derivative works. The fonts and derivatives, however, cannot be released under any other type of license. The requirement for fonts to remain under this license does not apply to any document created using the fonts or their derivatives.
+
+    DEFINITIONS
+    "Font Software" refers to the set of files released by the Copyright Holder(s) under this license and clearly marked as such. This may include source files, build scripts and documentation.
+
+    "Reserved Font Name" refers to any names specified as such after the copyright statement(s).
+
+    "Original Version" refers to the collection of Font Software components as distributed by the Copyright Holder(s).
+
+    "Modified Version" refers to any derivative made by adding to, deleting, or substituting -- in part or in whole -- any of the components of the Original Version, by changing formats or by porting the Font Software to a new environment.
+
+    "Author" refers to any designer, engineer, programmer, technical writer or other person who contributed to the Font Software.
+
+    PERMISSION & CONDITIONS
+    Permission is hereby granted, free of charge, to any person obtaining a copy of the Font Software, to use, study, copy, merge, embed, modify, redistribute, and sell modified and unmodified copies of the Font Software, subject to the following conditions:
+
+    1) Neither the Font Software nor any of its individual components, in Original or Modified Versions, may be sold by itself.
+
+    2) Original or Modified Versions of the Font Software may be bundled, redistributed and/or sold with any software, provided that each copy contains the above copyright notice and this license. These can be included either as stand-alone text files, human-readable headers or in the appropriate machine-readable metadata fields within text or binary files as long as those fields can be easily viewed by the user.
+
+    3) No Modified Version of the Font Software may use the Reserved Font Name(s) unless explicit written permission is granted by the corresponding Copyright Holder. This restriction only applies to the primary font name as presented to the users.
+
+    4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font Software shall not be used to promote, endorse or advertise any Modified Version, except to acknowledge the contribution(s) of the Copyright Holder(s) and the Author(s) or with their explicit written permission.
+
+    5) The Font Software, modified or unmodified, in part or in whole, must be distributed entirely under this license, and must not be distributed under any other license. The requirement for fonts to remain under this license does not apply to any document created using the Font Software.
+
+    TERMINATION
+    This license becomes null and void if any of the above conditions are not met.
+
+    DISCLAIMER
+    THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE.
+
+Wikidata chemical names and structures
+  Data licence: CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/).
+  Source: https://www.wikidata.org, snapshot 27 October 2026.
+  See data/names/NOTICE.txt. This data licence is separate from the lookup code licence.

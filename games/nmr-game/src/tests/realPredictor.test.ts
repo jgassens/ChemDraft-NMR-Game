@@ -1,0 +1,194 @@
+// @vitest-environment node
+/**
+ * End-to-end tests with the real GnnShiftPredictor from @chemdraft/plugin-nmr-predictor v0.4.0: its
+ * ¹H/¹³C GNN models run on ONNX Runtime Web's WebAssembly backend, which also runs in Node, with the
+ * bundled nmrshiftdb2-derived HOSE database as fallback. Node's fetch cannot read file: URLs, so the
+ * model files are read from disk here (the browser worker fetches them from the app). They take a
+ * few seconds; set SKIP_SLOW_TESTS=1 to skip them. `pnpm test:game` runs them.
+ */
+import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  GNN_MODEL_UNAVAILABLE_CODE,
+  PREDICTION_OPTIONS,
+  resetSharedPredictorForTests,
+  sharedLookupPredictor,
+  sharedPredictor
+} from "../application/predictor";
+import { EXCHANGEABLE_PROTON_NOTE } from "../domain/spectrum";
+import { predictionToSpectra } from "../puzzles/fromPrediction";
+import { base64UrlDecode } from "../puzzles/encoding";
+import { STARTER_PUZZLES } from "../puzzles/starter";
+import {
+  generateStarterPuzzles,
+  serializeStarterFile,
+  STARTER_JSON_PATH,
+  STARTER_SMILES
+} from "../../scripts/generate-starter-puzzles";
+import { decodePuzzleCode, roundSpectrum } from "../puzzles/code";
+import { matchesHashes, oclIdCode } from "../puzzles/identity";
+import { CODE_TOLERANCES, scoreSpectra } from "../scoring";
+
+/**
+ * The ethanol starter as issued at 0fb7e89, before the game added exchangeable-proton estimates: its
+ * ¹H target has only the CH2 and CH3 peaks.
+ */
+const ETHANOL_CODE_0FB7E89 = "SM4.eyJkIjp7Im4iOlsiMUgiLCIxM0MiXSwicCI6eyIxSCI6W1szLjY0LDIsInEiLFs3XV0sWzEuMiwzLCJ0IixbN11dXSwiMTNDIjpbWzU4LDFdLFsxOC43LDFdXX0sInMiOiJhODg0MzViY2ExMDhjMjBmIiwiaCI6eyJvIjoiYzg3OWQ4ZWZiYjYxNTljNDBjYmU3NzVlYWYzMWYyZmE0ZmY4ZGFmNzMzYWM3MjZkNDExYjY1YzFmOTU0YzkyOSJ9LCJhIjp7IjFIIjpbWzEsMS4wOV1dLCIxM0MiOltbMSwxMy45XV19LCJ2IjoiZ25uLTAuNC4wIiwiZiI6IkMySDZPIn0sImMiOiJjMmYwZDI0YzZjOTVkZDVhIn0";
+
+async function scoreCode(code: string, smiles: string) {
+  const puzzle = await decodePuzzleCode(code);
+  const structure = { format: "smiles", value: smiles } as const;
+  const nuclei = puzzle.spectra.map(spectrum => spectrum.nucleus);
+  const result = await (await sharedPredictor()).predict({ structure, nuclei, options: PREDICTION_OPTIONS });
+  const predicted = predictionToSpectra(result, nuclei).map(roundSpectrum);
+  return {
+    score: scoreSpectra(predicted, puzzle.spectra, CODE_TOLERANCES).score,
+    solved: await matchesHashes(puzzle.salt!, puzzle.hashes!, { oclIdCode: oclIdCode(structure) }),
+    nuclei: scoreSpectra(predicted, puzzle.spectra, CODE_TOLERANCES).nuclei.map(({ nucleus, score }) => ({ nucleus, score }))
+  };
+}
+
+async function scoreStarter(index: number, smiles: string) {
+  const { score, solved } = await scoreCode(STARTER_PUZZLES.codes[index], smiles);
+  return { score, solved };
+}
+
+const slow = describe.skipIf(Boolean(process.env.SKIP_SLOW_TESTS));
+
+// ONNX Runtime Web's Emscripten loader sets globalThis.Worker in Node; undo it afterwards.
+const hadWorker = "Worker" in globalThis;
+const previousWorker = (globalThis as { Worker?: unknown }).Worker;
+
+slow("real predictor (slow)", () => {
+  beforeAll(() => resetSharedPredictorForTests({ fetchAsset: async (url) => new Uint8Array(await readFile(url)) }));
+  afterAll(() => {
+    resetSharedPredictorForTests();
+    if (hadWorker) (globalThis as { Worker?: unknown }).Worker = previousWorker;
+    else delete (globalThis as { Worker?: unknown }).Worker;
+  });
+
+  it("predicts ethanol's 1H spectrum through the GNN end to end", { timeout: 60_000 }, async () => {
+    const predictor = await sharedPredictor();
+    expect(await sharedPredictor()).toBe(predictor); // module-level singleton
+
+    const result = await predictor.predict({
+      structure: { format: "smiles", value: "CCO" },
+      nuclei: ["1H"],
+      options: PREDICTION_OPTIONS
+    });
+    expect(result.warnings.map((warning) => warning.code)).not.toContain(GNN_MODEL_UNAVAILABLE_CODE);
+    expect(result.backend).toMatchObject({ method: "gnn", model: { id: "chemdraft.gnn-shift", version: "nmrexp-02" } });
+    const modelPeaks = result.resonances.filter(resonance => resonance.source === "model");
+    expect(modelPeaks).toHaveLength(2);
+    for (const resonance of modelPeaks) {
+      expect(resonance.method).toBe("GNN prediction");
+      expect(resonance).toMatchObject({ source: "model", evidence: { method: "gnn" } });
+      expect(["high", "medium", "low"]).toContain(resonance.tier);
+      expect(resonance.crossCheck).toBeUndefined();
+    }
+    const [spectrum] = predictionToSpectra(result, ["1H"]);
+    const [ch2, oh, ch3] = spectrum.peaks;
+    expect(spectrum.peaks).toHaveLength(3);
+    expect(oh).toEqual({
+      ppm: 2, nH: 1, multiplicity: "br s", jHz: [], exchangeable: true,
+      exchangeableKind: "alcohol", estimate: true, estimated: true, note: EXCHANGEABLE_PROTON_NOTE
+    });
+    expect(ch2).toMatchObject({ nH: 2, multiplicity: "q" });
+    expect(ch3).toMatchObject({ nH: 3, multiplicity: "t" });
+    expect(ch2.ppm).toBeGreaterThan(3.3);
+    expect(ch2.ppm).toBeLessThan(4.0);
+    expect(ch3.ppm).toBeGreaterThan(0.9);
+    expect(ch3.ppm).toBeLessThan(1.5);
+    expect(ch3.jHz?.[0]).toBeGreaterThan(5);
+
+    const ethanolIndex = STARTER_SMILES.indexOf("CCO");
+    expect(await scoreStarter(ethanolIndex, "CCO")).toEqual({ score: 100, solved: true });
+  });
+
+  it("scores an ethanol code issued before exchangeable estimates exactly as it was made", { timeout: 60_000 }, async () => {
+    const puzzle = await decodePuzzleCode(ETHANOL_CODE_0FB7E89);
+    expect(puzzle.predictor).toBe("gnn-0.4.0");
+    expect(puzzle.spectra.find(spectrum => spectrum.nucleus === "1H")?.peaks.some(peak => peak.exchangeable)).toBe(false);
+    expect(await scoreCode(ETHANOL_CODE_0FB7E89, "CCO")).toEqual({
+      score: 100,
+      solved: true,
+      nuclei: [{ nucleus: "1H", score: 100 }, { nucleus: "13C", score: 100 }]
+    });
+    // The added OH estimate is still on the live prediction; it is only left out of this score.
+    const result = await (await sharedPredictor()).predict({
+      structure: { format: "smiles", value: "CCO" }, nuclei: ["1H"], options: PREDICTION_OPTIONS
+    });
+    expect(predictionToSpectra(result, ["1H"])[0].peaks.filter(peak => peak.exchangeable)).toHaveLength(1);
+  });
+
+  it("includes the acid OH with the same estimate in the model and lookup paths", { timeout: 60_000 }, async () => {
+    const structure = { format: "smiles", value: "CCC(=O)O" } as const;
+    for (const predictor of [await sharedPredictor(), await sharedLookupPredictor()]) {
+      const result = await predictor.predict({ structure, nuclei: ["1H"], options: PREDICTION_OPTIONS });
+      const [spectrum] = predictionToSpectra(result, ["1H"]);
+      expect(spectrum.peaks.filter(peak => peak.exchangeable)).toEqual([{
+        ppm: 11, nH: 1, multiplicity: "br s", jHz: [], exchangeable: true,
+        exchangeableKind: "carboxylic-acid", estimate: true, estimated: true, note: EXCHANGEABLE_PROTON_NOTE
+      }]);
+      expect(result.warnings.map(warning => warning.code)).not.toContain("NMR_LABILE_PROTON_OMITTED");
+    }
+  });
+
+  it("preserves a predictor-provided OH shift and its model provenance", { timeout: 60_000 }, async () => {
+    const result = await (await sharedPredictor()).predict({
+      structure: { format: "smiles", value: "CCO" },
+      nuclei: ["1H"],
+      options: { ...PREDICTION_OPTIONS, ignoreLabileHydrogens: false }
+    });
+    const modelOh = result.resonances.find(resonance => resonance.atomRefs.some(ref => ref.sourceAtomIndex === 2));
+    expect(modelOh).toMatchObject({ source: "model" });
+    const [spectrum] = predictionToSpectra(result, ["1H"]);
+    expect(spectrum.peaks.filter(peak => peak.exchangeable)).toHaveLength(1);
+    const oh = spectrum.peaks.find(peak => peak.exchangeable);
+    expect(oh).toMatchObject({ ppm: modelOh?.deltaPpm, nH: 1, multiplicity: "br s", jHz: [] });
+    expect(oh?.estimate).toBeUndefined();
+    expect(oh?.estimated).toBeUndefined();
+  });
+
+  it("never loads the 19F model or reads a 31P table for the game's 1H/13C requests", { timeout: 60_000 }, async () => {
+    const requested: string[] = [];
+    resetSharedPredictorForTests({
+      fetchAsset: async (url) => {
+        requested.push(url.pathname.split("/").pop()!);
+        return new Uint8Array(await readFile(url));
+      }
+    });
+    try {
+      const predictor = await sharedPredictor();
+      const result = await predictor.predict({
+        structure: { format: "smiles", value: "CC(F)(F)F" },
+        nuclei: ["1H", "13C"],
+        options: PREDICTION_OPTIONS
+      });
+      expect(result.resonances.every((resonance) => resonance.nucleus === "1H" || resonance.nucleus === "13C")).toBe(true);
+      expect(requested.sort()).toEqual(["13C.fp16.onnx", "1H.fp16.onnx"]);
+      const p = await predictor.predict({ structure: { format: "smiles", value: "CP(C)C" }, nuclei: ["31P"], options: PREDICTION_OPTIONS });
+      expect(p.resonances).toHaveLength(0); // the game switches the ³¹P table off
+    } finally {
+      resetSharedPredictorForTests({ fetchAsset: async (url) => new Uint8Array(await readFile(url)) });
+    }
+  });
+
+  it("keeps the committed starter set identical to a fresh generation", { timeout: 120_000 }, async () => {
+    const regenerated = serializeStarterFile(await generateStarterPuzzles());
+    expect(readFileSync(STARTER_JSON_PATH, "utf8")).toBe(regenerated);
+  });
+
+  it("solves every starter puzzle with its own answer, and no code contains its answer", { timeout: 120_000 }, async () => {
+    expect(STARTER_PUZZLES.codes).toHaveLength(STARTER_SMILES.length);
+    for (const [index, smiles] of STARTER_SMILES.entries()) {
+      const json = base64UrlDecode(STARTER_PUZZLES.codes[index].slice(4))!;
+      expect(json).not.toContain(smiles);
+      expect(await scoreStarter(index, smiles), smiles).toEqual({ score: 100, solved: true });
+    }
+    expect(readFileSync(STARTER_JSON_PATH, "utf8")).not.toMatch(/"(CCO|CC\(C\)=O|Cc1ccccc1)"/);
+  });
+});

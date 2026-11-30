@@ -1,0 +1,72 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "plugin-updates",
+  "description": "Allow only the main ChemDraft window to check and download allowlisted plugin releases.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    {
+      "identifier": "http:default",
+      "allow": [
+        {
+          "url": "https://api.github.com/repos/jgassens/ChemDraft-NMR-Plugin/releases/latest"
+        },
+        {
+          "url": "https://api.github.com/repos/jgassens/ChemDraft-NMR-Plugin/releases?per_page=20"
+        },
+        {
+          "url": "https://github.com/jgassens/ChemDraft-NMR-Plugin/releases/download/*/nmr-predictor-*.zip"
+        },
+        {
+          "url": "https://github.com/jgassens/ChemDraft-NMR-Plugin/releases/download/*/nmr-predictor-*.zip.sha256"
+        },
+        {
+          "url": "https://github.com/jgassens/ChemDraft-NMR-Plugin/releases/download/v0.4.0/nmr-predictor-0.4.0.zip"
+        },
+        {
+          "url": "https://github.com/jgassens/ChemDraft-NMR-Plugin/releases/download/v0.4.0/nmr-predictor-0.4.0.zip.sha256"
+        },
+        {
+          "url": "https://api.github.com/repos/jgassens/ChemDraft-OPSIN-Plugin/releases/latest"
+        },
+        {
+          "url": "https://api.github.com/repos/jgassens/ChemDraft-OPSIN-Plugin/releases?per_page=20"
+        },
+        {
+          "url": "https://github.com/jgassens/ChemDraft-OPSIN-Plugin/releases/download/*/opsin-name-to-structure-*.zip"
+        },
+        {
+          "url": "https://github.com/jgassens/ChemDraft-OPSIN-Plugin/releases/download/*/opsin-name-to-structure-*.zip.sha256"
+        },
+        {
+          "url": "https://api.github.com/repos/jgassens/ChemDraft-MolScribe-Plugin/releases/latest"
+        },
+        {
+          "url": "https://api.github.com/repos/jgassens/ChemDraft-MolScribe-Plugin/releases?per_page=20"
+        },
+        {
+          "url": "https://github.com/jgassens/ChemDraft-MolScribe-Plugin/releases/download/*/molscribe-ocsr-*.zip"
+        },
+        {
+          "url": "https://github.com/jgassens/ChemDraft-MolScribe-Plugin/releases/download/*/molscribe-ocsr-*.zip.sha256"
+        },
+        {
+          "url": "https://api.github.com/repos/jgassens/ChemDraft-Orthonym-Plugin/releases/latest"
+        },
+        {
+          "url": "https://api.github.com/repos/jgassens/ChemDraft-Orthonym-Plugin/releases?per_page=20"
+        },
+        {
+          "url": "https://github.com/jgassens/ChemDraft-Orthonym-Plugin/releases/download/*/orthonym-naming-*.zip"
+        },
+        {
+          "url": "https://github.com/jgassens/ChemDraft-Orthonym-Plugin/releases/download/*/orthonym-naming-*.zip.sha256"
+        },
+        {
+          "url": "https://release-assets.githubusercontent.com/github-production-release-asset/*"
+        }
+      ]
+    }
+  ]
+}

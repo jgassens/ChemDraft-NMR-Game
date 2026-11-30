@@ -1,0 +1,901 @@
+/**
+ * Install and uninstall a built plugin package (M36, ADR-0029 §6 as amended).
+ *
+ * ```text
+ * pick zip ─▶ verify .sha256 + every entry's CRC ─▶ parse manifest ─▶ (UI displays permissions)
+ *          ─▶ stage into app data ─▶ load from the app's OWN origin ─▶ handshake ─▶ register ─▶ record
+ * ```
+ *
+ * ## Two ideas carry this module
+ *
+ * **1. Install proves the plugin runs before claiming it is installed.** Staging bytes is not installing:
+ * a package can be perfectly well-formed on disk and still be unloadable (an incompatible `apiVersion`,
+ * a protocol mismatch, an entry that throws on import). So install *awaits the worker handshake* and
+ * rolls the staging directory back if anything fails. "Never half-loading" (the M36 acceptance
+ * criterion) is not a promise about care; it is this rollback.
+ *
+ * **2. Every failure is fail-closed and loud.** Checksum mismatch, malformed/missing manifest, version
+ * incompatibility, duplicate id, and traversal entries each refuse the install with a message that says
+ * what was wrong. None of them leaves state behind.
+ *
+ * ## Permissive for capabilities this build actually implements, per ADR-0029 §3
+ *
+ * Available declared permissions are **auto-granted and merely displayed**. There is no consent gate here
+ * and no signature check anywhere: the checksum is integrity only. A reserved permission with no safe
+ * desktop broker is rejected rather than advertised as granted. The host still builds the capability
+ * context strictly from the manifest, so an undeclared capability is simply never available to the worker
+ * — that is enforcement by construction rather than by prompting.
+ */
+
+import {
+  PluginApiVersion,
+  parsePackagedPluginManifest,
+  type PluginManifest
+} from "@chemdraft/plugin-api";
+
+import {
+  getUnavailableDesktopPluginPermissions,
+  type DesktopPluginRuntime
+} from "./createPluginRuntime";
+import {
+  assertInstalledPluginStagedPath,
+  installedPluginPackagesRoot,
+  installedPluginStagedBaseUrl,
+  installedPluginStagingDir,
+  installedPluginUpdateStagingDir
+} from "./installedPluginPaths";
+import {
+  createInstalledPluginRecord,
+  loadInstalledPluginRecords,
+  readInstalledPluginCatalog,
+  removeInstalledPluginRecord,
+  upsertInstalledPluginRecord,
+  type InstalledPluginCatalog,
+  type InstalledPluginRecord
+} from "./installedPluginStore";
+import { loadPackagedPlugin, type PackagedPluginDescriptor } from "./loadPackagedPlugin";
+import type { BundledPluginDescriptor } from "./registerBundledPlugins";
+import {
+  PluginPackageError,
+  PluginPackageErrorCodes,
+  type PluginPackageEntry
+} from "./pluginPackageArchive";
+import type { PluginStagingFs } from "./pluginStagingFs";
+import { comparePluginVersions } from "./pluginVersion";
+import { deletePersistentPluginStorage } from "./pluginStorage";
+
+import {
+  PACKAGE_MANIFEST_FILE,
+  PluginInstallError,
+  PluginInstallErrorCodes,
+  type PluginPackageInspection
+} from "./pluginPackageInspection";
+
+export {
+  PACKAGE_MANIFEST_FILE,
+  PluginInstallError,
+  PluginInstallErrorCodes,
+  inspectPluginPackage,
+  type PluginInstallErrorCode,
+  type PluginPackageInspection
+} from "./pluginPackageInspection";
+
+export interface InstallPluginPackageOptions {
+  runtime: DesktopPluginRuntime;
+  fs: PluginStagingFs;
+  inspection: PluginPackageInspection;
+  /** Origin the staged package is served from — the app's own. Defaults to the document's origin. */
+  origin?: string;
+  hostApiVersion?: string;
+  /** Injectable for tests; production uses `loadPackagedPlugin`'s real module Worker. */
+  createWorker?: (entryUrl: URL) => import("@chemdraft/plugin-api").PluginWorkerHandle;
+  installedAt?: Date;
+  /** Existing bundled descriptor with the same id, restored if the replacement transaction fails. */
+  replaces?: BundledPluginDescriptor;
+}
+
+export interface InstalledPlugin {
+  record: InstalledPluginRecord;
+  descriptor: PackagedPluginDescriptor;
+}
+
+export interface UpdateInstalledPluginPackageOptions {
+  runtime: DesktopPluginRuntime;
+  fs: PluginStagingFs;
+  current: InstalledPluginCatalogEntry;
+  inspection: PluginPackageInspection;
+  /** The disabled preference is independent of the install record and must survive unchanged. */
+  disabled: boolean;
+  origin?: string;
+  hostApiVersion?: string;
+  createWorker?: (entryUrl: URL) => import("@chemdraft/plugin-api").PluginWorkerHandle;
+  installedAt?: Date;
+  /** Bundled copy currently shadowed by the install, used only for an exceptional rollback. */
+  replaces?: BundledPluginDescriptor;
+}
+
+/**
+ * Stage, load, register and record a package.
+ *
+ * Every step after staging is guarded by a rollback: if the plugin cannot load, the staging directory is
+ * removed and no record is written, so a failed install is indistinguishable from one that never
+ * happened.
+ */
+export async function installPluginPackage(options: InstallPluginPackageOptions): Promise<InstalledPlugin> {
+  const { runtime, fs, inspection, hostApiVersion = PluginApiVersion, createWorker, installedAt } = options;
+  const pluginId = inspection.manifest.id;
+
+  assertInstallPermissionsAvailable(inspection.manifest);
+  await assertInstallable(fs, pluginId);
+
+  const stagingDir = installedPluginStagingDir(pluginId);
+  // A reinstall of a *failed* install could leave a partial directory behind; start from nothing so the
+  // staged tree always corresponds to exactly one package.
+  await fs.removeDir(stagingDir);
+
+  let descriptor: PackagedPluginDescriptor | undefined;
+  let replacementRegistered = false;
+  try {
+    await stagePluginEntries(fs, stagingDir, inspection.entries);
+
+    descriptor = await loadAndRegisterInstalledPlugin({
+      runtime,
+      manifest: inspection.manifest,
+      stagedPath: stagingDir,
+      origin: options.origin,
+      hostApiVersion,
+      createWorker,
+      replaces: options.replaces
+    });
+    replacementRegistered = true;
+
+    const record = createInstalledPluginRecord({
+      id: pluginId,
+      version: inspection.manifest.version,
+      name: inspection.manifest.name,
+      sourceChecksum: inspection.sourceChecksum,
+      installedAt
+    });
+    await upsertInstalledPluginRecord(fs, record);
+    return { record, descriptor };
+  } catch (cause: unknown) {
+    // Roll back to "never installed": drop the staged bytes and any registration we managed to make.
+    await safelyRemove(fs, stagingDir);
+    descriptor?.deactivate?.();
+    try {
+      if (replacementRegistered && runtime.host.getPlugin(pluginId)) {
+        runtime.unregisterPlugin(pluginId);
+      }
+      if (replacementRegistered && options.replaces) {
+        options.replaces.activate?.();
+        runtime.registerPlugin(options.replaces.manifest, options.replaces.options);
+      }
+    } catch (rollbackFailure: unknown) {
+      // Rollback itself failed, so the bundled plugin this install replaced is now registered
+      // nowhere and silently disappears until the next reload. Nothing here can repair that, but it
+      // must not be invisible: surface it alongside the install error being thrown below.
+      runtime.panels.reportDiagnostic(
+        "installed-plugin-rollback-failed",
+        `Restoring the bundled plugin "${pluginId}" after a failed install did not succeed; it is unavailable until the app is reloaded: ${
+          rollbackFailure instanceof Error ? rollbackFailure.message : String(rollbackFailure)
+        }`
+      );
+    }
+    throw asInstallError(cause, pluginId);
+  }
+}
+
+/**
+ * Replace an installed package without ever overwriting its active files in place.
+ *
+ * The candidate is written to its final checksum-addressed directory and handshaken there. The old
+ * directory, descriptor, and record remain authoritative until both the runtime replacement and the
+ * atomic record write succeed. A failed commit restores the still-live old registration.
+ */
+export async function updateInstalledPluginPackage(
+  options: UpdateInstalledPluginPackageOptions
+): Promise<InstalledPlugin> {
+  const {
+    runtime,
+    fs,
+    current,
+    inspection,
+    disabled,
+    hostApiVersion = PluginApiVersion,
+    createWorker,
+    installedAt
+  } = options;
+  const pluginId = current.record.id;
+
+  assertInstallPermissionsAvailable(inspection.manifest);
+  assertInstalledPluginStagedPath(current.record.stagedPath);
+  if (current.manifest.id !== pluginId || inspection.manifest.id !== pluginId) {
+    throw new PluginInstallError(
+      PluginInstallErrorCodes.UpdateIdMismatch,
+      `The update package is for "${inspection.manifest.id}", but the installed plugin is "${pluginId}". ` +
+        "Refusing to replace a different plugin."
+    );
+  }
+  let comparison: number;
+  try {
+    comparison = comparePluginVersions(inspection.manifest.version, current.record.version);
+  } catch (cause: unknown) {
+    throw new PluginInstallError(
+      PluginInstallErrorCodes.UpdateVersionNotNewer,
+      `ChemDraft could not compare plugin versions "${current.record.version}" and ` +
+        `"${inspection.manifest.version}": ${cause instanceof Error ? cause.message : String(cause)}`
+    );
+  }
+  if (comparison <= 0) {
+    throw new PluginInstallError(
+      PluginInstallErrorCodes.UpdateVersionNotNewer,
+      `Plugin version ${inspection.manifest.version} is not newer than installed version ` +
+        `${current.record.version}.`
+    );
+  }
+
+  const catalog = await readInstalledPluginCatalog(fs);
+  if (catalog.status === "unreadable") {
+    // The commit step rewrites this file. Refuse now rather than after staging and swapping the
+    // runtime, when the failure would leave a live plugin with no record pointing at its files.
+    throw new PluginInstallError(
+      PluginInstallErrorCodes.UpdateStateChanged,
+      "The installed-plugin catalog could not be read, so the update cannot be recorded. Resolve the catalog file first."
+    );
+  }
+  const records = catalog.records;
+  const persisted = records.find((record) => record.id === pluginId);
+  if (
+    !persisted ||
+    persisted.version !== current.record.version ||
+    persisted.stagedPath !== current.record.stagedPath ||
+    persisted.sourceChecksum !== current.record.sourceChecksum
+  ) {
+    throw new PluginInstallError(
+      PluginInstallErrorCodes.UpdateStateChanged,
+      `The installed record for "${pluginId}" changed after the update check. Check again before updating.`
+    );
+  }
+
+  const candidatePath = installedPluginUpdateStagingDir(inspection.sourceChecksum);
+  const conflictsWithInstalledPath = records.some((record) => {
+    try {
+      const installedPath = assertInstalledPluginStagedPath(record.stagedPath).toLowerCase();
+      const normalizedCandidatePath = candidatePath.toLowerCase();
+      return (
+        normalizedCandidatePath === installedPath ||
+        normalizedCandidatePath.startsWith(`${installedPath}/`) ||
+        installedPath.startsWith(`${normalizedCandidatePath}/`)
+      );
+    } catch {
+      // A malformed or legacy reserved-path record makes the ownership of this namespace ambiguous.
+      // Fail closed rather than staging bytes where another uninstall could recursively remove them.
+      return true;
+    }
+  });
+  if (conflictsWithInstalledPath) {
+    throw new PluginInstallError(
+      PluginInstallErrorCodes.UpdateStateChanged,
+      `The update staging path for "${pluginId}" conflicts with an installed package. Refusing to overwrite it.`
+    );
+  }
+
+  // Debris from a failed pre-commit attempt is never authoritative; the catalog proves that no
+  // installed plugin owns this content-addressed directory.
+  await fs.removeDir(candidatePath);
+
+  let candidate: PackagedPluginDescriptor | undefined;
+  let candidateRegistered = false;
+  // Whether the superseded descriptor has been deactivated yet; rollback must not re-activate a
+  // descriptor that is still live.
+  let oldDescriptorTornDown = false;
+  // Whether the catalog now names `candidatePath`. Once it does the update has succeeded, and the
+  // failure path must not delete that directory — the record would be left pointing at nothing.
+  let committed = false;
+  try {
+    await stagePluginEntries(fs, candidatePath, inspection.entries);
+    candidate = buildInstalledDescriptor({
+      manifest: inspection.manifest,
+      stagedPath: candidatePath,
+      origin: options.origin,
+      hostApiVersion,
+      createWorker
+    });
+    await candidate.bridge.whenReady();
+
+    if (!disabled) {
+      closePluginPanels(runtime, pluginId);
+      runtime.replacePlugin(pluginId, candidate.manifest, candidate.options);
+      candidateRegistered = true;
+    }
+
+    const record = createInstalledPluginRecord({
+      id: pluginId,
+      version: inspection.manifest.version,
+      name: inspection.manifest.name,
+      sourceChecksum: inspection.sourceChecksum,
+      stagedPath: candidatePath,
+      installedAt
+    });
+    await upsertInstalledPluginRecord(fs, record);
+    committed = true;
+
+    // Everything below is post-commit bookkeeping on an update that has already succeeded. It is
+    // fenced off from the failure path because that path deletes `candidatePath` and rolls the
+    // runtime back to a directory this function is about to delete — both wrong once the catalog
+    // names the new one. Even `reportDiagnostic` can throw, so the fence wraps the handlers too.
+    try {
+      try {
+        if (disabled) {
+          // The handshake proves loadability, then total teardown preserves the user's disabled state.
+          // applyEnabledPlugins calls activate() before a later user-initiated enable.
+          candidate.deactivate?.();
+          // The superseded descriptor still has to go: its worker may have been started earlier in
+          // the session, and its files are deleted immediately below.
+          current.descriptor?.deactivate?.();
+          if (!current.descriptor) {
+            options.replaces?.deactivate?.();
+          }
+        } else {
+          current.descriptor?.deactivate?.();
+          if (!current.descriptor) {
+            options.replaces?.deactivate?.();
+          }
+        }
+        oldDescriptorTornDown = true;
+      } catch (teardownFailure: unknown) {
+        runtime.panels.reportDiagnostic(
+          "installed-plugin-update-old-worker-teardown-failed",
+          `Plugin "${pluginId}" updated to ${record.version}, but the previous worker did not tear down ` +
+            `cleanly: ${teardownFailure instanceof Error ? teardownFailure.message : String(teardownFailure)}`
+        );
+      }
+
+      try {
+        await fs.removeDir(current.record.stagedPath);
+      } catch (cleanupFailure: unknown) {
+        runtime.panels.reportDiagnostic(
+          "installed-plugin-update-cleanup-failed",
+          `Plugin "${pluginId}" updated to ${record.version}, but its previous package directory could not be ` +
+            `removed: ${cleanupFailure instanceof Error ? cleanupFailure.message : String(cleanupFailure)}`
+        );
+      }
+    } catch {
+      // The diagnostic channel itself failed. The update stands; there is nowhere left to report to.
+    }
+    return { record, descriptor: candidate };
+  } catch (cause: unknown) {
+    if (candidateRegistered && candidate) {
+      try {
+        if (current.descriptor) {
+          // Only re-activate what was actually torn down. Before the teardown step the old
+          // descriptor is still live, and activating it twice can throw — which would abort the
+          // rollback and leave the host registered against a candidate whose directory is about to
+          // be deleted.
+          if (oldDescriptorTornDown) {
+            current.descriptor.activate?.();
+          }
+          runtime.replacePlugin(pluginId, current.manifest, current.descriptor.options);
+        } else if (options.replaces) {
+          if (oldDescriptorTornDown) {
+            options.replaces.activate?.();
+          }
+          runtime.replacePlugin(pluginId, options.replaces.manifest, options.replaces.options);
+        } else if (runtime.host.getPlugin(pluginId)) {
+          runtime.unregisterPlugin(pluginId);
+        }
+      } catch (rollbackFailure: unknown) {
+        // The restore failed, so the host is still registered against the candidate — whose
+        // directory is deleted a few lines below. Leaving that registration in place gives the
+        // session a plugin backed by no files; dropping it degrades to "absent until reload".
+        try {
+          if (runtime.host.getPlugin(pluginId)) {
+            runtime.unregisterPlugin(pluginId);
+          }
+        } catch {
+          // Nothing further to try; the diagnostic below is the user's signal to reload.
+        }
+        runtime.panels.reportDiagnostic(
+          "installed-plugin-update-rollback-failed",
+          `Restoring plugin "${pluginId}" after a failed update did not succeed; reload ChemDraft before ` +
+            `using it: ${rollbackFailure instanceof Error ? rollbackFailure.message : String(rollbackFailure)}`
+        );
+      }
+    }
+    candidate?.deactivate?.();
+    if (!committed) {
+      // Guarded: after the commit this directory is the live payload the catalog names.
+      await safelyRemove(fs, candidatePath);
+    }
+    throw asUpdateError(cause, pluginId);
+  }
+}
+
+/**
+ * Build a descriptor for an already-staged package, pointed at the app's own origin.
+ *
+ * Cheap and synchronous: the bridge creates its worker lazily, so a plugin that is merely *listed* — or
+ * installed but disabled — costs nothing until something actually runs it. This is why a disabled
+ * install can still be re-enabled: its descriptor (and therefore its real command handlers) exists all
+ * along, and only the host registration comes and goes.
+ */
+function buildInstalledDescriptor(options: {
+  manifest: PluginManifest;
+  stagedPath: string;
+  origin?: string;
+  hostApiVersion: string;
+  createWorker?: (entryUrl: URL) => import("@chemdraft/plugin-api").PluginWorkerHandle;
+}): PackagedPluginDescriptor {
+  const { manifest, hostApiVersion, createWorker } = options;
+  const origin = options.origin ?? defaultOrigin();
+  if (!origin) {
+    throw new PluginInstallError(
+      PluginInstallErrorCodes.Unsupported,
+      "This environment has no document origin, so a staged plugin package cannot be served to a worker."
+    );
+  }
+
+  return loadPackagedPlugin(
+    {
+      baseUrl: installedPluginStagedBaseUrl(options.stagedPath, origin),
+      // Re-serialized rather than passed through: `loadPackagedPlugin` re-parses, so the manifest that
+      // governs the load is the package's own document, not a value this module could have edited.
+      manifest: JSON.parse(JSON.stringify(toPackagedDocument(manifest, options)))
+    },
+    { hostApiVersion, createWorker }
+  );
+}
+
+/**
+ * Load an already-staged package from the app's own origin and register it.
+ *
+ * The `whenReady()` await is the load-bearing line: it forces M34's `ready` handshake now, so an
+ * `apiVersion`/protocol-incompatible package fails *here* — before the plugin is registered and before
+ * its commands ever reach a menu — instead of at first invocation.
+ */
+async function loadAndRegisterInstalledPlugin(options: {
+  runtime: DesktopPluginRuntime;
+  manifest: PluginManifest;
+  stagedPath: string;
+  origin?: string;
+  hostApiVersion: string;
+  createWorker?: (entryUrl: URL) => import("@chemdraft/plugin-api").PluginWorkerHandle;
+  replaces?: BundledPluginDescriptor;
+}): Promise<PackagedPluginDescriptor> {
+  const descriptor = buildInstalledDescriptor(options);
+  try {
+    await descriptor.bridge.whenReady();
+    registerReplacing(options.runtime, descriptor, options.replaces);
+    return descriptor;
+  } catch (error) {
+    descriptor.deactivate?.();
+    throw error;
+  }
+}
+
+/**
+ * Register a plugin, replacing any existing registration of the same id.
+ *
+ * That existing registration is the **bundled** copy: a package is built from a plugin whose id it
+ * keeps, so installing `mass-fragment-demo-0.0.0.zip` on a build that already bundles the mass
+ * analyzer is the normal case, not an error. The host keys plugins by id and refuses a duplicate
+ * registration, so the installed copy takes the id over — and {@link uninstallPlugin} hands it back.
+ *
+ * The handshake has already passed by the time this runs, so the bundled copy is only dropped once the
+ * replacement is known to work.
+ */
+function registerReplacing(
+  runtime: DesktopPluginRuntime,
+  descriptor: PackagedPluginDescriptor,
+  replaces?: BundledPluginDescriptor
+): void {
+  // Through the runtime (not the bare host), so an installed plugin's toolset contributions are
+  // staged — ui.toolbar gate, duplicate rejection, whole-plugin rollback — like any other plugin's.
+  runtime.replacePlugin(descriptor.manifest.id, descriptor.manifest, descriptor.options);
+  // Only tear the old worker down after the new registration has committed. `replacePlugin` restores
+  // the previous registration if staging the replacement throws, so this ordering is the transaction.
+  replaces?.deactivate?.();
+}
+
+/** Reload every recorded install at startup. */
+export async function loadInstalledPlugins(options: {
+  runtime: DesktopPluginRuntime;
+  fs: PluginStagingFs;
+  origin?: string;
+  hostApiVersion?: string;
+  disabledIds?: ReadonlySet<string>;
+  createWorker?: (entryUrl: URL) => import("@chemdraft/plugin-api").PluginWorkerHandle;
+  replacements?: readonly BundledPluginDescriptor[];
+  signal?: AbortSignal;
+}): Promise<{
+  installed: readonly InstalledPluginCatalogEntry[];
+  failures: readonly InstalledPluginFailure[];
+}> {
+  const { runtime, fs, hostApiVersion = PluginApiVersion, disabledIds = new Set<string>(), createWorker } = options;
+  const catalog = await readInstalledPluginCatalog(fs);
+  const records = catalog.records;
+  // Reclaim directories left by a failed update or an incomplete cleanup. Safe before loading: the
+  // catalog just read is what defines "live", and the sweep declines to act on an untrusted one.
+  await pruneOrphanedPluginPackages(fs, catalog);
+
+  const installed: InstalledPluginCatalogEntry[] = [];
+  const failures: InstalledPluginFailure[] = [];
+
+  for (const record of records) {
+    if (options.signal?.aborted) break;
+    let descriptor: PackagedPluginDescriptor | undefined;
+    let manifest: PluginManifest | undefined;
+    try {
+      manifest = await readStagedManifest(fs, record);
+      const unavailablePermissions = getUnavailableDesktopPluginPermissions(manifest);
+      if (unavailablePermissions.length > 0) {
+        // Keep an older install visible and uninstallable, but never spawn or register its worker. This
+        // is the migration-safe form of fail-closed: the package is not silently orphaned on disk.
+        installed.push({ record, manifest, descriptor: undefined });
+        failures.push({ record, message: unavailablePermissionMessage(manifest.id, unavailablePermissions) });
+        continue;
+      }
+      // The descriptor is always built — it is lazy, so this spawns no worker — and only the *enabled*
+      // ones are registered and handshaken. That is what keeps a disabled install listed and genuinely
+      // re-enableable (the M32 rule, which installs inherit): re-enabling registers the descriptor's
+      // real command handlers rather than an empty set.
+      descriptor = buildInstalledDescriptor({
+        manifest,
+        stagedPath: record.stagedPath,
+        origin: options.origin,
+        hostApiVersion,
+        createWorker
+      });
+      if (!disabledIds.has(record.id)) {
+        await descriptor.bridge.whenReady();
+        if (options.signal?.aborted) {
+          descriptor.deactivate?.();
+          break;
+        }
+        // Replaces the bundled copy of the same id, which `registerBundledPlugins` already registered
+        // during synchronous startup — installs are reloaded afterwards and win.
+        registerReplacing(
+          runtime,
+          descriptor,
+          options.replacements?.find((candidate) => candidate.manifest.id === record.id)
+        );
+      }
+      installed.push({ record, manifest, descriptor });
+    } catch (cause: unknown) {
+      descriptor?.deactivate?.();
+      // One broken install must not stop the others, or the app, from starting.
+      failures.push({ record, message: cause instanceof Error ? cause.message : String(cause) });
+    }
+  }
+
+  return { installed, failures };
+}
+
+/**
+ * Delete checksum-addressed package directories that no install record points at.
+ *
+ * A failed update leaves its staged candidate behind, and a post-commit cleanup that cannot remove
+ * the superseded directory leaves that behind too; neither is reachable, because the catalog is the
+ * only thing that makes a directory live.
+ *
+ * The catalog's *status* is the safety gate, not its emptiness. `loadInstalledPluginRecords` reports
+ * an unreadable, truncated, or partially-invalid file as "no records", and deleting on that signal
+ * would destroy the payload of a perfectly good install the moment its catalog hiccuped. Only an
+ * `absent` or fully `loaded` catalog authorises removal. Confined to the packages subtree, so the
+ * legacy per-id directories are never candidates. Never throws.
+ */
+export async function pruneOrphanedPluginPackages(
+  fs: PluginStagingFs,
+  catalog: InstalledPluginCatalog
+): Promise<readonly string[]> {
+  if (catalog.status === "unreadable") {
+    return [];
+  }
+
+  const root = installedPluginPackagesRoot();
+  const rootKey = root.replace(/\/+$/, "").toLowerCase();
+  const referenced = new Set<string>();
+  for (const record of catalog.records) {
+    // Normalise before comparing: stored-path drift must not make a live directory look orphaned.
+    // Case-fold too — the record and the directory listing can disagree in case on the
+    // case-insensitive filesystems this ships on, and a missed match here deletes a live payload.
+    const recorded = record.stagedPath.replace(/\/+$/, "").toLowerCase();
+    if (!recorded.startsWith(`${rootKey}/`)) {
+      // A record that points at the root itself, at an ancestor of it, or outside the subtree
+      // entirely (a legacy per-id install) tells us nothing about which children are live. Deleting
+      // on that basis would take a working plugin's files with it, so sweep nothing this launch.
+      if (recorded === rootKey || rootKey.startsWith(`${recorded}/`)) {
+        return [];
+      }
+      continue;
+    }
+    // Mark the child-of-root ancestor, not just the exact path: a record nested deeper than one
+    // level still keeps its top-level directory alive.
+    const [child] = recorded.slice(rootKey.length + 1).split("/");
+    if (child) {
+      referenced.add(`${rootKey}/${child}`);
+    }
+  }
+
+  const removed: string[] = [];
+  try {
+    for (const name of await fs.readDirNames(root)) {
+      const path = `${root}/${name}`;
+      if (referenced.has(path.toLowerCase())) {
+        continue;
+      }
+      try {
+        await fs.removeDir(path);
+        removed.push(path);
+      } catch {
+        // A directory that resists removal is retried on the next launch.
+      }
+    }
+  } catch {
+    return removed;
+  }
+  return removed;
+}
+
+function assertInstallPermissionsAvailable(manifest: PluginManifest): void {
+  const unavailablePermissions = getUnavailableDesktopPluginPermissions(manifest);
+  if (unavailablePermissions.length === 0) return;
+  throw new PluginInstallError(
+    PluginInstallErrorCodes.Unsupported,
+    unavailablePermissionMessage(manifest.id, unavailablePermissions)
+  );
+}
+
+function unavailablePermissionMessage(pluginId: string, permissions: readonly string[]): string {
+  return (
+    `Plugin "${pluginId}" declares ${permissions.join(", ")}, but ${
+      permissions.length === 1 ? "that permission is" : "those permissions are"
+    } reserved and unavailable in this ChemDraft build. The package was not loaded.`
+  );
+}
+
+/** An installed plugin in the manager's catalog, whether currently enabled or not. */
+export interface InstalledPluginCatalogEntry {
+  record: InstalledPluginRecord;
+  manifest: PluginManifest;
+  /** Always present for a loadable install; its worker is spawned lazily on first use. */
+  descriptor: PackagedPluginDescriptor | undefined;
+}
+
+export interface InstalledPluginFailure {
+  record: InstalledPluginRecord;
+  message: string;
+}
+
+/**
+ * Uninstall: terminate, remove, unregister, forget.
+ *
+ * `bridge.terminate()` is M34's teardown, used rather than reinvented — it stops the worker thread
+ * outright, so no capability call, panel push or late command result can arrive afterwards. The panel is
+ * closed first, while the plugin is still registered, so its `onPanelClosed` hook can abort in-flight
+ * work (the same ordering `applyEnabledPlugins` relies on for disable).
+ */
+export async function uninstallPlugin(options: {
+  runtime: DesktopPluginRuntime;
+  fs: PluginStagingFs;
+  pluginId: string;
+  /** Exact immutable directory recorded for this install. Legacy callers fall back to the id path. */
+  record?: Pick<InstalledPluginRecord, "stagedPath">;
+  descriptor?: PackagedPluginDescriptor;
+  /** The bundled plugin this install replaced, if any — re-registered once the install is gone. */
+  restores?: BundledPluginDescriptor;
+  /** Include disabled bundled plugins: they still own their stored settings. */
+  bundledPlugins?: readonly BundledPluginDescriptor[];
+  /** Honored when restoring: a bundled plugin the user disabled must not come back enabled. */
+  disabledIds?: ReadonlySet<string>;
+}): Promise<void> {
+  const { runtime, fs, pluginId, descriptor, restores, disabledIds } = options;
+
+  // Validate before touching runtime state, but do not let a rejected path abort the uninstall. A
+  // path this validator refuses — an id like "packages" that an older build was able to install —
+  // is exactly the case where the user most needs the entry gone: throwing here would leave an
+  // unremovable ghost that returns on the next launch with no way out from the UI. Skip the file
+  // removal in that case (the sweep is not allowed to guess at it either) and still forget the
+  // record, so the catalog stops resurrecting a plugin the user asked to remove.
+  let stagedPath: string | undefined;
+  try {
+    stagedPath = assertInstalledPluginStagedPath(
+      options.record?.stagedPath ?? installedPluginStagingDir(pluginId)
+    );
+  } catch (error) {
+    console.warn(
+      `Uninstalling "${pluginId}": its recorded package directory is not a path this build will ` +
+        `delete, so the files are left in place and only the record is removed.`,
+      error
+    );
+  }
+
+  const registered = runtime.host.getPlugin(pluginId);
+
+  closePluginPanels(runtime, pluginId);
+  descriptor?.deactivate?.();
+  runtime.externalTools.cancelAllForPlugin(pluginId);
+  if (registered) {
+    runtime.unregisterPlugin(pluginId);
+  }
+  if (stagedPath !== undefined) {
+    try {
+      await fs.removeDir(stagedPath);
+    } catch (error) {
+      // A directory that resists removal (a locked file, a denied scope) must not strand the record
+      // either. The next launch's orphan sweep retries it once the record is gone.
+      console.warn(`Uninstalling "${pluginId}": could not remove ${stagedPath}.`, error);
+    }
+  }
+  const remainingInstalls = await removeInstalledPluginRecord(fs, pluginId);
+
+  // Consent storage is auxiliary uninstall cleanup. It must happen only after the host and catalog
+  // no longer expose the plugin, and an unreadable or unwritable consent file must not resurrect a
+  // half-uninstalled plugin.
+  try {
+    await runtime.externalTools.consentClearPlugin(pluginId);
+  } catch (error) {
+    console.warn(`Uninstalling "${pluginId}": could not clear external-tool consent.`, error);
+  }
+
+  // Hand the id back to the bundled copy the install had taken it from, so uninstalling a package
+  // built from a bundled plugin returns the build to its shipped state rather than losing the plugin.
+  if (restores && !disabledIds?.has(pluginId)) {
+    restores.activate?.();
+    runtime.registerPlugin(restores.manifest, restores.options);
+  }
+
+  // A bundled/installed handover keeps the same plugin id and its settings. Otherwise, delete
+  // only after teardown and the catalog commit: no live worker or pending save may recreate them.
+  // Failure reports that uninstall completed but settings remain; the hook still removes its UI
+  // entry and disabled preference before surfacing this specific cleanup error.
+  if (!restores) {
+    const otherId = [
+      ...remainingInstalls.map((record) => record.id),
+      ...(options.bundledPlugins ?? []).map((plugin) => plugin.manifest.id),
+      ...runtime.host.listPlugins().map((plugin) => plugin.id)
+    ].find((id) => id !== pluginId && id.toLowerCase() === pluginId.toLowerCase());
+    if (otherId) {
+      console.warn(
+        `Uninstalling "${pluginId}": stored settings are left in place because plugin "${otherId}" ` +
+          "has the same case-insensitive storage path."
+      );
+      return;
+    }
+    try {
+      await deletePersistentPluginStorage(pluginId);
+    } catch (error) {
+      throw new PluginInstallError(
+        PluginInstallErrorCodes.UninstallStorageDeleteFailed,
+        `Plugin "${pluginId}" was uninstalled, but its stored settings could not be deleted: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
+  }
+}
+
+/**
+ * Refuse a second copy of an id that is already installed.
+ *
+ * Note what this deliberately does *not* refuse: an id that is also **bundled**. A packaged plugin
+ * legitimately shares its id with the compiled-in copy it was built from — `mass-fragment-demo-0.0.0.zip`
+ * and this build's bundled mass analyzer are both `org.chemdraft.mass.fragment` — so refusing that
+ * would make a package built from a bundled plugin uninstallable. Instead the install **replaces** the
+ * bundled registration for as long as it is installed (see {@link installPluginPackage}), and uninstall
+ * restores it.
+ */
+async function assertInstallable(fs: PluginStagingFs, pluginId: string): Promise<void> {
+  const records = await loadInstalledPluginRecords(fs);
+  const existing = records.find((record) => record.id === pluginId);
+  if (existing) {
+    throw new PluginInstallError(
+      PluginInstallErrorCodes.DuplicateId,
+      `"${pluginId}" is already installed (version ${existing.version}). Uninstall it first, then install ` +
+        "this package."
+    );
+  }
+}
+
+async function readStagedManifest(fs: PluginStagingFs, record: InstalledPluginRecord): Promise<PluginManifest> {
+  const stagedPath = assertInstalledPluginStagedPath(record.stagedPath);
+  const raw = await fs.readTextFile(`${stagedPath}/${PACKAGE_MANIFEST_FILE}`);
+  if (!raw) {
+    throw new PluginInstallError(
+      PluginInstallErrorCodes.ManifestMissing,
+      `The staged files for "${record.id}" are missing or incomplete (no ${PACKAGE_MANIFEST_FILE}). ` +
+        "Uninstall and reinstall it."
+    );
+  }
+  return parsePackagedPluginManifest(JSON.parse(raw)).manifest;
+}
+
+/**
+ * The manifest document `loadPackagedPlugin` re-parses.
+ *
+ * `PluginManifest` alone would fail its schema — a packaged manifest must carry a `chemdraftPackage`
+ * block — so provenance is reattached here. It is descriptive only; nothing gates on it (ADR-0029 §4).
+ */
+function toPackagedDocument(manifest: PluginManifest, options: { hostApiVersion: string }): unknown {
+  return {
+    ...manifest,
+    chemdraftPackage: {
+      sdk: "@chemdraft/plugin-api",
+      sdkVersion: options.hostApiVersion,
+      sourceCommit: "staged",
+      sourceTree: "clean",
+      licenseFile: "LICENSE",
+      packagedAt: new Date(0).toISOString()
+    }
+  };
+}
+
+/** Restate the traversal guarantee at the boundary that writes. */
+function assertStagedPath(path: string): string {
+  const segments = path.split("/");
+  if (path.startsWith("/") || segments.some((segment) => segment === ".." || segment === "")) {
+    throw new PluginPackageError(
+      PluginPackageErrorCodes.UnsafeEntryPath,
+      `Refusing to stage "${path}": it would write outside the plugin's directory.`
+    );
+  }
+  return path;
+}
+
+async function stagePluginEntries(
+  fs: PluginStagingFs,
+  stagingDir: string,
+  entries: readonly PluginPackageEntry[]
+): Promise<void> {
+  for (const entry of entries) {
+    // The archive reader already refused traversal. Restate it at the write boundary so a future
+    // inspection source cannot quietly bypass the invariant.
+    await fs.writeFile(`${stagingDir}/${assertStagedPath(entry.path)}`, entry.bytes);
+  }
+}
+
+function closePluginPanels(runtime: DesktopPluginRuntime, pluginId: string): void {
+  if (runtime.panels.getOpenPanel()?.pluginId === pluginId) {
+    runtime.panels.closePanel();
+  }
+  for (const detached of runtime.panels.getDetachedPanels()) {
+    if (detached.pluginId === pluginId) {
+      runtime.panels.closeDetachedPanel(detached.pluginId, detached.panelId);
+    }
+  }
+}
+
+async function safelyRemove(fs: PluginStagingFs, path: string): Promise<void> {
+  try {
+    await fs.removeDir(path);
+  } catch {
+    // The install already failed; a cleanup failure must not mask the real cause.
+  }
+}
+
+function asUpdateError(cause: unknown, pluginId: string): Error {
+  if (cause instanceof PluginInstallError || cause instanceof PluginPackageError) {
+    return cause;
+  }
+  return new PluginInstallError(
+    PluginInstallErrorCodes.UpdateFailed,
+    `"${pluginId}" could not be updated, so ChemDraft kept the installed version: ` +
+      `${cause instanceof Error ? cause.message : String(cause)}`
+  );
+}
+
+function asInstallError(cause: unknown, pluginId: string): Error {
+  if (cause instanceof PluginInstallError || cause instanceof PluginPackageError) {
+    return cause;
+  }
+  return new PluginInstallError(
+    PluginInstallErrorCodes.LoadFailed,
+    `"${pluginId}" could not be loaded from its package, so it was not installed: ` +
+      `${cause instanceof Error ? cause.message : String(cause)}`
+  );
+}
+
+function defaultOrigin(): string | undefined {
+  if (typeof window === "undefined" || !window.location?.origin || window.location.origin === "null") {
+    return undefined;
+  }
+  return window.location.origin;
+}

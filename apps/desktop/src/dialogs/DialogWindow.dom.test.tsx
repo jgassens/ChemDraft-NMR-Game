@@ -1,0 +1,389 @@
+// @vitest-environment jsdom
+import { saveExportPreviewEnabled } from "../exportPreviewSettings";
+import { MemoryStorage } from "../testSupport/memoryStorage";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { DialogMessage } from "./dialogProtocol";
+import { installSecondaryWindowEditHistory } from "../editHistoryRouting";
+import { DOM_COMMAND_EVENT } from "../window-manager";
+vi.mock("../window-manager", async original => ({ ...await original<typeof import("../window-manager")>(), isDesktopRuntime: () => true }));
+const host = vi.hoisted(() => ({ receive: undefined as ((message: DialogMessage) => void) | undefined, send: vi.fn(), stop: vi.fn() }));
+vi.mock("./dialogTransport", () => ({ subscribeDialogHost: async (_id: string, receive: typeof host.receive) => { host.receive = receive; return host.stop; }, sendDialogMessage: host.send }));
+import { DialogWindow } from "./DialogWindow";
+import { DialogCoordinator } from "./DialogCoordinator";
+import type { DialogTransport } from "./dialogTransport";
+import { exportFixture } from "./exportTestFixtures";
+import { toolInstallFixture } from "./toolInstallTestFixtures";
+const snapshot: Extract<DialogMessage, { type: "snapshot" }> = { protocolVersion: 1, ownerWindowId: "main", documentTabId: "tab", dialogKind: "pageSize", sessionId: "session", requestId: "request", snapshotRevision: 1, type: "snapshot", data: { title: "Drawing A", width: 8.5, height: 11, unit: "inch" } };
+let root: Root; let container: HTMLDivElement; let stopEditRouting: () => void;
+beforeEach(async () => {
+  vi.stubGlobal("localStorage", new MemoryStorage());
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); vi.useFakeTimers(); vi.clearAllMocks(); host.send.mockResolvedValue(undefined);
+  vi.stubGlobal("requestAnimationFrame", vi.fn(() => { throw new Error("hidden rAF must never be used"); }));
+  stopEditRouting = installSecondaryWindowEditHistory({ forwardToMain: () => {} });
+  container = document.createElement("div"); document.body.append(container); root = createRoot(container);
+  await act(async () => root.render(createElement(DialogWindow, { hostId: "opaque" })));
+  await act(async () => host.receive!(snapshot));
+});
+afterEach(() => { stopEditRouting(); act(() => root.unmount()); container.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+it.each(["macos", "windows"] as const)("requests a new content fit after Choose → Cancel on %s, then disconnects on close", async platform => {
+  vi.stubGlobal("navigator", { platform: platform === "macos" ? "MacIntel" : "Win32" });
+  const disconnect = vi.fn();
+  const observe = vi.fn();
+  let resized: (() => void) | undefined;
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: () => void) { resized = callback; }
+    observe = observe; unobserve = vi.fn(); disconnect = disconnect;
+  });
+  const layout = vi.spyOn(HTMLFormElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLFormElement) {
+    return { top: 0, height: this.textContent?.includes("Export location unchanged") ? 644 : 620 } as DOMRect;
+  });
+  try {
+    act(() => root.unmount()); root = createRoot(container);
+    host.send.mockClear();
+    await act(async () => root.render(createElement(DialogWindow, { hostId: "export-host" })));
+    const exportedSnapshot: Extract<DialogMessage, { type: "snapshot" }> = { ...snapshot, dialogKind: "export", data: { title: "Origin", options: exportFixture() } };
+    await act(async () => { host.receive!(exportedSnapshot); await import("./ExportForm"); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    const fits = () => host.send.mock.calls.map(call => call[1] as DialogMessage).filter(message => message.type === "ready");
+    expect(fits().map(message => message.data)).toEqual([{ contentHeight: 620, pixelRatio: 1 }]);
+    const choose = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(button => button.textContent?.startsWith("Choose"))!;
+    await act(async () => choose.click());
+    const action = host.send.mock.calls.map(call => call[1] as DialogMessage).filter(message => message.type === "action").at(-1)!;
+    await act(async () => host.receive!({ ...exportedSnapshot, type: "result", requestId: action.requestId, data: { status: "cancelled", notice: "Export location unchanged" } }));
+    // A child-list/text mutation must trigger this even if the viewport-sized root never resizes.
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(fits().map(message => message.data)).toEqual([{ contentHeight: 620, pixelRatio: 1 }, { contentHeight: 644, pixelRatio: 1 }]);
+    expect(container.textContent).toContain("Compress PDF");
+    expect(observe).toHaveBeenCalledWith(container.querySelector("form"));
+    expect(observe).toHaveBeenCalledWith(container.querySelector("input"));
+    await act(async () => { resized!(); resized!(); await vi.advanceTimersByTimeAsync(0); });
+    expect(fits()).toHaveLength(2); // Native resize notifications cannot start a feedback loop.
+    act(() => root.unmount()); root = createRoot(container);
+    expect(disconnect).toHaveBeenCalledOnce();
+    await act(async () => { resized!(); await vi.advanceTimersByTimeAsync(0); });
+    expect(fits()).toHaveLength(2);
+  } finally { layout.mockRestore(); }
+});
+it.each(["macos", "windows"] as const)("sends smaller fits for PDF → CDXML/CDX and deduplicates only the latest size on %s", async platform => {
+  vi.stubGlobal("navigator", { platform: platform === "macos" ? "MacIntel" : "Win32" });
+  const layout = vi.spyOn(HTMLFormElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLFormElement) {
+    // Intrinsic height changes with the actual rendered options; the native viewport is
+    // still PDF-sized until it receives the next ready report. jsdom has no layout engine.
+    const intrinsic = this.textContent?.includes("Compress PDF") ? 620 : 300;
+    return { top: 0, height: this.style.height === "auto" ? intrinsic : 620 } as DOMRect;
+  });
+  try {
+    act(() => root.unmount()); root = createRoot(container);
+    host.send.mockClear();
+    await act(async () => root.render(createElement(DialogWindow, { hostId: "export-host" })));
+    await act(async () => {
+      host.receive!({ ...snapshot, dialogKind: "export", data: { title: "Origin", options: exportFixture() } });
+      await import("./ExportForm");
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    const heights = () => host.send.mock.calls.map(([, message]) => message as DialogMessage)
+      .filter(message => message.type === "ready").map(message => message.data.contentHeight);
+    expect(heights()).toEqual([620]);
+    const body = container.querySelector<HTMLElement>(".cd-dialog-fit-body")!;
+    expect(body.style.alignContent).toBe("start");
+    expect(body.style.gridAutoRows).toBe("max-content");
+    const format = container.querySelector<HTMLSelectElement>("#chemdraft-export-format")!;
+    for (const value of ["cdxml", "pdf", "cdx"]) {
+      await act(async () => { format.value = value; format.dispatchEvent(new Event("change", { bubbles: true })); });
+      // MutationObserver alone must notice removed options even if no box resizes yet.
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    }
+    expect(heights()).toEqual([620, 300, 620, 300]);
+    await act(async () => { window.dispatchEvent(new Event("resize")); await vi.advanceTimersByTimeAsync(0); });
+    expect(heights()).toEqual([620, 300, 620, 300]);
+  } finally { layout.mockRestore(); }
+});
+it("suppresses browser context menus except on editable fields", () => {
+  const menu = (target: Element) => {
+    const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    target.dispatchEvent(event);
+    return event;
+  };
+  expect(menu(container.querySelector("button")!).defaultPrevented).toBe(true);
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  document.body.append(checkbox);
+  expect(menu(checkbox).defaultPrevented).toBe(true);
+  expect(menu(document.body).defaultPrevented).toBe(true);
+  expect(menu(container.querySelector("input")!).defaultPrevented).toBe(false);
+  act(() => root.unmount());
+  root = createRoot(container);
+  expect(menu(document.body).defaultPrevented).toBe(false);
+  checkbox.remove();
+});
+it("re-enables tool installation after a failed attempt and sends a fresh retry action", async () => {
+  act(() => root.unmount()); root = createRoot(container);
+  await act(async () => root.render(createElement(DialogWindow, { hostId: "tool-host" })));
+  const toolSnapshot: Extract<DialogMessage, { type: "snapshot" }> = { ...snapshot, dialogKind: "toolInstall", data: toolInstallFixture() };
+  await act(async () => host.receive!(toolSnapshot));
+  const install = () => Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(button => button.textContent === "Install")!;
+  await act(async () => install().click());
+  const first = host.send.mock.calls.at(-1)![1] as DialogMessage;
+  await act(async () => host.receive!({ ...toolSnapshot, type: "result", requestId: first.requestId, data: { status: "accepted" } }));
+  expect(install().disabled).toBe(true);
+  await act(async () => host.receive!({ ...toolSnapshot, data: { ...toolInstallFixture(), state: { status: "failed", message: "Download failed" } } }));
+  expect(install().disabled).toBe(false);
+  await act(async () => install().click());
+  const actions = host.send.mock.calls.map(([, message]) => message as DialogMessage).filter(message => message.type === "action");
+  expect(actions).toHaveLength(2);
+  expect(actions[1].requestId).not.toBe(first.requestId);
+  expect(actions[1].data).toEqual({ action: "install" });
+});
+it.each(["Export", "Choose..."])("keeps pending %s busy for 60 seconds after owner acceptance without progress", async control => {
+  act(() => root.unmount()); root = createRoot(container);
+  await act(async () => root.render(createElement(DialogWindow, { hostId: "export-host" })));
+  let finish!: () => void;
+  const work = vi.fn(() => new Promise<{ status: "cancelled" }>(resolve => { finish = () => resolve({ status: "cancelled" }); }));
+  const transport: DialogTransport = {
+    subscribe: async () => () => {},
+    open: async message => { host.receive!(message); return { hostId: "export-host", windowLabel: "dialog-main-export-1" }; },
+    publish: async (_id, message) => { host.receive!(message); },
+    close: async () => {}
+  };
+  const coordinator = new DialogCoordinator(transport, { applyPageSize: vi.fn(), onError: vi.fn(), export: work, chooseExportDestination: work });
+  const pending: Promise<void>[] = [];
+  host.send.mockImplementation((_id, message: DialogMessage) => {
+    const receipt = coordinator.receive({ message, senderWindowId: "dialog-main-export-1", windowLabel: "dialog-main-export-1" });
+    pending.push(receipt);
+    return Promise.resolve();
+  });
+  try {
+    await act(async () => { await coordinator.openExport("tab", { title: "Origin", options: exportFixture() }); await import("./ExportForm"); });
+    const button = (text: string) => Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(b => b.textContent === text)!;
+    await act(async () => button(control).click());
+    expect(work).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(60000));
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(button("Exporting...").disabled).toBe(true);
+    expect(button("Cancel").disabled).toBe(false);
+    await act(async () => button("Cancel").click());
+    expect(host.send).toHaveBeenLastCalledWith("export-host", expect.objectContaining({ data: { action: "cancel" } }));
+    await act(async () => { finish(); await Promise.all(pending); });
+    expect(work).toHaveBeenCalledTimes(1);
+  } finally { await coordinator.dispose(); }
+});
+it.each(["Export", "Choose..."])("reports missing acceptance for %s after exactly ten seconds without retry", async control => {
+  act(() => root.unmount()); root = createRoot(container);
+  await act(async () => root.render(createElement(DialogWindow, { hostId: "export-host" })));
+  const exportSnapshot: Extract<DialogMessage, { type: "snapshot" }> = { ...snapshot, dialogKind: "export", sessionId: "export-session", data: { title: "Origin", options: exportFixture() } };
+  await act(async () => { host.receive!(exportSnapshot); await import("./ExportForm"); });
+  const button = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(b => b.textContent === control)!;
+  await act(async () => button.click());
+  const action = host.send.mock.calls.at(-1)![1] as DialogMessage;
+  await act(async () => host.receive!({ ...exportSnapshot, type: "result", requestId: "unrelated", data: { status: "accepted" } }));
+  await act(async () => vi.advanceTimersByTimeAsync(9999));
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  // Even phase progress is not acceptance.
+  await act(async () => host.receive!({ ...exportSnapshot, type: "result", requestId: action.requestId, data: { status: "progress", notice: "Preparing export…" } }));
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("did not acknowledge");
+  expect(host.send.mock.calls.filter(([, m]) => m.type === "action")).toHaveLength(1);
+});
+it("blocks same-turn repeated clicks before React commits the busy state", async () => {
+  const apply = container.querySelectorAll<HTMLButtonElement>("button")[1]!;
+  await act(async () => { apply.click(); apply.click(); });
+  expect(host.send).toHaveBeenCalledTimes(2); // ready plus exactly one action
+});
+it("keeps Apply disabled after success until native destruction", async () => {
+  const apply = container.querySelectorAll<HTMLButtonElement>("button")[1]!;
+  await act(async () => apply.click());
+  const action = host.send.mock.calls.at(-1)![1] as DialogMessage;
+  await act(async () => host.receive!({ ...snapshot, type: "result", requestId: action.requestId, data: { status: "applied" } }));
+  expect(apply.disabled).toBe(true);
+  await act(async () => { apply.click(); });
+  expect(host.send).toHaveBeenCalledTimes(2);
+});
+it("keeps Select All in the focused field for the macOS shortcut and native Edit menu", async () => {
+  vi.spyOn(window.navigator, "platform", "get").mockReturnValue("MacIntel");
+  const field = container.querySelector("input")!;
+  const select = vi.spyOn(field, "select");
+  const key = new KeyboardEvent("keydown", { key: "a", metaKey: true, bubbles: true, cancelable: true });
+  await act(async () => field.dispatchEvent(key));
+  expect(key.defaultPrevented).toBe(true); expect(select).toHaveBeenCalledTimes(1);
+  await act(async () => window.dispatchEvent(new CustomEvent(DOM_COMMAND_EVENT, { detail: { commandId: "edit.selectAll" } })));
+  expect(select).toHaveBeenCalledTimes(2); expect(host.send).toHaveBeenCalledTimes(1);
+  field.blur();
+  await act(async () => window.dispatchEvent(new CustomEvent(DOM_COMMAND_EVENT, { detail: { commandId: "edit.selectAll" } })));
+  expect(select).toHaveBeenCalledTimes(2);
+  vi.restoreAllMocks();
+});
+it("reports ready after form commit, ignores stale snapshots/results, and times out an unacknowledged action without retry", async () => {
+  expect(host.send).toHaveBeenCalledWith("opaque", expect.objectContaining({ type: "ready", snapshotRevision: 1 }));
+  expect(document.activeElement).toBe(container.querySelector("input"));
+  expect(requestAnimationFrame).not.toHaveBeenCalled();
+  await act(async () => host.receive!({ ...snapshot, sessionId: "old", data: { ...snapshot.data, title: "Wrong drawing", width: 30 } }));
+  expect(container.textContent).toContain("Drawing A"); expect(container.querySelector("input")!.value).toBe("8.5");
+  await act(async () => container.querySelectorAll<HTMLButtonElement>("button")[1]!.click());
+  const action = host.send.mock.calls.at(-1)![1] as DialogMessage;
+  expect(action.type).toBe("action");
+  await act(async () => host.receive!({ ...snapshot, type: "result", requestId: "wrong-id", data: { status: "error", error: "Wrong receipt" } }));
+  expect(container.textContent).not.toContain("Wrong receipt");
+  await act(async () => vi.advanceTimersByTimeAsync(10001));
+  expect(container.textContent).toContain("action was not retried");
+  expect(host.send).toHaveBeenCalledTimes(2); expect(container.querySelectorAll<HTMLButtonElement>("button")[1]!.disabled).toBe(true);
+  await act(async () => host.receive!({ ...snapshot, type: "result", requestId: action.requestId, data: { status: "error", error: "Finish drawing" } }));
+  expect(container.textContent).toContain("Finish drawing"); expect(container.querySelectorAll<HTMLButtonElement>("button")[1]!.disabled).toBe(false);
+});
+it("prevents reload with no field focused and ignores same-revision replay", async () => {
+  (document.activeElement as HTMLElement).blur();
+  const reload = new KeyboardEvent("keydown", { key: "F5", cancelable: true }); window.dispatchEvent(reload); expect(reload.defaultPrevented).toBe(true);
+  await act(async () => host.receive!({ ...snapshot, data: { ...snapshot.data, width: 20 } }));
+  expect(container.querySelector("input")!.value).toBe("8.5"); expect(host.send).toHaveBeenCalledTimes(1);
+});
+it("renders Export failures and picker results in its form; success stays reserved with warnings and Close", async () => {
+  // New host mount, not a cross-session snapshot (which the host correctly rejects).
+  act(() => root.unmount()); root = createRoot(container);
+  await act(async () => root.render(createElement(DialogWindow, { hostId: "export-host" })));
+  const exportedSnapshot: Extract<DialogMessage, { type: "snapshot" }> = { ...snapshot, dialogKind: "export", sessionId: "export-session", data: { title: "Origin", options: exportFixture() } };
+  await act(async () => { host.receive!(exportedSnapshot); await import("./ExportForm"); });
+  const button = (text: string) => Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(b => b.textContent === text)!;
+  expect(host.send).toHaveBeenCalledWith("export-host", expect.objectContaining({ type: "ready", dialogKind: "export" }));
+  expect(document.activeElement).toBe(container.querySelector("#chemdraft-export-filename"));
+  await act(async () => { button("Export").click(); button("Export").click(); });
+  let action = host.send.mock.calls.at(-1)![1] as DialogMessage;
+  await act(async () => host.receive!({ ...exportedSnapshot, type: "result", requestId: action.requestId, data: { status: "progress", notice: "Preparing export…" } }));
+  expect(container.textContent).toContain("Preparing export…"); expect(button("Exporting...").disabled).toBe(true);
+  await act(async () => host.receive!({ ...exportedSnapshot, type: "result", requestId: action.requestId, data: { status: "error", error: "Disk full" } }));
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe("Disk full"); expect(button("Export").disabled).toBe(false);
+  expect(host.send.mock.calls.filter(([, m]) => m.type === "action" && m.data.action === "cancel")).toHaveLength(0);
+  await act(async () => button("Choose...").click());
+  action = host.send.mock.calls.at(-1)![1] as DialogMessage;
+  await act(async () => host.receive!({ ...exportedSnapshot, type: "result", requestId: action.requestId, data: { status: "picked", destinationPath: "C:\\Granted.pdf", filename: "Granted.pdf" } }));
+  expect(container.querySelector<HTMLInputElement>("#chemdraft-export-filename")!.value).toBe("Granted.pdf"); expect(button("Export").disabled).toBe(false);
+  await act(async () => button("Export").click()); action = host.send.mock.calls.at(-1)![1] as DialogMessage;
+  expect(action.type === "action" && "options" in action.data && action.data.options.destinationPath).toBe("C:\\Granted.pdf");
+  await act(async () => host.receive!({ ...exportedSnapshot, type: "result", requestId: action.requestId, data: { status: "exported", notice: "Exported PDF with 1 warning(s)\nUnsupported artwork preserved approximately" } }));
+  expect(container.textContent).toContain("Unsupported artwork"); expect(button("Exported").disabled).toBe(true); expect(button("Close").disabled).toBe(false);
+  expect(host.send.mock.calls.filter(([, m]) => m.type === "action" && m.data.action === "cancel")).toHaveLength(0);
+  await act(async () => button("Close").click());
+  expect(host.send).toHaveBeenLastCalledWith("export-host", expect.objectContaining({ data: { action: "cancel" } }));
+});
+
+it.each(["Cancel", "Escape", "close", "Ctrl+W"])("sends %s during a pending export and ignores its late receipt", async control => {
+  vi.spyOn(window.navigator, "platform", "get").mockReturnValue("Win32");
+  act(() => root.unmount()); root = createRoot(container);
+  await act(async () => root.render(createElement(DialogWindow, { hostId: "export-host" })));
+  const exportSnapshot: Extract<DialogMessage, { type: "snapshot" }> = { ...snapshot, dialogKind: "export", sessionId: "export-session", data: { title: "Origin", options: exportFixture() } };
+  await act(async () => { host.receive!(exportSnapshot); await import("./ExportForm"); });
+  const button = (text: string) => Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(b => b.textContent === text)!;
+  await act(async () => { button("Export").click(); button("Export").click(); });
+  const action = host.send.mock.calls.at(-1)![1] as DialogMessage;
+  await act(async () => {
+    if (control === "Cancel") button("Cancel").click();
+    else if (control === "close") container.querySelector<HTMLButtonElement>('[aria-label="Close export"]')!.click();
+    else container.querySelector('[role="dialog"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: control === "Escape" ? "Escape" : "w", ctrlKey: control === "Ctrl+W", bubbles: true, cancelable: true }));
+  });
+  expect(host.send).toHaveBeenLastCalledWith("export-host", expect.objectContaining({ data: { action: "cancel" } }));
+  expect(host.send.mock.calls.filter(([, m]) => m.type === "action" && m.data.action === "export")).toHaveLength(1);
+  await act(async () => host.receive!({ ...exportSnapshot, type: "result", requestId: action.requestId, data: { status: "exported", notice: "Late success" } }));
+  expect(container.textContent).not.toContain("Late success");
+  vi.restoreAllMocks();
+});
+
+it("refreshes preview on frame revision while preserving the user's export draft", async () => {
+  saveExportPreviewEnabled(true);
+  act(() => root.unmount()); root = createRoot(container);
+  await act(async () => root.render(createElement(DialogWindow, { hostId: "export-host" })));
+  const frame = { page: { width: 100, height: 100 }, content: { width: 80, height: 80 }, revision: 1 };
+  const exportedSnapshot: Extract<DialogMessage, { type: "snapshot" }> = { ...snapshot, dialogKind: "export", sessionId: "export-session", data: { title: "Origin", options: { ...exportFixture(), filename: "My custom name.pdf" }, frame } };
+  await act(async () => { host.receive!(exportedSnapshot); await import("./ExportForm"); });
+  await act(async () => vi.advanceTimersByTimeAsync(350));
+  const first = host.send.mock.calls.filter(([, m]) => m.type === "action" && m.data.action === "preview").at(-1)![1] as DialogMessage;
+  expect(first).toBeDefined();
+  await act(async () => host.receive!({ ...exportedSnapshot, type: "result", data: { status: "frame", frame: { ...frame, revision: 2 } } }));
+  await act(async () => vi.advanceTimersByTimeAsync(350));
+  const previews = host.send.mock.calls.filter(([, m]) => m.type === "action" && m.data.action === "preview");
+  expect(previews).toHaveLength(2);
+  expect(previews[1]![1].requestId).not.toBe(first.requestId);
+  expect(container.querySelector<HTMLInputElement>("#chemdraft-export-filename")!.value).toBe("My custom name.pdf");
+  await act(async () => host.receive!({ ...exportedSnapshot, type: "result", requestId: first.requestId, data: { status: "preview", preview: { url: "data:image/png;base64,AAAA", kind: "image", width: 100, height: 100, warnings: [] } } }));
+  expect(container.querySelector('img[alt="Export preview"]')).toBeNull();
+});
+
+
+it("renders the native preview after an export with warnings when the same frame arrives again", async () => {
+  saveExportPreviewEnabled(true);
+  act(() => root.unmount()); root = createRoot(container);
+  await act(async () => root.render(createElement(DialogWindow, { hostId: "export-host" })));
+  const frame = { page: { width: 100, height: 100 }, content: { width: 80, height: 80 }, revision: 1 };
+  const exportSnapshot: Extract<DialogMessage, { type: "snapshot" }> = { ...snapshot, dialogKind: "export", sessionId: "export-preview", data: { title: "Origin", options: { ...exportFixture(), format: "svg" }, frame } };
+  await act(async () => { host.receive!(exportSnapshot); await import("./ExportForm"); });
+  const actions = (action: string) => host.send.mock.calls.map(([, m]) => m as DialogMessage).filter(m => m.type === "action" && m.data.action === action);
+  const image = () => container.querySelector('img[alt="Export preview"]')?.getAttribute("src");
+  const deliverPreview = async (requestId: string, url: string) => {
+    await act(async () => host.receive!({ ...exportSnapshot, type: "result", requestId, data: { status: "preview", preview: { url, kind: "image", width: 100, height: 100, warnings: [] } } }));
+  };
+  const original = "data:image/png;base64,AAAA";
+  const refreshed = "data:image/png;base64,AQAA";
+  await act(async () => vi.advanceTimersByTimeAsync(250));
+  await deliverPreview(actions("preview")[0]!.requestId, original);
+  expect(image()).toBe(original);
+  const submit = [...container.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Export")!;
+  await act(async () => submit.click());
+  await act(async () => host.receive!({ ...exportSnapshot, type: "result", requestId: actions("export")[0]!.requestId,
+    data: { status: "exported", notice: "Some artwork was approximated." } }));
+  await act(async () => vi.advanceTimersByTimeAsync(250));
+  expect(actions("preview")).toHaveLength(2);
+  await act(async () => host.receive!({ ...exportSnapshot, type: "result", data: { status: "frame", frame: structuredClone(frame) } }));
+  await deliverPreview(actions("preview")[1]!.requestId, refreshed);
+  expect(image()).toBe(refreshed);
+  expect(container.textContent).toContain("Some artwork was approximated.");
+  expect(actions("export")).toHaveLength(1);
+  expect(actions("cancel")).toHaveLength(0);
+});
+
+it.each(["macos", "windows"] as const)("closes a clean export through the dialog host on %s", async platform => {
+  vi.stubGlobal("navigator", { platform: platform === "macos" ? "MacIntel" : "Win32" });
+  act(() => root.unmount()); root = createRoot(container);
+  await act(async () => root.render(createElement(DialogWindow, { hostId: "export-host" })));
+  const exportSnapshot: Extract<DialogMessage, { type: "snapshot" }> = { ...snapshot, dialogKind: "export", sessionId: "export-again",
+    data: { title: "Export again", options: exportFixture() } };
+  await act(async () => { host.receive!(exportSnapshot); await import("./ExportForm"); });
+  const button = (text: string) => [...container.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === text)!;
+  await act(async () => button("Export").click());
+  const action = host.send.mock.calls.at(-1)![1] as DialogMessage;
+  const receipt: DialogMessage = { ...exportSnapshot, type: "result", requestId: action.requestId, data: { status: "exported" } };
+  await act(async () => { host.receive!(receipt); host.receive!(receipt); });
+  expect(host.send).toHaveBeenLastCalledWith("export-host", expect.objectContaining({ type: "action", data: { action: "cancel" } }));
+  const actions = host.send.mock.calls.map(([, message]) => message as DialogMessage).filter(message => message.type === "action");
+  expect(actions.map(message => message.data.action)).toEqual(["export", "cancel"]);
+});
+
+it("keeps a clean export completed when automatic close fails", async () => {
+  act(() => root.unmount()); root = createRoot(container);
+  await act(async () => root.render(createElement(DialogWindow, { hostId: "export-host" })));
+  const exportSnapshot: Extract<DialogMessage, { type: "snapshot" }> = { ...snapshot, dialogKind: "export", sessionId: "export-close-failure", data: { title: "Origin", options: exportFixture() } };
+  await act(async () => { host.receive!(exportSnapshot); await import("./ExportForm"); });
+  const button = (text: string) => [...container.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === text)!;
+  await act(async () => button("Export").click());
+  const action = host.send.mock.calls.at(-1)![1] as DialogMessage;
+  host.send.mockRejectedValueOnce(new Error("Close failed"));
+  await act(async () => host.receive!({ ...exportSnapshot, type: "result", requestId: action.requestId, data: { status: "exported" } }));
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("Close failed");
+  expect(button("Exported").disabled).toBe(true);
+  await act(async () => button("Exported").click());
+  expect(host.send.mock.calls.filter(([, m]) => m.type === "action" && m.data.action === "export")).toHaveLength(1);
+  await act(async () => button("Close").click());
+  expect(host.send).toHaveBeenLastCalledWith("export-host", expect.objectContaining({ data: { action: "cancel" } }));
+});
+
+it("keeps Export open when the save panel is canceled", async () => {
+  act(() => root.unmount()); root = createRoot(container);
+  await act(async () => root.render(createElement(DialogWindow, { hostId: "export-host" })));
+  const exportSnapshot: Extract<DialogMessage, { type: "snapshot" }> = { ...snapshot, dialogKind: "export", sessionId: "export-cancel", data: { title: "Origin", options: exportFixture() } };
+  await act(async () => { host.receive!(exportSnapshot); await import("./ExportForm"); });
+  const button = [...container.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Export")!;
+  await act(async () => button.click());
+  const action = host.send.mock.calls.at(-1)![1] as DialogMessage;
+  await act(async () => host.receive!({ ...exportSnapshot, type: "result", requestId: action.requestId, data: { status: "cancelled", notice: "PDF export canceled" } }));
+  expect(container.textContent).toContain("PDF export canceled");
+  expect(button.disabled).toBe(false);
+  expect(host.send.mock.calls.filter(([, m]) => m.type === "action" && m.data.action === "cancel")).toHaveLength(0);
+});

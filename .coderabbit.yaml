@@ -1,0 +1,74 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+#
+# CodeRabbit review settings for ChemDraft-NMR-Game (Spectrum Match).
+# Reviews every pull request, draft or not, whatever branch it targets, and reviews each push
+# incrementally (auto_pause_after_reviewed_commits: 0 disables auto-pause).
+language: en-US
+
+tone_instructions: >-
+  Concise. Report findings only, each with file, line, and fix. No praise,
+  no summaries of unchanged code, no restating the diff.
+
+chat:
+  auto_reply: false
+  art: false
+
+reviews:
+  profile: assertive
+  high_level_summary: true
+  changed_files_summary: false
+  sequence_diagrams: false
+  poem: false
+  in_progress_fortune: false
+  auto_review:
+    enabled: true
+    drafts: true
+    auto_incremental_review: true
+    auto_pause_after_reviewed_commits: 0
+    base_branches:
+      - ".*"
+  path_filters:
+    - "!pnpm-lock.yaml"
+    - "!**/pnpm-lock.yaml"
+    - "!**/package-lock.json"
+    - "!**/Cargo.lock"
+    - "!**/*.snap"
+    - "!games/nmr-game/src/puzzles/starter.json"
+    - "!**/*.onnx"
+    - "!**/*.wasm"
+    - "!**/*.bin"
+    - "!**/*.png"
+    - "!**/*.webp"
+    - "!**/*.woff"
+    - "!**/*.woff2"
+    - "!**/dist/**"
+    - "!**/build/**"
+    - "!**/target/**"
+  path_instructions:
+    - path: "apps/desktop/src/game/**"
+      instructions: &game_rules |
+        Spectrum Match rules. Flag any violation:
+        - A puzzle code never contains a structure, SMILES, molfile or atom indices.
+        - Solved comes only from the structure hash, and never for a lossy drawing.
+        - Never fabricate a shift. A shift the predictor cannot produce stays missing.
+        - Rule estimates and lookup results stay labelled with their true source
+          (model, lookup or rule); lookup results shown while the model loads are labelled.
+        - The score is a game score, never a confidence or a probability.
+        - A measured-spectrum target never claims Solved.
+        - The model downloads automatically; a failed load leaves the lookup tables usable.
+        - Every localStorage or other storage access is wrapped in try/catch.
+    - path: "games/nmr-game/**"
+      instructions: *game_rules
+    - path: "wrangler.jsonc"
+      instructions: &deploy_rules |
+        Deploy config. The Worker is chemdraft-game on game.chemdraft.ai. It must never route to
+        chemdraft.ai or its subdomains other than game. Keep the Worker name. Keep the
+        Content-Security-Policy minimal: no new origins, no 'unsafe-eval', no 'unsafe-inline'
+        scripts. If the inline script in apps/desktop/index.html changes, its hash in _headers
+        must be updated.
+    - path: "apps/desktop/public/_headers"
+      instructions: *deploy_rules
+    - path: "**"
+      instructions: |
+        This is a fork of the ChemDraft drawing editor. Outside the game paths above, review only
+        changed lines and focus on regressions to the drawing editor.

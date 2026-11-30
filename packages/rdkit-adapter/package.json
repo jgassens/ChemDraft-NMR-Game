@@ -1,0 +1,41 @@
+{
+  "name": "@chemdraft/rdkit-adapter",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@chemdraft/analysis-core": "workspace:*",
+    "@chemdraft/chemistry-adapter": "workspace:*",
+    "@chemdraft/isospec-adapter": "workspace:*"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./depiction": {
+      "types": "./src/depiction.ts",
+      "default": "./src/depiction.ts"
+    },
+    "./adapter": {
+      "types": "./src/adapter.ts",
+      "default": "./src/adapter.ts"
+    },
+    "./identifiers": {
+      "types": "./src/identifiers.ts",
+      "default": "./src/identifiers.ts"
+    },
+    "./constants": {
+      "types": "./src/constants.ts",
+      "default": "./src/constants.ts"
+    },
+    "./node": {
+      "types": "./src/node.ts",
+      "default": "./src/node.ts"
+    },
+    "./testing": {
+      "types": "./src/testing.ts",
+      "default": "./src/testing.ts"
+    }
+  }
+}

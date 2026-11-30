@@ -1,174 +1,106 @@
-# ChemDraft Spectrum Match
+# ChemDraft NMR Game: Spectrum Match
 
-A ChemDraft teaching plugin: match an unlabeled NMR spectrum by drawing the molecule.
+Spectrum Match is a browser game for teaching NMR. You draw a molecule in ChemDraft's drawing editor,
+and the game compares its predicted ¹H and ¹³C NMR spectra with a target spectrum. The live game is at
+https://game.chemdraft.ai.
 
-A teacher gives students a target spectrum, either as a **puzzle code** made in ChemDraft or as a
-**measured peak list**. The student draws a molecule. The Spectrum Match panel shows the target
-spectrum above the **predicted** spectrum of the drawing, which updates as bonds are placed, with a
-game score. The goal is to get as close to the target as possible.
+This repository is a standalone fork of [ChemDraft](https://github.com/jgassens/ChemDraft) (see
+[UPSTREAM.md](UPSTREAM.md)) with the game backend in [`games/nmr-game`](games/nmr-game). It is not
+merged back into ChemDraft.
 
-Plugin id `org.chemdraft.nmr.game`, plugin API `^0.1.28`.
+## How to play
 
-## Install
+1. Draw one molecule on the active page. To change an atom's element, hover over it and type its
+   symbol (O, N, S, Cl, Br…).
+2. After you pause editing, the game predicts the spectrum of your drawing and shows it under the
+   target spectrum, with a game score from 0 to 100 and the number of peaks matched.
+3. Adjust the drawing until the spectra agree. When the drawing's structure matches the answer, the
+   game says *Solved* and reveals the compound's name.
 
-1. Download `nmr-game-<version>.zip` (and, if offered, its `.zip.sha256`). Do not unzip it.
-2. In ChemDraft choose **Plugins → Add or Remove Plugins…**, then **Add plugin from package…**, and
-   pick the zip. Keep the `.sha256` beside it: ChemDraft checks it automatically.
-3. Review the permissions and choose **Install**.
+The score is a game score: how closely the predicted peak list matches the target. It is not a
+confidence and not a probability that a structure is right. Predicted shifts are predictions, and the
+positions of exchangeable OH and NH protons are estimates (they vary with concentration and solvent)
+and are marked with ≈ when they come from a rule rather than a model or database value. A drawing the
+predictor can only read by changing its bonds, charges or atoms is scored as drawn but is never marked
+*Solved*.
 
-The plugin asks for:
+### Levels
 
-| Permission | Why |
-| --- | --- |
-| `document.read` | read the molecule drawn on the page |
-| `selection.read` | read the selected molecule when a teacher makes a puzzle |
-| `chemistry.compute` | canonicalise structures (to recognise the answer) and compute the formula hint |
-| `ui.menu`, `ui.panel` | the Analyze menu items and the game panel |
-| `plugin.storage` | remember the current puzzle and the move count |
+The starter bank has four levels of eight puzzles, in difficulty order:
 
-It never changes your drawing (it does not request `document.write`).
+1. One or two signals
+2. Ethyl and isopropyl patterns
+3. Carbonyl compounds
+4. Aromatic rings
 
-## Students: playing
+Teachers can make a puzzle code from a drawing (Teacher menu), or paste a measured peak list. A puzzle
+code never contains the structure, a SMILES string, a molfile or atom numbers: it holds the predicted
+peaks and a salted hash of the answer, so the game can say *Solved* without knowing the answer. A
+measured peak list carries no answer: it is scored for closeness and never marked *Solved*. See
+[`games/nmr-game/README.md`](games/nmr-game/README.md) for the code and peak-list formats and the
+scoring rules.
 
-- **Analyze → Spectrum Match: Play** opens the game. With no puzzle loaded it starts the first of eight
-  built-in starter puzzles; **Next puzzle** moves through them.
-- Draw **one** molecule on the page. The panel predicts its spectrum as you draw and compares it with
-  the target, peak by peak. With nothing drawn it says *Start drawing*; with more than one molecule on
-  the page it asks you to keep one.
-- To change an atom's element, hover over it and type its symbol (O, N, S, Cl, Br...).
-- Where a spectrum has increment estimates (predicted spectra and new puzzle codes), a dropdown switches
-  between the HOSE shifts, the additive-increment shifts, or both. The score always uses the HOSE shifts.
-- Hover a predicted peak to highlight its atoms. The target has no structure, so its peaks link to
-  nothing.
-- Paste a code or a peak list from your teacher into the **New target** box and press **Load**.
-- **Give up** tells you what the game can reveal. For a puzzle code that is only the molecular formula
-  (when the code has one): the answer itself is not in the code, by design. For a measured spectrum
-  there is no answer to reveal at all.
-- For a puzzle code, drawing the exact answer shows **Solved** with the number of moves. A move is a
-  play in which your drawing was scored.
+## How prediction works
 
-## Teachers: making a puzzle
+Spectra are predicted in your browser; nothing is sent to a server. The predictor
+(`@chemdraft/plugin-nmr-predictor` v0.4.0) combines two engines:
 
-1. Draw the answer molecule and select it (exactly one molecule).
-2. Choose **Analyze → Spectrum Match: Make Puzzle from Selection**.
-3. Copy the whole **Puzzle code** from the panel and give it to your students.
+- a graph neural network (GNN) trained on NMRShiftDB2 shifts, run with ONNX Runtime Web. The model
+  downloads automatically when the game opens (about 19 MB with the runtime assets);
+- HOSE-code lookup tables compiled from NMRShiftDB2, used while the model loads, when the model
+  declines an atom, or if it fails to load. Lookup results shown while the model loads are labelled.
 
-A code looks like `SM3.eyJk…`. It holds:
+Each shift is labelled with its true source: model, lookup, or rule estimate. No shift is invented for
+an environment the predictor cannot handle; the game shows the predictor's warning instead.
 
-- the predicted ¹H peaks (shift to 0.01 ppm, number of protons, multiplicity, J values) and ¹³C peaks
-  (shift to 0.1 ppm);
-- the molecular formula, as an optional hint (when the host can compute it);
-- a random salt and a salted SHA-256 hash of the answer's canonical structure, so the game can say
-  *Solved* without knowing the answer;
-- a checksum: a code edited by hand is rejected with a message saying so.
+How good is it? The predictor's documented mean absolute error is 0.277 ppm for ¹H and 1.75 ppm for
+¹³C, measured on a scaffold-held-out test set. That test set was opened a second time, so the figures
+are not independent. See [`games/nmr-game/README.md`](games/nmr-game/README.md). ¹H multiplicities and
+J values are first-order estimates.
 
-It **never** contains the structure, a SMILES string, a molfile or atom numbers. A determined student
-could still guess small molecules and test them against the hash, as they could by drawing them.
+## Run it
 
-## Teachers: pasting a measured peak list
+Needs Node 24 and pnpm 10.12.1 (see `.node-version` and `packageManager` in `package.json`).
 
-Paste one peak per line into the **New target** box:
-
-```
-# ethyl acetate, CDCl3, 400 MHz       ← '#' starts a comment; blank lines are ignored
-4.12, q, 2, 7.1                       ← ppm, multiplicity, nH, then optional J in Hz
-2.05, s, 3
-1.26, t, 3, 7.1
+```sh
+pnpm install
+pnpm dev:game     # dev server; open the URL Vite prints
+pnpm build:game   # production build in apps/desktop/dist
+pnpm test:game    # game and related tests
+pnpm run lint     # type check
 ```
 
-- Multiplicities: `s d t q quint sext sept m dd dt td`. A singlet or `m` takes no J; `d`, `t`, `q`,
-  `quint`, `sext`, `sept` take at most one; `dd`, `dt`, `td` at most two.
-- For a ¹³C list, make the first line `13C`, then one shift per line, optionally with a carbon count:
+`pnpm test:game` runs only the game's tests. The rest of the ChemDraft fork's test suite is large and
+is not part of the game's CI.
 
-```
-13C
-171.1
-60.4
-21.0, 1
-14.2
-```
+Code layout: the game UI and controller are in [`apps/desktop/src/game`](apps/desktop/src/game)
+(see its [README](apps/desktop/src/game/README.md) and
+[design checklist](apps/desktop/src/game/ui/DESIGN.md)); the puzzle bank, puzzle codes, scoring and
+the predictor wrapper are in [`games/nmr-game`](games/nmr-game).
 
-Every error names its line and the problem, for example `Line 3: "w" is not a multiplicity; use one
-of s d t q quint sext sept m dd dt td.`
+## Deploy
 
-Leave out OH, NH and COOH protons: the predictor does not predict exchangeable protons, so such a peak
-can never be matched.
+The game is a static site on Cloudflare Workers, built from this repository by Cloudflare Workers
+Builds. Pushes to `main` deploy to https://game.chemdraft.ai. See [docs/DEPLOY.md](docs/DEPLOY.md) for
+the dashboard setup, asset limits, the Content-Security-Policy and a manual fallback.
 
-## What the score means, and its limits
+## Contributing
 
-The score (0–100) is a **game score**: how closely the predicted spectrum of the drawn molecule matches
-the target peak list. It is **not** a confidence and **not** a probability that a structure is right.
+1. Fork the repository, or create a branch if you have access.
+2. Make your change and run `pnpm run lint`, `pnpm test:game` and `pnpm build:game`.
+3. Open a pull request against `main`. Cloudflare builds the branch and comments a preview link on the
+   pull request, updated on every push. Merging to `main` deploys to production.
 
-How it is computed:
-
-1. Each peak is weighted: by its number of protons for ¹H, 1 for ¹³C.
-2. Predicted and target peaks are paired one-to-one by the assignment that costs least overall.
-3. A pair costs its shift error divided by the tolerance (at most 1), plus 0.25 if the multiplicities
-   differ (an `m` is never penalised), plus 0.25 × the proton-count difference over the larger count
-   (¹H). A peak left unpaired costs 1. Costs are weighted.
-4. Score = 100 × (1 − total cost ÷ total weight of the larger spectrum), between 0 and 100.
-5. With ¹H and ¹³C, the nucleus scores are averaged, weighted by their number of target peaks.
-
-| Target | ¹H tolerance | ¹³C tolerance |
-| --- | --- | --- |
-| Puzzle code | 0.05 ppm | 1.0 ppm |
-| Measured spectrum | 0.3 ppm | 5 ppm |
-
-**Peaks matched (k of n)** counts target peaks paired with a predicted peak within tolerance.
-
-Limits to keep in mind:
-
-- Every predicted spectrum comes from an approximate predictor (HOSE-code lookup in statistics
-  compiled from nmrshiftdb2, with labelled rule estimates where the database has no match). Peaks shown
-  muted are rule estimates; warnings from the predictor (for example an environment with no database
-  match) are shown as text, and no shift is invented for an environment the predictor cannot handle.
-- Against a **puzzle code** both spectra come from the same predictor, so the answer scores 100 and is
-  marked *Solved*. A different molecule with a very similar predicted spectrum can also score high.
-- Against a **measured spectrum** the score is closeness to a measured spectrum. Because the predictor
-  is approximate, even the right molecule rarely scores 100, and the game never says *Solved*.
-- ¹H multiplicities and J values are first-order estimates. Peak heights are numbers of nuclei, not
-  integrals.
+Preview links are public to anyone who has them, so do not put unpublished answers in a branch you
+share. Changes to the game's chemistry or scoring should keep each value labelled with its true source
+and must not put a structure in a puzzle code.
 
 ## Licences
 
-- **Code:** MIT (see `LICENSE`).
-- **Prediction data:** the plugin bundles the NMR predictor
-  [`@chemdraft/plugin-nmr-predictor`](https://github.com/jgassens/ChemDraft-NMR-Plugin) v0.2.0 and its
-  database of shift statistics compiled from **nmrshiftdb2**. That database is **not** MIT: it is a
-  derivative database under the **nmrshiftdb2 Database License** (ODbL-derived: share-alike and
-  attribution), © nmrshiftdb2 contributors. Its notice is `NMRSHIFTDB2_LICENSE.md`, shipped in
-  the package. It is declared separately in `package.json` under `dataLicenses`.
-- See `THIRD_PARTY_NOTICES.md` for every dependency.
-
-## Developers
-
-```bash
-npm install          # vendored SDK tarballs + the predictor from GitHub (tag v0.2.0)
-npm test             # vitest; SKIP_SLOW_TESTS=1 skips the real-predictor tests (a few seconds)
-npm run typecheck
-npm run generate:starters   # regenerate src/puzzles/starter.json with the real predictor
-npm run package      # → dist/plugin-packages/nmr-game-<version>.zip and .zip.sha256
-```
-
-- **SDK:** `@chemdraft/plugin-api` and `@chemdraft/plugin-host` 0.1.28 are vendored as tarballs in
-  `vendor/` (see `vendor/README.md`).
-- **Predictor:** `"@chemdraft/plugin-nmr-predictor": "github:jgassens/ChemDraft-NMR-Plugin#v0.2.0"`.
-  The game imports `OclHosePredictor` from its source
-  (`@chemdraft/plugin-nmr-predictor/src/providers/ocl/OclHosePredictor`) and keeps one instance per
-  worker. No predictor source is copied into this repository. The `overrides` entry makes the
-  predictor use this repository's plugin-api 0.1.28 rather than its own vendored 0.1.0.
-- `npm run package` refuses a dirty or uncommitted tree: commit first. `dist/` is git-ignored.
-- `tsconfig.typecheck.json` points `tsc` (only) at `types/oclHosePredictor.d.ts`, because one line of
-  the predictor's TypeScript source does not pass this repository's strict settings.
-
-Layout:
-
-```
-src/manifest.ts, register.ts, workerEntry.ts, index.ts   plugin wiring
-src/application/   commands: play, makePuzzle, loadPuzzle, nextPuzzle, giveUp; predictor singleton; storage
-src/scoring/       pure scoring (optimal one-to-one assignment)
-src/puzzles/       puzzle codes, peak-list parser, structure hashes, starter set (codes only)
-src/report/        the panel report (target and predicted linked figures, score, actions, prompt)
-scripts/           starter-set generator (holds the starter answers; never bundled)
-tools/             packaging tool and its gates (adapted from the predictor's v0.2.0 tooling)
-```
+- The ChemDraft fork at the repository root is Apache-2.0: see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+- The game backend in `games/nmr-game` is MIT: see [games/nmr-game/LICENSE](games/nmr-game/LICENSE).
+- The predictor's model weights and HOSE statistics are derived from NMRShiftDB2 and are not MIT: they
+  are under the nmrshiftdb2 Database License (share-alike and attribution). See
+  [games/nmr-game/NMRSHIFTDB2_LICENSE.md](games/nmr-game/NMRSHIFTDB2_LICENSE.md) and
+  [games/nmr-game/THIRD_PARTY_NOTICES.md](games/nmr-game/THIRD_PARTY_NOTICES.md) for these and every
+  other dependency.

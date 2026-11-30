@@ -1,0 +1,20 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "plugin-panel",
+  "description": "Minimal capability for host-owned analysis windows rendering declarative reports and analysis snapshots. Window enumeration and generic window mutation are not granted. Panel chrome uses caller-bound native controls; panels hold no plugin code, filesystem, dialog, clipboard or generic command-routing permission.",
+  "windows": ["plugin-panel-*"],
+  "permissions": [
+    "core:app:default",
+    "core:path:default",
+    "core:image:default",
+    "core:resources:default",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-plugin-panel-action-forward",
+    "allow-plugin-panel-event-forward",
+    "allow-register-plugin-panel-input-focus",
+    "allow-set-plugin-panel-input-focus",
+    "allow-set-plugin-panel-full-size",
+    "allow-hide-plugin-panel-window"
+  ]
+}

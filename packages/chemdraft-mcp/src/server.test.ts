@@ -1,0 +1,801 @@
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  utimes,
+  writeFile
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createEmptyDocument, serializeDocument, type MoleculeObject } from "@chemdraft/chem-core";
+import { openChemDraftPayload } from "@chemdraft/cdx-compat";
+import { runRenderDocumentCommand } from "../../chemdraft-cli/src/commands/renderDocument";
+import { NMR_PLUGIN_DIR_ENV, NMR_PLUGIN_ID, runNmrCommand } from "../../chemdraft-cli/src/commands/nmr";
+import { molfileCoordinateScale } from "@chemdraft/layout-engine";
+import { parseMolfileGraph } from "@chemdraft/clipboard-adapter";
+import { metalHydrogenLossCases, preservedRadicalExportCases, radicalExportCases, readAtomStates } from "../../document-workflow-core/test/radicalExportFixtures";
+import { chargeSeparationCases } from "../../document-workflow-core/test/chargeSeparationFixtures";
+
+import {
+  createChemDraftMcpServer,
+  type ChemDraftMcpDependencies,
+  type CliCommand
+} from "./server";
+
+const connections: Array<{ client: Client; server: ReturnType<typeof createChemDraftMcpServer> }> = [];
+
+const temporaryDirectories: string[] = [];
+
+async function connect(dependencies: ChemDraftMcpDependencies = {}) {
+  const server = createChemDraftMcpServer(dependencies);
+  const client = new Client({ name: "chemdraft-mcp-test", version: "0.0.0" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  connections.push({ client, server });
+  return client;
+}
+
+function imageBytes(content: unknown): Buffer {
+  if (!Array.isArray(content)) throw new Error("Expected MCP content blocks.");
+  const image = content.find((block): block is { type: "image"; data: string } =>
+    typeof block === "object" && block !== null &&
+    (block as { type?: unknown }).type === "image" &&
+    typeof (block as { data?: unknown }).data === "string"
+  );
+  if (!image) throw new Error("Expected an MCP image block.");
+  return Buffer.from(image.data, "base64");
+}
+
+function textBlocks(content: unknown): string[] {
+  if (!Array.isArray(content)) throw new Error("Expected MCP content blocks.");
+  return content.flatMap((block) =>
+    typeof block === "object" && block !== null &&
+    (block as { type?: unknown }).type === "text" &&
+    typeof (block as { text?: unknown }).text === "string"
+      ? [(block as { text: string }).text]
+      : []
+  );
+}
+
+function jsonPayload(content: unknown): Record<string, unknown> {
+  if (!Array.isArray(content)) throw new Error("Expected MCP content blocks.");
+  const text = content.find((block): block is { type: "text"; text: string } =>
+    typeof block === "object" && block !== null &&
+    (block as { type?: unknown }).type === "text" &&
+    typeof (block as { text?: unknown }).text === "string"
+  );
+  if (!text) throw new Error("Expected an MCP JSON text block.");
+  return JSON.parse(text.text) as Record<string, unknown>;
+}
+
+afterEach(async () => {
+  await Promise.all(connections.splice(0).flatMap(({ client, server }) => [client.close(), server.close()]));
+  await Promise.all(temporaryDirectories.splice(0).map((path) => rm(path, { recursive: true, force: true })));
+});
+
+describe("ChemDraft MCP server", () => {
+  it("reads a bundled model for predict_nmr only while the plugin directory is trusted", async () => {
+    const root = await mkdtemp(join(tmpdir(), "chemdraft-mcp-nmr-trust-"));
+    temporaryDirectories.push(root);
+    const trustConfigPath = join(root, "trusted-plugins.json");
+    const pluginDir = fileURLToPath(new URL("../../chemdraft-cli/src/commands/__fixtures__/nmr-plugin", import.meta.url));
+    await writeFile(trustConfigPath, JSON.stringify({
+      version: 1, trustedPlugins: [{ id: NMR_PLUGIN_ID, dir: pluginDir }]
+    }));
+
+    vi.stubEnv(NMR_PLUGIN_DIR_ENV, pluginDir);
+    try {
+      const client = await connect({ commands: { nmr: (argv, io) => runNmrCommand(argv, io, { trustConfigPath }) } });
+      const request = { name: "predict_nmr", arguments: { smiles: "CCO", nuclei: ["1H"] } };
+      const accepted = await client.callTool(request);
+      expect(accepted.isError).not.toBe(true);
+      expect(jsonPayload(accepted.content).warnings).toContain("NMR_FIXTURE_MODEL: bundled test model bytes");
+
+      await writeFile(trustConfigPath, JSON.stringify({ version: 1, trustedPlugins: [] }));
+      const refused = await client.callTool(request);
+      expect(refused.isError).toBe(true);
+      expect(textBlocks(refused.content).join("\n")).toContain("that directory is not listed in the plugin trust file");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("native compatibility: keeps named read warnings and minimum in a rendering failure JSON result", async () => {
+    const client = await connect({ commands: { renderDocument: async (argv, io) => {
+      // Reading succeeds, but a directory at the output destination makes writing fail.
+      await mkdir(argv[argv.indexOf("--out") + 1]!);
+      return runRenderDocumentCommand(argv, io);
+    } } });
+    const result = await client.callTool({ name: "render_document", arguments: {
+      documentJson: JSON.stringify({ ...createEmptyDocument(), minAppVersion: "1.10.2", conditionsLabel: "keep" }),
+      format: "chemdraft"
+    } });
+    expect(result.isError).toBe(true);
+    expect(jsonPayload(result.content)).toMatchObject({ ok: false, minAppVersion: "1.10.2",
+      documentWarnings: [expect.objectContaining({ code: "NATIVE_UNKNOWN_FIELD_PRESERVED", path: ["conditionsLabel"] })],
+      error: expect.any(String) });
+  });
+  it.each(["inline", "path"])("native compatibility: %s input reports warnings/minimum and preserves future content", async source => {
+    const directory = await mkdtemp(join(tmpdir(), "chemdraft-mcp-forward-")); temporaryDirectories.push(directory);
+    const documentJson = JSON.stringify({ ...createEmptyDocument(), formatVersion: "1.10.0", minAppVersion: "1.10.2",
+      conditionsLabel: { text: "keep this" }, styles: { drawing: { stylePresetId: "future-preset" } } });
+    const documentPath = join(directory, "future.json");
+    await writeFile(documentPath, documentJson);
+    const client = await connect();
+    const result = await client.callTool({ name: "render_document", arguments: {
+      ...(source === "inline" ? { documentJson } : { documentPath }), format: "chemdraft", outDir: directory
+    } });
+    expect(result.isError).not.toBe(true);
+    const payload = jsonPayload(result.content);
+    expect(payload).toMatchObject({ ok: true, minAppVersion: "1.10.2",
+      documentWarnings: [expect.any(Object), expect.any(Object)] });
+    expect(payload.documentWarnings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: "NATIVE_UNKNOWN_FIELD_PRESERVED", path: ["conditionsLabel"], originalValue: { text: "keep this" } }),
+      expect.objectContaining({ code: "NATIVE_STYLE_PRESET_FALLBACK", originalValue: "future-preset" })
+    ]));
+    const saved = openChemDraftPayload(await readFile((payload.files as string[])[0]!, "utf8"));
+    const raw = JSON.parse(serializeDocument(saved.document!));
+    expect(raw.conditionsLabel).toEqual({ text: "keep this" });
+    expect(raw.styles.drawing.stylePresetId).toBe("future-preset");
+    expect(raw.minAppVersion).toBe("1.10.2");
+  });
+  it("checks built-in templates before OPSIN for name_to_structure", async () => {
+    const client = await connect();
+    const tools = await client.listTools();
+    expect(tools.tools.find(tool => tool.name === "name_to_structure")?.description).toContain("templates before OPSIN");
+    const result = await client.callTool({ name: "name_to_structure", arguments: { name: "β-CD" } });
+    expect(result.isError, JSON.stringify(result)).not.toBe(true);
+    expect(jsonPayload(result.content)).toMatchObject({ ok: true, source: "template", templateId: "beta-cyclodextrin" });
+    const rendered = await client.callTool({ name: "render_structure", arguments: {
+      smiles: jsonPayload(result.content).smiles, format: "svg"
+    } });
+    expect(rendered.isError, JSON.stringify(rendered)).not.toBe(true);
+    expect(jsonPayload(rendered.content)).toMatchObject({ ok: true, layout: "template:beta-cyclodextrin" });
+  }, 60_000);
+  it("rejects DPI on every tool format that produces no PNG", async () => {
+    const client = await connect();
+    const cases = [
+      { name: "build_document", args: { smiles: "CC" } },
+      { name: "render_structure", args: { smiles: "CC", format: "svg" } },
+      { name: "render_grid", args: { items: [{ name: "a", smiles: "CC" }], format: "svg" } },
+      { name: "render_reaction", args: { reactants: ["CC"], products: ["CC"], format: "svg" } },
+      ...["svg", "pdf", "chemdraft"].map((format) => ({ name: "render_document",
+        args: { documentJson: serializeDocument(createEmptyDocument()), format } }))
+    ];
+    for (const { name, args } of cases) {
+      const error = await client.callTool({ name, arguments: { ...args, style: "document", dpi: 300 } });
+      expect(error.isError, name).toBe(true);
+      expect(textBlocks(error.content).join("\n"), name).toMatch(/--dpi requires PNG output/);
+    }
+  });
+  it("renders document style at its natural point size and surfaces conflicts", async () => {
+    const client = await connect();
+    const result = await client.callTool({ name: "render_structure", arguments: {
+      smiles: "CCO", style: "document", format: "svg"
+    } });
+    expect(result.isError).not.toBe(true);
+    const svg = textBlocks(result.content).find((text) => text.startsWith("<svg"))!;
+    expect(svg).toMatch(/width="[\d.]+pt" height="[\d.]+pt"/);
+    expect(jsonPayload(result.content)).toMatchObject({ style: "document", widthPt: expect.any(Number), heightPt: expect.any(Number) });
+    for (const args of [{ style: "document", width: 600 }, { style: "document", bondLength: 22 },
+      { style: "document", padding: 4 }, { dpi: 300 }, { style: "document", dpi: 1201 }]) {
+      const error = await client.callTool({ name: "render_structure", arguments: { smiles: "CC", ...args } });
+      expect(error.isError).toBe(true);
+      expect(textBlocks(error.content).join("\n")).toMatch(/--style|--dpi/);
+    }
+    // This is the first real render and pays cold engine/module-worker loading. Match the
+    // existing real-render budget below; the worker still enforces its own layout deadline.
+  }, 60_000);
+  it.each(chargeSeparationCases)("renders neutral-drawn $name with an info note", async ({ molecule, smiles }) => {
+    const document = createEmptyDocument();
+    document.pages[0]!.objects = [molecule];
+    const client = await connect();
+    const result = await client.callTool({ name: "render_document", arguments: {
+      documentJson: serializeDocument(document), format: "svg"
+    } });
+    expect(result.isError).not.toBe(true);
+    const payload = jsonPayload(result.content) as {
+      exportWarnings: { code: string; severity: string; message: string }[];
+      warnings: string[]; molecules: { canonicalSmiles: string }[];
+    };
+    expect(payload.molecules[0]!.canonicalSmiles).toBe(smiles);
+    expect(payload.exportWarnings).toEqual([expect.objectContaining({
+      code: "export.smiles_charge_separated", severity: "info"
+    })]);
+    expect(payload.warnings).toEqual([payload.exportWarnings[0]!.message]);
+  });
+  it.each([...radicalExportCases, ...metalHydrogenLossCases.map((entry) => ({ ...entry, loss: true })), ...preservedRadicalExportCases.map((entry) => ({ ...entry, loss: false }))])("preserves or refuses native radical input: $name", async ({ molecule, states, loss }) => {
+    const document = createEmptyDocument();
+    document.pages[0]!.objects = [molecule];
+    const client = await connect();
+    const result = await client.callTool({ name: "render_document", arguments: {
+      documentJson: serializeDocument(document), format: "svg"
+    } });
+    if (!loss && molecule.atoms.every((atom) => (atom.markRadicals ?? 0) <= 2)) {
+      expect(result.isError).not.toBe(true);
+      const payload = jsonPayload(result.content) as { warnings: string[]; molecules: { canonicalSmiles: string }[] };
+      expect(payload.warnings).toEqual([]);
+      expect(await readAtomStates(payload.molecules[0]!.canonicalSmiles, true)).toEqual(states);
+    } else {
+      expect(result.isError).toBe(true);
+      expect(textBlocks(result.content).join("\n")).toContain(`Atom ${molecule.atoms[0]!.id}`);
+      expect(textBlocks(result.content).join("\n")).toMatch(/(?:radical electrons?|total hydrogens?)/);
+      if (loss) expect(textBlocks(result.content).join("\n")).toContain("SMILES reparses with");
+    }
+  });
+
+  it("lists all ten ChemDraft CLI tools", async () => {
+    const client = await connect();
+    const result = await client.listTools();
+    expect(result.tools.map((tool) => tool.name).sort()).toEqual([
+      "analyze_structure",
+      "build_document",
+      "check_stereo",
+      "export_structure",
+      "name_to_structure",
+      "predict_nmr",
+      "render_document",
+      "render_grid",
+      "render_reaction",
+      "render_structure"
+    ]);
+    const reaction = result.tools.find((tool) => tool.name === "render_reaction")!;
+    expect(reaction.inputSchema).toMatchObject({
+      properties: {
+        reactionSmiles: expect.any(Object),
+        reactants: expect.any(Object),
+        agents: expect.any(Object),
+        products: expect.any(Object),
+        above: expect.objectContaining({ maxItems: 6, items: expect.objectContaining({ maxLength: 2000 }) }),
+        below: expect.objectContaining({ maxItems: 6, items: expect.objectContaining({ maxLength: 2000 }) }),
+        caption: expect.objectContaining({ minLength: 1, maxLength: 300 }),
+        conditions: expect.objectContaining({ maxLength: 2000 }),
+        format: expect.any(Object),
+        background: expect.any(Object)
+      }
+    });
+    expect(result.tools.find((tool) => tool.name === "render_structure")!.inputSchema).toMatchObject({
+      properties: {
+        padding: expect.any(Object),
+        bondLength: expect.any(Object)
+      }
+    });
+    expect(result.tools.find((tool) => tool.name === "render_grid")!.inputSchema).toMatchObject({
+      properties: {
+        format: expect.any(Object),
+        padding: expect.any(Object),
+        gutter: expect.any(Object),
+        background: expect.any(Object)
+      }
+    });
+    expect(result.tools.find((tool) => tool.name === "predict_nmr")!.inputSchema).toMatchObject({
+      properties: {
+        statistic: expect.any(Object),
+        ignoreLabileHydrogens: expect.any(Object)
+      }
+    });
+    expect(result.tools.find((tool) => tool.name === "name_to_structure")!.inputSchema).toMatchObject({
+      properties: { allowAmbiguous: expect.any(Object) }
+    });
+    expect(result.tools.find((tool) => tool.name === "analyze_structure")!.description)
+      .toContain("not-requested");
+    expect(result.tools.find((tool) => tool.name === "check_stereo")!.description)
+      .toContain("E/Z");
+  });
+
+  it.each([
+    { smiles: "CC=CC", expected: [1] },
+    { smiles: "C/C=C/C", expected: [] },
+    { smiles: "CC=CC/C=C/C", expected: [1] }
+  ])("build_document preserves input E/Z through default render/export: $smiles", async ({ smiles, expected }) => {
+    const client = await connect();
+    const result = await client.callTool({ name: "build_document", arguments: { smiles } });
+    expect(result.isError, JSON.stringify(result)).not.toBe(true);
+    const nativeJson = textBlocks(result.content)[1]!;
+    const molecule = JSON.parse(nativeJson).pages[0].objects[0] as MoleculeObject;
+    const eitherIndices = (bonds: readonly { stereo?: string }[]) =>
+      bonds.flatMap((bond, index) => bond.stereo === "either" ? [index] : []);
+    expect(eitherIndices(molecule.bonds)).toEqual(expected);
+    expect(eitherIndices(parseMolfileGraph(molecule.structure).bonds)).toEqual(expected);
+    expect(molecule.structure).toContain(`  2  3  2  ${expected.length ? 3 : 0}`);
+    const rendered = await client.callTool({ name: "render_document", arguments: {
+      documentJson: nativeJson, format: "svg"
+    } });
+    expect(rendered.isError, JSON.stringify(rendered)).not.toBe(true);
+    expect(jsonPayload(rendered.content).molecules).toEqual([
+      expect.objectContaining({ canonicalSmiles: smiles, unspecifiedDoubleBonds: expected.length })
+    ]);
+    const exported = await client.callTool({ name: "export_structure", arguments: { smiles, format: "smi" } });
+    expect(exported.isError, JSON.stringify(exported)).not.toBe(true);
+    expect(textBlocks(exported.content)[1]!.split("\t")[0]).toBe(smiles);
+  }, 60_000);
+
+  it.each([
+    { labels: { above: Array(7).fill("x") }, field: "above", limit: "6 entry limit" },
+    { labels: { below: Array(7).fill("x") }, field: "below", limit: "6 entry limit" },
+    { labels: { caption: "x".repeat(301) }, field: "caption", limit: "300 character limit" },
+    { labels: { caption: "" }, field: "caption", limit: "non-empty" },
+    { labels: { caption: " \t" }, field: "caption", limit: "non-empty" },
+    { labels: { conditions: "x".repeat(2001) }, field: "conditions", limit: "2000 character combined limit" },
+    { labels: { above: ["x".repeat(2001)] }, field: "above", limit: "2000 character combined limit" },
+    { labels: { below: ["x".repeat(2001)] }, field: "below", limit: "2000 character combined limit" },
+    { labels: { above: ["x".repeat(900)], below: ["x".repeat(900)], caption: "x".repeat(100), conditions: "x".repeat(101) }, field: "above + below + caption + conditions", limit: "2000 character combined limit" }
+  ])("rejects reaction labels exceeding $field $limit before invoking the CLI", async ({ labels, field, limit }) => {
+    let called = false;
+    const client = await connect({ commands: { reaction: async () => { called = true; return 0; } } });
+    const result = await client.callTool({ name: "render_reaction", arguments: { reactionSmiles: "CCO>>CCO", ...labels } });
+    expect(result.isError).toBe(true);
+    const error = textBlocks(result.content).join("\n");
+    expect(error).toContain(field);
+    expect(error).toContain(limit);
+    expect(called).toBe(false);
+  });
+
+  it("accepts reaction labels at the count, caption and combined length limits", async () => {
+    let called = false;
+    const client = await connect({ commands: { reaction: async (_argv, io) => {
+      called = true; io.stdout(JSON.stringify({ name: "reaction", ok: true })); return 0;
+    } } });
+    const result = await client.callTool({ name: "render_reaction", arguments: {
+      reactionSmiles: "CCO>>CCO", above: Array(6).fill("x".repeat(100)), below: Array(6).fill("x".repeat(100)),
+      caption: "x".repeat(300), conditions: "x".repeat(500)
+    } });
+    expect(result.isError).not.toBe(true);
+    expect(called).toBe(true);
+  });
+
+  it("builds inline native JSON and renders inline/path inputs with isolated output directories", async () => {
+    const client = await connect();
+    const built = await client.callTool({ name: "build_document", arguments: { smiles: "C1CCC2CCCCC2C1" } });
+    expect(built.isError).not.toBe(true);
+    const json = jsonPayload(built.content);
+    expect(json.molecules).toEqual([expect.objectContaining({ rings: expect.arrayContaining([
+      expect.objectContaining({ size: 6, center: { x: expect.any(Number), y: expect.any(Number) } })
+    ]) })]);
+    const blocks = textBlocks(built.content);
+    const nativeJson = blocks[1]!;
+    expect(JSON.parse(nativeJson).schema).toBe("chemdraft.document.v1");
+    const inline = await client.callTool({ name: "render_document", arguments: { documentJson: nativeJson, format: "both", width: 160 } });
+    expect(inline.isError, JSON.stringify(inline)).not.toBe(true);
+    expect(imageBytes(inline.content).readUInt32BE(16)).toBe(160);
+    expect(textBlocks(inline.content)[1]).toContain("<svg");
+    expect(jsonPayload(inline.content).molecules).toEqual([
+      expect.objectContaining({ canonicalSmiles: "C1CCC2CCCCC2C1", stereoCenters: 0, exportWarnings: [] })
+    ]);
+    const fromPath = await client.callTool({ name: "render_document", arguments: { documentPath: json.document, format: "pdf" } });
+    expect(fromPath.isError).not.toBe(true);
+    expect(fromPath.content).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: "resource", resource: expect.objectContaining({ mimeType: "application/pdf" }) })
+    ]));
+    const again = await client.callTool({ name: "build_document", arguments: { smiles: "C1CCC2CCCCC2C1" } });
+    expect(dirname(jsonPayload(again.content).document as string)).not.toBe(dirname(json.document as string));
+    const saved = await client.callTool({ name: "render_document", arguments: { documentJson: nativeJson, format: "chemdraft" } });
+    expect(saved.isError).not.toBe(true);
+    expect(textBlocks(saved.content)[1]).toContain("<CDXML");
+  }, 60_000);
+
+  it("rejects ambiguous, malformed and oversized document inputs", async () => {
+    const client = await connect();
+    for (const args of [{}, { documentPath: "input.json", documentJson: "{}" },
+      { documentJson: "{bad" }, { documentJson: "{}" }, { documentJson: " ".repeat(5*1024*1024+1) }]) {
+      const result = await client.callTool({ name: "render_document", arguments: args });
+      expect(result.isError).toBe(true);
+    }
+  });
+
+  it("renders aspirin with an MCP image block", async () => {
+    const client = await connect();
+    const result = await client.callTool({
+      name: "render_structure",
+      arguments: { smiles: "CC(=O)Oc1ccccc1C(=O)O" }
+    });
+    expect(result.isError).not.toBe(true);
+    expect(JSON.stringify(result.content)).toContain('"type":"image"');
+    expect(JSON.stringify(result.content)).toContain('"mimeType":"image/png"');
+    // Real renders can pay cold engine/module-worker loading after idle teardown; retain the
+    // generous Windows test budget separately from the worker's layout deadline.
+  }, 60_000);
+
+  it("forwards the newly exposed options using the CLI's exact flag names", async () => {
+    const calls: Partial<Record<"render" | "grid" | "reaction" | "nmr" | "name", string[]>> = {};
+    const capture = (name: keyof typeof calls): CliCommand => async (argv, io) => {
+      calls[name] = [...argv];
+      io.stdout(JSON.stringify({ name, ok: true }));
+      return 0;
+    };
+    const client = await connect({
+      commands: {
+        render: capture("render"),
+        grid: capture("grid"),
+        reaction: capture("reaction"),
+        nmr: capture("nmr"),
+        name: capture("name")
+      }
+    });
+
+    await client.callTool({
+      name: "render_structure",
+      arguments: { smiles: "CCO", padding: 9, bondLength: 31 }
+    });
+    await client.callTool({
+      name: "render_grid",
+      arguments: {
+        items: [{ name: "ethanol", smiles: "CCO" }],
+        format: "svg",
+        padding: 7,
+        gutter: 11,
+        background: "transparent"
+      }
+    });
+    await client.callTool({
+      name: "render_reaction",
+      arguments: {
+        reactants: ["CCO"],
+        agents: [],
+        products: ["CC=O"],
+        above: ["catalyst", "reagent"], below: ["CH2Cl2"], caption: "note",
+        format: "svg",
+        background: "transparent"
+      }
+    });
+    await client.callTool({
+      name: "predict_nmr",
+      arguments: { smiles: "CCO", statistic: "mean", ignoreLabileHydrogens: true }
+    });
+    await client.callTool({
+      name: "name_to_structure",
+      arguments: { name: "aspirin", allowAmbiguous: true }
+    });
+
+    expect(calls.render).toEqual(expect.arrayContaining(["--padding", "9", "--bond-length", "31"]));
+    expect(calls.grid).toEqual(expect.arrayContaining([
+      "--padding", "7", "--gutter", "11", "--background", "transparent"
+    ]));
+    expect(calls.grid?.find((value) => value.endsWith(".svg"))).toBeDefined();
+    expect(calls.reaction).toEqual(expect.arrayContaining(["--background", "transparent", "--above", "catalyst", "reagent", "--below", "CH2Cl2", "--caption", "note"]));
+    expect(calls.reaction?.slice(calls.reaction.indexOf("--above"), calls.reaction.indexOf("--above") + 4)).toEqual(["--above", "catalyst", "--above", "reagent"]);
+    expect(calls.reaction?.find((value) => value.endsWith(".svg"))).toBeDefined();
+    expect(calls.nmr).toEqual(expect.arrayContaining(["--statistic", "mean", "--ignore-labile"]));
+    expect(calls.name).toContain("--allow-ambiguous");
+  });
+
+  it("isolates concurrent enantiomer renders in separate per-call directories", async () => {
+    const client = await connect();
+    const left = "C[C@H](N)C(=O)O";
+    const right = "C[C@@H](N)C(=O)O";
+    const [leftResult, rightResult] = await Promise.all([
+      client.callTool({ name: "render_structure", arguments: { smiles: left } }),
+      client.callTool({ name: "render_structure", arguments: { smiles: right } })
+    ]);
+    const leftReference = await client.callTool({
+      name: "render_structure",
+      arguments: { smiles: left }
+    });
+    const rightReference = await client.callTool({
+      name: "render_structure",
+      arguments: { smiles: right }
+    });
+
+    expect(leftResult.isError).not.toBe(true);
+    expect(rightResult.isError).not.toBe(true);
+    expect(imageBytes(leftResult.content)).toEqual(imageBytes(leftReference.content));
+    expect(imageBytes(rightResult.content)).toEqual(imageBytes(rightReference.content));
+    expect(imageBytes(leftResult.content)).not.toEqual(imageBytes(rightResult.content));
+
+    const leftPath = (jsonPayload(leftResult.content).files as string[])[0]!;
+    const rightPath = (jsonPayload(rightResult.content).files as string[])[0]!;
+    expect(dirname(leftPath)).not.toBe(dirname(rightPath));
+  }, 60_000);
+
+  it("serializes two concurrent tool calls and lets both succeed", async () => {
+    let active = 0;
+    let maximumActive = 0;
+    const stereo: CliCommand = async (argv, io) => {
+      active += 1;
+      maximumActive = Math.max(maximumActive, active);
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 20));
+      io.stdout(JSON.stringify({ ok: true, smiles: argv[1] }));
+      active -= 1;
+      return 0;
+    };
+    const client = await connect({ commands: { stereo } });
+    const [alanine, ethanol] = await Promise.all([
+      client.callTool({ name: "check_stereo", arguments: { smiles: "C[C@H](N)C(=O)O" } }),
+      client.callTool({ name: "check_stereo", arguments: { smiles: "CCO" } })
+    ]);
+    expect(alanine.isError).not.toBe(true);
+    expect(ethanol.isError).not.toBe(true);
+    expect(maximumActive).toBe(1);
+  });
+
+  it("retries default temp-root creation after an injected mkdtemp failure", async () => {
+    let attempts = 0;
+    const flakyMkdtemp = (async (prefix: string) => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("injected mkdtemp failure");
+      return mkdtemp(prefix);
+    }) as typeof mkdtemp;
+    const client = await connect({ mkdtemp: flakyMkdtemp });
+
+    const first = await client.callTool({ name: "check_stereo", arguments: { smiles: "CCO" } });
+    const second = await client.callTool({ name: "check_stereo", arguments: { smiles: "CCO" } });
+    expect(first.isError).toBe(true);
+    expect(textBlocks(first.content).join("\n")).toContain("injected mkdtemp failure");
+    expect(second.isError).not.toBe(true);
+    expect(attempts).toBe(3); // failed root, successful root, then the successful call directory
+  }, 60_000);
+
+  it("removes per-call directories older than 24 hours at startup and at most once a minute", async () => {
+    const sandbox = await mkdtemp(join(tmpdir(), "chemdraft-mcp-retention-test-"));
+    temporaryDirectories.push(sandbox);
+    const serverRoot = join(sandbox, "chemdraft-mcp", "server-root");
+    const oldCall = join(serverRoot, "call-old");
+    const recentCall = join(serverRoot, "call-recent");
+    await mkdir(oldCall, { recursive: true });
+    await mkdir(recentCall, { recursive: true });
+    let now = Date.now();
+    await utimes(oldCall, new Date(now - 25 * 60 * 60 * 1000), new Date(now - 25 * 60 * 60 * 1000));
+    await utimes(recentCall, new Date(now - 23 * 60 * 60 * 1000), new Date(now - 23 * 60 * 60 * 1000));
+    const injectedMkdtemp = (async (prefix: string) =>
+      prefix.endsWith("server-") ? serverRoot : mkdtemp(prefix)) as typeof mkdtemp;
+    const client = await connect({
+      mkdtemp: injectedMkdtemp,
+      now: () => now,
+      tempDirectory: () => sandbox
+    });
+
+    const first = await client.callTool({ name: "check_stereo", arguments: { smiles: "CCO" } });
+    expect(first.isError).not.toBe(true);
+    await expect(access(oldCall)).rejects.toThrow();
+    await expect(access(recentCall)).resolves.toBeUndefined();
+
+    const newlyOldCall = join(serverRoot, "call-newly-old");
+    await mkdir(newlyOldCall);
+    await utimes(
+      newlyOldCall,
+      new Date(now - 25 * 60 * 60 * 1000),
+      new Date(now - 25 * 60 * 60 * 1000)
+    );
+    await client.callTool({ name: "check_stereo", arguments: { smiles: "CCO" } });
+    await expect(access(newlyOldCall)).resolves.toBeUndefined();
+    now += 60_001;
+    await client.callTool({ name: "check_stereo", arguments: { smiles: "CCO" } });
+    await expect(access(newlyOldCall)).rejects.toThrow();
+  }, 60_000);
+
+  it("keeps tool calls successful when cleanup entries disappear", async () => {
+    const sandbox = await mkdtemp(join(tmpdir(), "chemdraft-mcp-cleanup-race-test-"));
+    temporaryDirectories.push(sandbox);
+    const parent = join(sandbox, "chemdraft-mcp");
+    const readdirRaceRoot = join(parent, "server-readdir-race");
+    const statRaceRoot = join(parent, "server-stat-race");
+    await mkdir(readdirRaceRoot, { recursive: true });
+    await mkdir(join(statRaceRoot, "call-stat-race"), { recursive: true });
+    const missing = Object.assign(new Error("injected cleanup race"), { code: "ENOENT" });
+    const injectedReaddir = (async (path, options) => {
+      if (path === readdirRaceRoot) throw missing;
+      return readdir(path, options as never);
+    }) as typeof readdir;
+    const injectedStat = (async (path, options) => {
+      if (path === join(statRaceRoot, "call-stat-race")) throw missing;
+      return stat(path, options);
+    }) as typeof stat;
+    const stereo: CliCommand = async (_argv, io) => {
+      io.stdout(JSON.stringify({ ok: true, smiles: "CCO" }));
+      return 0;
+    };
+    const client = await connect({
+      readdir: injectedReaddir,
+      stat: injectedStat,
+      tempDirectory: () => sandbox,
+      commands: { stereo }
+    });
+
+    const result = await client.callTool({ name: "check_stereo", arguments: { smiles: "CCO" } });
+
+    expect(result.isError).not.toBe(true);
+    expect(jsonPayload(result.content)).toMatchObject({ ok: true, smiles: "CCO" });
+  }, 60_000);
+
+  it("removes old empty server roots but never its own root", async () => {
+    const sandbox = await mkdtemp(join(tmpdir(), "chemdraft-mcp-empty-root-test-"));
+    temporaryDirectories.push(sandbox);
+    const parent = join(sandbox, "chemdraft-mcp");
+    const oldEmptyRoot = join(parent, "server-old-empty");
+    const currentRoot = join(parent, "server-current");
+    await mkdir(oldEmptyRoot, { recursive: true });
+    await mkdir(currentRoot, { recursive: true });
+    const oldTime = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    await utimes(oldEmptyRoot, oldTime, oldTime);
+    await utimes(currentRoot, oldTime, oldTime);
+    const injectedMkdtemp = (async (prefix: string) =>
+      prefix.endsWith("server-") ? currentRoot : mkdtemp(prefix)) as typeof mkdtemp;
+    const stereo: CliCommand = async (_argv, io) => {
+      io.stdout(JSON.stringify({ ok: true, smiles: "CCO" }));
+      return 0;
+    };
+    const client = await connect({
+      mkdtemp: injectedMkdtemp,
+      tempDirectory: () => sandbox,
+      commands: { stereo }
+    });
+
+    const result = await client.callTool({ name: "check_stereo", arguments: { smiles: "CCO" } });
+
+    expect(result.isError).not.toBe(true);
+    await expect(access(oldEmptyRoot)).rejects.toThrow();
+    await expect(access(currentRoot)).resolves.toBeUndefined();
+  }, 60_000);
+
+  it("returns rendered SVG markup inline along with its output path", async () => {
+    const client = await connect();
+    const result = await client.callTool({
+      name: "render_structure",
+      arguments: { smiles: "CC(=O)Oc1ccccc1C(=O)O", format: "svg" }
+    });
+    expect(result.isError).not.toBe(true);
+    expect((jsonPayload(result.content).files as string[])[0]).toMatch(/\.svg$/);
+    expect(textBlocks(result.content).some((text) => text.includes("<svg"))).toBe(true);
+  }, 60_000);
+
+  it("returns grid and reaction SVG markup inline", async () => {
+    const client = await connect();
+    const [grid, reaction] = await Promise.all([
+      client.callTool({
+        name: "render_grid",
+        arguments: {
+          items: [{ name: "aspirin", smiles: "CC(=O)Oc1ccccc1C(=O)O" }],
+          format: "svg",
+          padding: 8
+        }
+      }),
+      client.callTool({
+        name: "render_reaction",
+        arguments: { reactants: ["CCO"], products: ["CC=O"], format: "svg" }
+      })
+    ]);
+    for (const result of [grid, reaction]) {
+      expect(result.isError).not.toBe(true);
+      expect(textBlocks(result.content).some((text) => text.includes("<svg"))).toBe(true);
+    }
+  }, 60_000);
+
+  it.each(["cdxml", "mol", "sdf", "smi"] as const)(
+    "returns %s export contents inline along with the path",
+    async (format) => {
+      const client = await connect();
+      const result = await client.callTool({
+        name: "export_structure",
+        arguments: { smiles: "CC(=O)Oc1ccccc1C(=O)O", format }
+      });
+      expect(result.isError).not.toBe(true);
+      expect(jsonPayload(result.content).out).toMatch(new RegExp(`\\.${format}$`));
+      expect(textBlocks(result.content).length).toBeGreaterThan(1);
+      if (format === "mol" || format === "sdf") {
+        const contents = textBlocks(result.content).find(text => /V(?:2000|3000)/.test(text))!;
+        expect(contents).toBeTruthy();
+        const graph = parseMolfileGraph(contents);
+        expect(molfileCoordinateScale(graph.atoms, graph.bonds, 1.5, 28).medianBondLength).toBeCloseTo(1.5, 3);
+      }
+    },
+    60_000
+  );
+
+  it("returns PDF exports as embedded resources along with the path", async () => {
+    const client = await connect();
+    const result = await client.callTool({
+      name: "export_structure",
+      arguments: { smiles: "CCO", format: "pdf" }
+    });
+    expect(result.isError).not.toBe(true);
+    expect(jsonPayload(result.content).out).toMatch(/\.pdf$/);
+    expect(result.content).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        type: "resource",
+        resource: expect.objectContaining({ mimeType: "application/pdf", blob: expect.any(String) })
+      })
+    ]));
+  }, 60_000);
+
+  it("rejects a returned file payload larger than 5 MB with actionable guidance", async () => {
+    const client = await connect({
+      readFile: (async () => Buffer.alloc(5 * 1024 * 1024 + 1)) as unknown as typeof readFile
+    });
+    const result = await client.callTool({
+      name: "render_structure",
+      arguments: { smiles: "CCO" }
+    });
+    expect(result.isError).toBe(true);
+    expect(textBlocks(result.content).join("\n")).toContain("smaller width");
+  }, 60_000);
+
+  it("reports L-alanine as S", async () => {
+    const client = await connect();
+    const result = await client.callTool({
+      name: "check_stereo",
+      arguments: { smiles: "C[C@H](N)C(=O)O" }
+    });
+    expect(result.isError).not.toBe(true);
+    expect(JSON.stringify(result.content)).toContain('\\"descriptor\\":\\"S\\"');
+  });
+
+  it("reports E double-bond stereochemistry", async () => {
+    const client = await connect();
+    const result = await client.callTool({
+      name: "check_stereo",
+      arguments: { smiles: "C/C=C/C" }
+    });
+    expect(result.isError).not.toBe(true);
+    expect(jsonPayload(result.content)).toMatchObject({
+      doubleBonds: [{ bondIndex: 1, descriptor: "E" }]
+    });
+  });
+
+  it("preserves array-supplied salts and reports the agent display text", async () => {
+    const client = await connect();
+    const salt = "[Na+].[O-]C(=O)C";
+    const result = await client.callTool({
+      name: "render_reaction",
+      arguments: {
+        reactants: [salt],
+        agents: ["OS(=O)(=O)O"],
+        products: ["CC(=O)O"]
+      }
+    });
+    expect(result.isError).not.toBe(true);
+    expect(jsonPayload(result.content)).toMatchObject({
+      reactants: [salt],
+      agentTexts: [{ text: "H2SO4", source: "formula" }]
+    });
+  }, 120_000);
+
+  it("keeps not-requested analysis fields distinct in MCP output", async () => {
+    const client = await connect();
+    const result = await client.callTool({
+      name: "analyze_structure",
+      arguments: { smiles: "CCO", methods: ["rdkit.composition"] }
+    });
+    expect(result.isError).not.toBe(true);
+    expect(jsonPayload(result.content)).toMatchObject({
+      summary: { logP: { value: null, status: "not-requested" } }
+    });
+  }, 120_000);
+
+  it("declines unknown-order chemistry in MCP analysis with no fallback numbers", async () => {
+    const client = await connect();
+    const result = await client.callTool({ name: "analyze_structure", arguments: {
+      smiles: "C~C", methods: ["rdkit.composition", "rdkit.average-mass", "rdkit.monoisotopic-mass", "rdkit.canonical-smiles"]
+    } });
+    expect(result.isError).not.toBe(true);
+    expect(jsonPayload(result.content)).toMatchObject({
+      summary: {
+        formula: { value: null, status: "unsupported" },
+        averageMass: { value: null, status: "unsupported" },
+        monoisotopicMass: { value: null, status: "unsupported" },
+        canonicalSmiles: { value: null, status: "unsupported" },
+        logP: { value: null, status: "not-requested" }
+      },
+      run: { status: "unsupported", warnings: [expect.objectContaining({ code: "structure.unknown_bond_order" })] }
+    });
+  });
+
+  it("surfaces bad-SMILES CLI errors as MCP errors", async () => {
+    const client = await connect();
+    const result = await client.callTool({
+      name: "render_structure",
+      arguments: { smiles: "not a smiles" }
+    });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain("not a smiles");
+  });
+});

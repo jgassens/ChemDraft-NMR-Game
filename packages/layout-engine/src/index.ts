@@ -1,0 +1,10318 @@
+export * from "./layoutQuality";
+export * from "./electronMarkPlacement";
+export * from "./electronMarkCarry";
+export { BoldBondStyle } from "./boldBonds";
+import { boldBondWidth, boldBondPolygonPoints, boldBondEdgeOffsets,
+  type BoldBondNeighbor, type BoldBondJoin, type BoldBondJointCache } from "./boldBonds";
+import { nativeChargeMarkSizePx, nativeAtomHitRadiusPx } from "./electronMarkPlacement";
+import { carriedElectronMarkInkRadius, carriedMarkLabelDepth, carryElectronMarksWithAtoms, type CarriedMarkLabelBox } from "./electronMarkCarry";
+export { rotatedGraphicLocalBounds } from "./graphicBounds";
+import type { LayoutLabelBox } from "./layoutQuality";
+import { bondsOverlap } from "./layoutQuality";
+export * from "./layoutRepair";
+export { routeAtomAnnotationLeaders, type AnnotationLeader } from "./annotationLeaders";
+export { DocumentStyleScale, documentStylePointBounds, FigureStyles, type FigureStyle } from "./documentStyle";
+export {
+  planTableLayout, planTableObjectSvg, tableCellElementId, tableVisualBoundsForArrangement, type TableLayout
+} from "./table";
+export { textAdvanceEm, measureTextRun, measureNativeTextSpanLineWidth, isPatrickHandFont } from "./textMetrics";
+export { planTextObjectPlacement, planTextObjectEditorPlacement, cssTextFirstBaseline, type NativeTextCssMetrics } from "./textPlacement";
+export { medianLength, representativeMoleculeBondLength, scalePageGeometry } from "./pageScale";
+export {
+  layoutAtomAnnotationLabels, estimateAnnotationTextWidth, annotationLabelBoxesOverlap, annotationBondLines,
+  type AnnotationAtom, type AnnotationLabelBox
+} from "./atomAnnotationLabels";
+export {
+  nativeTextMetrics, nativeTextCharacterWidthFactor, nativeTextSubscriptBottomEm,
+  nativeTextScriptFontScale, nativeTextSubscriptOffsetEm, nativeTextSuperscriptOffsetEm
+} from "./textMetrics";
+
+import {
+  ChemDraftSyntheticStylePreset,
+  DefaultNativeDrawingStyle,
+  NativeStylePresets,
+  DocumentStylePreset,
+  Acs1996StylePreset,
+  RscJournalStylePreset,
+  atomImpliedRadicalCount,
+  atomStatedHydrogenCount,
+  drawnLabelBondSide,
+  isDativeBond,
+  isMetalSymbol,
+  nativeDrawingStyleFromObjectStyle,
+  nativeTextStyleFromObjectStyle,
+  rotatePointAboutCenter as rotatePoint,
+  type BondRef,
+  type BracketObject,
+  type CrossingOverride,
+  type DocumentObject,
+  type DocumentPage,
+  type ElectronMarkObject,
+  type ArrowObject,
+  type GraphicPaint,
+  type GraphicObject,
+  type MechanismArrowObject,
+  type MoleculeAtom,
+  type MoleculeBond as CoreMoleculeBond,
+  type MoleculeObject,
+  type NativeDrawingStyle,
+  type TextObject,
+  type TextSpan
+} from "@chemdraft/chem-core";
+export * from "./arrowAttachments";
+export * from "./reactionConditionsLayout";
+import { resolveArrowAttachments } from "./arrowAttachments";
+import {
+  graphicArrowAttachmentFrame,
+  svgPathSamplePoints,
+  planNativeArtVisual as planNativeArtVisualFromArtEngine,
+  visualEffectPlansForStyle,
+  visualEffectsForStyle
+} from "@chemdraft/art-engine";
+import type {
+  NativeArtEffectPlan,
+  NativeArtFillPlan,
+  NativeArtGradientStopPlan,
+  NativeArtGlossGradientPlan,
+  NativeArtMarkerPlan,
+  NativeArtPaintPlan,
+  NativeArtProjectionMatrix,
+  NativeArtSketchLineOverrides,
+  NativeArtSketchPathPlan,
+  NativeArtStrokePlan,
+  NativeArtStrokeTerminalPlan,
+  NativeArtVisualCoordinateSpace,
+  NativeArtVisualPlan
+} from "@chemdraft/art-engine";
+
+export type {
+  NativeArtEffectPlan,
+  NativeArtFillPlan,
+  NativeArtGradientStopPlan,
+  NativeArtGlossGradientPlan,
+  NativeArtMarkerPlan,
+  NativeArtPaintPlan,
+  NativeArtProjectionMatrix,
+  NativeArtStrokePlan,
+  NativeArtStrokeTerminalPlan,
+  NativeArtVisualCoordinateSpace,
+  NativeArtVisualPlan
+} from "@chemdraft/art-engine";
+
+import {
+  nativeAtomValenceForCharge,
+  nativeBondOrderResolution,
+  nativeElementFromAtomLabel,
+  type NativeBondOrderResolution,
+  type NativeElementSymbol
+} from "./valence";
+import { planTableObjectSvg, tableVisualBoundsForArrangement } from "./table";
+import { textAdvanceEm, measureTextRun, measureNativeTextSpanLineWidth, nativeTextMetrics, isPatrickHandFont, patrickHandTextAdvanceEm, patrickHandTextInkBoundsEm } from "./textMetrics";
+import { planTextObjectPlacement } from "./textPlacement";
+import { formatNumber } from "./formatNumber";
+import {
+  nativeTextObjectLineMetrics, nativeTextSpanLayout, nativeTextRenderedSpanFont, nativeTextRenderedSpanMetrics, nativeTextSpanMetrics,
+  textObjectSpanLayout, textObjectSpanLines,
+  textObjectSpansForRendering, textObjectWrapsAtWidth
+} from "./textLayout";
+export {
+  nativeTextObjectLineMetrics, nativeTextSpanLayout, nativeTextRenderedSpanFont, nativeTextRenderedSpanMetrics, nativeTextSpanMetrics,
+  textObjectSpanLayout, textObjectSpanLines,
+  textObjectSpansForRendering, textObjectWrapsAtWidth, type NativeTextLayoutLine
+} from "./textLayout";
+export * from "./textEditorLayout";
+import { nativeTextScriptFontScale, nativeTextSubscriptOffsetEm } from "./textMetrics";
+import { nativeGroupLabelDisplay, type AtomLabelAnchor } from "./labelGrammar";
+import { moleculeSketchTickPath, type MoleculeSketchTick } from "./sketchTicks";
+
+export {
+  ArrangementLayouts, ArrangementGridAlignments, planObjectArrangement,
+  type ArrangementLayout, type ArrangementGridAlignment, type ArrangementItem, type ArrangementOptions, type ArrangementPlan
+} from "./arrangement";
+export {
+  combinedLayoutBounds, planObjectAlignment, planObjectDistribution,
+  type ObjectAlignMode, type ObjectDistributeAxis, type ObjectDistributeMode
+} from "./alignment";
+
+export {
+  atomBondOrderUsageMap,
+  nativeAtomBondOrderUsage,
+  nativeAtomChargeIsExpressible,
+  nativeAtomValenceForCharge,
+  nativeBondOrderResolution,
+  type NativeBondOrderResolution,
+  nativeBondOrderValue,
+  nativeBondValenceContribution,
+  nativeElementFromAtomLabel,
+  type NativeElementSymbol,
+  nativeElementSymbols,
+  normalizeNativeAtomElementLabel
+} from "./valence";
+
+export {
+  type AtomLabelAnchor,
+  nativeAtomLabelReading,
+  nativeHoverAtomLabelCanContinue,
+  nativeHoverAtomLabelCompletion,
+  type NativeAtomLabelContext,
+  type NativeAtomLabelReading,
+  nativeAtomMaxValence,
+  nativeAtomValence,
+  nativeElementWithChargeLabel,
+  nativeGroupLabelDisplay,
+  nativeLabelGroupAttachment,
+  type NativeLabelGroup,
+  type NativeLabelGroupAttachment,
+  nativeLabelReadingDependsOnBondSide,
+  nativeRelabelElementAndCharge,
+  nativeSingleHeavyElementLabelValence,
+  parseCondensedLabelFormula
+} from "./labelGrammar";
+
+export type LayoutCommandId =
+  | "layout.group"
+  | "layout.ungroup"
+  | "layout.align"
+  | "layout.distribute"
+  | "layout.rotate"
+  | "layout.flip";
+
+export interface LayoutOperationRequest {
+  commandId: LayoutCommandId;
+  objectIds: readonly string[];
+}
+
+export interface LayoutPoint {
+  x: number;
+  y: number;
+}
+
+export interface LayoutBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface MoleculeLayoutAtom extends LayoutPoint {
+  id: string;
+}
+
+export interface MoleculeLayoutBond {
+  id?: string;
+  fromAtomId: string;
+  toAtomId: string;
+  /** Read only to keep an sp atom linear (`bondGrowthAngleDegrees`); absent counts as single. */
+  order?: string;
+}
+
+export interface BondExtensionPlan {
+  sourceAtomId: string;
+  terminalAtomId: string;
+  neighborAtomIds: readonly string[];
+  neighborAtomId?: string;
+  targetAtomId?: string;
+  newAtomPoint: LayoutPoint;
+  direction: LayoutPoint;
+  distanceToClick: number;
+  lengthMode?: "default" | "custom";
+}
+
+export interface BondExtensionPlanningInput {
+  atoms: readonly MoleculeLayoutAtom[];
+  bonds: readonly MoleculeLayoutBond[];
+  clickPoint: LayoutPoint;
+  bondLength: number;
+  hitRadius: number;
+  pageBounds: LayoutBounds;
+  objectBounds?: LayoutBounds;
+  preferredAtomId?: string;
+  /** @deprecated Drawing accepts any degree; retained for source compatibility and ignored. */
+  maxBondsPerAtom?: number;
+  targetBondAngleDegrees?: number;
+  collisionRadius?: number;
+}
+
+const defaultTargetBondAngleDegrees = 120;
+const defaultTargetBondAngleToleranceDegrees = 6;
+
+export interface FreeformBondExtensionPlanningInput {
+  atoms: readonly MoleculeLayoutAtom[];
+  bonds: readonly MoleculeLayoutBond[];
+  sourceAtomId: string;
+  endPoint: LayoutPoint;
+  bondLength: number;
+  pageBounds: LayoutBounds;
+  /** @deprecated Drawing accepts any degree; retained for source compatibility and ignored. */
+  maxBondsPerAtom?: number;
+  minimumBondLength?: number;
+  customLengthBreakawayDistance?: number;
+  forceCustomLength?: boolean;
+  snapHitRadius?: number;
+  /** Placement may supply an absolute aim and keep new bonds at the standard length. */
+  directionDegrees?: number;
+  /**
+   * `directionDegrees` is the user's own aim (Alt/Option), not a snap. It is kept exactly — shortened
+   * along its ray at the page edge — or the plan declines; it never gives way to another angle.
+   */
+  freeAngle?: boolean;
+  standardLength?: boolean;
+  /**
+   * The style's chain angle, for the fallback when an sp end's straight-through aim cannot be drawn
+   * inside the page (defaults to 120°).
+   */
+  targetBondAngleDegrees?: number;
+}
+
+/** Absolute pointer aim in the page coordinate system, shared by placement tools. */
+export function placementAimDegrees(start: LayoutPoint, end: LayoutPoint): number {
+  return Math.atan2(end.y - start.y, end.x - start.x) * 180 / Math.PI;
+}
+
+/** Turn a vertex plan about its first vertex so its first bond has the requested absolute aim. */
+export function aimPlacementVertices(
+  points: readonly LayoutPoint[],
+  degrees: number,
+  bounds?: LayoutBounds
+): LayoutPoint[] {
+  if (points.length < 2) return [...points];
+  const origin = points[0];
+  const angle = (degrees - placementAimDegrees(origin, points[1])) * Math.PI / 180;
+  const aimed = points.map((point) => rotatePoint(point, origin, angle));
+  const outside = aimed.findIndex((point) => bounds &&
+    (point.x < bounds.x || point.y < bounds.y || point.x > bounds.x + bounds.width || point.y > bounds.y + bounds.height));
+  return outside < 0 ? aimed : aimed.slice(0, outside);
+}
+
+export interface AtomHitPlanningInput {
+  atoms: readonly MoleculeLayoutAtom[];
+  bonds: readonly MoleculeLayoutBond[];
+  point: LayoutPoint;
+  hitRadius: number;
+  /** @deprecated Drawing accepts any degree; retained for source compatibility and ignored. */
+  maxBondsPerAtom?: number;
+}
+
+export interface AtomHit {
+  atomId: string;
+  degree: number;
+  /** Unbounded for drawing; chemistry warnings never remove a hit. */
+  availableBonds: number;
+  distance: number;
+}
+
+export interface NearestAtomHit {
+  atomId: string;
+  distance: number;
+}
+
+export interface BondHitPlanningInput {
+  atoms: readonly MoleculeLayoutAtom[];
+  bonds: readonly MoleculeLayoutBond[];
+  point: LayoutPoint;
+  hitRadius: number;
+}
+
+export interface BondHit {
+  bondId?: string;
+  fromAtomId: string;
+  toAtomId: string;
+  distance: number;
+  terminalAtomIds: readonly string[];
+  nearestTerminalAtomId?: string;
+}
+
+/**
+ * The angle a new bond makes with the bonds already on `atomId`. An atom carrying a triple bond, or
+ * two double bonds (an allene or cumulene centre), is sp and linear, so the new bond continues
+ * straight through it at 180°; any other atom takes the style's chain angle. Geometry only: the
+ * bond orders are read, never changed.
+ */
+export function bondGrowthAngleDegrees(
+  atomId: string,
+  bonds: readonly MoleculeLayoutBond[],
+  chainAngleDegrees: number = defaultTargetBondAngleDegrees
+): number {
+  let doubleBonds = 0;
+  for (const bond of bonds) {
+    if (bond.fromAtomId !== atomId && bond.toAtomId !== atomId) {
+      continue;
+    }
+    if (bond.order === "triple") {
+      return 180;
+    }
+    if (bond.order === "double") {
+      doubleBonds += 1;
+    }
+  }
+  return doubleBonds >= 2 ? 180 : chainAngleDegrees;
+}
+
+/**
+ * The absolute aim (page degrees, `placementAimDegrees` convention) that keeps a bond grown off an
+ * sp end collinear with its one existing bond, or `undefined` when `atomId` is not an sp atom
+ * (`bondGrowthAngleDegrees` below 180) or does not carry exactly one bond. A dragged bond snaps to
+ * this aim unless the user frees the angle. Geometry only: bond orders are read, never changed.
+ */
+export function linearBondGrowthAimDegrees(
+  atomId: string,
+  atoms: readonly MoleculeLayoutAtom[],
+  bonds: readonly MoleculeLayoutBond[]
+): number | undefined {
+  if (bondGrowthAngleDegrees(atomId, bonds) !== 180) {
+    return undefined;
+  }
+  const neighbors = bondedNeighbors(atoms, bonds, atomId);
+  const atom = atoms.find((candidate) => candidate.id === atomId);
+  if (!atom || neighbors.length !== 1) {
+    return undefined;
+  }
+  return placementAimDegrees(neighbors[0], atom);
+}
+
+export function planBondExtension(input: BondExtensionPlanningInput): BondExtensionPlan | undefined {
+  if (input.bondLength <= 0 || input.hitRadius < 0) {
+    return undefined;
+  }
+
+  const source = preferredOrNearestEligibleAtom(input);
+  if (!source) {
+    return undefined;
+  }
+  const targetBondAngleDegrees = bondGrowthAngleDegrees(
+    source.atom.id,
+    input.bonds,
+    input.targetBondAngleDegrees ?? defaultTargetBondAngleDegrees
+  );
+  const nearObject =
+    input.objectBounds !== undefined && pointInsideExpandedBounds(input.clickPoint, input.objectBounds, input.hitRadius);
+  if (!nearObject && source.distance > input.hitRadius) {
+    return undefined;
+  }
+
+  const neighbors = bondedNeighbors(input.atoms, input.bonds, source.atom.id);
+  const directionInput: ExtensionDirectionInput = {
+    sourceAtom: source.atom,
+    neighbors,
+    clickPoint: input.clickPoint,
+    atoms: input.atoms,
+    bonds: input.bonds,
+    bondLength: input.bondLength,
+    pageBounds: input.pageBounds,
+    targetBondAngleDegrees,
+    collisionRadius: input.collisionRadius ?? input.bondLength * 0.45
+  };
+  // Candidates best first. Each is judged where it lands AFTER the page clamp: the straight-through
+  // aim off an sp end at the page edge clamps back onto its own atom, so it gives way to the style's
+  // chain-angle candidates rather than drawing a zero-length bond (a silent extra carbon).
+  const chainAngleDegrees = input.targetBondAngleDegrees ?? defaultTargetBondAngleDegrees;
+  const candidates = [
+    ...extensionDirections(directionInput).map((direction) => ({ direction, angleDegrees: targetBondAngleDegrees })),
+    ...(targetBondAngleDegrees === chainAngleDegrees
+      ? []
+      : extensionDirections({ ...directionInput, targetBondAngleDegrees: chainAngleDegrees })
+        .map((direction) => ({ direction, angleDegrees: chainAngleDegrees })))
+  ];
+  for (const candidate of candidates) {
+    const plannedNewAtomPoint = clampPointToBounds({
+      x: source.atom.x + candidate.direction.x * input.bondLength,
+      y: source.atom.y + candidate.direction.y * input.bondLength
+    }, input.pageBounds);
+    const targetAtom = guidedBondTargetAtom({
+      atoms: input.atoms,
+      bonds: input.bonds,
+      sourceAtom: source.atom,
+      neighbors,
+      plannedPoint: plannedNewAtomPoint,
+      bondLength: input.bondLength,
+      hitRadius: Math.min(input.hitRadius, input.bondLength * 0.3),
+      targetBondAngleDegrees: candidate.angleDegrees
+    });
+    const newAtomPoint = targetAtom ? clampPointToBounds(targetAtom, input.pageBounds) : plannedNewAtomPoint;
+    if (!usableGrowthEndpoint(input.atoms, source.atom, newAtomPoint, input.bondLength, targetAtom !== undefined)) {
+      continue;
+    }
+    const resolvedDirection = targetAtom
+      ? normalize({
+          x: targetAtom.x - source.atom.x,
+          y: targetAtom.y - source.atom.y
+        })
+      : candidate.direction;
+
+    return {
+      sourceAtomId: source.atom.id,
+      terminalAtomId: source.atom.id,
+      neighborAtomIds: neighbors.map((neighbor) => neighbor.id),
+      neighborAtomId: neighbors[0]?.id,
+      targetAtomId: targetAtom?.id,
+      newAtomPoint,
+      direction: resolvedDirection,
+      distanceToClick: source.distance
+    };
+  }
+  // No direction leaves a visible bond inside the page: decline rather than draw one.
+  return undefined;
+}
+
+/** Rotation step of the ring-attachment search, in degrees. */
+const RING_ATTACHMENT_ROTATION_STEP_DEGREES = 15;
+/** A turned ring is accepted only if every angle at the attachment atom between an existing bond and a new ring bond reaches this. */
+const RING_ATTACHMENT_PREFERRED_MIN_ANGLE_DEGREES = 90;
+
+/** Direction (radians) from the attachment atom to the centroid of the ring atoms added there. */
+export function ringAttachmentCenterAngle(
+  sourceAtom: LayoutPoint,
+  addedAtoms: readonly LayoutPoint[]
+): number | undefined {
+  if (addedAtoms.length === 0) return undefined;
+  const centroid = {
+    x: addedAtoms.reduce((sum, atom) => sum + atom.x, 0) / addedAtoms.length,
+    y: addedAtoms.reduce((sum, atom) => sum + atom.y, 0) / addedAtoms.length
+  };
+  return angleBetweenPoints(sourceAtom, centroid);
+}
+
+/**
+ * Aim points that turn a ring about its attachment atom: the preferred orientation first, then
+ * 15 degrees to either side in growing steps (negative turn before positive) up to a half turn.
+ * Each aim lies `aimDistance` from the atom along the ring-centre direction.
+ */
+export function ringAttachmentRotationAims(input: {
+  sourceAtom: LayoutPoint;
+  centerAngle: number;
+  aimDistance: number;
+}): Array<{ rotationDegrees: number; point: LayoutPoint }> {
+  const steps = Math.round(180 / RING_ATTACHMENT_ROTATION_STEP_DEGREES);
+  const rotations = [0];
+  for (let step = 1; step < steps; step += 1) {
+    rotations.push(-step * RING_ATTACHMENT_ROTATION_STEP_DEGREES, step * RING_ATTACHMENT_ROTATION_STEP_DEGREES);
+  }
+  rotations.push(180);
+  return rotations.map((rotationDegrees) => {
+    const angle = input.centerAngle + rotationDegrees * Math.PI / 180;
+    return {
+      rotationDegrees,
+      point: {
+        x: input.sourceAtom.x + Math.cos(angle) * input.aimDistance,
+        y: input.sourceAtom.y + Math.sin(angle) * input.aimDistance
+      }
+    };
+  });
+}
+
+/**
+ * How a ring bonded at `sourceAtomId` sits against the bonds already there. `minAngleDegrees` is
+ * the smallest angle between any existing bond and either of the ring's two bonds at the atom;
+ * `asymmetryDegrees` totals, over the existing bonds, how unequally that bond splits the ring
+ * bonds (0 when each existing bond bisects the ring's exterior angle). Undefined unless the ring
+ * has exactly two bonds at the atom.
+ */
+export function ringAttachmentAngleMetrics(input: {
+  atoms: readonly MoleculeLayoutAtom[];
+  bonds: readonly MoleculeLayoutBond[];
+  addedAtoms: readonly MoleculeLayoutAtom[];
+  addedBonds: readonly MoleculeLayoutBond[];
+  sourceAtomId: string;
+}): { minAngleDegrees: number; asymmetryDegrees: number } | undefined {
+  const sourceAtom = input.atoms.find((atom) => atom.id === input.sourceAtomId);
+  if (!sourceAtom) return undefined;
+  const atomById = new Map([...input.atoms, ...input.addedAtoms].map((atom) => [atom.id, atom]));
+  const ringNeighbors = bondedNeighbors(
+    [...input.atoms, ...input.addedAtoms], input.addedBonds, input.sourceAtomId
+  );
+  if (ringNeighbors.length !== 2) return undefined;
+  const existingNeighbors = bondedNeighbors(input.atoms, input.bonds, input.sourceAtomId)
+    .map((neighbor) => atomById.get(neighbor.id) ?? neighbor);
+  const separation = (left: LayoutPoint, right: LayoutPoint) => {
+    const difference = Math.abs(angleBetweenPoints(sourceAtom, left) - angleBetweenPoints(sourceAtom, right));
+    return Math.min(difference, Math.PI * 2 - difference) * 180 / Math.PI;
+  };
+  let minAngleDegrees = 180;
+  let asymmetryDegrees = 0;
+  for (const existing of existingNeighbors) {
+    const first = separation(existing, ringNeighbors[0]!);
+    const second = separation(existing, ringNeighbors[1]!);
+    minAngleDegrees = Math.min(minAngleDegrees, first, second);
+    asymmetryDegrees += Math.abs(first - second);
+  }
+  return { minAngleDegrees, asymmetryDegrees };
+}
+
+/**
+ * Pick among rotations that already fit the page and are clear. Only those whose every attachment
+ * angle reaches 90 degrees qualify; of them take the one closest to the symmetric placement (then
+ * the smallest turn from the preferred orientation, a negative turn first). Returns an index into
+ * `candidates`, or undefined when none qualifies.
+ */
+export function selectRingAttachmentRotation(
+  candidates: ReadonlyArray<{ rotationDegrees: number; minAngleDegrees: number; asymmetryDegrees: number }>
+): number | undefined {
+  // Vertices are rounded to 0.001, so an exact 90-degree turn measures a few thousandths short.
+  const epsilon = 0.01;
+  return candidates.map((_, index) => index)
+    .filter((index) => candidates[index]!.minAngleDegrees >= RING_ATTACHMENT_PREFERRED_MIN_ANGLE_DEGREES - epsilon)
+    .sort((left, right) => {
+      const a = candidates[left]!;
+      const b = candidates[right]!;
+      return (Math.abs(a.asymmetryDegrees - b.asymmetryDegrees) > epsilon
+          ? a.asymmetryDegrees - b.asymmetryDegrees : 0)
+        || Math.abs(a.rotationDegrees) - Math.abs(b.rotationDegrees)
+        || a.rotationDegrees - b.rotationDegrees;
+    })[0];
+}
+
+/** Whole-geometry page check: attachments must fit without clamping or distorting any vertex. */
+export function layoutPointsFitBounds(points: readonly LayoutPoint[], bounds: LayoutBounds): boolean {
+  return points.every((point) => pointInsideExpandedBounds(point, bounds, 0));
+}
+
+/** Only judge added geometry: existing overlaps must not veto a new ring elsewhere. */
+export function ringAttachmentIsClear(input: {
+  atoms: readonly MoleculeLayoutAtom[];
+  bonds: readonly MoleculeLayoutBond[];
+  addedAtoms: readonly MoleculeLayoutAtom[];
+  addedBonds: readonly MoleculeLayoutBond[];
+  sourceAtomId: string;
+  bondLength: number;
+}): boolean {
+  // Match the growth planner's collision radius (rather than accepting near-duplicate atoms).
+  if (input.addedAtoms.some((point) =>
+    nearestOtherAtomDistance(input.atoms, input.sourceAtomId, point) < input.bondLength * 0.45
+  )) return false;
+
+  const atomById = new Map([...input.atoms, ...input.addedAtoms].map((atom) => [atom.id, atom]));
+  // A narrow gap can wrap the new ring around an existing small ring: no atom is too close and no
+  // bond crosses, yet the existing atoms sit inside the new polygon.
+  const newRing = addedRingPolygon(atomById, input.addedBonds, input.sourceAtomId);
+  if (newRing && input.atoms.some((atom) =>
+    atom.id !== input.sourceAtomId && pointInPolygon(atom, newRing)
+  )) return false;
+
+  return input.addedBonds.every((added) => input.bonds.every((existing) => {
+    const from = atomById.get(added.fromAtomId);
+    const to = atomById.get(added.toAtomId);
+    const existingFrom = atomById.get(existing.fromAtomId);
+    const existingTo = atomById.get(existing.toAtomId);
+    // bondsOverlap permits a shared endpoint but rejects crossings and collinear overlap.
+    return from !== undefined && to !== undefined && existingFrom !== undefined && existingTo !== undefined
+      && !bondsOverlap(from, to, existingFrom, existingTo, input.bondLength);
+  }));
+}
+
+/** The new ring's vertices in order, walked from the source atom; undefined unless it is one simple cycle. */
+function addedRingPolygon(
+  atomById: ReadonlyMap<string, MoleculeLayoutAtom>,
+  addedBonds: readonly MoleculeLayoutBond[],
+  sourceAtomId: string
+): LayoutPoint[] | undefined {
+  const neighbors = new Map<string, string[]>();
+  for (const bond of addedBonds) {
+    neighbors.set(bond.fromAtomId, [...(neighbors.get(bond.fromAtomId) ?? []), bond.toAtomId]);
+    neighbors.set(bond.toAtomId, [...(neighbors.get(bond.toAtomId) ?? []), bond.fromAtomId]);
+  }
+  if (!neighbors.has(sourceAtomId) || [...neighbors.values()].some((ids) => ids.length !== 2)) {
+    return undefined;
+  }
+  const ids = [sourceAtomId];
+  let previous = sourceAtomId;
+  let current = neighbors.get(sourceAtomId)![0]!;
+  while (current !== sourceAtomId) {
+    if (ids.includes(current)) return undefined;
+    ids.push(current);
+    const next = neighbors.get(current)!.find((id) => id !== previous);
+    if (next === undefined) return undefined;
+    previous = current;
+    current = next;
+  }
+  if (ids.length < 3 || ids.length !== neighbors.size) return undefined;
+  const points = ids.map((id) => atomById.get(id));
+  return points.every((point) => point !== undefined) ? (points as LayoutPoint[]) : undefined;
+}
+
+/**
+ * Whether a bond grown from `source` to `point` (already clamped to the page) is one the user can
+ * see: at least half a bond length long, and not on top of another atom unless it bonds to that
+ * atom on purpose (`bondsToExistingAtom`, a ring closure). A clamp at the page edge can shorten a
+ * planned bond to nothing; such a plan must never be committed.
+ */
+function usableGrowthEndpoint(
+  atoms: readonly MoleculeLayoutAtom[],
+  source: MoleculeLayoutAtom,
+  point: LayoutPoint,
+  bondLength: number,
+  bondsToExistingAtom: boolean
+): boolean {
+  if (distance(source, point) < bondLength * 0.5) {
+    return false;
+  }
+  return bondsToExistingAtom || nearestOtherAtomDistance(atoms, source.id, point) >= bondLength * 0.25;
+}
+
+export function planFreeformBondExtension(input: FreeformBondExtensionPlanningInput): BondExtensionPlan | undefined {
+  const configuredMinimumBondLength = input.minimumBondLength ?? 12;
+  const minimumBondLength = input.forceCustomLength
+    ? Math.min(configuredMinimumBondLength, 1)
+    : configuredMinimumBondLength;
+  if (input.bondLength <= 0 || minimumBondLength < 0) {
+    return undefined;
+  }
+
+  const source = input.atoms.find((atom) => atom.id === input.sourceAtomId);
+  if (!source) {
+    return undefined;
+  }
+
+  const pointerDistance = distance(source, input.endPoint);
+  if (pointerDistance < minimumBondLength) {
+    return undefined;
+  }
+
+  const breakawayDistance = input.customLengthBreakawayDistance ?? input.bondLength * 1.4;
+  const lengthMode = input.forceCustomLength || (!input.standardLength && pointerDistance >= breakawayDistance) ? "custom" : "default";
+  const snapTarget = lengthMode === "custom" || input.standardLength || input.directionDegrees !== undefined
+    ? nearestFreeformSnapTarget({
+        atoms: input.atoms,
+        bonds: input.bonds,
+        sourceAtom: source,
+        endPoint: input.endPoint,
+        snapHitRadius: input.snapHitRadius ?? 18,
+      })
+    : undefined;
+  if (snapTarget) {
+    const neighbors = bondedNeighbors(input.atoms, input.bonds, source.id);
+    return {
+      sourceAtomId: source.id,
+      terminalAtomId: source.id,
+      targetAtomId: snapTarget.id,
+      neighborAtomIds: neighbors.map((neighbor) => neighbor.id),
+      neighborAtomId: neighbors[0]?.id,
+      newAtomPoint: clampPointToBounds(snapTarget, input.pageBounds),
+      direction: normalize({
+        x: snapTarget.x - source.x,
+        y: snapTarget.y - source.y
+      }),
+      distanceToClick: pointerDistance,
+      lengthMode
+    };
+  }
+
+  const pointerDirection = input.directionDegrees !== undefined
+    ? directionFromAngle(input.directionDegrees * Math.PI / 180)
+    : normalize({
+        x: input.endPoint.x - source.x,
+        y: input.endPoint.y - source.y
+      });
+  const plannedLength = lengthMode === "custom" ? pointerDistance : input.bondLength;
+  const plannedEndPoint = lengthMode === "custom" && input.directionDegrees === undefined
+    ? input.endPoint
+    : {
+        x: source.x + pointerDirection.x * plannedLength,
+        y: source.y + pointerDirection.y * plannedLength
+      };
+  // Shorten aimed placement along its ray at the page edge, preserving the supplied angle.
+  let newAtomPoint = input.directionDegrees !== undefined
+    ? clampAimedEndpointToBounds(source, plannedEndPoint, input.pageBounds, minimumBondLength)
+    : clampPointToBounds(plannedEndPoint, input.pageBounds);
+  // The straight-through aim off an sp end (`linearBondGrowthAimDegrees`) is a snap, not the user's
+  // aim. Where the page edge cuts it short or it lands on another atom, it gives way to the best
+  // chain-angle direction on the pointer's side, as the bond hotkey does (`planBondExtension`).
+  // A free-angle aim that happens to equal it is still the user's: it is kept or the plan declines.
+  const linearAim = input.directionDegrees !== undefined && !input.freeAngle
+    ? linearBondGrowthAimDegrees(source.id, input.atoms, input.bonds)
+    : undefined;
+  if (
+    linearAim !== undefined &&
+    angularDistance(degreesToRadians(linearAim), degreesToRadians(input.directionDegrees!)) < 1e-6 &&
+    (!newAtomPoint || !usableGrowthEndpoint(input.atoms, source, newAtomPoint, Math.min(plannedLength, input.bondLength), false))
+  ) {
+    newAtomPoint = angledFreeformFallbackPoint(input, source);
+  }
+  if (!newAtomPoint) {
+    return undefined;
+  }
+  const direction = normalize({
+    x: newAtomPoint.x - source.x,
+    y: newAtomPoint.y - source.y
+  });
+  const neighbors = bondedNeighbors(input.atoms, input.bonds, source.id);
+
+  return {
+    sourceAtomId: source.id,
+    terminalAtomId: source.id,
+    neighborAtomIds: neighbors.map((neighbor) => neighbor.id),
+    neighborAtomId: neighbors[0]?.id,
+    newAtomPoint,
+    direction,
+    distanceToClick: pointerDistance,
+    lengthMode
+  };
+}
+
+/** The best chain-angle endpoint off `source` steered by the pointer that `usableGrowthEndpoint` accepts. */
+function angledFreeformFallbackPoint(
+  input: FreeformBondExtensionPlanningInput,
+  source: MoleculeLayoutAtom
+): LayoutPoint | undefined {
+  const directions = extensionDirections({
+    sourceAtom: source,
+    neighbors: bondedNeighbors(input.atoms, input.bonds, source.id),
+    clickPoint: input.endPoint,
+    atoms: input.atoms,
+    bonds: input.bonds,
+    bondLength: input.bondLength,
+    pageBounds: input.pageBounds,
+    targetBondAngleDegrees: input.targetBondAngleDegrees ?? defaultTargetBondAngleDegrees,
+    collisionRadius: input.bondLength * 0.45
+  });
+  for (const direction of directions) {
+    const point = clampPointToBounds({
+      x: source.x + direction.x * input.bondLength,
+      y: source.y + direction.y * input.bondLength
+    }, input.pageBounds);
+    if (usableGrowthEndpoint(input.atoms, source, point, input.bondLength, false)) {
+      return point;
+    }
+  }
+  return undefined;
+}
+
+function nearestFreeformSnapTarget(input: {
+  atoms: readonly MoleculeLayoutAtom[];
+  bonds: readonly MoleculeLayoutBond[];
+  sourceAtom: MoleculeLayoutAtom;
+  endPoint: LayoutPoint;
+  snapHitRadius: number;
+}): MoleculeLayoutAtom | undefined {
+  if (input.snapHitRadius < 0) {
+    return undefined;
+  }
+
+  const sourceNeighborIds = new Set(
+    input.bonds.flatMap((bond) => {
+      if (bond.fromAtomId === input.sourceAtom.id) {
+        return [bond.toAtomId];
+      }
+      if (bond.toAtomId === input.sourceAtom.id) {
+        return [bond.fromAtomId];
+      }
+      return [];
+    })
+  );
+
+  return input.atoms
+    .filter((atom) => atom.id !== input.sourceAtom.id)
+    .filter((atom) => !sourceNeighborIds.has(atom.id))
+    .map((atom) => ({ atom, distance: distance(atom, input.endPoint) }))
+    .filter((hit) => hit.distance <= input.snapHitRadius)
+    .sort((left, right) => left.distance - right.distance || left.atom.id.localeCompare(right.atom.id))[0]?.atom;
+}
+
+function guidedBondTargetAtom(input: {
+  atoms: readonly MoleculeLayoutAtom[];
+  bonds: readonly MoleculeLayoutBond[];
+  sourceAtom: MoleculeLayoutAtom;
+  neighbors: readonly MoleculeLayoutAtom[];
+  plannedPoint: LayoutPoint;
+  bondLength: number;
+  hitRadius: number;
+  targetBondAngleDegrees: number;
+}): MoleculeLayoutAtom | undefined {
+  if (input.neighbors.length === 0 || input.hitRadius < 0) {
+    return undefined;
+  }
+
+  const sourceNeighborIds = new Set(input.neighbors.map((neighbor) => neighbor.id));
+  const targetAngle = degreesToRadians(input.targetBondAngleDegrees);
+  const angleTolerance = degreesToRadians(defaultTargetBondAngleToleranceDegrees);
+  const lengthTolerance = Math.max(input.hitRadius, input.bondLength * 0.12);
+
+  return input.atoms
+    .filter((atom) => atom.id !== input.sourceAtom.id)
+    .filter((atom) => !sourceNeighborIds.has(atom.id))
+    .filter((atom) => !input.bonds.some((bond) =>
+      (bond.fromAtomId === input.sourceAtom.id && bond.toAtomId === atom.id) ||
+      (bond.fromAtomId === atom.id && bond.toAtomId === input.sourceAtom.id)
+    ))
+    .map((atom) => ({
+      atom,
+      plannedDistance: distance(atom, input.plannedPoint),
+      bondLengthError: Math.abs(distance(input.sourceAtom, atom) - input.bondLength),
+      angleError: nearestTargetAngleError(input.sourceAtom, input.neighbors, atom, targetAngle)
+    }))
+    .filter((candidate) =>
+      candidate.plannedDistance <= lengthTolerance &&
+      candidate.bondLengthError <= lengthTolerance &&
+      candidate.angleError <= angleTolerance
+    )
+    .sort((left, right) =>
+      left.plannedDistance - right.plannedDistance ||
+      left.angleError - right.angleError ||
+      left.atom.id.localeCompare(right.atom.id)
+    )[0]?.atom;
+}
+
+function nearestTargetAngleError(
+  sourceAtom: MoleculeLayoutAtom,
+  neighbors: readonly MoleculeLayoutAtom[],
+  targetAtom: MoleculeLayoutAtom,
+  targetAngle: number
+): number {
+  const targetDirectionAngle = angleBetweenPoints(sourceAtom, targetAtom);
+  return Math.min(...neighbors.map((neighbor) =>
+    Math.abs(angularDistance(targetDirectionAngle, angleBetweenPoints(sourceAtom, neighbor)) - targetAngle)
+  ));
+}
+
+export function findNearestAtomHit(input: AtomHitPlanningInput): AtomHit | undefined {
+  const degrees = atomDegrees(input.atoms, input.bonds);
+  if (input.hitRadius < 0) {
+    return undefined;
+  }
+
+  return input.atoms
+    .map((atom) => ({
+      atomId: atom.id,
+      degree: degrees.get(atom.id) ?? 0,
+      availableBonds: Number.POSITIVE_INFINITY,
+      distance: distance(atom, input.point)
+    }))
+    .filter((hit) => hit.distance <= input.hitRadius)
+    .sort((left, right) => left.distance - right.distance || left.atomId.localeCompare(right.atomId))[0];
+}
+
+export function findNearestAtomAtPoint(input: {
+  atoms: readonly MoleculeLayoutAtom[];
+  point: LayoutPoint;
+  hitRadius: number;
+}): NearestAtomHit | undefined {
+  if (input.hitRadius < 0) {
+    return undefined;
+  }
+
+  return input.atoms
+    .map((atom) => ({
+      atomId: atom.id,
+      distance: distance(atom, input.point)
+    }))
+    .filter((hit) => hit.distance <= input.hitRadius)
+    .sort((left, right) => left.distance - right.distance || left.atomId.localeCompare(right.atomId))[0];
+}
+
+export function findNearestBondHit(input: BondHitPlanningInput): BondHit | undefined {
+  if (input.hitRadius < 0) {
+    return undefined;
+  }
+
+  const degrees = atomDegrees(input.atoms, input.bonds);
+  const atomById = new Map(input.atoms.map((atom) => [atom.id, atom]));
+
+  return input.bonds
+    .map((bond): BondHit | undefined => {
+      const fromAtom = atomById.get(bond.fromAtomId);
+      const toAtom = atomById.get(bond.toAtomId);
+      if (!fromAtom || !toAtom) {
+        return undefined;
+      }
+
+      const terminalAtomIds = [bond.fromAtomId, bond.toAtomId].filter((atomId) => (degrees.get(atomId) ?? 0) <= 1);
+      const nearestTerminalAtomId = terminalAtomIds
+        .map((atomId) => {
+          const atom = atomById.get(atomId);
+          return atom ? { atomId, distance: distance(atom, input.point) } : undefined;
+        })
+        .filter((hit): hit is { atomId: string; distance: number } => hit !== undefined)
+        .sort((left, right) => left.distance - right.distance || left.atomId.localeCompare(right.atomId))[0]?.atomId;
+
+      const hit: BondHit = {
+        fromAtomId: bond.fromAtomId,
+        toAtomId: bond.toAtomId,
+        distance: distanceToSegment(input.point, fromAtom, toAtom),
+        terminalAtomIds
+      };
+      if (bond.id !== undefined) {
+        hit.bondId = bond.id;
+      }
+      if (nearestTerminalAtomId !== undefined) {
+        hit.nearestTerminalAtomId = nearestTerminalAtomId;
+      }
+
+      return hit;
+    })
+    .filter((hit): hit is BondHit => hit !== undefined && hit.distance <= input.hitRadius)
+    .sort((left, right) =>
+      left.distance - right.distance ||
+      (left.bondId ?? `${left.fromAtomId}.${left.toAtomId}`).localeCompare(
+        right.bondId ?? `${right.fromAtomId}.${right.toAtomId}`
+      )
+    )[0];
+}
+
+export function atomDegrees(
+  atoms: readonly MoleculeLayoutAtom[],
+  bonds: readonly MoleculeLayoutBond[]
+): ReadonlyMap<string, number> {
+  const degrees = new Map(atoms.map((atom) => [atom.id, 0]));
+  bonds.forEach((bond) => {
+    degrees.set(bond.fromAtomId, (degrees.get(bond.fromAtomId) ?? 0) + 1);
+    degrees.set(bond.toAtomId, (degrees.get(bond.toAtomId) ?? 0) + 1);
+  });
+
+  return degrees;
+}
+
+function preferredOrNearestEligibleAtom(
+  input: BondExtensionPlanningInput
+): { atom: MoleculeLayoutAtom; distance: number } | undefined {
+  if (input.preferredAtomId) {
+    const preferred = input.atoms.find((atom) => atom.id === input.preferredAtomId);
+    if (!preferred) {
+      return undefined;
+    }
+    return { atom: preferred, distance: distance(preferred, input.clickPoint) };
+  }
+
+  return input.atoms
+    .map((atom) => ({ atom, distance: distance(atom, input.clickPoint) }))
+    .sort((left, right) => left.distance - right.distance || left.atom.id.localeCompare(right.atom.id))[0];
+}
+
+function bondedNeighbors(
+  atoms: readonly MoleculeLayoutAtom[],
+  bonds: readonly MoleculeLayoutBond[],
+  atomId: string
+): MoleculeLayoutAtom[] {
+  const atomById = new Map(atoms.map((atom) => [atom.id, atom]));
+  return bonds
+    .map((bond) => {
+      if (bond.fromAtomId === atomId) {
+        return atomById.get(bond.toAtomId);
+      }
+      if (bond.toAtomId === atomId) {
+        return atomById.get(bond.fromAtomId);
+      }
+      return undefined;
+    })
+    .filter((atom): atom is MoleculeLayoutAtom => atom !== undefined);
+}
+
+interface ExtensionDirectionInput {
+  sourceAtom: MoleculeLayoutAtom;
+  neighbors: readonly MoleculeLayoutAtom[];
+  clickPoint: LayoutPoint;
+  atoms: readonly MoleculeLayoutAtom[];
+  bonds: readonly MoleculeLayoutBond[];
+  bondLength: number;
+  pageBounds: LayoutBounds;
+  targetBondAngleDegrees: number;
+  collisionRadius: number;
+}
+
+/** Growth directions for `planBondExtension`, best first; never empty. */
+function extensionDirections(input: ExtensionDirectionInput): LayoutPoint[] {
+  const clickDirection = normalizeOrUndefined({
+    x: input.clickPoint.x - input.sourceAtom.x,
+    y: input.clickPoint.y - input.sourceAtom.y
+  });
+  const candidates = directionCandidates(input.sourceAtom, input.neighbors, clickDirection, input.targetBondAngleDegrees);
+  const scored = candidates
+    .map((angle) => ({
+      angle,
+      direction: directionFromAngle(angle),
+      score: scoreDirectionCandidate(angle, input, clickDirection)
+    }))
+    .sort((left, right) => {
+      const scoreDifference = right.score - left.score;
+      if (Math.abs(scoreDifference) > 1e-9) {
+        return scoreDifference;
+      }
+      // Exact ties (the symmetric ± chain-angle pair on an unsteered atom) break UPWARD —
+      // page y grows downward, so the smaller y-component wins — matching how ChemDraw's
+      // hotkey sprouts rise by default rather than droop.
+      if (Math.abs(left.direction.y - right.direction.y) > 1e-9) {
+        return left.direction.y - right.direction.y;
+      }
+      return left.angle - right.angle;
+    });
+
+  return scored.length > 0 ? scored.map((candidate) => candidate.direction) : [clickDirection ?? { x: 1, y: 0 }];
+}
+
+function directionCandidates(
+  sourceAtom: MoleculeLayoutAtom,
+  neighbors: readonly MoleculeLayoutAtom[],
+  clickDirection: LayoutPoint | undefined,
+  targetBondAngleDegrees: number
+): number[] {
+  if (neighbors.length === 0) {
+    // A bare atom's first bond sprouts up-and-to-the-right at the zig-zag half-angle
+    // (30° above horizontal for the default 120° chain angle) — matching ChemDraw's first
+    // bond, instead of a flat horizontal stick.
+    const firstBondAngle = -(Math.PI - degreesToRadians(targetBondAngleDegrees)) / 2;
+    return [clickDirection ? angleFromDirection(clickDirection) : firstBondAngle];
+  }
+
+  const targetAngle = degreesToRadians(targetBondAngleDegrees);
+  const neighborAngles = neighbors.map((neighbor) => angleBetweenPoints(sourceAtom, neighbor));
+  const rawCandidates = neighborAngles.flatMap((angle) => [angle + targetAngle, angle - targetAngle]);
+
+  if (neighbors.length > 1) {
+    rawCandidates.push(oppositeAverageAngle(neighborAngles));
+    rawCandidates.push(...largestGapBisectors(neighborAngles));
+  }
+
+  return uniqueAngles(rawCandidates);
+}
+
+function scoreDirectionCandidate(
+  angle: number,
+  input: ExtensionDirectionInput,
+  clickDirection: LayoutPoint | undefined
+): number {
+  const direction = directionFromAngle(angle);
+  const neighborAngles = input.neighbors.map((neighbor) => angleBetweenPoints(input.sourceAtom, neighbor));
+  const minClearance = neighborAngles.length > 0
+    ? Math.min(...neighborAngles.map((neighborAngle) => angularDistance(angle, neighborAngle)))
+    : Math.PI;
+  const clickAlignment = clickDirection ? dot(direction, clickDirection) : 0;
+  const plannedPoint = {
+    x: input.sourceAtom.x + direction.x * input.bondLength,
+    y: input.sourceAtom.y + direction.y * input.bondLength
+  };
+  const nearestCollisionDistance = nearestOtherAtomDistance(input.atoms, input.sourceAtom.id, plannedPoint);
+  const guidedTargetAtPlannedPoint = guidedBondTargetAtom({
+    atoms: input.atoms,
+    bonds: input.bonds,
+    sourceAtom: input.sourceAtom,
+    neighbors: input.neighbors,
+    plannedPoint,
+    bondLength: input.bondLength,
+    hitRadius: Math.min(input.collisionRadius, input.bondLength * 0.3),
+    targetBondAngleDegrees: input.targetBondAngleDegrees
+  });
+  const duplicatePenalty =
+    nearestCollisionDistance < input.bondLength * 0.25 && guidedTargetAtPlannedPoint === undefined ? 20 : 0;
+  const collisionPenalty =
+    duplicatePenalty === 0 &&
+    nearestCollisionDistance < input.collisionRadius &&
+    clickAlignment < 0.9
+      ? 10
+      : 0;
+  const boundsPenalty = pointInsideExpandedBounds(plannedPoint, input.pageBounds, 0) ? 0 : 3;
+
+  return minClearance * 10 + clickAlignment * 4 - duplicatePenalty - collisionPenalty - boundsPenalty;
+}
+
+function nearestOtherAtomDistance(
+  atoms: readonly MoleculeLayoutAtom[],
+  sourceAtomId: string,
+  point: LayoutPoint
+): number {
+  const distances = atoms
+    .filter((atom) => atom.id !== sourceAtomId)
+    .map((atom) => distance(atom, point));
+
+  return distances.length > 0 ? Math.min(...distances) : Number.POSITIVE_INFINITY;
+}
+
+function largestGapBisectors(angles: readonly number[]): number[] {
+  if (angles.length < 2) {
+    return [];
+  }
+
+  const normalized = angles.map(normalizeAngle).sort((left, right) => left - right);
+  const gaps = normalized.map((angle, index) => {
+    const next = normalized[(index + 1) % normalized.length] ?? angle;
+    const gap = index === normalized.length - 1 ? next + Math.PI * 2 - angle : next - angle;
+    return { angle, gap };
+  });
+  const largestGap = Math.max(...gaps.map((gap) => gap.gap));
+
+  return gaps
+    .filter((gap) => Math.abs(gap.gap - largestGap) < 0.0001)
+    .map((gap) => gap.angle + gap.gap / 2);
+}
+
+function oppositeAverageAngle(angles: readonly number[]): number {
+  const sum = angles.reduce(
+    (current, angle) => ({
+      x: current.x + Math.cos(angle),
+      y: current.y + Math.sin(angle)
+    }),
+    { x: 0, y: 0 }
+  );
+
+  return angleFromDirection(normalize({ x: -sum.x, y: -sum.y }));
+}
+
+function uniqueAngles(angles: readonly number[]): number[] {
+  return angles.reduce<number[]>((unique, angle) => {
+    const normalized = normalizeAngle(angle);
+    if (!unique.some((existing) => angularDistance(existing, normalized) < degreesToRadians(2))) {
+      unique.push(normalized);
+    }
+    return unique;
+  }, []);
+}
+
+function pointInsideExpandedBounds(point: LayoutPoint, bounds: LayoutBounds, expansion: number): boolean {
+  return (
+    point.x >= bounds.x - expansion &&
+    point.x <= bounds.x + bounds.width + expansion &&
+    point.y >= bounds.y - expansion &&
+    point.y <= bounds.y + bounds.height + expansion
+  );
+}
+
+function clampPointToBounds(point: LayoutPoint, bounds: LayoutBounds): LayoutPoint {
+  return {
+    x: clamp(point.x, bounds.x, bounds.x + bounds.width),
+    y: clamp(point.y, bounds.y, bounds.y + bounds.height)
+  };
+}
+
+function clampAimedEndpointToBounds(
+  start: LayoutPoint,
+  end: LayoutPoint,
+  bounds: LayoutBounds,
+  minimumBondLength: number
+): LayoutPoint | undefined {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  let fraction = 1;
+  if (dx > 0) fraction = Math.min(fraction, (bounds.x + bounds.width - start.x) / dx);
+  if (dx < 0) fraction = Math.min(fraction, (bounds.x - start.x) / dx);
+  if (dy > 0) fraction = Math.min(fraction, (bounds.y + bounds.height - start.y) / dy);
+  if (dy < 0) fraction = Math.min(fraction, (bounds.y - start.y) / dy);
+  const clampedEnd = clampPointToBounds({
+    x: start.x + dx * Math.max(0, fraction),
+    y: start.y + dy * Math.max(0, fraction)
+  }, bounds);
+  return distance(start, clampedEnd) < minimumBondLength ? undefined : clampedEnd;
+}
+
+export function distance(left: LayoutPoint, right: LayoutPoint): number {
+  return Math.hypot(left.x - right.x, left.y - right.y);
+}
+
+export function distanceToSegment(point: LayoutPoint, start: LayoutPoint, end: LayoutPoint): number {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const lengthSquared = dx * dx + dy * dy;
+  if (lengthSquared === 0) {
+    return distance(point, start);
+  }
+
+  const t = clamp(
+    ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared,
+    0,
+    1
+  );
+  return distance(point, {
+    x: start.x + dx * t,
+    y: start.y + dy * t
+  });
+}
+
+function normalize(vector: LayoutPoint): LayoutPoint {
+  const length = Math.hypot(vector.x, vector.y);
+  if (length < 0.0001) {
+    return { x: 1, y: 0 };
+  }
+  return { x: vector.x / length, y: vector.y / length };
+}
+
+function normalizeOrUndefined(vector: LayoutPoint): LayoutPoint | undefined {
+  const length = Math.hypot(vector.x, vector.y);
+  if (length < 0.0001) {
+    return undefined;
+  }
+  return { x: vector.x / length, y: vector.y / length };
+}
+
+function dot(left: LayoutPoint, right: LayoutPoint): number {
+  return left.x * right.x + left.y * right.y;
+}
+
+function directionFromAngle(angle: number): LayoutPoint {
+  return {
+    x: Math.cos(angle),
+    y: Math.sin(angle)
+  };
+}
+
+function angleBetweenPoints(origin: LayoutPoint, point: LayoutPoint): number {
+  return Math.atan2(point.y - origin.y, point.x - origin.x);
+}
+
+function angleFromDirection(direction: LayoutPoint): number {
+  return Math.atan2(direction.y, direction.x);
+}
+
+function angularDistance(left: number, right: number): number {
+  const difference = Math.abs(normalizeAngle(left) - normalizeAngle(right));
+  return Math.min(difference, Math.PI * 2 - difference);
+}
+
+function normalizeAngle(angle: number): number {
+  const turn = Math.PI * 2;
+  return ((angle % turn) + turn) % turn;
+}
+
+function degreesToRadians(degrees: number): number {
+  return degrees * Math.PI / 180;
+}
+
+export function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+export type PageSvgAttributeValue = string | number | boolean | undefined;
+
+export interface PageSvgTextFragment {
+  kind: "text";
+  key: string;
+  text: string;
+}
+
+export interface PageSvgElementFragment {
+  kind: "element";
+  key: string;
+  tag: string;
+  attrs: Record<string, PageSvgAttributeValue>;
+  children: PageSvgFragment[];
+}
+
+export type PageSvgFragment = PageSvgElementFragment | PageSvgTextFragment;
+
+export interface PageSvgRenderWarning {
+  code: string;
+  message: string;
+  objectId?: string;
+}
+
+export interface NativeMoleculeRing {
+  ringKey: string;
+  atomIds: readonly string[];
+  bondIds: readonly string[];
+  center: LayoutPoint;
+  points: readonly LayoutPoint[];
+  area: number;
+  pathD: string;
+}
+
+export interface ResolvedBondCrossing {
+  key: string;
+  bonds: [BondRef, BondRef];
+  front: BondRef;
+  back: BondRef;
+  point: LayoutPoint;
+  clearancePx: number;
+  hasOverride: boolean;
+}
+
+export interface PageSvgRenderPlan {
+  fragments: PageSvgElementFragment[];
+  crossings: ResolvedBondCrossing[];
+  warnings: PageSvgRenderWarning[];
+}
+
+type DoubleBondSide = NonNullable<CoreMoleculeBond["display"]>["doubleBondSide"];
+type BondDisplayStyle = NonNullable<CoreMoleculeBond["display"]>["bondStyle"];
+
+interface PageBondLineSegment {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  segment: "primary" | "secondary" | "outer";
+  doubleBondSide?: DoubleBondSide;
+  boldSide?: "left" | "right";
+}
+
+type PageMoleculeBondSegment = PageBondLineSegment & { bond: CoreMoleculeBond; key: string };
+
+interface PageMoleculeBondSegmentGroup {
+  bond: CoreMoleculeBond;
+  drawingStyle: NativeDrawingStyle;
+  segments: PageMoleculeBondSegment[];
+}
+
+interface NativeCarbonJunctionPlan {
+  atomId: string;
+  x: number;
+  y: number;
+  radius: number;
+  fill: string;
+}
+
+export interface BondDepthCandidate {
+  ref: BondRef;
+  objectLayerIndex: number;
+  bondIndex: number;
+}
+
+export interface BondDepthContext {
+  overrides?: readonly CrossingOverride[];
+}
+
+interface PageNativeBondCandidate extends BondDepthCandidate {
+  object: MoleculeObject;
+  bond: CoreMoleculeBond;
+  fromAtom: MoleculeAtom;
+  toAtom: MoleculeAtom;
+  start: LayoutPoint;
+  end: LayoutPoint;
+  localStart: LayoutPoint;
+  localEnd: LayoutPoint;
+  drawingStyle: NativeDrawingStyle;
+}
+
+interface InternalResolvedBondCrossing extends ResolvedBondCrossing {
+  backLocalPoint: LayoutPoint;
+  frontCandidate: PageNativeBondCandidate;
+  backCandidate: PageNativeBondCandidate;
+}
+
+interface BondCrossingGap {
+  point: LayoutPoint;
+  clearancePx: number;
+}
+
+/** Shortest secondary line a double bond may draw before the inset stops shrinking it. Exported
+ *  because the Spin-3D overlay applies the same inset and had its own copy of the number. */
+export const doubleBondMinimumVisibleSegmentPx = 13;
+const crossingIntersectionEpsilon = 0.000001;
+const crossingEndpointEpsilon = 0.0001;
+const crossingHitRadiusPx = 10;
+const minimumCrossingClearancePx = 7;
+const maximumCrossingClearancePx = 30;
+const minimumCrossingAngleSin = 0.28;
+
+export function bondRefKey(ref: BondRef): string {
+  return `${ref.objectId}::${ref.bondId}`;
+}
+
+export function crossingPairKey(bonds: [BondRef, BondRef]): string {
+  return canonicalBondRefs(bonds).map(bondRefKey).join("|");
+}
+
+export function compareBondDepth(
+  left: BondDepthCandidate,
+  right: BondDepthCandidate,
+  context: BondDepthContext = {}
+): number {
+  const crossingKey = crossingPairKey([left.ref, right.ref]);
+  const override = context.overrides?.find((candidate) => crossingPairKey(candidate.bonds) === crossingKey);
+  return compareBondDepthWithOverride(left, right, override);
+}
+
+function compareBondDepthWithOverride(
+  left: BondDepthCandidate,
+  right: BondDepthCandidate,
+  override: CrossingOverride | undefined
+): number {
+  if (override) {
+    if (sameBondRef(override.front, left.ref)) {
+      return 1;
+    }
+    if (sameBondRef(override.front, right.ref)) {
+      return -1;
+    }
+  }
+
+  if (left.objectLayerIndex !== right.objectLayerIndex) {
+    return left.objectLayerIndex - right.objectLayerIndex;
+  }
+
+  if (left.ref.objectId === right.ref.objectId && left.bondIndex !== right.bondIndex) {
+    return left.bondIndex - right.bondIndex;
+  }
+
+  return bondRefKey(left.ref).localeCompare(bondRefKey(right.ref));
+}
+
+function resolvePageBondCrossings(
+  page: DocumentPage,
+  warnings: PageSvgRenderWarning[]
+): InternalResolvedBondCrossing[] {
+  const candidateKeys = new Set<string>();
+  let uniqueBondKeys = true;
+  const candidates = page.objects.flatMap((object, objectLayerIndex) =>
+    object.type === "molecule" && isNativeMoleculeGraph(object)
+      ? nativeBondCandidates(object, objectLayerIndex).map((candidate) => {
+          const key = bondRefKey(candidate.ref);
+          if (candidateKeys.has(key)) uniqueBondKeys = false;
+          candidateKeys.add(key);
+          return candidate;
+        })
+      : []
+  );
+  const resolved: InternalResolvedBondCrossing[] = [];
+  const overrides = new Map<string, CrossingOverride>();
+  for (const override of page.crossings) {
+    const key = crossingPairKey(override.bonds);
+    // Preserve Array.find's first-match behavior even for duplicate pair overrides.
+    if (!overrides.has(key)) {
+      overrides.set(key, override);
+    }
+  }
+
+  forEachCandidatePairOverlappingInX(candidates, (leftIndex, rightIndex) => {
+    const left = candidates[leftIndex];
+    const right = candidates[rightIndex];
+    if (!left || !right || crossingCandidatesShareAtom(left, right)) {
+      return;
+    }
+    const intersection = segmentIntersection(left.start, left.end, right.start, right.end);
+    if (!intersection) {
+      return;
+    }
+    const key = crossingPairKey([left.ref, right.ref]);
+    const override = overrides.get(key);
+    const depth = compareBondDepthWithOverride(left, right, override);
+    const frontCandidate = depth >= 0 ? left : right;
+    const backCandidate = depth >= 0 ? right : left;
+    const clearancePx = crossingClearancePx(frontCandidate, backCandidate, intersection.angleSin, override);
+    resolved.push({
+      key,
+      bonds: canonicalBondRefs([left.ref, right.ref]),
+      front: frontCandidate.ref,
+      back: backCandidate.ref,
+      point: intersection.point,
+      backLocalPoint: inverseTransformPointForObject(backCandidate.object, intersection.point),
+      clearancePx,
+      hasOverride: override !== undefined,
+      frontCandidate,
+      backCandidate
+    });
+  });
+
+  warnForDepthCycles(resolved, warnings, uniqueBondKeys);
+  return resolved.sort((left, right) => left.key.localeCompare(right.key));
+}
+
+/**
+ * Visit every candidate pair whose bond segments overlap in x, as `(lower index, higher index)` —
+ * the order the all-pairs loop used, which decides depth ties. Sweep and prune: sorted by left edge,
+ * a pair is visited while the next segment starts no further right than this one ends (inclusive,
+ * matching the inclusive bounding-box test). Every pair the old O(n²) loop kept overlaps in x, so
+ * the result is identical; a page of a few thousand bonds no longer compares millions of far-apart pairs.
+ * Invalid or zero-length segments are rejected once here rather than for every overlapping pair;
+ * NaN cannot be sorted. The sweep also checks y bounds before visiting a pair, so the visitor need
+ * only reject shared-atom junctions before the intersection test.
+ */
+function forEachCandidatePairOverlappingInX(
+  candidates: readonly PageNativeBondCandidate[],
+  visit: (leftIndex: number, rightIndex: number) => void
+): void {
+  const spans = candidates.flatMap((candidate, index) => {
+    if (!finiteSegment(candidate.start, candidate.end)) {
+      return [];
+    }
+    const minX = Math.min(candidate.start.x, candidate.end.x);
+    const maxX = Math.max(candidate.start.x, candidate.end.x);
+    const minY = Math.min(candidate.start.y, candidate.end.y);
+    const maxY = Math.max(candidate.start.y, candidate.end.y);
+    return [{ index, minX, maxX, minY, maxY }];
+  });
+  spans.sort((left, right) => left.minX - right.minX || left.index - right.index);
+  for (let i = 0; i < spans.length; i += 1) {
+    const current = spans[i]!;
+    for (let j = i + 1; j < spans.length && spans[j]!.minX <= current.maxX; j += 1) {
+      const other = spans[j]!;
+      // On a tall page most x-overlapping pairs are rows apart. Check the precomputed bounds here
+      // rather than recomputing both bounding boxes in the visitor.
+      if (other.minY > current.maxY || other.maxY < current.minY) {
+        continue;
+      }
+      visit(Math.min(current.index, other.index), Math.max(current.index, other.index));
+    }
+  }
+}
+
+function nativeBondCandidates(object: MoleculeObject, objectLayerIndex: number): PageNativeBondCandidate[] {
+  const atomById = new Map(object.atoms.map((atom) => [atom.id, atom]));
+  const drawingStyle = nativeDrawingStyleFromObjectStyle(object.style);
+  return object.bonds.flatMap((bond, bondIndex) => {
+    const fromAtom = atomById.get(bond.fromAtomId);
+    const toAtom = atomById.get(bond.toAtomId);
+    if (!fromAtom || !toAtom) {
+      return [];
+    }
+    const localStart = { x: fromAtom.x, y: fromAtom.y };
+    const localEnd = { x: toAtom.x, y: toAtom.y };
+    const start = transformPointForObject(object, localStart);
+    const end = transformPointForObject(object, localEnd);
+    return [{
+      ref: { objectId: object.id, bondId: bond.id },
+      objectLayerIndex,
+      bondIndex,
+      object,
+      bond,
+      fromAtom,
+      toAtom,
+      start,
+      end,
+      localStart,
+      localEnd,
+      drawingStyle: nativeMoleculeBondDrawingStyle(object, bond.id, drawingStyle)
+    }];
+  });
+}
+
+function crossingCandidatesShareAtom(left: PageNativeBondCandidate, right: PageNativeBondCandidate): boolean {
+  return left.ref.objectId === right.ref.objectId && (
+    left.bond.fromAtomId === right.bond.fromAtomId ||
+    left.bond.fromAtomId === right.bond.toAtomId ||
+    left.bond.toAtomId === right.bond.fromAtomId ||
+    left.bond.toAtomId === right.bond.toAtomId
+  );
+}
+
+function finiteSegment(start: LayoutPoint, end: LayoutPoint): boolean {
+  return Number.isFinite(start.x) &&
+    Number.isFinite(start.y) &&
+    Number.isFinite(end.x) &&
+    Number.isFinite(end.y) &&
+    distance(start, end) > crossingIntersectionEpsilon;
+}
+
+function segmentIntersection(
+  leftStart: LayoutPoint,
+  leftEnd: LayoutPoint,
+  rightStart: LayoutPoint,
+  rightEnd: LayoutPoint
+): { point: LayoutPoint; angleSin: number } | undefined {
+  const leftVector = { x: leftEnd.x - leftStart.x, y: leftEnd.y - leftStart.y };
+  const rightVector = { x: rightEnd.x - rightStart.x, y: rightEnd.y - rightStart.y };
+  const denominator = cross(leftVector, rightVector);
+  if (Math.abs(denominator) <= crossingIntersectionEpsilon) {
+    return undefined;
+  }
+
+  const originDelta = { x: rightStart.x - leftStart.x, y: rightStart.y - leftStart.y };
+  const leftT = cross(originDelta, rightVector) / denominator;
+  const rightT = cross(originDelta, leftVector) / denominator;
+  if (
+    leftT <= crossingEndpointEpsilon ||
+    leftT >= 1 - crossingEndpointEpsilon ||
+    rightT <= crossingEndpointEpsilon ||
+    rightT >= 1 - crossingEndpointEpsilon
+  ) {
+    return undefined;
+  }
+
+  const point = {
+    x: leftStart.x + leftVector.x * leftT,
+    y: leftStart.y + leftVector.y * leftT
+  };
+  const angleSin = Math.abs(denominator) / (Math.hypot(leftVector.x, leftVector.y) * Math.hypot(rightVector.x, rightVector.y));
+  if (!Number.isFinite(point.x) || !Number.isFinite(point.y) || !Number.isFinite(angleSin)) {
+    return undefined;
+  }
+  return { point, angleSin };
+}
+
+function crossingClearancePx(
+  front: PageNativeBondCandidate,
+  back: PageNativeBondCandidate,
+  angleSin: number,
+  override: CrossingOverride | undefined
+): number {
+  if (override?.clearancePx !== undefined) {
+    return clamp(override.clearancePx, minimumCrossingClearancePx, maximumCrossingClearancePx);
+  }
+
+  const frontFootprint = nativeBondFootprintPx(front.bond, front.drawingStyle);
+  const backStroke = nativeBondDisplayStyle(back.bond) === "wavy"
+    ? nativeBondFootprintPx(back.bond, back.drawingStyle) : nativeBondStrokeWidth(back.bond, back.drawingStyle);
+  const angleFactor = Math.max(minimumCrossingAngleSin, Math.abs(angleSin));
+  return clamp(
+    (frontFootprint + backStroke + back.drawingStyle.bondOverlapClearancePx * 0.75) / angleFactor,
+    minimumCrossingClearancePx,
+    maximumCrossingClearancePx
+  );
+}
+
+function nativeBondFootprintPx(bond: CoreMoleculeBond, drawingStyle: NativeDrawingStyle): number {
+  const bondStyle = nativeBondDisplayStyle(bond);
+  if (bondStyle === "wedge" || bondStyle === "hashed") {
+    return nativeWedgeWidth(drawingStyle);
+  }
+  if (bondStyle === "wavy") {
+    return nativeWavyBondAmplitude(drawingStyle, drawingStyle.bondLengthPx) * 2 + nativeBondStrokeWidth(bond, drawingStyle);
+  }
+  const gap = nativeMultipleBondGapPx(drawingStyle);
+  if (bondStyle === "bold" && bond.order !== "unknown") {
+    const depth = depthCuedBondStrokeWidth(1, bond.display?.depthWeight);
+    const line = drawingStyle.bondStrokeWidthPx * depth;
+    const band = drawingStyle.bondBoldWidthPx * depth;
+    // Crossing gaps are centered on the atom axis. Reserve both sides of the
+    // furthest possible edge, including outward growth away from a fixed pi line.
+    if (bond.order === "double") return 2 * Math.max(gap, band + line * 1.5 - gap / 2) + line;
+    if (bond.order === "triple") return 2 * Math.max(gap, band / 2 + line * 1.5) + line;
+    return Math.max(band, 2 * band - line);
+  }
+  if (bond.order === "triple") {
+    return gap * 2 + nativeBondStrokeWidth(bond, drawingStyle);
+  }
+  if (bond.order === "double") {
+    return gap + nativeBondStrokeWidth(bond, drawingStyle);
+  }
+  return nativeBondStrokeWidth(bond, drawingStyle);
+}
+
+function warnForDepthCycles(
+  crossings: readonly InternalResolvedBondCrossing[],
+  warnings: PageSvgRenderWarning[],
+  uniqueBondKeys: boolean
+): void {
+  // Default depth strictly orders instances, but duplicate ids or composite-key collisions can
+  // merge them into one graph vertex. Only unique keys prove every cycle needs an override.
+  if (uniqueBondKeys && !crossings.some((crossing) => crossing.hasOverride)) {
+    return;
+  }
+  const edges = crossings.map((crossing) => ({
+    from: bondRefKey(crossing.front),
+    to: bondRefKey(crossing.back),
+    hasOverride: crossing.hasOverride
+  }));
+  // Prefix the source length so ids containing "->" cannot alias a different edge.
+  const edgeKey = (from: string, to: string) => `${from.length}:${from}->${to}`;
+  const edgeKeys = new Set<string>();
+  const adjacency = new Map<string, string[]>();
+  for (const { from, to } of edges) {
+    edgeKeys.add(edgeKey(from, to));
+    const targets = adjacency.get(from) ?? [];
+    targets.push(to);
+    adjacency.set(from, targets);
+  }
+
+  // Keep the existing three-edge-cycle semantics: only visit actual two-edge paths, and look up
+  // their closing edge in constant time instead of scanning all crossings for both steps.
+  for (const first of edges) {
+    // A three-edge cycle can be rotated to start at any of its override edges.
+    if (uniqueBondKeys && !first.hasOverride) {
+      continue;
+    }
+    for (const target of adjacency.get(first.to) ?? []) {
+      if (edgeKeys.has(edgeKey(target, first.from))) {
+        warnings.push({
+          code: "crossing.depth_cycle",
+          message: "The page contains a cyclic over/under relationship that may not be realizable as a 3D weave."
+        });
+        return;
+      }
+    }
+  }
+}
+
+function crossingHitTargetFragment(crossing: ResolvedBondCrossing): PageSvgElementFragment {
+  return elementFragment("circle", `crossing-hit-${crossing.key}`, {
+    class: "native-crossing-hit-target",
+    "data-hit-target": "crossing",
+    "data-crossing-key": crossing.key,
+    "data-crossing-front-object-id": crossing.front.objectId,
+    "data-crossing-front-bond-id": crossing.front.bondId,
+    "data-crossing-back-object-id": crossing.back.objectId,
+    "data-crossing-back-bond-id": crossing.back.bondId,
+    "data-object-id": crossing.front.objectId,
+    cx: crossing.point.x,
+    cy: crossing.point.y,
+    r: crossingHitRadiusPx,
+    fill: "transparent",
+    stroke: "transparent"
+  });
+}
+
+function canonicalBondRefs(bonds: [BondRef, BondRef]): [BondRef, BondRef] {
+  const [left, right] = bonds;
+  return bondRefKey(left).localeCompare(bondRefKey(right)) <= 0 ? [left, right] : [right, left];
+}
+
+export function sameBondRef(left: BondRef, right: BondRef): boolean {
+  return left.objectId === right.objectId && left.bondId === right.bondId;
+}
+
+function cross(left: LayoutPoint, right: LayoutPoint): number {
+  return left.x * right.y - left.y * right.x;
+}
+
+export function planPageSvgRender(
+  page: DocumentPage,
+  options: {
+    /**
+     * The page anchored objects (mechanism arrows) resolve against. The editor surface renders a
+     * FILTERED page — native molecules paint on their own overlay — so an arrow anchored to an
+     * atom must look the atom up in the unfiltered page.
+     */
+    anchorResolutionPage?: DocumentPage;
+    /** Opt-in rendering for default-sized electron marks; stored custom styling always renders. */
+    directElectronMarkEditing?: boolean;
+  } = {}
+): PageSvgRenderPlan {
+  if (!options.anchorResolutionPage) page = resolveArrowAttachments(page);
+  const warnings: PageSvgRenderWarning[] = [];
+  const crossings = resolvePageBondCrossings(page, warnings);
+  const gapsByBondKey = crossings.reduce<Map<string, BondCrossingGap[]>>((byBond, crossing) => {
+    const key = bondRefKey(crossing.back);
+    const gaps = byBond.get(key) ?? [];
+    gaps.push({ point: crossing.backLocalPoint, clearancePx: crossing.clearancePx });
+    byBond.set(key, gaps);
+    return byBond;
+  }, new Map());
+  const crossingHitTargets = crossings.map((crossing) => crossingHitTargetFragment(crossing));
+  const objectIdsWithGaps = new Set(crossings.map((crossing) => crossing.back.objectId));
+
+  return {
+    fragments: page.objects.flatMap((object, layerIndex) => {
+      if (object.type === "molecule") {
+        return plannedMoleculeFragments(object, layerIndex, gapsByBondKey, objectIdsWithGaps);
+      }
+      const fragment = planDocumentObjectSvg(object, layerIndex, warnings, gapsByBondKey, options.anchorResolutionPage ?? page, options.directElectronMarkEditing);
+      return fragment ? flattenDocumentObjectSvg(fragment) : [];
+    }).concat(crossingHitTargets),
+    crossings,
+    warnings
+  };
+}
+
+/**
+ * A molecule's plan is a pure function of the object, its layer index, and the crossing gaps on its
+ * own bonds, so it is cached per object. The patch engine shares unchanged objects between document
+ * versions, so an edit to one molecule of a 5,000-molecule page re-plans that one: re-planning every
+ * molecule cost ~60 ms per edit. Planned fragments are treated as immutable by every consumer.
+ *
+ * Keyed by object id and layer index, one entry each, and checked against the object's identity: a
+ * WeakMap keyed by the object kept a plan alive for every molecule version an undo snapshot still
+ * held, which grew the heap by hundreds of megabytes on a large page. The layer index is in the key
+ * because the editor plans a filtered page and the full page each render, where one molecule sits at
+ * two depths and would evict itself on every plan. Ids of deleted objects linger, so the map is
+ * dropped whenever it outgrows `MOLECULE_PLAN_CACHE_LIMIT`.
+ */
+const MOLECULE_PLAN_CACHE_LIMIT = 50_000;
+const moleculePlanCache = new Map<
+  string,
+  { object: MoleculeObject; gaps: string; fragments: readonly PageSvgElementFragment[] }
+>();
+
+function plannedMoleculeFragments(
+  object: MoleculeObject,
+  layerIndex: number,
+  gapsByBondKey: ReadonlyMap<string, readonly BondCrossingGap[]>,
+  objectIdsWithGaps: ReadonlySet<string>
+): readonly PageSvgElementFragment[] {
+  const key = `${layerIndex}:${object.id}`;
+  // Only a molecule some crossing cuts has gaps to sign; the rest skip a walk over their bonds.
+  const gaps = objectIdsWithGaps.has(object.id) ? moleculeGapSignature(object, gapsByBondKey) : "";
+  const cached = moleculePlanCache.get(key);
+  if (cached && cached.object === object && cached.gaps === gaps) {
+    return cached.fragments;
+  }
+  const fragments = flattenDocumentObjectSvg(planMoleculeObjectSvg(object, layerIndex, gapsByBondKey));
+  if (moleculePlanCache.size >= MOLECULE_PLAN_CACHE_LIMIT && !moleculePlanCache.has(key)) {
+    moleculePlanCache.clear();
+  }
+  moleculePlanCache.set(key, { object, gaps, fragments });
+  return fragments;
+}
+
+function moleculeGapSignature(
+  object: MoleculeObject,
+  gapsByBondKey: ReadonlyMap<string, readonly BondCrossingGap[]>
+): string {
+  if (gapsByBondKey.size === 0) {
+    return "";
+  }
+  let signature = "";
+  for (const bond of object.bonds) {
+    const gaps = gapsByBondKey.get(bondRefKey({ objectId: object.id, bondId: bond.id }));
+    if (gaps) {
+      for (const gap of gaps) {
+        signature += `${bond.id}@${gap.point.x},${gap.point.y},${gap.clearancePx};`;
+      }
+    }
+  }
+  return signature;
+}
+
+function flattenDocumentObjectSvg(fragment: PageSvgElementFragment): PageSvgElementFragment[] {
+  if (fragment.tag !== "g" || typeof fragment.attrs["data-object-id"] !== "string") {
+    return [fragment];
+  }
+
+  if (fragment.children.some((child) => child.kind === "text")) {
+    return [fragment];
+  }
+
+  return fragment.children.map((child) => inheritObjectSvgAttributes(fragment, child));
+}
+
+function inheritObjectSvgAttributes(
+  parent: PageSvgElementFragment,
+  child: PageSvgFragment
+): PageSvgElementFragment {
+  if (child.kind === "text") {
+    throw new Error("Cannot flatten a text node out of an object SVG wrapper.");
+  }
+
+  const parentTransform = stringAttribute(parent.attrs.transform);
+  const childTransform = stringAttribute(child.attrs.transform);
+  const attrs = {
+    ...parent.attrs,
+    ...child.attrs,
+    transform: mergedTransform(parentTransform, childTransform)
+  };
+
+  return {
+    ...child,
+    attrs
+  };
+}
+
+function stringAttribute(value: PageSvgAttributeValue): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function mergedTransform(parentTransform: string | undefined, childTransform: string | undefined): string | undefined {
+  return [parentTransform, childTransform].filter((value): value is string => value !== undefined).join(" ") || undefined;
+}
+
+function planDocumentObjectSvg(
+  object: DocumentObject,
+  layerIndex: number,
+  warnings: PageSvgRenderWarning[],
+  gapsByBondKey: ReadonlyMap<string, readonly BondCrossingGap[]>,
+  page?: DocumentPage,
+  directElectronMarkEditing = false
+): PageSvgElementFragment | undefined {
+  switch (object.type) {
+    case "molecule":
+      return planMoleculeObjectSvg(object, layerIndex, gapsByBondKey);
+    case "text":
+      return planTextObjectSvg(object, layerIndex);
+    case "table":
+      return planTableObjectSvg(object, layerIndex);
+    case "plus":
+      return centeredTextFragment(object, "+", 24, 700, layerIndex);
+    case "mechanism-arrow":
+      return page
+        ? mechanismArrowFragment(object, page, layerIndex)
+        : fallbackObjectFragmentWithWarning(object, warnings, layerIndex);
+    case "electron-mark":
+      if (object.markKind === "charge") {
+        return chargeMarkFragment(object, layerIndex, electronMarkUsesScaledGeometry(object, directElectronMarkEditing));
+      }
+      if (object.markKind === "lone-pair" || object.markKind === "radical-dot") {
+        return electronDotMarkFragment(object, layerIndex, electronMarkUsesScaledGeometry(object, directElectronMarkEditing));
+      }
+      return fallbackObjectFragmentWithWarning(object, warnings, layerIndex);
+    case "reaction-arrow":
+      return reactionArrowFragment(object, layerIndex);
+    case "bracket":
+      return bracketObjectFragment(object, layerIndex);
+    case "graphic":
+      return graphicObjectFragment(object, warnings, layerIndex);
+    case "group":
+    case "reaction":
+      // Containers reference the page's drawables; painting them adds geometry absent from the source.
+      return undefined;
+    default:
+      return fallbackObjectFragmentWithWarning(object, warnings, layerIndex);
+  }
+}
+
+function planMoleculeObjectSvg(
+  object: MoleculeObject,
+  layerIndex: number,
+  gapsByBondKey: ReadonlyMap<string, readonly BondCrossingGap[]>
+): PageSvgElementFragment {
+  if (isNativeMoleculeGraph(object)) {
+    return planNativeMoleculeGraphSvg(object, layerIndex, gapsByBondKey);
+  }
+
+  const label = object.structureFormat === "smiles" ? object.structure : `${object.structureFormat} object`;
+  const formula = object.chemistry?.warnings.length
+    ? "warnings"
+    : object.chemistry ? "validated" : "adapter-backed";
+  return elementFragment("g", `object-${object.id}`, objectAttributes(object, layerIndex, {
+    transform: rotationTransform(object)
+  }), [
+    elementFragment("rect", `fallback-molecule-box-${object.id}`, {
+      x: object.x,
+      y: object.y,
+      width: object.width,
+      height: object.height,
+      rx: 4,
+      fill: "#ffffff",
+      stroke: "#2f3b42",
+      "stroke-width": 1.5
+    }),
+    elementFragment("text", `fallback-molecule-label-${object.id}`, {
+      x: object.x + 12,
+      y: object.y + 34,
+      "font-family": "Arial, sans-serif",
+      "font-size": 22,
+      fill: "#172026"
+    }, [textFragment(`fallback-molecule-label-text-${object.id}`, label)]),
+    elementFragment("text", `fallback-molecule-formula-${object.id}`, {
+      x: object.x + 12,
+      y: object.y + object.height - 16,
+      "font-family": "Arial, sans-serif",
+      "font-size": 11,
+      fill: "#52616b"
+    }, [textFragment(`fallback-molecule-formula-text-${object.id}`, formula)]),
+    ...(object.chemistry ? [
+      elementFragment("text", `fallback-molecule-summary-${object.id}`, {
+        x: object.x + 12,
+        y: object.y + object.height - 32,
+        "font-family": "Arial, sans-serif",
+        "font-size": 9,
+        fill: "#52616b"
+      }, [textFragment(`fallback-molecule-summary-text-${object.id}`, formatChemistrySummary(object.chemistry))])
+    ] : [])
+  ]);
+}
+
+function planNativeMoleculeGraphSvg(
+  object: MoleculeObject,
+  layerIndex: number,
+  gapsByBondKey: ReadonlyMap<string, readonly BondCrossingGap[]>
+): PageSvgElementFragment {
+  const resolution = nativeBondOrderResolution(object.atoms, object.bonds);
+  const atomById = new Map(object.atoms.map((atom) => [atom.id, atom]));
+  const drawingStyle = nativeDrawingStyleFromObjectStyle(object.style);
+  const moleculeStrokeOpacity = nativeMoleculeStrokeOpacity(object);
+  const atomLabels = planMoleculeAtomLabels(object, resolution);
+  const labelPlanByAtomId = new Map(atomLabels.map((plan) => [plan.atom.id, plan]));
+  // Ring double bonds default their inner line to the ring interior. Computed once per molecule.
+  const ringInteriorSides = ringInteriorBondSides(object);
+  const bondSegmentGroups: PageMoleculeBondSegmentGroup[] = object.bonds.flatMap((bond) => {
+    const fromAtom = atomById.get(bond.fromAtomId);
+    const toAtom = atomById.get(bond.toAtomId);
+    if (!fromAtom || !toAtom) {
+      return [];
+    }
+    const fromLabelPlan = labelPlanByAtomId.get(fromAtom.id);
+    const toLabelPlan = labelPlanByAtomId.get(toAtom.id);
+    const bondDrawingStyle = nativeMoleculeBondDrawingStyle(object, bond.id, drawingStyle);
+
+    const segments = bondLineSegments(
+      fromAtom,
+      toAtom,
+      object,
+      bond,
+      bondDrawingStyle,
+      fromLabelPlan?.label,
+      toLabelPlan?.label,
+      fromLabelPlan?.drawingStyle,
+      toLabelPlan?.drawingStyle,
+      ringInteriorSides.get(bond.id),
+      fromLabelPlan?.layout,
+      toLabelPlan?.layout
+    ).map((segment, segmentIndex) => ({
+      ...segment,
+      bond,
+      key: `${bond.id}-${segmentIndex}`
+    }));
+
+    return [{ bond, drawingStyle: bondDrawingStyle, segments }];
+  });
+  const labeledAtomIds = new Set(labelPlanByAtomId.keys());
+  joinCenteredDoubleBondSegments(bondSegmentGroups, labeledAtomIds);
+  joinBoldBondNeighbors(object, bondSegmentGroups, resolution);
+  const primitive = moleculeDrawingPrimitive(object) === "single-bond"
+    ? "single-bond"
+    : "connected-carbon-chain";
+  const carbonJunctionPlans = nativeCarbonJunctionPlans(
+    object,
+    labeledAtomIds,
+    drawingStyle,
+    bondSegmentGroups,
+    gapsByBondKey,
+    resolution
+  );
+  const sketchGeometry = visualEffectsForStyle(object.style).some((effect) => effect.kind === "sketch")
+    ? moleculeEffectSketchBasePathD(object, bondSegmentGroups, gapsByBondKey, resolution)
+    : undefined;
+  const effects = visualEffectPlansForStyle({
+    objectId: object.id,
+    style: object.style,
+    sketchBasePathD: sketchGeometry?.basePathD,
+    sketchLineOverrides: sketchGeometry?.lineOverrides,
+    sketchStrokeWidthPx: drawingStyle.bondStrokeWidthPx
+  });
+  // Rough ink honours explicit bond colours before the Sketch effect's colour.
+  // Repaint after generation to preserve roughjs's seeded geometry across colour edits.
+  for (const effect of effects) {
+    if (effect.kind === "sketch" && sketchGeometry) {
+      effect.paths = sketchGeometry.paintPaths(effect.paths);
+    }
+  }
+  const effectFilterId = `molecule-effects-${object.id}`;
+  const bondLayerFragments = bondSegmentGroups.map(({ bond, drawingStyle: bondDrawingStyle, segments }) =>
+    elementFragment("g", `bond-layer-${object.id}-${bond.id}`, {
+      "data-bond-layer-id": bond.id
+    }, [
+      ...segments.map((segment) =>
+        elementFragment("line", `bond-hit-${object.id}-${segment.key}`, {
+          class: "native-bond-hit-target",
+          "data-hit-target": "bond",
+          "data-bond-id": segment.bond.id,
+          x1: segment.x1,
+          y1: segment.y1,
+          x2: segment.x2,
+          y2: segment.y2
+        })
+      ),
+      ...segments.flatMap((segment) =>
+        nativeBondHoverDecoratorFragments(
+          segment,
+          gapsByBondKey.get(bondRefKey({ objectId: object.id, bondId: segment.bond.id })) ?? []
+        )
+      ),
+      ...segments.flatMap((segment) =>
+        // Only ink is replaced. Hit targets and hover/selection decorators above are unchanged.
+        sketchGeometry && bond.order !== "unknown" && (nativeBondDisplayStyle(bond) === "dashed" ||
+          (nativeBondDisplayStyle(bond) === "hashed" && segment.segment === "primary"))
+          ? [] :
+        nativeBondSegmentFragments(
+          object,
+          segment,
+          bondDrawingStyle,
+          moleculeStrokeOpacity,
+          gapsByBondKey.get(bondRefKey({ objectId: object.id, bondId: segment.bond.id })) ?? [],
+          resolution
+        )
+      )
+    ])
+  );
+  // Per-labeled-atom depth weight, derived from the incident bonds' baked weights (the SAME
+  // derivation the live overlay runs), so labels depth-cue in lock-step with the bonds and the
+  // flatten-on-release commit changes nothing visually.
+  const incidentBondWeights = new Map<string, (number | undefined)[]>();
+  for (const bond of object.bonds) {
+    for (const atomId of [bond.fromAtomId, bond.toAtomId]) {
+      const list = incidentBondWeights.get(atomId) ?? [];
+      list.push(bond.display?.depthWeight);
+      incidentBondWeights.set(atomId, list);
+    }
+  }
+  const labelDepthWeightByAtomId = new Map<string, number | undefined>(
+    atomLabels.map((plan) => [plan.atom.id, averageDefinedDepthWeights(incidentBondWeights.get(plan.atom.id) ?? [])])
+  );
+  const fillRings = nativeMoleculeRings(object);
+  const fillUnderlayFragments = moleculeFillUnderlayFragments(object, fillRings);
+  // Paint labels far → near so a nearer heteroatom's glyph sits over a farther one where the 3D
+  // projection stacks them (the "ONH" pile-ups on a symmetric cage). Halos share the order.
+  const orderedAtomLabels = [...atomLabels].sort(
+    (a, b) =>
+      (labelDepthWeightByAtomId.get(a.atom.id) ?? 0.5) - (labelDepthWeightByAtomId.get(b.atom.id) ?? 0.5)
+  );
+  // The label's knockout is a glyph-hugging halo — a paint-order stroke of the label itself
+  // (stroke painted UNDER the fill) — instead of an opaque bounding box, so it clears the bonds
+  // right around the letters without an oversized rectangle, and because labels paint far → near
+  // a nearer heteroatom's halo knocks a clean gap out of a farther label it overlaps. Per-atom
+  // Inspector styling feeds the SAME halo: the per-atom "background color" IS the halo stroke
+  // (default paper #ffffff; "transparent" opts out), and the halo width tracks the per-atom font
+  // size via the plan's resolved drawing style, so styled labels keep their depth cues. On ring
+  // fills the default paper paint is replaced by the composited fill beneath each glyph part.
+  const labelFragments = orderedAtomLabels.map((plan) => {
+    const depthWeight = labelDepthWeightByAtomId.get(plan.atom.id);
+    const scale = depthCuedLabelScale(depthWeight);
+    const baseTransform = `translate(${formatNumber(plan.anchor.x)} ${formatNumber(plan.anchor.y)})`;
+    // The knockout halo is emitted as a separate stroked copy UNDER the fill copy instead of a
+    // `paint-order: stroke` on one node. Same pixels in the editor, but the copied/exported SVG
+    // stays correct in consumers that ignore paint-order (Illustrator painted the white halo
+    // stroke OVER the fill, turning every label white-on-white). The vertical centering uses
+    // `dy` instead of `dominant-baseline` for the same reason.
+    const labelRun = (run: (typeof plan.layout.runs)[number], index: number, variant: "halo" | "fill") =>
+      elementFragment("text", `label-run-${variant === "halo" ? "halo-" : ""}${object.id}-${plan.atom.id}-${index}`, {
+        class: variant === "halo" ? "native-atom-label-halo" : "native-atom-label-run",
+        "data-atom-label-run": variant === "halo" ? undefined : run.script === "superscript" ? "charge" : run.script,
+        x: run.x,
+        y: run.y,
+        dy: "0.35em",
+        "text-anchor": run.textAnchor,
+        "font-size": atomLabelRunFontSize(run.script, plan.drawingStyle),
+        ...(variant === "halo"
+          ? {
+              fill: plan.backgroundColor,
+              stroke: plan.backgroundColor,
+              "stroke-width": formatNumber(atomLabelHaloWidthPx(plan.drawingStyle)),
+              "stroke-linejoin": "round",
+              "stroke-linecap": "round",
+              "aria-hidden": "true"
+            }
+          : {})
+      }, [textFragment(`label-run-text-${variant === "halo" ? "halo-" : ""}${object.id}-${plan.atom.id}-${index}`, run.text)]);
+
+    return elementFragment("g", `label-${object.id}-${plan.atom.id}`, {
+      class: "native-atom-label",
+      "data-atom-label": plan.label,
+      transform: scale === 1 ? baseTransform : `${baseTransform} scale(${formatNumber(scale)})`,
+      fill: depthCuedLabelColor(plan.color, depthWeight),
+      "fill-opacity": moleculeStrokeOpacity === 1 ? undefined : moleculeStrokeOpacity,
+      "font-family": plan.fontFamily,
+      "font-size": plan.fontSizePx,
+      "font-weight": plan.fontWeight,
+      "font-style": plan.fontStyle
+    }, [
+      ...moleculeLabelHaloFragments(object, plan, scale, fillRings, () =>
+        plan.layout.runs.map((run, index) => labelRun(run, index, "halo"))),
+      ...plan.layout.runs.map((run, index) => labelRun(run, index, "fill"))
+    ]);
+  });
+  const indicatorFragments = moleculeStructureIndicatorFragments(object, drawingStyle, moleculeStrokeOpacity);
+  const atomHitFragments = object.atoms.map((atom) =>
+    elementFragment("circle", `atom-hit-${object.id}-${atom.id}`, {
+      class: "native-atom-hit-target",
+      "data-hit-target": "atom",
+      "data-atom-id": atom.id,
+      cx: atom.x,
+      cy: atom.y,
+      r: 8
+    })
+  );
+  const effectSource = moleculeEffectSourceFragment(
+    object,
+    effects,
+    effectFilterId,
+    bondSegmentGroups,
+    carbonJunctionPlans,
+    drawingStyle,
+    gapsByBondKey,
+    resolution
+  );
+
+  return elementFragment("g", `object-${object.id}`, objectAttributes(object, layerIndex, {
+    "data-chem-primitive": primitive,
+    "data-structure": object.structure,
+    "data-atom-count": object.atoms.length,
+    "data-bond-count": object.bonds.length,
+    "data-style-preset-id": drawingStyle.stylePresetId,
+    opacity: nativeMoleculeObjectOpacity(object) === 1 ? undefined : nativeMoleculeObjectOpacity(object),
+    transform: rotationTransform(object)
+  }), [
+    ...svgEffectDefinitionFragmentsForEffects(
+      effects,
+      effectFilterId,
+      svgEffectFilterRegionForBounds(effects, object)
+    ),
+    ...fillUnderlayFragments,
+    ...(effectSource ? [effectSource] : []),
+    ...moleculeRingHitTargetFragments(object),
+    ...bondLayerFragments,
+    ...nativeCarbonJunctionFragments(
+      object.id,
+      carbonJunctionPlans,
+      moleculeStrokeOpacity
+    ),
+    ...labelFragments,
+    ...impliedRadicalFragments(object),
+    ...indicatorFragments,
+    ...svgSketchEffectFragmentsForEffects(effects, object.id, {
+      className: "native-molecule-sketch",
+      dataAttribute: "data-molecule-effect",
+      keyPrefix: "molecule-sketch"
+    }),
+    ...atomHitFragments
+  ]);
+}
+
+/** Repaint paper, then the underlying fills in their original order within the glyph halo.
+ * Alpha composites as the underlay does, including overlapping rings. Clip paths and gradient
+ * coordinates move into label space together. A paint server composites before glyph antialiasing.
+ * Ring effects never apply to these copies. */
+function moleculeLabelHaloFragments(
+  object: MoleculeObject, plan: AtomLabelPlan, scale: number, moleculeRings: readonly NativeMoleculeRing[],
+  paperHalo: () => PageSvgElementFragment[]
+): PageSvgFragment[] {
+  if (!plan.backgroundVisible) return [];
+  const paper = paperHalo();
+  if (Object.prototype.hasOwnProperty.call(object.style.atomLabelBackgroundColors ?? {}, plan.atom.id)) return paper;
+  // CLI documents and presets explicitly store paper white; only a different colour overrides fills.
+  const background = object.style.atomLabelBackgroundColor;
+  if (typeof background === "string"
+    && !isDefaultAtomLabelBackgroundColor(background)) return paper;
+  const extent = atomLabelHaloWidthPx(plan.drawingStyle) * scale / 2;
+  const box = {
+    x: plan.anchor.x + plan.layout.bounds.x * scale - extent,
+    y: plan.anchor.y + plan.layout.bounds.y * scale - extent,
+    width: plan.layout.bounds.width * scale + 2 * extent,
+    height: plan.layout.bounds.height * scale + 2 * extent
+  };
+  const rings = moleculeRings.filter((ring) => {
+    if (moleculeRingFillPaint(object, ring.ringKey).kind === "none") return false;
+    const xs = ring.points.map((p) => p.x), ys = ring.points.map((p) => p.y);
+    return Math.min(...xs) <= box.x + box.width && Math.max(...xs) >= box.x
+      && Math.min(...ys) <= box.y + box.height && Math.max(...ys) >= box.y;
+  });
+  if (!rings.length) return paper;
+  const inverse = `scale(${1 / scale}) translate(${-plan.anchor.x} ${-plan.anchor.y})`;
+  const id = `label-halo-${object.id}-${plan.atom.id}`;
+  const xs = rings.flatMap((ring) => ring.points.map((p) => p.x));
+  const ys = rings.flatMap((ring) => ring.points.map((p) => p.y));
+  const x = Math.min(box.x, ...xs) - 1, y = Math.min(box.y, ...ys) - 1;
+  const width = Math.max(box.x + box.width, ...xs) - x + 1;
+  const height = Math.max(box.y + box.height, ...ys) - y + 1;
+  // Compose the background BEFORE painting the glyph stroke. Repainting separate antialiased
+  // glyphs would leave a faint paper fringe even with identical solid colours.
+  return [
+    elementFragment("defs", `${id}-defs`, {}, [
+      ...rings.map((ring, index) => elementFragment("clipPath", `${id}-clip-${index}`, {
+        id: `${id}-clip-${index}`, clipPathUnits: "userSpaceOnUse"
+      }, [elementFragment("path", `${id}-polygon-${index}`, { d: ring.pathD })])),
+      elementFragment("pattern", `${id}-paint`, {
+        id, patternUnits: "userSpaceOnUse", patternContentUnits: "userSpaceOnUse",
+        x: (x - plan.anchor.x) / scale, y: (y - plan.anchor.y) / scale, width: width / scale, height: height / scale,
+        viewBox: `${(x - plan.anchor.x) / scale} ${(y - plan.anchor.y) / scale} ${width / scale} ${height / scale}`
+      }, [
+        elementFragment("rect", `${id}-paper`, { x: (x - plan.anchor.x) / scale, y: (y - plan.anchor.y) / scale,
+          width: width / scale, height: height / scale, fill: plan.backgroundColor }),
+        elementFragment("g", `${id}-page-paints`, { transform: inverse }, rings.map((ring, index) => {
+          const paint = moleculeRingFillPaint(object, ring.ringKey);
+          const paintId = `molecule-fill-${object.id}-${stableSvgIdPart(ring.ringKey)}`;
+          return elementFragment("g", `${id}-ring-${index}`, {
+            "data-label-halo-ring": ring.ringKey, "clip-path": `url(#${id}-clip-${index})`
+          }, [elementFragment("path", `${id}-fill-${index}`, {
+            d: ring.pathD, stroke: "none",
+            ...moleculePaintAttrs("fill", paint, paintId, moleculeRingFillOpacity(object, ring.ringKey, paint))
+          })]);
+        }))
+      ])
+    ]),
+    elementFragment("g", `${id}-glyphs`, { "data-label-halo-paint": id }, paper.map((run, index) => ({
+      ...run, key: `${id}-${index}`,
+      attrs: { ...run.attrs, fill: "none", stroke: `url(#${id})`, "fill-opacity": 1, "stroke-opacity": 1 }
+    })))
+  ];
+}
+
+function moleculeFillUnderlayFragments(object: MoleculeObject, rings: readonly NativeMoleculeRing[]): PageSvgFragment[] {
+
+  return rings.flatMap((ring) => {
+    const paint = moleculeRingFillPaint(object, ring.ringKey);
+    if (paint.kind === "none") {
+      return [];
+    }
+
+    const opacity = moleculeRingFillOpacity(object, ring.ringKey, paint);
+    const pathD = ring.pathD;
+    const effects = visualEffectPlansForStyle({
+      objectId: `${object.id}-${stableSvgIdPart(ring.ringKey)}`,
+      style: moleculeRingStyle(object, ring.ringKey),
+      sketchBasePathD: pathD,
+      sketchStrokeWidthPx: 1.5
+    });
+    const effectFilterId = `molecule-ring-effects-${object.id}-${stableSvgIdPart(ring.ringKey)}`;
+    const paintId = `molecule-fill-${object.id}-${stableSvgIdPart(ring.ringKey)}`;
+    const filter = effects.some((effect) => effect.kind === "shadow" || effect.kind === "glow")
+      ? `url(#${effectFilterId})`
+      : undefined;
+
+    return [
+      ...moleculePaintDefinitionFragments(paint, paintId, object),
+      ...svgEffectDefinitionFragmentsForEffects(
+        effects,
+        effectFilterId,
+        svgEffectFilterRegionForBounds(effects, object)
+      ),
+      elementFragment("path", `molecule-fill-underlay-${object.id}-${ring.ringKey}`, {
+        class: "native-molecule-fill-underlay",
+        "data-molecule-fill": "true",
+        "data-molecule-fill-ring": "true",
+        "data-ring-key": ring.ringKey,
+        d: pathD,
+        ...moleculePaintAttrs("fill", paint, paintId, opacity),
+        filter,
+        stroke: "none",
+        "pointer-events": "none"
+      }),
+      ...svgSketchEffectFragmentsForEffects(effects, `${object.id}-${stableSvgIdPart(ring.ringKey)}`, {
+        className: "native-molecule-ring-sketch",
+        dataAttribute: "data-molecule-ring-effect",
+        keyPrefix: "molecule-ring-sketch"
+      })
+    ];
+  });
+}
+
+// Transparent interior catchers, one per ring, that route a pointer press on an empty ring
+// interior to the owning molecule. They live in the render plan next to the atom/bond catchers
+// (one stacking layer, one source of truth) and are emitted below the bond/atom catchers so an
+// atom or bond hit always wins. Identity is resolved geometrically (nativeMoleculeRingAtPoint);
+// the `data-ring-hit-key` is only a DOM hint. Excluded from export via the hit-target filter.
+function moleculeRingHitTargetFragments(object: MoleculeObject): PageSvgFragment[] {
+  return nativeMoleculeRings(object).map((ring) =>
+    elementFragment("path", `ring-hit-${object.id}-${ring.ringKey}`, {
+      class: "native-molecule-ring-hit-target",
+      "data-ring-hit-key": ring.ringKey,
+      d: ring.pathD
+    })
+  );
+}
+
+interface MoleculeFillRingCycle {
+  atomIds: readonly string[];
+  bondIds: readonly string[];
+}
+
+interface MoleculeFillAdjacencyEdge {
+  atomId: string;
+  bondId: string;
+}
+
+const maxMoleculeFillCycles = 256;
+
+type MoleculeRingGraph = Pick<MoleculeObject, "atoms" | "bonds">;
+
+function moleculeRingAdjacency(object: MoleculeRingGraph): Map<string, MoleculeFillAdjacencyEdge[]> {
+  const sortedAtomIds = object.atoms.map((atom) => atom.id).sort();
+  const adjacency = new Map<string, MoleculeFillAdjacencyEdge[]>(
+    sortedAtomIds.map((atomId) => [atomId, []])
+  );
+
+  object.bonds.forEach((bond) => {
+    const from = adjacency.get(bond.fromAtomId);
+    const to = adjacency.get(bond.toAtomId);
+    if (!from || !to || from === to) return;
+    from.push({ atomId: bond.toAtomId, bondId: bond.id });
+    to.push({ atomId: bond.fromAtomId, bondId: bond.id });
+  });
+  adjacency.forEach((edges) => edges.sort((left, right) => left.atomId.localeCompare(right.atomId)));
+  return adjacency;
+}
+
+function moleculeFillRingCycles(object: MoleculeRingGraph): MoleculeFillRingCycle[] {
+  if (object.atoms.length < 3 || object.bonds.length < 3) {
+    return [];
+  }
+
+  const adjacency = moleculeRingAdjacency(object);
+  const bondedPairs = new Set(object.bonds.map(bond => moleculeFillBondPairKey(bond.fromAtomId, bond.toAtomId)));
+
+  // A bridge (a bond whose removal disconnects the graph) lies on no cycle, so its shortest-path
+  // search below could only come back empty. Skipping bridges leaves the result unchanged and stops
+  // ring perception from being quadratic: every bond of a chain is a bridge, and each search used to
+  // walk the whole molecule.
+  const bridges = moleculeBridgeBondIds(adjacency);
+  const cycles = new Map<string, MoleculeFillRingCycle>();
+  for (const bond of object.bonds) {
+    if (cycles.size >= maxMoleculeFillCycles) {
+      break;
+    }
+
+    if (
+      !adjacency.has(bond.fromAtomId) ||
+      !adjacency.has(bond.toAtomId) ||
+      bond.fromAtomId === bond.toAtomId ||
+      bridges.has(bond.id)
+    ) {
+      continue;
+    }
+
+    const path = moleculeFillShortestPath(adjacency, bond.fromAtomId, bond.toAtomId, bond.id);
+    if (!path || path.atomIds.length < 3) {
+      continue;
+    }
+
+    const cycle = {
+      atomIds: path.atomIds,
+      bondIds: [...path.bondIds, bond.id]
+    };
+    const cycleKey = moleculeFillCycleKey(cycle.bondIds);
+    const canonicalCycle = moleculeFillCanonicalCycle(cycle);
+    if (!cycles.has(cycleKey) && moleculeFillCycleIsChordless(canonicalCycle, bondedPairs)) {
+      cycles.set(cycleKey, canonicalCycle);
+    }
+  }
+
+  return [...cycles.values()].sort((left, right) =>
+    moleculeFillCycleSortKey(left).localeCompare(moleculeFillCycleSortKey(right))
+  );
+}
+
+/**
+ * Bond ids of every bridge, by Tarjan's low-link method. Iterative, not recursive: a long chain is
+ * exactly the input this exists for, and recursion one frame per atom would overflow the stack.
+ * Parent edges are skipped by bond id, so two parallel bonds between one pair form a cycle, not two
+ * bridges.
+ */
+function moleculeBridgeBondIds(adjacency: ReadonlyMap<string, readonly MoleculeFillAdjacencyEdge[]>): Set<string> {
+  const discovered = new Map<string, number>();
+  const low = new Map<string, number>();
+  const bridges = new Set<string>();
+  let time = 0;
+  for (const start of adjacency.keys()) {
+    if (discovered.has(start)) {
+      continue;
+    }
+    discovered.set(start, time);
+    low.set(start, time);
+    time += 1;
+    const stack: { atomId: string; parentBondId: string | undefined; edgeIndex: number }[] = [
+      { atomId: start, parentBondId: undefined, edgeIndex: 0 }
+    ];
+    while (stack.length > 0) {
+      const frame = stack[stack.length - 1]!;
+      const edges = adjacency.get(frame.atomId) ?? [];
+      if (frame.edgeIndex < edges.length) {
+        const edge = edges[frame.edgeIndex]!;
+        frame.edgeIndex += 1;
+        if (edge.bondId === frame.parentBondId) {
+          continue;
+        }
+        const seen = discovered.get(edge.atomId);
+        if (seen === undefined) {
+          discovered.set(edge.atomId, time);
+          low.set(edge.atomId, time);
+          time += 1;
+          stack.push({ atomId: edge.atomId, parentBondId: edge.bondId, edgeIndex: 0 });
+        } else {
+          low.set(frame.atomId, Math.min(low.get(frame.atomId)!, seen));
+        }
+        continue;
+      }
+      stack.pop();
+      const parent = stack[stack.length - 1];
+      if (parent) {
+        low.set(parent.atomId, Math.min(low.get(parent.atomId)!, low.get(frame.atomId)!));
+        if (low.get(frame.atomId)! > discovered.get(parent.atomId)! && frame.parentBondId !== undefined) {
+          bridges.add(frame.parentBondId);
+        }
+      }
+    }
+  }
+  return bridges;
+}
+
+export function nativeMoleculeRings(object: MoleculeObject): NativeMoleculeRing[] {
+  const atomById = new Map(object.atoms.map((atom) => [atom.id, atom]));
+  return moleculeFillRingCycles(object)
+    .flatMap((cycle): NativeMoleculeRing[] => {
+      const points = cycle.atomIds.flatMap((atomId) => {
+        const atom = atomById.get(atomId);
+        return atom ? [{ x: atom.x, y: atom.y }] : [];
+      });
+      if (points.length !== cycle.atomIds.length || points.length < 3) {
+        return [];
+      }
+
+      const pathD = moleculeRingPathD(cycle, atomById);
+      if (!pathD) {
+        return [];
+      }
+
+      return [{
+        ringKey: moleculeFillCycleKey(cycle.bondIds),
+        atomIds: [...cycle.atomIds],
+        bondIds: [...cycle.bondIds].sort(),
+        center: polygonCentroid(points),
+        points,
+        area: Math.abs(polygonSignedArea(points)),
+        pathD
+      }];
+    })
+    .sort((left, right) =>
+      moleculeFillCycleSortKey(left).localeCompare(moleculeFillCycleSortKey(right)) ||
+      left.ringKey.localeCompare(right.ringKey)
+    );
+}
+
+/**
+ * The ring whose interior polygon contains `point`, or undefined. When a point lies in more than
+ * one ring (fused systems overlap near a shared bond), the smallest-area ring wins, then a stable
+ * `ringKey`. Geometry-only and owned by the layout engine, so ring selection picks the same ring
+ * whether the press arrives via the canvas, a DOM hint, or a test — it never depends on which SVG
+ * node the browser delivered the pointer event to. Ring keys stay topology-derived via
+ * `nativeMoleculeRings`.
+ */
+export function nativeMoleculeRingAtPoint(
+  object: MoleculeObject,
+  point: LayoutPoint
+): NativeMoleculeRing | undefined {
+  return nativeMoleculeRings(object)
+    .filter((ring) => pointInPolygon(point, ring.points))
+    .sort((left, right) => left.area - right.area || left.ringKey.localeCompare(right.ringKey))[0];
+}
+
+function pointInPolygon(point: LayoutPoint, polygon: readonly LayoutPoint[]): boolean {
+  if (polygon.length < 3) {
+    return false;
+  }
+
+  let inside = false;
+  for (let index = 0, previous = polygon.length - 1; index < polygon.length; previous = index, index += 1) {
+    const current = polygon[index]!;
+    const prior = polygon[previous]!;
+    const crossesY = (current.y > point.y) !== (prior.y > point.y);
+    if (!crossesY) {
+      continue;
+    }
+    const xAtY = ((prior.x - current.x) * (point.y - current.y)) / (prior.y - current.y) + current.x;
+    if (point.x <= xAtY) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/**
+ * For every bond that lies on a ring, the atom ids of the SMALLEST ring containing it — the
+ * ring whose interior a double bond's inner line should point into. Built from the same
+ * chordless ring perception the aromatic fill uses, so it is consistent across the app.
+ */
+export function smallestRingAtomIdsByBondId(object: MoleculeRingGraph): Map<string, readonly string[]> {
+  const result = new Map<string, readonly string[]>();
+  for (const cycle of moleculeFillRingCycles(object)) {
+    for (const bondId of cycle.bondIds) {
+      const existing = result.get(bondId);
+      if (!existing || cycle.atomIds.length < existing.length) {
+        result.set(bondId, cycle.atomIds);
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * The double-bond side ("left"/"right") whose inner line points toward the ring interior, for
+ * every double bond lying on a ring. This is the canonical default for a ring double bond
+ * (aromatic or otherwise): the second line sits INSIDE the ring unless the user overrides
+ * `bond.display.doubleBondSide`. Non-ring double bonds are absent from the map (callers keep
+ * their own default). "left" is the +normal side, matching `bondLineSegments`' offset
+ * convention, so the render, the spin overlay, and the flatten commit all agree.
+ *
+ * This replaces a substituent-count heuristic that mistook a ring bond's *outside* for the
+ * interior whenever exocyclic substituents outweighed the ring neighbours (e.g. an aromatic
+ * ring carrying amide/carbonyl groups).
+ */
+export function ringInteriorDoubleBondSides(
+  object: MoleculeRingGraph,
+  rings = smallestRingAtomIdsByBondId(object)
+): Map<string, DoubleBondSide> {
+  const doubles = new Set(object.bonds.filter(bond => bond.order === "double").map(bond => bond.id));
+  return new Map([...ringInteriorBondSides(object, rings)].filter(([id]) => doubles.has(id)));
+}
+
+/** Import normalizes offsets in five- and six-membered rings. An offset that
+ * already points into an owning ring retains that placement. Ring membership is also returned
+ * for recording the source of explicit positions on any ring. */
+export function importedRingDoubleBondPlacements(object: MoleculeRingGraph): {
+  ringBondIds: ReadonlySet<string>;
+  interiorSides: ReadonlyMap<string, DoubleBondSide>;
+} {
+  const ringBondIds = new Set<string>();
+  const interiorSides = new Map<string, DoubleBondSide>();
+  const doubles = new Map(object.bonds.filter(bond => bond.order === "double").map(bond => [bond.id, bond]));
+  if (!doubles.size) return { ringBondIds, interiorSides };
+  const atoms = new Map(object.atoms.map(atom => [atom.id, atom]));
+  const cycles = moleculeFillRingCycles(object).sort((a, b) => a.atomIds.length - b.atomIds.length);
+  for (const { atomIds, bondIds } of cycles) {
+    for (const id of bondIds) {
+      const bond = doubles.get(id);
+      if (!bond) continue;
+      ringBondIds.add(id);
+      if (atomIds.length !== 5 && atomIds.length !== 6) continue;
+      const from = atoms.get(bond.fromAtomId), to = atoms.get(bond.toAtomId);
+      if (!from || !to) continue;
+      const inside = doubleBondSideTowardRingInterior(from, to, atomIds, atoms);
+      if (inside && (!interiorSides.has(id) || inside === bond.display?.doubleBondSide)) {
+        interiorSides.set(id, inside);
+      }
+    }
+  }
+  let adjacency: ReturnType<typeof moleculeOwningRingAdjacency> | undefined;
+  for (const [id, inside] of interiorSides) {
+    const bond = doubles.get(id)!;
+    const side = bond.display?.doubleBondSide;
+    if ((side !== "left" && side !== "right") || side === inside) continue;
+    const from = atoms.get(bond.fromAtomId)!, to = atoms.get(bond.toAtomId)!;
+    const result = visitMoleculeOwningRings(adjacency ??= moleculeOwningRingAdjacency(object), bond,
+      ring => doubleBondSideTowardRingInterior(from, to, ring, atoms) === side);
+    if (result === "matched") interiorSides.set(id, side);
+    if (result === "limit") interiorSides.delete(id);
+  }
+  return { ringBondIds, interiorSides };
+}
+
+/** Ring singles need the same interior direction for their asymmetric bold band. */
+function ringInteriorBondSides(
+  object: MoleculeRingGraph,
+  rings = smallestRingAtomIdsByBondId(object)
+): Map<string, DoubleBondSide> {
+  const result = new Map<string, DoubleBondSide>();
+  if (rings.size === 0) {
+    return result;
+  }
+  const atomById = new Map(object.atoms.map((atom) => [atom.id, atom]));
+  for (const bond of object.bonds) {
+    const ringAtomIds = rings.get(bond.id);
+    if (!ringAtomIds) {
+      continue;
+    }
+    const fromAtom = atomById.get(bond.fromAtomId);
+    const toAtom = atomById.get(bond.toAtomId);
+    if (!fromAtom || !toAtom) {
+      continue;
+    }
+    const side = doubleBondSideTowardRingInterior(fromAtom, toAtom, ringAtomIds, atomById);
+    if (side) {
+      result.set(bond.id, side);
+    }
+  }
+  return result;
+}
+
+/** Validate stored ring-double positions against the final coordinates of a redraw. */
+export function reconcileRingDoubleBondSides(
+  before: MoleculeObject,
+  after: MoleculeObject,
+  rings = smallestRingAtomIdsByBondId(after),
+  options: { repairStationaryOffsets?: boolean } = {}
+): MoleculeObject["bonds"] {
+  if (!rings.size) return after.bonds;
+
+  const previousAtoms = new Map(before.atoms.map(atom => [atom.id, atom]));
+  const nextAtoms = new Map(after.atoms.map(atom => [atom.id, atom]));
+  const previousBonds = new Map(before.bonds.map(bond => [bond.id, bond]));
+  const movedAtoms = new Set(after.atoms.filter(atom => {
+    const previous = previousAtoms.get(atom.id);
+    if (!previous || distance(previous, atom) > 0.001) return true;
+    return distance(transformPointForObject(before, previous), transformPointForObject(after, atom)) > 0.001;
+  }).map(atom => atom.id));
+  if (!movedAtoms.size && !options.repairStationaryOffsets) return after.bonds;
+
+  let bonds = after.bonds;
+  let adjacency: ReturnType<typeof moleculeOwningRingAdjacency> | undefined;
+  after.bonds.forEach((bond, index) => {
+    const side = bond.display?.doubleBondSide;
+    if (bond.order !== "double" || side === undefined || side === "automatic") return;
+    const source = bond.display?.doubleBondSideSource;
+    // Legacy Center can be an authored choice. External Center is tied to the source depiction.
+    if (side === "center" && source !== "imported") return;
+    const ring = rings.get(bond.id);
+    const from = nextAtoms.get(bond.fromAtomId), to = nextAtoms.get(bond.toAtomId);
+    if (!ring || !from || !to) return;
+    const ringMoved = ring.some(id => movedAtoms.has(id));
+    let inside = doubleBondSideTowardRingInterior(from, to, ring, nextAtoms);
+    if (source !== "user" && side !== "center") {
+      if (inside === side) return;
+      // Fused and bridged bonds can have an inward stroke on either side.
+      let owningRingMoved = ringMoved;
+      const result = visitMoleculeOwningRings(adjacency ??= moleculeOwningRingAdjacency(after), bond, atomIds => {
+        const cycleInside = doubleBondSideTowardRingInterior(from, to, atomIds, nextAtoms);
+        inside ??= cycleInside;
+        owningRingMoved ||= atomIds.some(id => movedAtoms.has(id));
+        return cycleInside === side;
+      });
+      // Repair only after exhausting the search without finding an owning ring on this side.
+      if (result !== "complete") return;
+      // Full Clean Up also repairs old outward offsets on stationary rings.
+      if (!owningRingMoved && !options.repairStationaryOffsets) return;
+    } else if (!ringMoved) {
+      return;
+    }
+    if (!inside) return;
+
+    let nextSide = inside;
+    if (source === "user") {
+      const previousBond = previousBonds.get(bond.id);
+      const previousFrom = previousBond && previousAtoms.get(previousBond.fromAtomId);
+      const previousTo = previousBond && previousAtoms.get(previousBond.toAtomId);
+      const previousInside = previousFrom && previousTo &&
+        doubleBondSideTowardRingInterior(previousFrom, previousTo, ring, previousAtoms);
+      if (!previousInside) return;
+      // Carry an authored offset relative to the ring even when its winding changes.
+      nextSide = previousInside === inside ? side : side === "left" ? "right" : "left";
+    }
+    if (nextSide === side) return;
+    const display = { ...bond.display, doubleBondSide: nextSide };
+    if (source === "imported") delete display.doubleBondSideSource;
+    if (bonds === after.bonds) bonds = [...after.bonds];
+    bonds[index] = { ...bond, display };
+  });
+  return bonds;
+}
+
+function moleculeOwningRingAdjacency(object: MoleculeRingGraph): Map<string, MoleculeFillAdjacencyEdge[]> {
+  const adjacency = moleculeRingAdjacency(object);
+  const bridges = moleculeBridgeBondIds(adjacency);
+  for (const [id, edges] of adjacency) {
+    adjacency.set(id, edges.filter(edge => !bridges.has(edge.bondId)));
+  }
+  return adjacency;
+}
+
+/** Walk chordless cycles starting with the directed bond. The visitor may stop at the first
+ * match. Cap the extra search at 4,096 edge and cycle-atom inspections per bond to bound work in
+ * dense ring systems without imposing a ring-size cutoff on ordinary macrocycles. */
+function visitMoleculeOwningRings(
+  adjacency: ReadonlyMap<string, readonly MoleculeFillAdjacencyEdge[]>,
+  { fromAtomId, toAtomId }: CoreMoleculeBond,
+  visit: (atomIds: readonly string[]) => boolean
+): "complete" | "matched" | "limit" {
+  const closingNeighbors = new Set(adjacency.get(toAtomId)?.map(edge => edge.atomId));
+  const path = new Set([toAtomId, fromAtomId]);
+  const stack = [{ atomId: fromAtomId, edgeIndex: 0 }];
+  let remaining = 4096;
+  while (stack.length > 0) {
+    const frame = stack[stack.length - 1]!;
+    const edge = adjacency.get(frame.atomId)?.[frame.edgeIndex++];
+    if (!edge) {
+      stack.pop();
+      path.delete(frame.atomId);
+      continue;
+    }
+    if (--remaining < 0) return "limit";
+    const next = edge.atomId;
+    if (path.has(next)) continue;
+
+    const neighbors = adjacency.get(next)!;
+    remaining -= neighbors.length;
+    if (remaining < 0) return "limit";
+    // Only the predecessor and the starting atom may connect to this extension of the path.
+    if (neighbors.some(({ atomId }) => atomId !== frame.atomId && atomId !== toAtomId && path.has(atomId))) continue;
+    if (closingNeighbors.has(next)) {
+      remaining -= path.size + 1;
+      if (remaining < 0) return "limit";
+      if (visit([...path, next])) return "matched";
+      continue;
+    }
+    path.add(next);
+    stack.push({ atomId: next, edgeIndex: 0 });
+  }
+  return "complete";
+}
+
+function doubleBondSideTowardRingInterior(
+  fromAtom: MoleculeAtom,
+  toAtom: MoleculeAtom,
+  ringAtomIds: readonly string[],
+  atomById: ReadonlyMap<string, MoleculeAtom>
+): DoubleBondSide | undefined {
+  let sumX = 0;
+  let sumY = 0;
+  let count = 0;
+  for (const atomId of ringAtomIds) {
+    const atom = atomById.get(atomId);
+    if (atom) {
+      sumX += atom.x;
+      sumY += atom.y;
+      count += 1;
+    }
+  }
+  if (count === 0) {
+    return undefined;
+  }
+  return offsetDoubleBondSideTowardPoint(fromAtom, toAtom, { x: sumX / count, y: sumY / count }, 1e-9);
+}
+
+/** The side whose secondary stroke faces the given point. "left" offsets toward the bond normal.
+ * A positive axis tolerance includes its boundary. */
+export function offsetDoubleBondSideTowardPoint(
+  from: LayoutPoint, to: LayoutPoint, point: LayoutPoint, axisTolerance = 0
+): "left" | "right" | undefined {
+  const geometry = nativeSegmentVectorGeometry({ x1: from.x, y1: from.y, x2: to.x, y2: to.y });
+  if (!geometry) return undefined;
+  const { normal } = geometry;
+  const dot = (point.x - (from.x + to.x) / 2) * normal.x + (point.y - (from.y + to.y) / 2) * normal.y;
+  if (axisTolerance > 0 && Math.abs(dot) <= axisTolerance) return undefined;
+  return dot >= 0 ? "left" : "right";
+}
+
+function moleculeFillShortestPath(
+  adjacency: ReadonlyMap<string, readonly MoleculeFillAdjacencyEdge[]>,
+  startAtomId: string,
+  endAtomId: string,
+  excludedBondId: string
+): MoleculeFillRingCycle | undefined {
+  const queue = [startAtomId];
+  const visitedAtomIds = new Set([startAtomId]);
+  const previous = new Map<string, MoleculeFillAdjacencyEdge>();
+
+  for (let queueIndex = 0; queueIndex < queue.length; queueIndex += 1) {
+    const currentAtomId = queue[queueIndex]!;
+    for (const edge of adjacency.get(currentAtomId) ?? []) {
+      if (edge.bondId === excludedBondId || visitedAtomIds.has(edge.atomId)) {
+        continue;
+      }
+
+      visitedAtomIds.add(edge.atomId);
+      previous.set(edge.atomId, { atomId: currentAtomId, bondId: edge.bondId });
+      if (edge.atomId === endAtomId) {
+        return moleculeFillReconstructPath(startAtomId, endAtomId, previous);
+      }
+      queue.push(edge.atomId);
+    }
+  }
+
+  return undefined;
+}
+
+function moleculeFillReconstructPath(
+  startAtomId: string,
+  endAtomId: string,
+  previous: ReadonlyMap<string, MoleculeFillAdjacencyEdge>
+): MoleculeFillRingCycle | undefined {
+  const atomIds = [endAtomId];
+  const bondIds: string[] = [];
+  let currentAtomId = endAtomId;
+
+  while (currentAtomId !== startAtomId) {
+    const step = previous.get(currentAtomId);
+    if (!step) {
+      return undefined;
+    }
+    bondIds.push(step.bondId);
+    currentAtomId = step.atomId;
+    atomIds.push(currentAtomId);
+  }
+
+  return {
+    atomIds: atomIds.reverse(),
+    bondIds: bondIds.reverse()
+  };
+}
+
+function moleculeFillCanonicalCycle(cycle: MoleculeFillRingCycle): MoleculeFillRingCycle {
+  const firstAtomId = cycle.atomIds[0];
+  const forwardAtomId = cycle.atomIds[1];
+  const backwardAtomId = cycle.atomIds[cycle.atomIds.length - 1];
+  if (!firstAtomId || !forwardAtomId || !backwardAtomId || forwardAtomId.localeCompare(backwardAtomId) <= 0) {
+    return cycle;
+  }
+
+  return {
+    ...cycle,
+    atomIds: [
+      firstAtomId,
+      ...cycle.atomIds.slice(1).reverse()
+    ]
+  };
+}
+
+function moleculeFillCycleIsChordless(
+  cycle: MoleculeFillRingCycle,
+  bondedPairs: ReadonlySet<string>
+): boolean {
+  const atomCount = cycle.atomIds.length;
+  const cycleBondPairs = new Set<string>();
+  cycle.atomIds.forEach((atomId, index) => {
+    const nextAtomId = cycle.atomIds[(index + 1) % atomCount];
+    if (nextAtomId) {
+      cycleBondPairs.add(moleculeFillBondPairKey(atomId, nextAtomId));
+    }
+  });
+
+  for (let leftIndex = 0; leftIndex < atomCount; leftIndex += 1) {
+    for (let rightIndex = leftIndex + 1; rightIndex < atomCount; rightIndex += 1) {
+      const isCycleNeighbor = rightIndex === leftIndex + 1 || (leftIndex === 0 && rightIndex === atomCount - 1);
+      if (isCycleNeighbor) {
+        continue;
+      }
+
+      const pairKey = moleculeFillBondPairKey(cycle.atomIds[leftIndex]!, cycle.atomIds[rightIndex]!);
+      if (bondedPairs.has(pairKey) && !cycleBondPairs.has(pairKey)) {
+        return false;
+      }
+    }
+  }
+
+  return true;
+}
+
+function moleculeRingPathD(
+  cycle: MoleculeFillRingCycle,
+  atomById: ReadonlyMap<string, MoleculeAtom>
+): string | undefined {
+  const atoms = cycle.atomIds.map((atomId) => atomById.get(atomId));
+  if (atoms.some((atom) => !atom)) {
+    return undefined;
+  }
+  const ringAtoms = atoms as MoleculeAtom[];
+  if (ringAtoms.length < 3) {
+    return undefined;
+  }
+
+  return [
+    `M ${formatNumber(ringAtoms[0]!.x)} ${formatNumber(ringAtoms[0]!.y)}`,
+    ...ringAtoms.slice(1).map((atom) => `L ${formatNumber(atom.x)} ${formatNumber(atom.y)}`),
+    "Z"
+  ].join(" ");
+}
+
+/**
+ * The key a ring's style is stored under in `molecule.style.ringStyles`: the ring's bond ids,
+ * sorted and "|"-joined. Exported with its inverse so a molecule merge can re-key an absorbed
+ * ring's style onto the bond ids it receives in the host.
+ */
+export function moleculeFillCycleKey(bondIds: readonly string[]): string {
+  return [...bondIds].sort().join("|");
+}
+
+export function moleculeFillCycleKeyBondIds(ringKey: string): string[] {
+  return ringKey.split("|");
+}
+
+function moleculeFillCycleSortKey(cycle: MoleculeFillRingCycle): string {
+  return [...cycle.atomIds].sort().join("|");
+}
+
+function polygonSignedArea(points: readonly LayoutPoint[]): number {
+  if (points.length < 3) {
+    return 0;
+  }
+
+  let area = 0;
+  points.forEach((point, index) => {
+    const next = points[(index + 1) % points.length]!;
+    area += point.x * next.y - next.x * point.y;
+  });
+  return area / 2;
+}
+
+function polygonCentroid(points: readonly LayoutPoint[]): LayoutPoint {
+  const signedArea = polygonSignedArea(points);
+  if (Math.abs(signedArea) < 0.000001) {
+    return {
+      x: points.reduce((sum, point) => sum + point.x, 0) / Math.max(1, points.length),
+      y: points.reduce((sum, point) => sum + point.y, 0) / Math.max(1, points.length)
+    };
+  }
+
+  let x = 0;
+  let y = 0;
+  points.forEach((point, index) => {
+    const next = points[(index + 1) % points.length]!;
+    const cross = point.x * next.y - next.x * point.y;
+    x += (point.x + next.x) * cross;
+    y += (point.y + next.y) * cross;
+  });
+
+  const factor = 1 / (6 * signedArea);
+  return {
+    x: x * factor,
+    y: y * factor
+  };
+}
+
+function moleculeFillBondPairKey(firstAtomId: string, secondAtomId: string): string {
+  return firstAtomId < secondAtomId ? `${firstAtomId}|${secondAtomId}` : `${secondAtomId}|${firstAtomId}`;
+}
+
+function moleculePaintAttrs(
+  attribute: "fill" | "stroke",
+  paint: GraphicPaint,
+  id: string,
+  opacity: number
+): Record<string, PageSvgAttributeValue> {
+  if (paint.kind === "solid") {
+    return {
+      [attribute]: paint.color,
+      [`${attribute}-opacity`]: opacity === 1 ? undefined : opacity
+    };
+  }
+
+  return {
+    [attribute]: moleculePaintValue(paint, id),
+    [`${attribute}-opacity`]: opacity === 1 ? undefined : opacity
+  };
+}
+
+function moleculePaintValue(paint: GraphicPaint, id: string): string {
+  if (paint.kind === "none") {
+    return "none";
+  }
+  if (paint.kind === "solid") {
+    return paint.color;
+  }
+  return `url(#${id})`;
+}
+
+function moleculePaintDefinitionFragments(
+  paint: GraphicPaint,
+  id: string,
+  object: MoleculeObject
+): PageSvgElementFragment[] {
+  if (paint.kind === "linear-gradient") {
+    return [
+      elementFragment("defs", `${id}-defs`, {}, [
+        elementFragment("linearGradient", `${id}-gradient`, {
+          id,
+          x1: object.x + object.width * paint.x1,
+          y1: object.y + object.height * paint.y1,
+          x2: object.x + object.width * paint.x2,
+          y2: object.y + object.height * paint.y2,
+          gradientUnits: "userSpaceOnUse"
+        }, moleculeGradientStopFragments(paint.stops, id))
+      ])
+    ];
+  }
+
+  if (paint.kind === "radial-gradient") {
+    const radius = Math.max(object.width, object.height, 1) * paint.r;
+    return [
+      elementFragment("defs", `${id}-defs`, {}, [
+        elementFragment("radialGradient", `${id}-gradient`, {
+          id,
+          cx: object.x + object.width * paint.cx,
+          cy: object.y + object.height * paint.cy,
+          r: radius,
+          fx: paint.fx === undefined ? undefined : object.x + object.width * paint.fx,
+          fy: paint.fy === undefined ? undefined : object.y + object.height * paint.fy,
+          gradientUnits: "userSpaceOnUse"
+        }, moleculeGradientStopFragments(paint.stops, id))
+      ])
+    ];
+  }
+
+  return [];
+}
+
+function moleculeGradientStopFragments(
+  stops: Extract<GraphicPaint, { kind: "linear-gradient" | "radial-gradient" }>["stops"],
+  id: string
+): PageSvgElementFragment[] {
+  return [...stops]
+    .sort((left, right) => left.offset - right.offset)
+    .map((stop, index) =>
+      elementFragment("stop", `${id}-stop-${index}`, {
+        offset: `${formatNumber(clamp(stop.offset, 0, 1) * 100)}%`,
+        "stop-color": stop.color,
+        "stop-opacity": stop.opacity === undefined || stop.opacity === 1 ? undefined : clamp(stop.opacity, 0, 1)
+      })
+    );
+}
+
+function moleculeEffectSourceFragment(
+  object: MoleculeObject,
+  effects: readonly NativeArtEffectPlan[],
+  effectFilterId: string,
+  bondSegmentGroups: readonly PageMoleculeBondSegmentGroup[],
+  carbonJunctionPlans: readonly NativeCarbonJunctionPlan[],
+  drawingStyle: NativeDrawingStyle,
+  gapsByBondKey: ReadonlyMap<string, readonly BondCrossingGap[]>,
+  resolution: NativeBondOrderResolution
+): PageSvgElementFragment | undefined {
+  const hasFilter = effects.some((effect) => effect.kind === "shadow" || effect.kind === "glow");
+  if (!hasFilter) {
+    return undefined;
+  }
+
+  const children = [
+    ...bondSegmentGroups.flatMap(({ bond, drawingStyle: bondDrawingStyle, segments }) =>
+      segments.flatMap((segment) =>
+        moleculeBondEffectSourceFragments(
+          object,
+          segment,
+          bondDrawingStyle,
+          gapsByBondKey.get(bondRefKey({ objectId: object.id, bondId: bond.id })) ?? [],
+          resolution
+        )
+      )
+    ),
+    ...nativeCarbonJunctionFragments(object.id, carbonJunctionPlans, 1, true)
+  ];
+  if (children.length === 0) {
+    return undefined;
+  }
+
+  return elementFragment("g", `molecule-effect-source-${object.id}`, {
+    class: "native-molecule-effect-source",
+    "data-molecule-effect-source": "true",
+    filter: `url(#${effectFilterId})`,
+    "pointer-events": "none"
+  }, children);
+}
+
+function moleculeBondEffectSourceFragments(
+  object: MoleculeObject,
+  segment: PageMoleculeBondSegment,
+  drawingStyle: NativeDrawingStyle,
+  crossingGaps: readonly BondCrossingGap[],
+  resolution: NativeBondOrderResolution
+): PageSvgElementFragment[] {
+  const bondStyle = nativeBondDisplayStyle(segment.bond);
+  if (segment.bond.order !== "unknown" && bondStyle === "bold" && segment.segment === "primary") {
+    return nativeBoldBondPolygons(object, segment, drawingStyle, crossingGaps, resolution).map((points, index) =>
+      elementFragment("polygon", `molecule-effect-source-bond-${object.id}-${segment.key}-${index}`, {
+        points, fill: "#000000", stroke: "none"
+      }));
+  }
+  if (segment.bond.order !== "unknown" && bondStyle === "wavy") {
+    return nativeWavyBondPaths(segment, drawingStyle, crossingGaps).map((d, index) =>
+      elementFragment("path", `molecule-effect-source-bond-${object.id}-${segment.key}-${index}`, {
+        d, fill: "none", stroke: "#000000", "stroke-width": nativeBondStrokeWidth(segment.bond, drawingStyle),
+        "stroke-linecap": drawingStyle.bondLineCap
+      })
+    );
+  }
+  if (segment.bond.order !== "unknown" && bondStyle === "wedge" && segment.segment === "primary") {
+    const segmentLength = Math.hypot(segment.x2 - segment.x1, segment.y2 - segment.y1);
+    return splitSegmentByCrossingGaps(segment, crossingGaps).map((visibleSegment, index) =>
+      elementFragment("polygon", `molecule-effect-source-bond-${object.id}-${segment.key}-${index}`, {
+        points: nativeWedgePolygonPoints(visibleSegment, drawingStyle, object, segment.bond, segmentLength, resolution),
+        fill: "#000000",
+        stroke: "none"
+      })
+    );
+  }
+
+  if (segment.bond.order !== "unknown" && bondStyle === "hashed" && segment.segment === "primary") {
+    const hashedWedge = nativeHashedWedgePlan(segment, drawingStyle, object, segment.bond, crossingGaps, resolution);
+    const hashes = hashedWedge.hashes.flatMap((hash, index) =>
+      splitSegmentByCrossingGaps(hash, crossingGaps).map((visibleHash, visibleIndex) =>
+        elementFragment("line", `molecule-effect-source-bond-hash-${object.id}-${segment.key}-${index}-${visibleIndex}`, {
+          x1: visibleHash.x1,
+          y1: visibleHash.y1,
+          x2: visibleHash.x2,
+          y2: visibleHash.y2,
+          stroke: "#000000",
+          "stroke-width": hashedWedge.strokeWidth,
+          "stroke-linecap": "butt"
+        })
+      )
+    );
+    return hashedWedge.terminalJoin
+      ? [
+          ...hashes,
+          elementFragment("polygon", `molecule-effect-source-bond-hash-${object.id}-${segment.key}-terminal`, {
+            points: hashedWedge.terminalJoin.points,
+            fill: "#000000",
+            stroke: "none"
+          })
+        ]
+      : hashes;
+  }
+
+  return splitSegmentByCrossingGaps(segment, crossingGaps).map((visibleSegment, index) =>
+    elementFragment("line", `molecule-effect-source-bond-${object.id}-${segment.key}-${index}`, {
+      x1: visibleSegment.x1,
+      y1: visibleSegment.y1,
+      x2: visibleSegment.x2,
+      y2: visibleSegment.y2,
+      stroke: "#000000",
+      "stroke-width": nativeBondSegmentStrokeWidth(segment, drawingStyle),
+      ...nativeBondStrokePattern(segment.bond, drawingStyle)
+    })
+  );
+}
+
+type SketchBondLine = Pick<PageBondLineSegment, "x1" | "y1" | "x2" | "y2">;
+
+interface MoleculeSketchPathPart {
+  d: string;
+  tick?: MoleculeSketchTick;
+}
+
+function moleculeEffectSketchBasePathD(
+  object: MoleculeObject,
+  bondSegmentGroups: readonly PageMoleculeBondSegmentGroup[],
+  gapsByBondKey: ReadonlyMap<string, readonly BondCrossingGap[]>,
+  resolution: NativeBondOrderResolution
+): { basePathD: string; lineOverrides: NativeArtSketchLineOverrides;
+  paintPaths: (paths: NativeArtSketchPathPlan[]) => NativeArtSketchPathPlan[] } | undefined {
+  const effectColor = visualEffectsForStyle(object.style).find(effect => effect.kind === "sketch")?.color;
+  const sketchColor = typeof effectColor === "string" && effectColor.trim() ? effectColor.trim() : undefined;
+  // Presets store black bonds, but their default Sketch ink has always been #111111.
+  // Keep that appearance while honouring custom molecule, effect and per-bond colours.
+  const sketchBondColor = (color: string) => color === ChemDraftSyntheticStylePreset.drawing.bondColor ? "#111111" : color;
+  const fallbackColor = sketchColor ?? sketchBondColor(nativeDrawingStyleFromObjectStyle(object.style).bondColor);
+  const bondPathParts = bondSegmentGroups.flatMap(({ bond, drawingStyle, segments }) =>
+    segments.flatMap((segment) =>
+      moleculeBondSketchPathParts(
+        object,
+        segment,
+        drawingStyle,
+        gapsByBondKey.get(bondRefKey({ objectId: object.id, bondId: bond.id })) ?? [],
+        resolution
+      ).map(part => ({ ...part, color: depthCuedBondColor(
+        styleColorMapValue(object.style.bondColors, bond.id) ?? sketchColor ?? sketchBondColor(drawingStyle.bondColor),
+        bond.display?.depthWeight
+      ) }))
+    )
+  );
+  const basePathD = bondPathParts.map((part) => part.d).join(" ");
+  if (!basePathD) return undefined;
+  return {
+    basePathD,
+    paintPaths: (paths) => {
+      // The first path contains the ordinary rough edges (two M/Bezier strokes per edge).
+      // Tick overrides follow it, already coloured below. Keep uniform paths intact.
+      const colors = bondPathParts.filter(part => !part.tick)
+        .flatMap(part => Array<string>(part.d.match(/[LCZ]/g)?.length ?? 0).fill(part.color));
+      if (!colors.length || !paths.length) return paths;
+      const [path, ...ticks] = paths;
+      if (colors.every(color => color === colors[0])) return [{ ...path!, stroke: colors[0]! }, ...ticks];
+      const strokes = path!.d.match(/M[^M]*/g) ?? [];
+      if (strokes.length !== colors.length * 2) {
+        return [{ ...path!, stroke: fallbackColor }, ...ticks];
+      }
+      return [...colors.map((color, index) => ({ ...path!,
+        d: strokes.slice(index * 2, index * 2 + 2).join("").trim(), stroke: color })), ...ticks];
+    },
+    lineOverrides: (parameters) => {
+      const overrides = new Map<number, NativeArtSketchPathPlan | null>();
+      let lineIndex = 0;
+      for (const part of bondPathParts) {
+        const edges = part.d.match(/[LCZ]/g)?.length ?? 0;
+        if (part.tick) {
+          overrides.set(lineIndex, parameters.roughness === 0
+            ? { d: part.d, stroke: part.color, strokeWidth: parameters.strokeWidth }
+            : moleculeSketchTickPath(part.tick, { ...parameters, color: part.color }));
+          // A joined terminal hash was a polygon outline; replace it with ONE ink mark too.
+          for (let edge = 1; edge < edges; edge++) overrides.set(lineIndex + edge, null);
+        }
+        lineIndex += edges;
+      }
+      return overrides;
+    }
+  };
+}
+
+/**
+ * Sketch path pieces for one bond segment, tracing what the normal renderer draws: each hash of a
+ * hashed bond, each dash of a dashed bond, the outline of a wedge or bold band. Other styles use their centre
+ * line. The geometry comes from the same helpers `nativeBondSegmentFragments` uses.
+ */
+function moleculeBondSketchPathParts(
+  object: MoleculeObject,
+  segment: PageMoleculeBondSegment,
+  drawingStyle: NativeDrawingStyle,
+  crossingGaps: readonly BondCrossingGap[],
+  resolution: NativeBondOrderResolution
+): MoleculeSketchPathPart[] {
+  // Keep the unknown-order dots explicit: a sketch centreline would hide their meaning.
+  if (segment.bond.order === "unknown") return [];
+  const bondStyle = nativeBondDisplayStyle(segment.bond);
+  if (bondStyle === "bold" && segment.segment === "primary") {
+    return nativeBoldBondPolygons(object, segment, drawingStyle, crossingGaps, resolution)
+      .map(points => ({ d: polygonPathD(points) }));
+  }
+  if (bondStyle === "wavy") {
+    return nativeWavyBondPaths(segment, drawingStyle, crossingGaps).map((d) => ({ d }));
+  }
+  if (bondStyle === "wedge" && segment.segment === "primary") {
+    const segmentLength = Math.hypot(segment.x2 - segment.x1, segment.y2 - segment.y1);
+    return splitSegmentByCrossingGaps(segment, crossingGaps).map((visibleSegment) =>
+      ({ d: polygonPathD(nativeWedgePolygonPoints(visibleSegment, drawingStyle, object, segment.bond, segmentLength, resolution)) })
+    );
+  }
+
+  if (bondStyle === "hashed" && segment.segment === "primary") {
+    const hashedWedge = nativeHashedWedgePlan(segment, drawingStyle, object, segment.bond, crossingGaps, resolution);
+    const axisGeometry = nativeSegmentVectorGeometry(segment);
+    if (!axisGeometry) return [];
+    const hashes = [...hashedWedge.hashes];
+    if (hashedWedge.terminalJoin) {
+      const halfWidth = nativeWedgeWidth(drawingStyle, nativeStereoBondProfileLength(axisGeometry.length, object, segment.bond)) / 2;
+      hashes.push({
+        x1: segment.x2 + axisGeometry.normal.x * halfWidth,
+        y1: segment.y2 + axisGeometry.normal.y * halfWidth,
+        x2: segment.x2 - axisGeometry.normal.x * halfWidth,
+        y2: segment.y2 - axisGeometry.normal.y * halfWidth
+      });
+    }
+    return moleculeSketchTickParts(hashes, segment, drawingStyle, segment.key, true).flatMap((part, index) => {
+      if (hashedWedge.terminalJoin && index === hashes.length - 1) {
+        return [{ ...part, d: polygonPathD(hashedWedge.terminalJoin.points) }];
+      }
+      return splitSegmentByCrossingGaps(hashes[index]!, crossingGaps).map((visibleHash, piece) => ({
+        d: linePathD(visibleHash),
+        tick: { ...part.tick!, source: visibleHash, identity: `${part.tick!.identity}:${piece}`,
+          // Do not lengthen a fragment into a deliberately knocked-out crossing.
+          lengthVariation: visibleHash === hashes[index] ? part.tick!.lengthVariation : 0 }
+      }));
+    });
+  }
+
+  return splitSegmentByCrossingGaps(segment, crossingGaps).flatMap((visibleSegment, piece) =>
+    bondStyle === "dashed"
+      ? moleculeSketchTickParts(nativeDashedBondDashes(visibleSegment, drawingStyle), visibleSegment, drawingStyle, `${segment.key}:${piece}`, false)
+      : [{ d: linePathD(visibleSegment) }]
+  );
+}
+
+function moleculeSketchTickParts(
+  ticks: readonly SketchBondLine[],
+  axis: SketchBondLine,
+  drawingStyle: NativeDrawingStyle,
+  identity: string,
+  hashed: boolean
+): MoleculeSketchPathPart[] {
+  const geometry = nativeSegmentVectorGeometry(axis);
+  if (!geometry) return [];
+  const centers = ticks.map((tick) =>
+    ((tick.x1 + tick.x2) / 2 - axis.x1) * geometry.unit.x +
+    ((tick.y1 + tick.y2) / 2 - axis.y1) * geometry.unit.y
+  );
+  const lengths = ticks.map((tick) => Math.hypot(tick.x2 - tick.x1, tick.y2 - tick.y1));
+  return ticks.map((source, index) => {
+    const center = centers[index]!;
+    const spacing = Math.min(
+      index > 0 ? center - centers[index - 1]! : Infinity,
+      index + 1 < ticks.length ? centers[index + 1]! - center : Infinity,
+      geometry.length
+    );
+    // Separate convex hulls, not merely endpoints: even thick/bowed strokes keep white gaps.
+    const reserve = Math.min(spacing * 0.18, Math.max(0.35, drawingStyle.bondStrokeWidthPx * 0.3));
+    const cellStart = index > 0 ? (centers[index - 1]! + center) / 2 + reserve : 0;
+    const cellEnd = index + 1 < ticks.length ? (centers[index + 1]! + center) / 2 - reserve : geometry.length;
+    const lengthVariation = lengths[index]! * 0.25;
+    return { d: linePathD(source), tick: {
+      source, axis, cellStart, cellEnd, lengthVariation, identity: `${identity}:${index}`, hashed,
+      widening: hashed ? { lengths, index, identity } : undefined
+    } };
+  });
+}
+
+/** Closed path for an SVG `points` list ("x,y x,y ..."). */
+function polygonPathD(points: string): string {
+  return `M ${points.trim().split(/\s+/).map((point) => point.replace(",", " ")).join(" L ")} Z`;
+}
+
+function linePathD(segment: Pick<PageBondLineSegment, "x1" | "y1" | "x2" | "y2">): string {
+  return `M ${formatNumber(segment.x1)} ${formatNumber(segment.y1)} L ${formatNumber(segment.x2)} ${formatNumber(segment.y2)}`;
+}
+
+function nativeCarbonJunctionPlans(
+  object: MoleculeObject,
+  labeledAtomIds: ReadonlySet<string>,
+  drawingStyle: NativeDrawingStyle,
+  bondSegmentGroups: readonly PageMoleculeBondSegmentGroup[],
+  gapsByBondKey: ReadonlyMap<string, readonly BondCrossingGap[]>,
+  resolution: NativeBondOrderResolution
+): NativeCarbonJunctionPlan[] {
+  // Use the actual ink, including centered-double offsets and crossing cuts. A bold
+  // band can sit entirely to one side of the carbon when double spacing is wide.
+  const boldPolygonsByBondId = new Map(bondSegmentGroups.flatMap(group => {
+    if (group.bond.order === "unknown" || nativeBondDisplayStyle(group.bond) !== "bold") return [];
+    const primary = group.segments.find(segment => segment.segment === "primary");
+    const polygons = primary ? nativeBoldBondPolygons(object, primary, group.drawingStyle,
+      gapsByBondKey.get(bondRefKey({ objectId: object.id, bondId: group.bond.id })) ?? [], resolution) : [];
+    return [[group.bond.id, polygons.map(points => points.split(/\s+/).map(point => {
+      const [x, y] = point.split(",").map(Number);
+      return { x: x!, y: y! };
+    }))] as const];
+  }));
+  return object.atoms.flatMap((atom) => {
+    if (
+      nativeElementFromAtomLabel(atom.element) !== "C" ||
+      labeledAtomIds.has(atom.id)
+    ) {
+      return [];
+    }
+
+    const incidentBonds = object.bonds.filter((bond) =>
+      bond.fromAtomId === atom.id || bond.toAtomId === atom.id
+    );
+    const continuousBonds = incidentBonds.filter((bond) => {
+      const bondStyle = nativeBondDisplayStyle(bond);
+      return bondStyle !== "dashed" && bondStyle !== "hashed";
+    });
+    // Where a band covers the carbon, a circle would protrude past its clean miter.
+    // Else keep the ordinary-width ink joining the other incident strokes.
+    if (continuousBonds.some(bond => boldPolygonsByBondId.get(bond.id)?.some(polygon =>
+      pointInPolygon(atom, polygon) || polygon.some((point, index) =>
+        distanceToSegment(atom, point, polygon[(index + 1) % polygon.length]!) <= 0.001)))) return [];
+    if (continuousBonds.length < 2) {
+      return [];
+    }
+
+    const incidentStyles = continuousBonds.map((bond) => {
+      const bondDrawingStyle = nativeMoleculeBondDrawingStyle(object, bond.id, drawingStyle);
+      return {
+        bond,
+        drawingStyle: bondDrawingStyle,
+        strokeWidth: boldPolygonsByBondId.has(bond.id)
+          ? depthCuedBondStrokeWidth(bondDrawingStyle.bondStrokeWidthPx, bond.display?.depthWeight)
+          : nativeBondStrokeWidth(bond, bondDrawingStyle)
+      };
+    });
+    const topmost = incidentStyles[incidentStyles.length - 1]!;
+    const maximumStrokeWidth = Math.max(...incidentStyles.map(({ strokeWidth }) => strokeWidth));
+
+    return [{
+      atomId: atom.id,
+      x: atom.x,
+      y: atom.y,
+      // SVG paints every bond as an independent flat-ended stroke. A small overlap at the
+      // unlabeled carbon center removes the antialiasing slit without changing any exposed bond
+      // terminal. The extra fraction of a pixel keeps the overlap solid at high canvas zoom.
+      radius: maximumStrokeWidth / 2 + Math.max(0.15, maximumStrokeWidth * 0.08),
+      // Junctions paint after the bond layers, so use the same color as the last incident bond in
+      // the molecule's paint order. Ordinary structures therefore become one continuous black
+      // network, while intentional per-bond color/depth styling retains deterministic stacking.
+      fill: nativeMoleculeBondColor(object, topmost.bond, topmost.drawingStyle)
+    }];
+  });
+}
+
+function nativeCarbonJunctionFragments(
+  objectId: string,
+  plans: readonly NativeCarbonJunctionPlan[],
+  moleculeStrokeOpacity: number,
+  effectSource = false
+): PageSvgElementFragment[] {
+  return plans.map((plan) =>
+    elementFragment(
+      "circle",
+      `${effectSource ? "molecule-effect-source-" : ""}carbon-junction-${objectId}-${plan.atomId}`,
+      {
+        class: effectSource
+          ? "native-carbon-junction-effect-source"
+          : "native-carbon-junction",
+        "data-atom-id": plan.atomId,
+        cx: plan.x,
+        cy: plan.y,
+        r: formatNumber(plan.radius),
+        fill: effectSource ? "#000000" : plan.fill,
+        "fill-opacity": moleculeStrokeOpacity === 1 ? undefined : moleculeStrokeOpacity,
+        stroke: "none",
+        "pointer-events": "none"
+      }
+    )
+  );
+}
+
+function nativeBondHoverDecoratorFragments(
+  segment: PageMoleculeBondSegment,
+  crossingGaps: readonly BondCrossingGap[] = []
+): PageSvgElementFragment[] {
+  return splitSegmentByCrossingGaps(segment, crossingGaps).map((visibleSegment, index) =>
+    elementFragment("line", `bond-hover-${segment.bond.id}-${segment.key}-${index}`, {
+      class: "native-bond-hover-decorator",
+      "data-bond-id": segment.bond.id,
+      "data-bond-segment": segment.segment,
+      x1: visibleSegment.x1,
+      y1: visibleSegment.y1,
+      x2: visibleSegment.x2,
+      y2: visibleSegment.y2
+    })
+  );
+}
+
+function nativeBondSegmentFragments(
+  object: MoleculeObject,
+  segment: PageMoleculeBondSegment,
+  drawingStyle: NativeDrawingStyle,
+  moleculeStrokeOpacity: number,
+  crossingGaps: readonly BondCrossingGap[],
+  resolution: NativeBondOrderResolution
+): PageSvgElementFragment[] {
+  const bondStyle = nativeBondDisplayStyle(segment.bond);
+  const className = [
+    "native-bond-line",
+    `native-bond-${segment.bond.order}`,
+    bondStyle ? `native-bond-style-${bondStyle}` : ""
+  ].filter(Boolean).join(" ");
+  const commonAttrs = {
+    class: className,
+    "data-bond-id": segment.bond.id,
+    "data-bond-order": segment.bond.order,
+    ...(segment.bond.stereo === "either" ? { "data-bond-stereo": "either" } : {}),
+    "data-bond-segment": segment.segment,
+    "data-bond-style": bondStyle,
+    "data-double-bond-side": segment.doubleBondSide
+  };
+  const stroke = nativeMoleculeBondColor(object, segment.bond, drawingStyle);
+
+  if (segment.bond.order !== "unknown" && bondStyle === "bold" && segment.segment === "primary") {
+    return nativeBoldBondPolygons(object, segment, drawingStyle, crossingGaps, resolution).map((points, index) =>
+      elementFragment("polygon", `bond-${object.id}-${segment.key}-${index}`, {
+        ...commonAttrs, points, fill: stroke, stroke: "none",
+        "fill-opacity": moleculeStrokeOpacity === 1 ? undefined : moleculeStrokeOpacity
+      }));
+  }
+
+  if (segment.bond.order !== "unknown" && bondStyle === "wavy") {
+    return nativeWavyBondPaths(segment, drawingStyle, crossingGaps).map((d, index) =>
+      elementFragment("path", `bond-${object.id}-${segment.key}-${index}`, {
+        ...commonAttrs, d, fill: "none", stroke,
+        "stroke-opacity": moleculeStrokeOpacity === 1 ? undefined : moleculeStrokeOpacity,
+        "stroke-width": nativeBondStrokeWidth(segment.bond, drawingStyle),
+        "stroke-linecap": drawingStyle.bondLineCap
+      })
+    );
+  }
+
+  if (segment.bond.order !== "unknown" && bondStyle === "wedge" && segment.segment === "primary") {
+    const segmentLength = Math.hypot(segment.x2 - segment.x1, segment.y2 - segment.y1);
+    return splitSegmentByCrossingGaps(segment, crossingGaps).map((visibleSegment, index) =>
+      elementFragment("polygon", `bond-${object.id}-${segment.key}-${index}`, {
+        ...commonAttrs,
+        points: nativeWedgePolygonPoints(visibleSegment, drawingStyle, object, segment.bond, segmentLength, resolution),
+        fill: stroke,
+        "fill-opacity": moleculeStrokeOpacity === 1 ? undefined : moleculeStrokeOpacity,
+        stroke: "none"
+      })
+    );
+  }
+
+  if (segment.bond.order !== "unknown" && bondStyle === "hashed" && segment.segment === "primary") {
+    const hashedWedge = nativeHashedWedgePlan(segment, drawingStyle, object, segment.bond, crossingGaps, resolution);
+    return [
+      elementFragment("g", `bond-${object.id}-${segment.key}`, commonAttrs, [
+        ...hashedWedge.hashes.flatMap((hash, index) =>
+          splitSegmentByCrossingGaps(hash, crossingGaps).map((visibleHash, visibleIndex) =>
+          elementFragment("line", `bond-hash-${object.id}-${segment.key}-${index}-${visibleIndex}`, {
+            class: "native-bond-hash",
+            "data-bond-hash-index": index,
+            x1: visibleHash.x1,
+            y1: visibleHash.y1,
+            x2: visibleHash.x2,
+            y2: visibleHash.y2,
+            stroke,
+            "stroke-opacity": moleculeStrokeOpacity === 1 ? undefined : moleculeStrokeOpacity,
+            "stroke-width": hashedWedge.strokeWidth,
+            "stroke-linecap": "butt"
+          })
+        )
+        ),
+        ...(hashedWedge.terminalJoin
+          ? [
+              elementFragment("polygon", `bond-hash-${object.id}-${segment.key}-terminal`, {
+                class: "native-bond-hash",
+                "data-bond-hash-index": hashedWedge.terminalJoin.index,
+                points: hashedWedge.terminalJoin.points,
+                fill: stroke,
+                "fill-opacity": moleculeStrokeOpacity === 1 ? undefined : moleculeStrokeOpacity,
+                stroke: "none"
+              })
+            ]
+          : [])
+      ])
+    ];
+  }
+
+  return splitSegmentByCrossingGaps(segment, crossingGaps).map((visibleSegment, index) =>
+    elementFragment("line", `bond-${object.id}-${segment.key}-${index}`, {
+      ...commonAttrs,
+      x1: visibleSegment.x1,
+      y1: visibleSegment.y1,
+      x2: visibleSegment.x2,
+      y2: visibleSegment.y2,
+      stroke,
+      "stroke-opacity": moleculeStrokeOpacity === 1 ? undefined : moleculeStrokeOpacity,
+      "stroke-width": nativeBondSegmentStrokeWidth(segment, drawingStyle),
+      ...nativeBondStrokePattern(segment.bond, drawingStyle)
+    })
+  );
+}
+
+function moleculeStructureIndicatorFragments(
+  object: MoleculeObject,
+  drawingStyle: NativeDrawingStyle,
+  moleculeStrokeOpacity: number
+): PageSvgElementFragment[] {
+  const atomById = new Map(object.atoms.map((atom) => [atom.id, atom]));
+  const stereoAtomIds = nativeStereoAtomIndicatorIds(object);
+  const fragments: PageSvgElementFragment[] = [];
+
+  object.atoms.forEach((atom, index) => {
+    const atomIndicatorStyle = nativeMoleculeAtomIndicatorStyle(object, atom.id, drawingStyle);
+    if (atomIndicatorStyle.atomIndicatorShowAtomNumbers) {
+      fragments.push(atomIndicatorTextFragment({
+        objectId: object.id,
+        atom,
+        kind: "number",
+        label: String(index + 1),
+        offset: { x: 8, y: -8 },
+        fill: "#52616b",
+        moleculeStrokeOpacity
+      }));
+    }
+  });
+
+  for (const atomId of nativeAtomQueryIndicatorIds(object)) {
+    const atom = atomById.get(atomId);
+    if (!atom) {
+      continue;
+    }
+    const atomIndicatorStyle = nativeMoleculeAtomIndicatorStyle(object, atom.id, drawingStyle);
+    if (atomIndicatorStyle.atomIndicatorShowQuery) {
+      fragments.push(atomIndicatorTextFragment({
+        objectId: object.id,
+        atom,
+        kind: "query",
+        label: "?",
+        offset: { x: 8, y: 8 },
+        fill: "#7b4dcc",
+        moleculeStrokeOpacity
+      }));
+    }
+  }
+
+  for (const atomId of stereoAtomIds) {
+    const atom = atomById.get(atomId);
+    if (!atom) {
+      continue;
+    }
+    const atomIndicatorStyle = nativeMoleculeAtomIndicatorStyle(object, atom.id, drawingStyle);
+    if (atomIndicatorStyle.atomIndicatorShowStereochemistry) {
+      fragments.push(atomIndicatorTextFragment({
+        objectId: object.id,
+        atom,
+        kind: "stereochemistry",
+        label: "@",
+        offset: { x: -8, y: -8 },
+        fill: "#1f5fbf",
+        moleculeStrokeOpacity
+      }));
+    }
+  }
+
+  for (const { atomId, label } of nativeEnhancedStereoAtomIndicators(object)) {
+    const atom = atomById.get(atomId);
+    if (!atom) {
+      continue;
+    }
+    const atomIndicatorStyle = nativeMoleculeAtomIndicatorStyle(object, atom.id, drawingStyle);
+    if (atomIndicatorStyle.atomIndicatorShowEnhancedStereochemistry) {
+      fragments.push(atomIndicatorTextFragment({
+        objectId: object.id,
+        atom,
+        kind: "enhanced-stereochemistry",
+        label,
+        offset: { x: 0, y: 10 },
+        fill: "#8a5a00",
+        moleculeStrokeOpacity
+      }));
+    }
+  }
+
+  for (const bondId of nativeBondQueryIndicatorIds(object)) {
+    const bond = object.bonds.find((candidate) => candidate.id === bondId);
+    if (!bond) {
+      continue;
+    }
+    const bondDrawingStyle = nativeMoleculeBondDrawingStyle(object, bond.id, drawingStyle);
+    if (bondDrawingStyle.bondIndicatorShowQuery) {
+      const fragment = bondIndicatorTextFragment({
+        object,
+        bond,
+        kind: "query",
+        label: "?",
+        offsetSlot: -1,
+        fill: "#7b4dcc",
+        moleculeStrokeOpacity
+      });
+      if (fragment) {
+        fragments.push(fragment);
+      }
+    }
+  }
+
+  for (const bond of object.bonds) {
+    const label = nativeBondStereoIndicatorLabel(bond);
+    if (!label) {
+      continue;
+    }
+    const bondDrawingStyle = nativeMoleculeBondDrawingStyle(object, bond.id, drawingStyle);
+    if (bondDrawingStyle.bondIndicatorShowStereochemistry) {
+      const fragment = bondIndicatorTextFragment({
+        object,
+        bond,
+        kind: "stereochemistry",
+        label,
+        offsetSlot: 0,
+        fill: "#1f5fbf",
+        moleculeStrokeOpacity
+      });
+      if (fragment) {
+        fragments.push(fragment);
+      }
+    }
+  }
+
+  for (const bondId of nativeBondReactionIndicatorIds(object)) {
+    const bond = object.bonds.find((candidate) => candidate.id === bondId);
+    if (!bond) {
+      continue;
+    }
+    const bondDrawingStyle = nativeMoleculeBondDrawingStyle(object, bond.id, drawingStyle);
+    if (bondDrawingStyle.bondIndicatorShowReaction) {
+      const fragment = bondIndicatorTextFragment({
+        object,
+        bond,
+        kind: "reaction",
+        label: "RXN",
+        offsetSlot: 1,
+        fill: "#b3261e",
+        moleculeStrokeOpacity
+      });
+      if (fragment) {
+        fragments.push(fragment);
+      }
+    }
+  }
+
+  return fragments;
+}
+
+function atomIndicatorTextFragment(options: {
+  objectId: string;
+  atom: MoleculeAtom;
+  kind: string;
+  label: string;
+  offset: LayoutPoint;
+  fill: string;
+  moleculeStrokeOpacity: number;
+}): PageSvgElementFragment {
+  const x = options.atom.x + options.offset.x;
+  const y = options.atom.y + options.offset.y;
+  return elementFragment("text", `atom-indicator-${options.objectId}-${options.kind}-${options.atom.id}`, {
+    class: `native-atom-indicator native-atom-indicator-${options.kind}`,
+    "data-atom-indicator": options.kind,
+    "data-atom-id": options.atom.id,
+    x,
+    y,
+    fill: options.fill,
+    "fill-opacity": options.moleculeStrokeOpacity === 1 ? undefined : options.moleculeStrokeOpacity,
+    "font-family": "Arial, Helvetica, sans-serif",
+    "font-size": options.kind === "enhanced-stereochemistry" ? 6 : 7,
+    "font-weight": 700,
+    "dominant-baseline": "central",
+    "text-anchor": "middle",
+    "pointer-events": "none"
+  }, [textFragment(`atom-indicator-text-${options.objectId}-${options.kind}-${options.atom.id}`, options.label)]);
+}
+
+function bondIndicatorTextFragment(options: {
+  object: MoleculeObject;
+  bond: CoreMoleculeBond;
+  kind: string;
+  label: string;
+  offsetSlot: number;
+  fill: string;
+  moleculeStrokeOpacity: number;
+}): PageSvgElementFragment | undefined {
+  const atomById = new Map(options.object.atoms.map((atom) => [atom.id, atom]));
+  const fromAtom = atomById.get(options.bond.fromAtomId);
+  const toAtom = atomById.get(options.bond.toAtomId);
+  if (!fromAtom || !toAtom) {
+    return undefined;
+  }
+
+  const dx = toAtom.x - fromAtom.x;
+  const dy = toAtom.y - fromAtom.y;
+  const length = Math.hypot(dx, dy);
+  const normal = length > 0
+    ? { x: -dy / length, y: dx / length }
+    : { x: 0, y: -1 };
+  const offset = options.offsetSlot * 9;
+  const x = (fromAtom.x + toAtom.x) / 2 + normal.x * offset;
+  const y = (fromAtom.y + toAtom.y) / 2 + normal.y * offset;
+
+  return elementFragment("text", `bond-indicator-${options.object.id}-${options.kind}-${options.bond.id}`, {
+    class: `native-bond-indicator native-bond-indicator-${options.kind}`,
+    "data-bond-indicator": options.kind,
+    "data-bond-id": options.bond.id,
+    x,
+    y,
+    fill: options.fill,
+    "fill-opacity": options.moleculeStrokeOpacity === 1 ? undefined : options.moleculeStrokeOpacity,
+    "font-family": "Arial, Helvetica, sans-serif",
+    "font-size": options.kind === "reaction" ? 6 : 7,
+    "font-weight": 700,
+    "dominant-baseline": "central",
+    "text-anchor": "middle",
+    "pointer-events": "none"
+  }, [textFragment(`bond-indicator-text-${options.object.id}-${options.kind}-${options.bond.id}`, options.label)]);
+}
+
+function nativeStereoAtomIndicatorIds(object: MoleculeObject): Set<string> {
+  const atomById = new Map(object.atoms.map((atom) => [atom.id, atom]));
+  const degreeByAtomId = nativeAtomDegreeById(object.bonds);
+  const ids = new Set<string>();
+
+  for (const bond of object.bonds) {
+    if (!nativeBondStereoIndicatorLabel(bond)) {
+      continue;
+    }
+    const candidates = [atomById.get(bond.fromAtomId), atomById.get(bond.toAtomId)]
+      .filter((atom): atom is MoleculeAtom => atom !== undefined);
+    const preferred = candidates.find((atom) => (degreeByAtomId.get(atom.id) ?? 0) >= 3) ?? candidates[0];
+    if (preferred) {
+      ids.add(preferred.id);
+    }
+  }
+
+  for (const atomId of unknownRecordObjectKeys(object.compatibility?.unknown, [
+    "cdxmlAtomStereochemistryByAtomId",
+    "atomStereochemistryByAtomId",
+    "stereochemistryByAtomId"
+  ])) {
+    ids.add(atomId);
+  }
+
+  return ids;
+}
+
+/** @internal Native stereogroup metadata, independent of indicator visibility. */
+export function nativeEnhancedStereoAtomIndicators(
+  object: MoleculeObject
+): Array<{ atomId: string; label: string }> {
+  // Enhanced stereochemistry (ABS/OR/AND/REL/RAC) is a chemical assertion that lives ONLY in
+  // native/imported metadata — never invent it from a plain drawn wedge/hash. Absent that
+  // metadata, there are no enhanced-stereo indicators: a bare stereocenter is not "ABS".
+  const explicit = unknownRecordStringMap(object.compatibility?.unknown, [
+    "enhancedStereoByAtomId",
+    "atomEnhancedStereoByAtomId",
+    "cdxmlEnhancedStereoByAtomId"
+  ]);
+  return [...explicit.entries()].map(([atomId, label]) => ({ atomId, label: enhancedStereoLabel(label) }));
+}
+
+function enhancedStereoLabel(value: string): string {
+  const upper = value.trim().toUpperCase();
+  if (upper.startsWith("OR")) {
+    return upper;
+  }
+  if (upper.startsWith("AND")) {
+    return upper;
+  }
+  if (upper === "REL" || upper === "RAC") {
+    return upper;
+  }
+  return "ABS";
+}
+
+function nativeAtomQueryIndicatorIds(object: MoleculeObject): Set<string> {
+  const ids = new Set<string>();
+  for (const atom of object.atoms) {
+    if (isQueryLikeAtomLabel(atom.element)) {
+      ids.add(atom.id);
+    }
+  }
+
+  for (const rGroup of object.rGroups ?? []) {
+    if (rGroup.querySemantics !== "query") {
+      continue;
+    }
+    for (const anchor of rGroup.attachmentPoints ?? []) {
+      if (anchor.kind === "atom" && anchor.atomId) {
+        ids.add(anchor.atomId);
+      }
+    }
+  }
+
+  for (const atomId of unknownRecordStringSet(object.compatibility?.unknown, [
+    "atomQueryIds",
+    "queryAtomIds",
+    "cdxmlAtomQueryIds"
+  ])) {
+    ids.add(atomId);
+  }
+  for (const atomId of unknownRecordObjectKeys(object.compatibility?.unknown, [
+    "atomQueriesById",
+    "queryAtomsById",
+    "cdxmlAtomQueriesById"
+  ])) {
+    ids.add(atomId);
+  }
+
+  return ids;
+}
+
+function nativeBondQueryIndicatorIds(object: MoleculeObject): Set<string> {
+  const ids = new Set<string>();
+  for (const bond of object.bonds) {
+    if (bond.order === "unknown") {
+      ids.add(bond.id);
+    }
+  }
+
+  for (const bondId of unknownRecordStringSet(object.compatibility?.unknown, [
+    "bondQueryIds",
+    "queryBondIds",
+    "cdxmlBondQueryIds"
+  ])) {
+    ids.add(bondId);
+  }
+  for (const bondId of unknownRecordObjectKeys(object.compatibility?.unknown, [
+    "bondQueriesById",
+    "queryBondsById",
+    "cdxmlBondQueriesById"
+  ])) {
+    ids.add(bondId);
+  }
+
+  return ids;
+}
+
+function nativeBondReactionIndicatorIds(object: MoleculeObject): Set<string> {
+  // Reaction-role indicators come ONLY from explicit imported reaction-bond metadata. Never paint
+  // every bond "RXN" just because the source format string happens to mention a reaction — that
+  // marks a whole molecule as a reaction with no per-bond information behind it.
+  const ids = new Set<string>();
+  for (const bondId of unknownRecordStringSet(object.compatibility?.unknown, [
+    "reactionBondIds",
+    "rxnBondIds",
+    "cdxmlReactionBondIds"
+  ])) {
+    ids.add(bondId);
+  }
+  for (const bondId of unknownRecordObjectKeys(object.compatibility?.unknown, [
+    "reactionBondsById",
+    "rxnBondsById",
+    "bondReactionRolesById"
+  ])) {
+    ids.add(bondId);
+  }
+
+  return ids;
+}
+
+function nativeAtomDegreeById(bonds: readonly CoreMoleculeBond[]): Map<string, number> {
+  const degreeByAtomId = new Map<string, number>();
+  for (const bond of bonds) {
+    degreeByAtomId.set(bond.fromAtomId, (degreeByAtomId.get(bond.fromAtomId) ?? 0) + 1);
+    degreeByAtomId.set(bond.toAtomId, (degreeByAtomId.get(bond.toAtomId) ?? 0) + 1);
+  }
+  return degreeByAtomId;
+}
+
+function nativeBondStereoIndicatorLabel(bond: CoreMoleculeBond): string | undefined {
+  const style = nativeBondDisplayStyle(bond);
+  if (style === "wedge") {
+    return "UP";
+  }
+  if (style === "hashed") {
+    return "DN";
+  }
+  if (style === "dashed") {
+    return "ST";
+  }
+  return undefined;
+}
+
+function isQueryLikeAtomLabel(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed === "*" || /^R\d*$/i.test(trimmed)) {
+    return true;
+  }
+  return nativeElementFromAtomLabel(trimmed) === undefined &&
+    /^(A|Q|X|M|L|R#|\[[^\]]+\])$/i.test(trimmed);
+}
+
+function unknownRecordStringSet(
+  unknown: Record<string, unknown> | undefined,
+  keys: readonly string[]
+): Set<string> {
+  const values = new Set<string>();
+  if (!unknown) {
+    return values;
+  }
+  for (const key of keys) {
+    const value = unknown[key];
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        if (typeof item === "string" && item.length > 0) {
+          values.add(item);
+        }
+      }
+    }
+  }
+  return values;
+}
+
+function unknownRecordObjectKeys(
+  unknown: Record<string, unknown> | undefined,
+  keys: readonly string[]
+): Set<string> {
+  const values = new Set<string>();
+  if (!unknown) {
+    return values;
+  }
+  for (const key of keys) {
+    const value = unknown[key];
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      for (const itemKey of Object.keys(value)) {
+        if (itemKey.length > 0) {
+          values.add(itemKey);
+        }
+      }
+    }
+  }
+  return values;
+}
+
+function unknownRecordStringMap(
+  unknown: Record<string, unknown> | undefined,
+  keys: readonly string[]
+): Map<string, string> {
+  const values = new Map<string, string>();
+  if (!unknown) {
+    return values;
+  }
+  for (const key of keys) {
+    const value = unknown[key];
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      continue;
+    }
+    for (const [itemKey, itemValue] of Object.entries(value)) {
+      if (itemKey.length > 0 && typeof itemValue === "string" && itemValue.length > 0) {
+        values.set(itemKey, itemValue);
+      }
+    }
+  }
+  return values;
+}
+
+function splitSegmentByCrossingGaps(
+  segment: Pick<PageBondLineSegment, "x1" | "y1" | "x2" | "y2">,
+  crossingGaps: readonly BondCrossingGap[]
+): Pick<PageBondLineSegment, "x1" | "y1" | "x2" | "y2">[] {
+  if (crossingGaps.length === 0) {
+    return [segment];
+  }
+
+  const geometry = nativeSegmentVectorGeometry(segment);
+  if (!geometry) {
+    return [];
+  }
+
+  const intervals = crossingGaps.flatMap((gap) => {
+    const projected = projectionDistanceAlongSegment(gap.point, segment, geometry.length);
+    if (!projected || projected.closestDistance > Math.max(gap.clearancePx, crossingHitRadiusPx)) {
+      return [];
+    }
+
+    const halfGap = gap.clearancePx / 2;
+    return [{
+      start: clamp(projected.distance - halfGap, 0, geometry.length),
+      end: clamp(projected.distance + halfGap, 0, geometry.length)
+    }];
+  }).filter((interval) => interval.end - interval.start > 0.5)
+    .sort((left, right) => left.start - right.start);
+
+  if (intervals.length === 0) {
+    return [segment];
+  }
+
+  const merged = intervals.reduce<{ start: number; end: number }[]>((current, interval) => {
+    const previous = current[current.length - 1];
+    if (!previous || interval.start > previous.end) {
+      current.push({ ...interval });
+      return current;
+    }
+    previous.end = Math.max(previous.end, interval.end);
+    return current;
+  }, []);
+
+  const visible: { start: number; end: number }[] = [];
+  let cursor = 0;
+  for (const gap of merged) {
+    if (gap.start - cursor > 0.5) {
+      visible.push({ start: cursor, end: gap.start });
+    }
+    cursor = Math.max(cursor, gap.end);
+  }
+  if (geometry.length - cursor > 0.5) {
+    visible.push({ start: cursor, end: geometry.length });
+  }
+
+  return visible.map((interval) => ({
+    x1: segment.x1 + geometry.unit.x * interval.start,
+    y1: segment.y1 + geometry.unit.y * interval.start,
+    x2: segment.x1 + geometry.unit.x * interval.end,
+    y2: segment.y1 + geometry.unit.y * interval.end
+  }));
+}
+
+function projectionDistanceAlongSegment(
+  point: LayoutPoint,
+  segment: Pick<PageBondLineSegment, "x1" | "y1" | "x2" | "y2">,
+  segmentLength: number
+): { distance: number; closestDistance: number } | undefined {
+  const dx = segment.x2 - segment.x1;
+  const dy = segment.y2 - segment.y1;
+  const lengthSquared = dx * dx + dy * dy;
+  if (lengthSquared <= crossingIntersectionEpsilon) {
+    return undefined;
+  }
+  const t = clamp(((point.x - segment.x1) * dx + (point.y - segment.y1) * dy) / lengthSquared, 0, 1);
+  const closest = {
+    x: segment.x1 + dx * t,
+    y: segment.y1 + dy * t
+  };
+  return {
+    distance: segmentLength * t,
+    closestDistance: distance(point, closest)
+  };
+}
+
+function planConditionsTextObjectSvg(object: TextObject, layerIndex: number): PageSvgElementFragment {
+  if (object.text === "+" && object.style.reactionPlus === true) {
+    const strokeWidth = metadataNumber(object.style.strokeWidth) ?? defaultReactionArrowStrokeWidth;
+    const cx = object.x + object.width / 2, cy = object.y + object.height / 2;
+    return elementFragment("g", `object-${object.id}`, objectAttributes(object, layerIndex, {
+      transform: rotationTransform(object), "aria-label": "+"
+    }), [
+      elementFragment("line", `${object.id}-horizontal`, {
+        x1: object.x + strokeWidth / 2, y1: cy, x2: object.x + object.width - strokeWidth / 2, y2: cy,
+        stroke: metadataString(object.style.color) ?? "#172026", "stroke-width": strokeWidth, "stroke-linecap": "round"
+      }),
+      elementFragment("line", `${object.id}-vertical`, {
+        x1: cx, y1: object.y + strokeWidth / 2, x2: cx, y2: object.y + object.height - strokeWidth / 2,
+        stroke: metadataString(object.style.color) ?? "#172026", "stroke-width": strokeWidth, "stroke-linecap": "round"
+      })
+    ]);
+  }
+  const { style: textStyle, textAnchor, x, y, layout, scripted } = conditionsTextPlacement(object);
+  const lineFragments = layout.lines.length > 0
+    ? layout.lines.flatMap((line, lineIndex) => conditionsTextSpanLineFragments(line.spans, lineIndex, x, object.y+line.baseline, object.style,scripted))
+    : [elementFragment("tspan", `text-empty-${object.id}`, { x }, [])];
+
+  return elementFragment("text", `object-${object.id}`, objectAttributes(object, layerIndex, {
+    x,
+    y,
+    "font-family": textStyle.fontFamily,
+    "font-size": textStyle.fontSizePx,
+    "font-weight": textStyle.fontWeight,
+    "font-style": textStyle.fontStyle,
+    "text-decoration": textStyle.textDecoration,
+    "letter-spacing": textStyle.letterSpacingPx,
+    "text-anchor": textAnchor,
+    fill: textStyle.color,
+    transform: rotationTransform(object)
+  }), lineFragments);
+}
+
+function conditionsTextPlacement(object: TextObject) {
+  const placement = planTextObjectPlacement(object);
+  const layout = nativeTextObjectLineMetrics(object);
+  const scripted = layout.lines.some(line => line.spans.some(span => span.script !== "normal" ||
+    nativeTextSpanMetrics(span, object.style).fontSize !== placement.style.fontSizePx));
+  return { ...placement, layout, scripted, y: scripted ? object.y + layout.lines[0].baseline : placement.y };
+}
+
+function conditionsTextSpanLineFragments(
+  line: TextSpan[],
+  lineIndex: number,
+  x: number,
+  baseline: number,
+  objectStyle: TextObject['style'],
+  scripted: boolean
+): PageSvgElementFragment[] {
+  const style=nativeTextStyleFromObjectStyle(objectStyle);
+  const lineAdvance=style.fontSizePx*style.lineHeight+style.paragraphSpacingPx;
+  if(scripted) {
+    let previousOffset=0;
+    const runs=line.map((span,index)=>{
+      const metrics=nativeTextSpanMetrics(span,objectStyle),dy=metrics.offset-previousOffset;
+      previousOffset=metrics.offset;
+      return elementFragment('tspan',`text-run-${lineIndex}-${index}`,{
+        dy:dy||undefined,'font-size':metrics.fontSize,fill:metadataString(span.style.color),
+        'font-family':metadataString(span.style.fontFamily),'font-weight':metadataNumber(span.style.fontWeight),
+        'font-style':metadataFontStyle(span.style.fontStyle),'text-decoration':metadataString(span.style.textDecoration),
+        'letter-spacing':metadataNumber(span.style.letterSpacingPx)
+      },[textFragment(`text-run-content-${lineIndex}-${index}`,span.text)]);
+    });
+    // One absolute anchor per line keeps natural horizontal advance and centered alignment.
+    // Run offsets are explicit deltas; the next line resets y independently of its last run.
+    return [elementFragment('tspan',`text-line-${lineIndex}`,{x,y:baseline},runs)];
+  }
+  if (line.length === 0) {
+    return [
+      elementFragment("tspan", `text-line-empty-${lineIndex}`, {
+        x,
+        y: scripted?baseline:undefined,
+        dy: !scripted && lineIndex>0?lineAdvance:undefined
+      })
+    ];
+  }
+
+  return line.map((span, spanIndex) =>
+    elementFragment("tspan", `text-line-${lineIndex}-${spanIndex}-${span.text}`, {
+      x: spanIndex === 0 ? x : undefined,
+      y: scripted?baseline + nativeTextSpanMetrics(span,objectStyle).offset:undefined,
+      dy: !scripted && spanIndex===0 && lineIndex>0?lineAdvance:undefined,
+      "font-size": scripted?nativeTextSpanMetrics(span,objectStyle).fontSize:metadataNumber(span.style.fontSizePx),
+      fill: metadataString(span.style.color),
+      "font-family": metadataString(span.style.fontFamily),
+      "font-weight": metadataNumber(span.style.fontWeight),
+      "font-style": metadataFontStyle(span.style.fontStyle),
+      "text-decoration": metadataString(span.style.textDecoration),
+      "letter-spacing": metadataNumber(span.style.letterSpacingPx)
+    }, [textFragment(`text-line-${lineIndex}-${spanIndex}-text`, span.text)])
+  );
+}
+
+/** @internal Shared by canvas, export and the live text-edit preview. */
+export function planTextObjectSvg(object: TextObject, layerIndex: number): PageSvgElementFragment {
+  if (object.arrowAttachment?.kind === "conditions" || (object.text === "+" && object.style.reactionPlus === true)) {
+    return planConditionsTextObjectSvg(object, layerIndex);
+  }
+  const { style: textStyle, textAnchor, x, y, lineAdvance } = planTextObjectPlacement(object);
+  const layout = textObjectSpanLayout(object);
+  const lines = layout.map(line => line.spans);
+  const wrapped = textObjectWrapsAtWidth(object);
+  const metrics = wrapped ? nativeTextObjectLineMetrics(object) : undefined;
+  // Preserve the established markup for wholly unscripted text. With scripts, reset each
+  // line's baseline, then move relatively within it to keep one text-anchor chunk per line.
+  const hasScripts = lines.some(line => line.some(span => span.script !== "normal"));
+  const lineFragments = lines.length > 0
+    ? lines.flatMap((line, lineIndex) => textSpanLineFragments(
+      line, lineIndex, x, lineAdvance, textStyle.fontSizePx,
+      wrapped ? object.y + metrics!.lines[lineIndex]!.baseline : hasScripts ? y + lineIndex * lineAdvance : undefined
+    ))
+    : [elementFragment("tspan", `text-empty-${object.id}`, { x }, [])];
+
+  return elementFragment("text", `object-${object.id}`, objectAttributes(object, layerIndex, {
+    x,
+    y,
+    "font-family": textStyle.fontFamily,
+    "font-size": textStyle.fontSizePx,
+    "font-weight": textStyle.fontWeight,
+    "font-style": textStyle.fontStyle,
+    "text-decoration": textStyle.textDecoration,
+    "letter-spacing": textStyle.letterSpacingPx,
+    "text-anchor": textAnchor,
+    fill: textStyle.color,
+    transform: rotationTransform(object)
+  }), lineFragments);
+}
+
+/** @internal Shared by native text and table SVG planning. */
+export function textSpanLineFragments(
+  line: TextSpan[],
+  lineIndex: number,
+  x: number,
+  lineAdvancePx: number,
+  parentFontSizePx: number,
+  baselineY: number | undefined
+): PageSvgElementFragment[] {
+  if (line.length === 0) {
+    return [
+      elementFragment("tspan", `text-line-empty-${lineIndex}`, {
+        x,
+        ...(baselineY === undefined ? {} : { y: baselineY }),
+        dy: baselineY === undefined && lineIndex > 0 ? lineAdvancePx : undefined
+      })
+    ];
+  }
+
+  let previousScriptOffsetPx = 0;
+  return line.map((span, spanIndex) => {
+    const fontSizePx = metadataNumber(span.style.fontSizePx);
+    const rendered = nativeTextRenderedSpanFont(span, parentFontSizePx);
+    const scriptOffsetPx = rendered.offsetPx;
+    const relativeScriptOffsetPx = scriptOffsetPx - previousScriptOffsetPx;
+    previousScriptOffsetPx = scriptOffsetPx;
+    return elementFragment("tspan", `text-line-${lineIndex}-${spanIndex}-${span.text}`, {
+      x: spanIndex === 0 ? x : undefined,
+      ...(baselineY === undefined || spanIndex > 0 ? {} : { y: baselineY + scriptOffsetPx }),
+      dy: baselineY === undefined
+        ? (spanIndex === 0 && lineIndex > 0 ? lineAdvancePx : undefined)
+        : (spanIndex === 0 ? undefined : relativeScriptOffsetPx),
+      "font-size": span.script === "normal" ? fontSizePx : `${Number(rendered.fontSizePx.toFixed(6))}px`,
+      fill: metadataString(span.style.color),
+      "font-family": metadataString(span.style.fontFamily),
+      "font-weight": metadataNumber(span.style.fontWeight),
+      "font-style": metadataFontStyle(span.style.fontStyle),
+      "text-decoration": metadataString(span.style.textDecoration),
+      "letter-spacing": metadataNumber(span.style.letterSpacingPx)
+    }, [textFragment(`text-line-${lineIndex}-${spanIndex}-text`, span.text)]);
+  });
+}
+
+interface FrameHalfExtents { halfWidth: number; halfHeight: number }
+interface BoxEdges { left: number; right: number; top: number; bottom: number }
+
+/** Half the axis-aligned extents of a `width` x `height` frame turned by `radians`. */
+function rotatedFrameHalfExtents(width: number, height: number, radians: number): FrameHalfExtents {
+  const cos = Math.abs(Math.cos(radians)), sin = Math.abs(Math.sin(radians));
+  return { halfWidth: (cos * width + sin * height) / 2, halfHeight: (sin * width + cos * height) / 2 };
+}
+
+/**
+ * `box` grown on every side by a frame's half extents plus `margin`: the region a centre of that
+ * frame must leave for the frame to clear `box` by `margin`.
+ */
+function frameExclusionEdges(box: LayoutBounds, { halfWidth, halfHeight }: FrameHalfExtents, margin: number): BoxEdges {
+  return {
+    left: box.x - halfWidth - margin,
+    right: box.x + box.width + halfWidth + margin,
+    top: box.y - halfHeight - margin,
+    bottom: box.y + box.height + halfHeight + margin
+  };
+}
+
+const strictlyInsideEdges = (edges: BoxEdges, point: LayoutPoint) =>
+  point.x > edges.left && point.x < edges.right && point.y > edges.top && point.y < edges.bottom;
+
+/** The unit direction from `from` to `to` and their distance; upper right when they are within `epsilon`. */
+function radialDirection(from: LayoutPoint, to: LayoutPoint, epsilon: number): LayoutPoint & { length: number } {
+  const length = distance(from, to);
+  return {
+    x: length > epsilon ? (to.x - from.x) / length : Math.SQRT1_2,
+    y: length > epsilon ? (to.y - from.y) / length : -Math.SQRT1_2,
+    length
+  };
+}
+
+/**
+ * How far along the unit `direction` from `from` (inside `edges`) the ray leaves `edges`; a component
+ * under `epsilon` in magnitude never leaves along its axis.
+ */
+function radialEdgesExit(from: LayoutPoint, direction: LayoutPoint, edges: BoxEdges, epsilon: number): number {
+  const exitX = Math.abs(direction.x) < epsilon ? Infinity : ((direction.x > 0 ? edges.right : edges.left) - from.x) / direction.x;
+  const exitY = Math.abs(direction.y) < epsilon ? Infinity : ((direction.y > 0 ? edges.bottom : edges.top) - from.y) / direction.y;
+  return Math.min(exitX, exitY);
+}
+
+function electronMarkFrameHalfExtents(mark: Pick<ElectronMarkObject, "width" | "height" | "rotation">) {
+  return rotatedFrameHalfExtents(mark.width, mark.height, degreesToRadians(mark.rotation));
+}
+
+function clampElectronMarkCenterToPage(
+  point: LayoutPoint, pageWidth: number, pageHeight: number, { halfWidth, halfHeight }: ReturnType<typeof electronMarkFrameHalfExtents>
+): LayoutPoint {
+  return {
+    x: clamp(point.x, halfWidth, Math.max(halfWidth, pageWidth - halfWidth)),
+    y: clamp(point.y, halfHeight, Math.max(halfHeight, pageHeight - halfHeight))
+  };
+}
+
+/** Clear the whole mark frame from label ink along its radial direction in the molecule's frame. */
+function electronMarkLabelClearer(
+  molecule: MoleculeObject,
+  atom: MoleculeAtom,
+  frame: FrameHalfExtents,
+  avoidLabelOverlap: boolean
+) {
+  const plan = avoidLabelOverlap ? planMoleculeAtomLabels(molecule).find(plan => plan.atom.id === atom.id) : undefined;
+  const glyph = plan && atomLabelGlyphBounds(plan);
+  const clearance = 2;
+  const exclusion = plan && glyph ? frameExclusionEdges({
+    x: plan.anchor.x + glyph.x, y: plan.anchor.y + glyph.y, width: glyph.width, height: glyph.height
+  }, frame, clearance) : undefined;
+  const insideLabel = (point: LayoutPoint) => exclusion && strictlyInsideEdges(exclusion, point);
+  const clearLabel = (point: LayoutPoint): LayoutPoint => {
+    if (exclusion && insideLabel(point)) {
+      const direction = radialDirection(atom, point, 0.0001);
+      const radius = radialEdgesExit(atom, direction, exclusion, 0.0001) + 0.001;
+      point = { x: atom.x + direction.x * radius, y: atom.y + direction.y * radius };
+    }
+    return point;
+  };
+  return { clearLabel, insideLabel };
+}
+
+export interface LonePairPlacementPlan {
+  /** Page-coordinate center of the mark. */
+  center: LayoutPoint;
+  /** Tangent orientation in degrees, normalized to [0, 360). */
+  rotation: number;
+}
+
+/** Page-coordinate direction from the atom, snapped to 15° unless freeAngle (Alt) is held.
+ * A pointer at the atom center or non-finite coordinates have no direction. */
+export function lonePairDragDirection(
+  atom: LayoutPoint,
+  pointer: LayoutPoint,
+  freeAngle = false
+): number | undefined {
+  const dx = pointer.x - atom.x, dy = pointer.y - atom.y;
+  if (!Number.isFinite(dx) || !Number.isFinite(dy) || Math.hypot(dx, dy) < 1e-10) return undefined;
+  const angle = Math.atan2(dy, dx);
+  const step = Math.PI / 12;
+  return freeAngle ? angle : Math.round(angle / step) * step;
+}
+
+/**
+ * Lone pairs try gaps between bonds and marks anchored to this exact atom, largest first,
+ * using the first bisector that clears the label inside the page.
+ * No occupied directions defaults to page-up (-π/2); one direction uses its opposite.
+ * Equal gaps (within 1e-10 radians) choose the smallest bisector in [0, 2π).
+ * An explicit direction is in page-coordinate radians and is refused rather than redirected if it cannot fit.
+ */
+export function lonePairPlacementPlanForAtom(
+  molecule: MoleculeObject,
+  atomId: string,
+  objects: readonly DocumentObject[],
+  pageWidth: number,
+  pageHeight: number,
+  directionRadians?: number
+): LonePairPlacementPlan | undefined {
+  const atom = molecule.atoms.find(candidate => candidate.id === atomId);
+  if (!atom || (directionRadians !== undefined && !Number.isFinite(directionRadians))) return undefined;
+  const turn = degreesToRadians(molecule.rotation);
+  const pageAtom = transformPointForObject(molecule, atom);
+  const angles = bondedNeighbors(molecule.atoms, molecule.bonds, atomId)
+    .map(neighbor => Math.atan2(neighbor.y - atom.y, neighbor.x - atom.x) + turn);
+  for (const object of objects) {
+    if (object.type !== "electron-mark" || object.anchor.kind !== "atom" ||
+      object.anchor.objectId !== molecule.id || object.anchor.atomId !== atomId) continue;
+    const dx = object.x + object.width / 2 - pageAtom.x;
+    const dy = object.y + object.height / 2 - pageAtom.y;
+    if (Math.hypot(dx, dy) > 1e-10) angles.push(Math.atan2(dy, dx));
+  }
+  const normalized = angles.map(normalizeAngle).sort((left, right) => left - right);
+  const gaps = normalized.map((angle, index) => {
+    const next = normalized[(index + 1) % normalized.length];
+    const gap = (index === normalized.length - 1 ? next + Math.PI * 2 : next) - angle;
+    return { gap, bisector: normalizeAngle(angle + gap / 2) };
+  });
+  const directions: number[] = [];
+  if (directionRadians !== undefined) directions.push(directionRadians);
+  else if (gaps.length === 0) directions.push(-Math.PI / 2);
+  else while (gaps.length > 0) {
+    const largestGap = Math.max(...gaps.map(candidate => candidate.gap));
+    const candidate = gaps.filter(candidate => largestGap - candidate.gap < 1e-10)
+      .sort((left, right) => left.bisector - right.bisector)[0];
+    directions.push(candidate.bisector);
+    gaps.splice(gaps.indexOf(candidate), 1);
+  }
+  const radius = Math.max(nativeChargeMarkSizePx * 1.35, nativeDrawingStyleFromObjectStyle(molecule.style).bondLengthPx * 0.55);
+  for (const angle of directions) {
+    const direction = normalizeAngle(angle);
+    const rotation = normalizeAngle(direction + Math.PI / 2) * 180 / Math.PI;
+    const mark = { width: nativeChargeMarkSizePx, height: nativeChargeMarkSizePx, rotation };
+    // Gap angles and the tangent are in page space. Clear the label in its own frame.
+    const localDirection = direction - turn;
+    const localFrame = electronMarkFrameHalfExtents({ ...mark, rotation: rotation - molecule.rotation });
+    const { clearLabel, insideLabel } = electronMarkLabelClearer(molecule, atom, localFrame, true);
+    const localCenter = clearLabel({
+      x: atom.x + Math.cos(localDirection) * radius,
+      y: atom.y + Math.sin(localDirection) * radius
+    });
+    if (insideLabel(localCenter)) continue;
+    const center = transformPointForObject(molecule, localCenter);
+    const bounded = clampElectronMarkCenterToPage(center, pageWidth, pageHeight, electronMarkFrameHalfExtents(mark));
+    // Clamping would shift the center off the chosen ray.
+    if (bounded.x === center.x && bounded.y === center.y) return { center, rotation };
+  }
+  return undefined;
+}
+
+/**
+ * What electron-mark placement reads from a page: its whole object list, or an
+ * ElectronMarkPlacementIndex built from that list. Both give the same point, bit for bit.
+ */
+export type ElectronMarkPlacementSource = readonly DocumentObject[] | ElectronMarkPlacementIndex;
+
+interface IndexedScoringMark {
+  mark: ElectronMarkObject;
+  /** Index in the indexed object list (page order). */
+  position: number;
+  /** Rank among the indexed charge marks, and among charge and radical-dot marks together. */
+  chargeRank: number;
+  scoringRank: number;
+}
+
+interface ElectronMarkPlacementIndexData {
+  objectCount: number;
+  /** Marks anchored to an atom, by molecule id then atom id, in page order. */
+  byAtom: Map<string, Map<string, { mark: ElectronMarkObject; position: number }[]>>;
+  chargePositions: number[];
+  scoringPositions: number[];
+  /** Charge marks and radical dots by grid cell of their page-coordinate centre, in page order. */
+  chargeCells: Map<string, IndexedScoringMark[]>;
+  radicalCells: Map<string, IndexedScoringMark[]>;
+  /** Marks whose centre cannot be gridded (not finite, or beyond the grid bound): every query reads them. */
+  ungriddedCharges: IndexedScoringMark[];
+  ungriddedRadicals: IndexedScoringMark[];
+  cellSize: number;
+  maxScoredMarks: number;
+  /** How many candidate scores hit maxScoredMarks (nearby marks past it counted as far). */
+  capHits: number;
+}
+
+/**
+ * Coordinates up to 2^40 px keep each rotation's rounding error far below the one-pixel slack of
+ * the grid cell, so no mark that can score below 1 falls outside the 3 x 3 cells read. Real pages
+ * are a few thousand pixels wide. A mark centre beyond the bound is read by every query; a
+ * candidate beyond it (only on a crafted page) is scored against those marks alone.
+ */
+const electronMarkGridBound = 2 ** 40;
+
+/**
+ * Electron-mark placement scores each candidate against every charge mark on the page (and every
+ * radical dot, when the atom already carries a mark), so placing marks on many atoms one call at
+ * a time cost (atoms x page marks). This index is built once per page: marks by the atom they are
+ * anchored to, and charge and radical-dot centres in a grid, so each candidate reads only the
+ * marks near it.
+ *
+ * The score is unchanged, bit for bit. A mark scores min(1, distance / (1.5 bond lengths)); one
+ * outside the 3 x 3 cells around a candidate is provably at least that far, so it scores exactly
+ * 1, and the running sum's `+ 1` steps for such marks are replayed exactly in page order
+ * (addOnesExactly) rather than one by one.
+ *
+ * Bound: when more than `maxScoredMarks` (256) charge or radical marks sit in the cells around one
+ * candidate (about 100 px square, where at most ~30 18-px marks fit without overlapping), only the
+ * first 256 in page order are scored by distance and the rest count as far. Only a crafted page
+ * reaches it; it keeps each candidate's cost bounded where marks are stacked on one spot.
+ */
+export class ElectronMarkPlacementIndex {
+  private constructor(private readonly data: ElectronMarkPlacementIndexData, private readonly limit: number) {}
+
+  /** Index a page's objects, in page order. `maxScoredMarks` is lowered only by tests. */
+  static of(objects: readonly DocumentObject[], options: { maxScoredMarks?: number } = {}): ElectronMarkPlacementIndex {
+    const index = new ElectronMarkPlacementIndex({
+      objectCount: 0, byAtom: new Map(), chargePositions: [], scoringPositions: [],
+      chargeCells: new Map(), radicalCells: new Map(), ungriddedCharges: [], ungriddedRadicals: [],
+      // Wider than the score's reach (1.5 bond lengths) by a pixel of rounding slack.
+      cellSize: ChemDraftSyntheticStylePreset.drawing.bondLengthPx * 1.5 + 1,
+      maxScoredMarks: options.maxScoredMarks ?? 256, capHits: 0
+    }, Infinity);
+    for (const object of objects) index.add(object);
+    return index;
+  }
+
+  /** Index an object pushed onto the end of the page. */
+  add(object: DocumentObject): void {
+    if (this.limit !== Infinity) throw new Error("ElectronMarkPlacementIndex.add: a prefix view cannot grow.");
+    const data = this.data;
+    const position = data.objectCount++;
+    if (object.type !== "electron-mark") return;
+    const { anchor } = object;
+    // An atom anchor missing either id matches no atom, as in the whole-page filters.
+    if (anchor.kind === "atom" && anchor.objectId !== undefined && anchor.atomId !== undefined) {
+      let byAtom = data.byAtom.get(anchor.objectId);
+      if (!byAtom) data.byAtom.set(anchor.objectId, byAtom = new Map());
+      const list = byAtom.get(anchor.atomId);
+      if (list) list.push({ mark: object, position });
+      else byAtom.set(anchor.atomId, [{ mark: object, position }]);
+    }
+    const charge = object.markKind === "charge";
+    if (!charge && object.markKind !== "radical-dot") return;
+    const entry: IndexedScoringMark = { mark: object, position,
+      chargeRank: data.chargePositions.length, scoringRank: data.scoringPositions.length };
+    if (charge) data.chargePositions.push(position);
+    data.scoringPositions.push(position);
+    const center = electronMarkCenter(object);
+    const key = electronMarkGridKey(center, data.cellSize, 0, 0);
+    if (key === undefined) (charge ? data.ungriddedCharges : data.ungriddedRadicals).push(entry);
+    else {
+      const cells = charge ? data.chargeCells : data.radicalCells;
+      const list = cells.get(key);
+      if (list) list.push(entry);
+      else cells.set(key, [entry]);
+    }
+  }
+
+  /** How many candidate scores so far were approximated because more than `maxScoredMarks` marks crowded the candidate. */
+  get scoreCapHits(): number { return this.data.capHits; }
+
+  /** This index as if built from only the first `count` objects (`objects.slice(0, count)`). */
+  before(count: number): ElectronMarkPlacementIndex {
+    return new ElectronMarkPlacementIndex(this.data, Math.max(0, Math.min(this.limit, count)));
+  }
+
+  /** The marks anchored to the atom, in page order. */
+  marksOnAtom(moleculeId: string, atomId: string): ElectronMarkObject[] {
+    const marks: ElectronMarkObject[] = [];
+    for (const entry of this.data.byAtom.get(moleculeId)?.get(atomId) ?? []) {
+      if (entry.position >= this.limit) break;
+      marks.push(entry.mark);
+    }
+    return marks;
+  }
+
+  /** @internal The charge-distance score of electron-mark placement (see electronMarkChargeScorer). */
+  chargeScorer(molecule: MoleculeObject, radicalDotsToo: boolean): (placed: LayoutPoint) => number {
+    const data = this.data, limit = this.limit;
+    const total = countBelow(radicalDotsToo ? data.scoringPositions : data.chargePositions, limit);
+    const rank = (entry: IndexedScoringMark) => radicalDotsToo ? entry.scoringRank : entry.chargeRank;
+    const bondLength = ChemDraftSyntheticStylePreset.drawing.bondLengthPx;
+    const pivot = objectRotationCenter(molecule);
+    const pivotInBounds = Math.abs(pivot.x) < electronMarkGridBound && Math.abs(pivot.y) < electronMarkGridBound;
+    const ungridded = radicalDotsToo ? [data.ungriddedCharges, data.ungriddedRadicals] : [data.ungriddedCharges];
+    const cellMaps = radicalDotsToo ? [data.chargeCells, data.radicalCells] : [data.chargeCells];
+    return placed => {
+      // The candidate's page point: mark centres are gridded in page coordinates.
+      const page = transformPointForObject(molecule, placed);
+      const lists = [...ungridded];
+      const queryInBounds = pivotInBounds && Math.abs(placed.x) < electronMarkGridBound && Math.abs(placed.y) < electronMarkGridBound;
+      if (queryInBounds) for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+        const key = electronMarkGridKey(page, data.cellSize, dx, dy);
+        if (key === undefined) continue;
+        for (const cells of cellMaps) {
+          const list = cells.get(key);
+          if (list) lists.push(list);
+        }
+      }
+      // A query point that cannot be gridded reads no cells: only the ungridded marks are scored.
+      const counts = lists.map(list => countBelow(list, limit, entry => entry.position));
+      const nearby = counts.reduce((sum, count) => sum + count, 0);
+      const take = Math.min(nearby, data.maxScoredMarks);
+      if (nearby > take) data.capHits++;
+      const scored = lists.flatMap((list, index) => list.slice(0, Math.min(counts[index], take)))
+        .sort((left, right) => left.position - right.position).slice(0, take);
+      let sum = 0, next = 0;
+      for (const entry of scored) {
+        sum = addOnesExactly(sum, rank(entry) - next);
+        sum += Math.min(1, distance(placed, inverseTransformPointForObject(molecule, electronMarkCenter(entry.mark))) / (bondLength * 1.5));
+        next = rank(entry) + 1;
+      }
+      return addOnesExactly(sum, total - next);
+    };
+  }
+}
+
+function electronMarkCenter(mark: ElectronMarkObject): LayoutPoint {
+  return { x: mark.x + mark.width / 2, y: mark.y + mark.height / 2 };
+}
+
+function electronMarkGridKey(point: LayoutPoint, cellSize: number, dx: number, dy: number): string | undefined {
+  if (!(Math.abs(point.x) < electronMarkGridBound && Math.abs(point.y) < electronMarkGridBound)) return undefined;
+  return `${Math.floor(point.x / cellSize) + dx},${Math.floor(point.y / cellSize) + dy}`;
+}
+
+/** How many leading items (ascending by `key`) are below `limit`. */
+function countBelow<T>(items: readonly T[], limit: number, key: (item: T) => number = item => item as number): number {
+  let low = 0, high = items.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (key(items[middle]!) < limit) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+/**
+ * `count` successive `sum += 1` steps, bit for bit, in O(log sum) steps. For 0 <= sum < 2^52 every
+ * `+ 1` that stays inside sum's binade [2^k, 2^(k+1)) is exact (1 is a multiple of the binade's ulp),
+ * so those steps add as one exact `+ j`; only the step crossing into the next binade can round,
+ * and it is taken as an ordinary `+ 1`.
+ * @internal Exported for its own test.
+ */
+export function addOnesExactly(sum: number, count: number): number {
+  while (count > 0) {
+    if (!(sum >= 0 && sum < 2 ** 52)) {
+      // Not reached by any page (sums of fewer than 2^52 marks); kept exact anyway.
+      if (Number.isNaN(sum)) return sum;
+      for (; count > 0; count--) sum += 1;
+      return sum;
+    }
+    let boundary = 1;
+    while (boundary <= sum) boundary *= 2;
+    // sum < boundary <= 2 sum (or sum < 1), so boundary - sum is exact and sum + exact stays in the binade.
+    const exact = Math.min(count, Math.ceil(boundary - sum) - 1);
+    sum += exact;
+    count -= exact;
+    if (count > 0) {
+      sum += 1;
+      count--;
+    }
+  }
+  return sum;
+}
+
+/** The marks anchored to the atom, in page order. */
+function electronMarksOnAtom(source: ElectronMarkPlacementSource, moleculeId: string, atomId: string): ElectronMarkObject[] {
+  if (source instanceof ElectronMarkPlacementIndex) return source.marksOnAtom(moleculeId, atomId);
+  return source.filter((object): object is ElectronMarkObject => object.type === "electron-mark"
+    && object.anchor.kind === "atom" && object.anchor.objectId === moleculeId && object.anchor.atomId === atomId);
+}
+
+/**
+ * Placement's charge-distance score: the sum, in page order, of min(1, distance / (1.5 bond
+ * lengths)) from the candidate (in the molecule's frame) to the centre of every charge mark, and
+ * of every radical dot too when `radicalDotsToo`. The list form is the reference the index matches.
+ */
+function electronMarkChargeScorer(
+  source: ElectronMarkPlacementSource,
+  molecule: MoleculeObject,
+  radicalDotsToo: boolean
+): (placed: LayoutPoint) => number {
+  if (source instanceof ElectronMarkPlacementIndex) return source.chargeScorer(molecule, radicalDotsToo);
+  const bondLength = ChemDraftSyntheticStylePreset.drawing.bondLengthPx;
+  const chargeCenters = source
+    .filter((object): object is ElectronMarkObject => object.type === "electron-mark"
+      && (object.markKind === "charge" || radicalDotsToo && object.markKind === "radical-dot"))
+    .map(mark => inverseTransformPointForObject(molecule, electronMarkCenter(mark)));
+  return placed => chargeCenters.reduce((sum, center) => sum + Math.min(1, distance(placed, center) / (bondLength * 1.5)), 0);
+}
+
+/** The atom tool and import use the same open bond-growth slot and label-placement policy.
+ * Keep this module independent of container decoders so importers can reuse it directly.
+ * `objects` is the page's object list, or an index of it (the same point, read in less time). */
+export function nativeChargePlacementPointForAtom(
+  molecule: MoleculeObject,
+  atomId: string,
+  objects: ElectronMarkPlacementSource,
+  pageWidth: number,
+  pageHeight: number,
+  mark?: ElectronMarkObject
+): LayoutPoint | undefined {
+  const atom = molecule.atoms.find(candidate => candidate.id === atomId);
+  if (!atom) return undefined;
+  const hitRadius = nativeAtomHitRadiusPx;
+  const hit = findNearestAtomAtPoint({ atoms: molecule.atoms, point: atom, hitRadius });
+  const style = nativeDrawingStyleFromObjectStyle(molecule.style);
+  const growth = hit && planBondExtension({
+    atoms: molecule.atoms, bonds: molecule.bonds, clickPoint: atom,
+    bondLength: style.bondLengthPx, hitRadius,
+    targetBondAngleDegrees: style.chainAngleDegrees, preferredAtomId: hit.atomId,
+    pageBounds: { x: 0, y: 0, width: pageWidth, height: pageHeight },
+    objectBounds: { x: molecule.x, y: molecule.y, width: molecule.width, height: molecule.height }
+  });
+  // A charge shares its original placement policy with existing charges (the tool updates
+  // their value), but a separate radical/lone pair must not be covered by the new charge.
+  // Exclude a mark being repositioned: its old frame must not obstruct its own drop.
+  const occupiedMarks = electronMarksOnAtom(objects, molecule.id, atomId)
+    .filter(object => object.markKind !== "charge" && object.id !== mark?.id);
+  // Direct drops also clear their whole frame from labels.
+  const localPoint = placeElectronMarkForAtom(molecule, atomId, () => electronMarkChargeScorer(objects, molecule, false), pageWidth, pageHeight, {
+    growthPoint: growth && growth.sourceAtomId === atomId && !growth.targetAtomId ? growth.newAtomPoint : undefined,
+    mark,
+    avoidLabelOverlap: mark !== undefined,
+    occupiedMarks
+  });
+  return localPoint && transformPointForObject(molecule, localPoint);
+}
+
+/** A radical keeps the open-angle preference, but must clear any existing mark on its atom.
+ * `objects` is the page's object list, or an index of it (the same point, read in less time). */
+export function nativeRadicalPlacementPointForAtom(
+  molecule: MoleculeObject,
+  atomId: string,
+  objects: ElectronMarkPlacementSource,
+  pageWidth: number,
+  pageHeight: number
+): LayoutPoint | undefined {
+  const onAtom = electronMarksOnAtom(objects, molecule.id, atomId);
+  if (!onAtom.length) return nativeChargePlacementPointForAtom(molecule, atomId, objects, pageWidth, pageHeight);
+  // Retain the existing distance score as a preference among unoccupied candidates; radical
+  // dots score as charges here.
+  const localPoint = placeElectronMarkForAtom(molecule, atomId, () => electronMarkChargeScorer(objects, molecule, true), pageWidth, pageHeight, {
+    avoidLabelOverlap: false,
+    occupiedMarks: onAtom
+  });
+  return localPoint && transformPointForObject(molecule, localPoint);
+}
+
+/**
+ * Shared charge-tool/drop placement. Candidates, including any growth slot supplied by the
+ * caller, use the molecule's frame. Existing marks have page coordinates.
+ * Drops clear the mark's whole rotated frame from the current atom-label ink; the charge tool
+ * keeps its original placement and association radius by disabling label clearance.
+ * Call after chemistry reconciliation when transferring a mark: charge changes implicit H.
+ */
+export function electronMarkPlacementPointForAtom(
+  molecule: MoleculeObject,
+  atomId: string,
+  objects: readonly DocumentObject[],
+  pageWidth: number,
+  pageHeight: number,
+  options: ElectronMarkPlacementOptions = {}
+): LayoutPoint | undefined {
+  return placeElectronMarkForAtom(molecule, atomId, () => electronMarkChargeScorer(objects, molecule, false), pageWidth, pageHeight, options);
+}
+
+interface ElectronMarkPlacementOptions {
+  growthPoint?: LayoutPoint;
+  mark?: Pick<ElectronMarkObject, "width" | "height" | "rotation">;
+  avoidLabelOverlap?: boolean;
+  /** Page-coordinate frames that must remain clear, including after placement is clamped. */
+  occupiedMarks?: readonly Pick<ElectronMarkObject, "x" | "y" | "width" | "height" | "rotation">[];
+}
+
+function placeElectronMarkForAtom(
+  molecule: MoleculeObject,
+  atomId: string,
+  chargeScorer: () => (placed: LayoutPoint) => number,
+  pageWidth: number,
+  pageHeight: number,
+  options: ElectronMarkPlacementOptions
+): LayoutPoint | undefined {
+  const atom = molecule.atoms.find(candidate => candidate.id === atomId);
+  if (!atom) return undefined;
+  const avoidLabelOverlap = options.avoidLabelOverlap !== false;
+  // Charge/radical tools retain the growth slot unless another mark occupies it.
+  if (!avoidLabelOverlap && options.growthPoint && !options.occupiedMarks?.length) return options.growthPoint;
+  const mark = options.mark ?? { width: 18, height: 18, rotation: 0 };
+  const frame = electronMarkFrameHalfExtents(mark);
+  const { halfWidth, halfHeight } = frame;
+  const clearance = 2;
+  const occupiedFrames = (options.occupiedMarks ?? []).map(mark => ({
+    x: mark.x + mark.width / 2, y: mark.y + mark.height / 2, ...electronMarkFrameHalfExtents(mark)
+  }));
+  const { clearLabel, insideLabel } = electronMarkLabelClearer(molecule, atom, frame, avoidLabelOverlap);
+  const clearPoint = (point: LayoutPoint): LayoutPoint | undefined => {
+    const bounded = clampElectronMarkCenterToPage(clearLabel(point), pageWidth, pageHeight, frame);
+    if (insideLabel(bounded)) return undefined;
+    if (occupiedFrames.length) {
+      // Tool/import handles remain unrotated in page coordinates, even on a rotated molecule.
+      // Match their final page-edge clamp before checking their whole frames, not just the ink.
+      const pagePoint = transformPointForObject(molecule, bounded);
+      const center = clampElectronMarkCenterToPage(pagePoint, pageWidth, pageHeight, frame);
+      if (occupiedFrames.some(frame => Math.abs(center.x - frame.x) < halfWidth + frame.halfWidth + clearance
+        && Math.abs(center.y - frame.y) < halfHeight + frame.halfHeight + clearance)) return undefined;
+    }
+    return bounded;
+  };
+  // The natural home is the same open slot the bond tool would use.
+  if (options.growthPoint) {
+    const point = clearPoint(options.growthPoint);
+    if (point) return point;
+  }
+  const bondLength = ChemDraftSyntheticStylePreset.drawing.bondLengthPx;
+  const placementRadius = Math.max(18 * 1.35, bondLength * 0.55);
+  const neighborAngles = molecule.bonds
+    .filter(bond => bond.fromAtomId === atomId || bond.toAtomId === atomId)
+    .map(bond => molecule.atoms.find(candidate => candidate.id === (bond.fromAtomId === atomId ? bond.toAtomId : bond.fromAtomId)))
+    .filter((candidate): candidate is MoleculeAtom => candidate !== undefined)
+    .map(neighbor => Math.atan2(neighbor.y - atom.y, neighbor.x - atom.x));
+  // Preserve the tool's exact angle arithmetic and tie-breaking. The growth planner's
+  // largestGapBisectors treats nearly equal gaps as tied and uses different rounding.
+  const normalizePlacementAngle = (angle: number) => {
+    let normalized = angle % (Math.PI * 2);
+    if (normalized < 0) normalized += Math.PI * 2;
+    return normalized;
+  };
+  const placementAngularDistance = (left: number, right: number) => {
+    const delta = Math.abs(normalizePlacementAngle(left) - normalizePlacementAngle(right));
+    return Math.min(delta, Math.PI * 2 - delta);
+  };
+  const normalizedAngles = neighborAngles.map(normalizePlacementAngle).sort((left, right) => left - right);
+  const preferredOpenAngle = normalizedAngles.map((angle, index) => {
+    const nextAngle = normalizedAngles[(index + 1) % normalizedAngles.length] ?? angle;
+    const wrappedNext = index === normalizedAngles.length - 1 ? nextAngle + Math.PI * 2 : nextAngle;
+    const gap = wrappedNext - angle;
+    return { gap, midpoint: normalizePlacementAngle(angle + gap / 2) };
+  }).sort((left, right) => right.gap - left.gap || left.midpoint - right.midpoint)[0]?.midpoint ?? -Math.PI / 4;
+  const otherAtoms = molecule.atoms.filter(candidate => candidate.id !== atomId);
+  const chargeDistanceScore = chargeScorer();
+  const ringStep = Math.max(mark.width, mark.height) + clearance;
+  const ringCount = occupiedFrames.length ? 1 + Math.ceil(Math.hypot(pageWidth, pageHeight) / ringStep) : 1;
+  for (let ring = 0; ring < ringCount; ring++) {
+    const radius = placementRadius + ring * ringStep;
+    const candidates = Array.from({ length: 16 }, (_, index) => {
+      const angle = -Math.PI + index * Math.PI / 8;
+      const point = { x: atom.x + Math.cos(angle) * radius, y: atom.y + Math.sin(angle) * radius };
+      const placed = clearPoint(point);
+      if (!placed) return [];
+      const boundaryPenalty = distance(point, placed);
+      const bondSeparation = neighborAngles.length === 0 ? Math.PI
+        : Math.min(...neighborAngles.map(neighborAngle => placementAngularDistance(angle, neighborAngle)));
+      const atomDistanceScore = otherAtoms.reduce((sum, otherAtom) => sum + Math.min(1, distance(placed, otherAtom) / (bondLength * 1.5)), 0);
+      const preferredScore = 1 - placementAngularDistance(angle, preferredOpenAngle) / Math.PI;
+      return [{ point: placed,
+        score: bondSeparation * 1000 + atomDistanceScore * 20 + chargeDistanceScore(placed) * 10 + preferredScore - boundaryPenalty * 10 }];
+    }).flat();
+    const point = candidates.sort((left, right) => right.score - left.score || left.point.y - right.point.y || left.point.x - right.point.x)[0]?.point;
+    if (point) return point;
+  }
+  return undefined;
+}
+
+/** The direct-edit catcher shares the symbol's frame and rotation, including its blank corners. */
+export function electronMarkHitCatcherAttributes(object: ElectronMarkObject) {
+  return {
+    x: object.x, y: object.y, width: object.width, height: object.height,
+    transform: rotationTransform(object)
+  };
+}
+
+function electronMarkUsesScaledGeometry(object: ElectronMarkObject, directEditing = false): boolean {
+  return directEditing || object.width !== 18 || object.height !== 18 ||
+    (typeof object.style.strokeWidth === "number" && Number.isFinite(object.style.strokeWidth) && object.style.strokeWidth !== 1.5);
+}
+
+/**
+ * Single charge and electron symbols use vector strokes so their circled forms stay crisp at any
+ * zoom, while multi-magnitude marks use a text glyph such as "2+" or "3−". The default single
+ * charge glyph is the circled form (⊕/⊖) — the plain +/− is an explicit variant — and a `radical`
+ * charge carries the unpaired-electron dot beside the sign (•+ / •−).
+ */
+function chargeMarkFragment(object: ElectronMarkObject, layerIndex: number, scaled: boolean): PageSvgElementFragment {
+  const rawCharge = typeof object.charge === "number" && Number.isInteger(object.charge) && object.charge !== 0
+    ? object.charge
+    : 1;
+  const sign = rawCharge < 0 ? -1 : 1;
+  const magnitude = Math.min(9, Math.abs(rawCharge));
+  const centerX = object.x + object.width / 2;
+  const centerY = object.y + object.height / 2;
+  const radius = Math.min(object.width, object.height) * (magnitude > 1 ? 0.42 : 0.32);
+  const barHalf = radius * 0.55;
+  const strokeWidth = scaled ? electronMarkStrokeWidth(object) : 1.5;
+  const sizeScale = Math.min(object.width, object.height) / 18;
+  const circled = object.chargeStyle !== "plain" && object.radical !== true;
+  const children: PageSvgElementFragment[] = [];
+  let radicalDotRadius = scaled ? (1.35 + strokeWidth * 0.5) * sizeScale : 2.1;
+  let radicalDotX = centerX - radius * 0.75;
+
+  if (circled) {
+    children.push(elementFragment("circle", `charge-circle-${object.id}`, {
+      cx: centerX,
+      cy: centerY,
+      r: radius,
+      fill: "none",
+      stroke: "#111111",
+      "stroke-width": strokeWidth
+    }));
+  }
+
+  if (magnitude > 1) {
+    // Multi-magnitude marks read as text ("2+", "3−") — vector bars can't carry the numeral.
+    // Below the legacy thickness use the regular face, then add a small positive outline.
+    // Numeric weights between regular/bold can resolve to the same face on non-variable fonts.
+    const thin = scaled && strokeWidth < 1.5;
+    const textStrokeWidth = thin ? Math.max(0, strokeWidth - 0.5) * 0.4 : Math.max(0, strokeWidth - 1.5) * 0.4;
+    children.push(elementFragment("text", `charge-count-${object.id}`, {
+      x: centerX,
+      y: centerY,
+      "text-anchor": "middle",
+      "dominant-baseline": "central",
+      "font-family": "Arial, Helvetica, sans-serif",
+      "font-size": radius * 1.35,
+      "font-weight": thin ? 400 : 700,
+      fill: "#111111",
+      ...(scaled ? { stroke: "#111111", "stroke-width": textStrokeWidth } : {})
+    }, [textFragment(`charge-count-text-${object.id}`, `${magnitude}${sign > 0 ? "+" : "−"}`)]));
+  } else {
+    let signHalf = circled ? barHalf : radius * 0.85;
+    let signX = object.radical === true ? centerX + radius * 0.45 : centerX;
+    if (object.radical === true && scaled) {
+      // Keep the dot separate from the sign's round cap, even at maximum thickness.
+      const gap = 0.5 * sizeScale;
+      const fit = Math.max(0, Math.min(1, (object.width - strokeWidth - gap) / (2 * radicalDotRadius + 2 * signHalf)));
+      radicalDotRadius *= fit;
+      signHalf *= fit;
+      const totalWidth = 2 * radicalDotRadius + 2 * signHalf + strokeWidth + gap;
+      radicalDotX = centerX - totalWidth / 2 + radicalDotRadius;
+      signX = centerX + totalWidth / 2 - signHalf - strokeWidth / 2;
+    }
+    children.push(elementFragment("line", `charge-bar-${object.id}`, {
+      x1: signX - signHalf,
+      y1: centerY,
+      x2: signX + signHalf,
+      y2: centerY,
+      stroke: "#111111",
+      "stroke-width": strokeWidth,
+      "stroke-linecap": "round"
+    }));
+    if (sign > 0) {
+      children.push(elementFragment("line", `charge-bar-vertical-${object.id}`, {
+        x1: signX,
+        y1: centerY - signHalf,
+        x2: signX,
+        y2: centerY + signHalf,
+        stroke: "#111111",
+        "stroke-width": strokeWidth,
+        "stroke-linecap": "round"
+      }));
+    }
+  }
+  if (object.radical === true) {
+    if (magnitude > 1) {
+      radicalDotX = scaled
+        ? centerX - radius * 1.35 * 0.6 - radicalDotRadius - sizeScale
+        : centerX - (radius * 1.35 * 0.6 + 3.1);
+    }
+    children.push(elementFragment("circle", `charge-radical-${object.id}`, {
+      cx: radicalDotX,
+      cy: centerY,
+      r: radicalDotRadius,
+      fill: "#111111"
+    }));
+  }
+
+  return elementFragment("g", `object-${object.id}`, objectAttributes(object, layerIndex, {
+    "data-mark-kind": "charge",
+    "data-charge": sign * magnitude,
+    "data-charge-style": circled ? "circled" : "plain",
+    ...(object.radical === true ? { "data-charge-radical": "true" } : {}),
+    transform: rotationTransform(object)
+  }), children);
+}
+
+/**
+ * Where a mechanism-arrow endpoint lives right now. Atom anchors follow their atom, object
+ * anchors (charge marks) follow their object's center — so an arrow drawn onto a molecule
+ * stays attached as the molecule moves.
+ */
+export function resolvePageAnchorPoint(
+  page: DocumentPage,
+  anchor: MechanismArrowObject["source"]
+): { x: number; y: number } | undefined {
+  if (anchor.kind === "point") {
+    return anchor.point;
+  }
+
+  const object = page.objects.find((candidate) => candidate.id === anchor.objectId);
+  if (!object) {
+    return undefined;
+  }
+
+  if (anchor.kind === "atom" && object.type === "molecule") {
+    const atom = object.atoms.find((candidate) => candidate.id === anchor.atomId);
+    return atom ? { x: atom.x, y: atom.y } : undefined;
+  }
+
+  if (anchor.kind === "object") {
+    return { x: object.x + object.width / 2, y: object.y + object.height / 2 };
+  }
+
+  return undefined;
+}
+
+export interface MechanismArrowGeometry {
+  source: { x: number; y: number };
+  target: { x: number; y: number };
+  /** The Bezier control points in effect — stored ones, or the defaults for a fresh arrow. */
+  controls: { x: number; y: number }[];
+  pathD: string;
+  /** Unit tangent at the target end, for the arrowhead. */
+  headTangent: { x: number; y: number };
+}
+
+/** Endpoints pull back this far from the anchored atom/charge center so heads never sit on labels. */
+export const mechanismArrowEndClearancePx = 8;
+
+export function defaultMechanismArrowControls(
+  source: { x: number; y: number },
+  target: { x: number; y: number }
+): { x: number; y: number }[] {
+  const dx = target.x - source.x;
+  const dy = target.y - source.y;
+  const length = Math.hypot(dx, dy) || 1;
+  const normal = { x: -dy / length, y: dx / length };
+  const bulge = Math.max(14, length * 0.3);
+  // Short hops take one handle (a simple hump); long reaches get two so the curve can snake.
+  if (length < 100) {
+    return [{
+      x: source.x + dx * 0.5 + normal.x * bulge,
+      y: source.y + dy * 0.5 + normal.y * bulge
+    }];
+  }
+  return [
+    { x: source.x + dx * (1 / 3) + normal.x * bulge, y: source.y + dy * (1 / 3) + normal.y * bulge },
+    { x: source.x + dx * (2 / 3) + normal.x * bulge, y: source.y + dy * (2 / 3) + normal.y * bulge }
+  ];
+}
+
+export function mechanismArrowGeometry(
+  page: DocumentPage,
+  object: MechanismArrowObject
+): MechanismArrowGeometry | undefined {
+  const sourceCenter = resolvePageAnchorPoint(page, object.source);
+  const targetCenter = resolvePageAnchorPoint(page, object.target);
+  if (!sourceCenter || !targetCenter) {
+    return undefined;
+  }
+
+  const controls = object.controlPoints.length > 0
+    ? object.controlPoints
+    : defaultMechanismArrowControls(sourceCenter, targetCenter);
+
+  const pullToward = (from: { x: number; y: number }, toward: { x: number; y: number }) => {
+    const dx = toward.x - from.x;
+    const dy = toward.y - from.y;
+    const length = Math.hypot(dx, dy);
+    if (length <= mechanismArrowEndClearancePx) {
+      return from;
+    }
+    return {
+      x: from.x + (dx / length) * mechanismArrowEndClearancePx,
+      y: from.y + (dy / length) * mechanismArrowEndClearancePx
+    };
+  };
+  const source = pullToward(sourceCenter, controls[0]);
+  const target = pullToward(targetCenter, controls[controls.length - 1]);
+
+  const pathD = controls.length === 1
+    ? `M ${source.x} ${source.y} Q ${controls[0].x} ${controls[0].y} ${target.x} ${target.y}`
+    : `M ${source.x} ${source.y} C ${controls[0].x} ${controls[0].y} ${controls[1].x} ${controls[1].y} ${target.x} ${target.y}`;
+
+  const lastControl = controls[controls.length - 1];
+  const tangentLength = Math.hypot(target.x - lastControl.x, target.y - lastControl.y) || 1;
+  const headTangent = {
+    x: (target.x - lastControl.x) / tangentLength,
+    y: (target.y - lastControl.y) / tangentLength
+  };
+
+  return { source, target, controls, pathD, headTangent };
+}
+
+/**
+ * An electron-pushing arrow: a Bezier anchored to chemistry at both ends, with a filled head for
+ * pair transfer or a single-sided (fishhook) head for one electron.
+ */
+function mechanismArrowFragment(
+  object: MechanismArrowObject,
+  page: DocumentPage,
+  layerIndex: number
+): PageSvgElementFragment | undefined {
+  const geometry = mechanismArrowGeometry(page, object);
+  if (!geometry) {
+    return undefined;
+  }
+
+  const headSize = 9;
+  const { headTangent, target } = geometry;
+  const headNormal = { x: -headTangent.y, y: headTangent.x };
+  const back = { x: target.x - headTangent.x * headSize, y: target.y - headTangent.y * headSize };
+  const headHalfWidth = headSize * 0.45;
+  const fullHead = `${target.x},${target.y} ` +
+    `${back.x + headNormal.x * headHalfWidth},${back.y + headNormal.y * headHalfWidth} ` +
+    `${back.x - headNormal.x * headHalfWidth},${back.y - headNormal.y * headHalfWidth}`;
+  const halfHead = `${target.x},${target.y} ` +
+    `${back.x + headNormal.x * headHalfWidth},${back.y + headNormal.y * headHalfWidth} ` +
+    `${back.x + headNormal.x * (headHalfWidth * 0.2)},${back.y + headNormal.y * (headHalfWidth * 0.2)}`;
+
+  return elementFragment("g", `object-${object.id}`, objectAttributes(object, layerIndex, {
+    "data-mechanism-arrow-kind": object.arrowKind,
+    transform: rotationTransform(object)
+  }), [
+    elementFragment("path", `mechanism-shaft-${object.id}`, {
+      d: geometry.pathD,
+      fill: "none",
+      stroke: "#111111",
+      "stroke-width": typeof object.style.strokeWidth === "number" ? object.style.strokeWidth : 1.6,
+      "stroke-linecap": "round"
+    }),
+    elementFragment("polygon", `mechanism-head-${object.id}`, {
+      points: object.arrowKind === "half-headed" ? halfHead : fullHead,
+      fill: "#111111",
+      stroke: "none"
+    })
+  ]);
+}
+
+/** A lone pair (two dots) or a single unpaired-electron dot. */
+function electronMarkStrokeWidth(object: ElectronMarkObject): number {
+  const width = object.style.strokeWidth;
+  return typeof width === "number" && Number.isFinite(width) ? Math.max(0.5, Math.min(5.5, width)) : 1.5;
+}
+
+function electronDotMarkFragment(object: ElectronMarkObject, layerIndex: number, scaled: boolean): PageSvgElementFragment {
+  return elementFragment("g", `object-${object.id}`, objectAttributes(object, layerIndex, {
+    "data-mark-kind": object.markKind,
+    transform: rotationTransform(object)
+  }), electronDotFragments(object, scaled));
+}
+
+/**
+ * The dots of a lone-pair or radical-dot mark, centered in its frame: the one glyph both a stored mark
+ * (`electronDotMarkFragment`) and a lone hydrogen atom's implied radical (`impliedRadicalFragments`)
+ * draw.
+ */
+function electronDotFragments(object: ElectronMarkObject, scaled: boolean): PageSvgElementFragment[] {
+  const centerX = object.x + object.width / 2;
+  const centerY = object.y + object.height / 2;
+  const sizeScale = Math.min(object.width, object.height) / 18;
+  const dotRadius = scaled ? (1.35 + electronMarkStrokeWidth(object) * 0.5) * sizeScale : 2.1;
+  const spacing = scaled ? Math.max(2.1 * 1.6 * sizeScale, dotRadius * 1.1) : dotRadius * 1.6;
+  const dots = object.markKind === "lone-pair"
+    ? [centerX - spacing, centerX + spacing]
+    : [centerX];
+  return dots.map((dotX, index) =>
+    elementFragment("circle", `electron-dot-${object.id}-${index}`, {
+      cx: dotX,
+      cy: centerY,
+      r: dotRadius,
+      fill: "#111111"
+    })
+  );
+}
+
+/**
+ * The radical a lone hydrogen atom implies (chem-core's `atomImpliedRadicalCount`: a lone, neutral H,
+ * D or T is one atom with one unpaired electron, owner decision 2026-11-23), drawn with the default
+ * radical-dot mark's own glyph (`electronDotFragments`). It is derived from the atom and never
+ * stored, so it is drawn inside the molecule's own object, in the molecule's frame: it moves,
+ * rotates and is selected with the molecule, and bonding, charging or marking the atom removes it.
+ * The spot is the radical tool's (`electronMarkPlacementPointForAtom`), started at the atom and
+ * cleared from its label, so the dot sits just beyond the label's upper right.
+ */
+function impliedRadicalFragments(object: MoleculeObject): PageSvgElementFragment[] {
+  const bonded = new Set(object.bonds.flatMap((bond) => [bond.fromAtomId, bond.toAtomId]));
+  return object.atoms.flatMap((atom) => {
+    if (bonded.has(atom.id) || atomImpliedRadicalCount(atom, []) === 0) return [];
+    const unbounded = Number.POSITIVE_INFINITY;
+    const beside = electronMarkPlacementPointForAtom(object, atom.id, [], unbounded, unbounded, { growthPoint: { x: atom.x, y: atom.y } });
+    // A label that draws nothing leaves the atom's own point: take the tool's open-angle spot instead.
+    const center = beside && distance(beside, atom) > 1
+      ? beside
+      : electronMarkPlacementPointForAtom(object, atom.id, [], unbounded, unbounded);
+    if (!center) return [];
+    const mark: ElectronMarkObject = {
+      id: `${object.id}-implied-radical-${atom.id}`, type: "electron-mark", markKind: "radical-dot",
+      x: center.x - 9, y: center.y - 9, width: 18, height: 18, rotation: 0, style: {},
+      anchor: { kind: "atom", objectId: object.id, atomId: atom.id }
+    };
+    return [elementFragment("g", `implied-radical-${object.id}-${atom.id}`, {
+      class: "native-implied-radical",
+      "data-mark-kind": "radical-dot",
+      "data-implied-radical-atom-id": atom.id
+    }, electronDotFragments(mark, false))];
+  });
+}
+
+function graphicObjectFragment(
+  object: GraphicObject,
+  warnings: PageSvgRenderWarning[],
+  layerIndex: number
+): PageSvgElementFragment {
+  warnForGraphicSvgEffects(object, warnings);
+  const plan = planNativeArtVisual(object, { coordinateSpace: "page" });
+  const freehandPath = graphicObjectIsFreehandPath(object);
+  const gradientId = `graphic-gloss-${object.id}`;
+  const fillAttrs = plan.glossGradient
+    ? {
+        fill: `url(#${gradientId})`
+      }
+    : svgPaintAttrs("fill", plan.fill.paint, `graphic-fill-${object.id}`);
+  const strokeAttrs = {
+    class: "graphic-glyph-stroke",
+    ...svgPaintAttrs("stroke", plan.stroke.paint, `graphic-stroke-${object.id}`),
+    "stroke-width": plan.stroke.width,
+    "stroke-dasharray": plan.stroke.dasharray,
+    "stroke-linecap": plan.stroke.lineCap,
+    "stroke-linejoin": plan.stroke.lineJoin,
+    "stroke-miterlimit": plan.stroke.miterLimit
+  };
+  const closedFillEffectSource = plan.capabilities.supportsFill && !plan.capabilities.isOpenStroke;
+  const pathFillEffectSource = freehandPath || closedFillEffectSource || !plan.capabilities.supportsStroke;
+  const hasSketchEffect = plan.effects.some((effect) => effect.kind === "sketch");
+  const cleanStrokeAttrs = hasSketchEffect ? { ...strokeAttrs, stroke: "none" } : strokeAttrs;
+  const sketchEffectSourceFragments = hasSketchEffect ? svgSketchEffectSourceFragments(plan, object.id) : [];
+  const sketchEffectLayerFragments = svgEffectLayerFragmentsForSource(plan.effects, object.id, sketchEffectSourceFragments);
+  const effectLayerFragmentsForSource = (source: PageSvgElementFragment | undefined) =>
+    hasSketchEffect
+      ? sketchEffectLayerFragments
+      : svgEffectLayerFragmentsForSource(plan.effects, object.id, source ? [source] : []);
+  const children: PageSvgFragment[] = [
+    ...svgPaintDefinitionFragments(plan.fill.paint, `graphic-fill-${object.id}`),
+    ...svgPaintDefinitionFragments(plan.stroke.paint, `graphic-stroke-${object.id}`),
+    ...(plan.glossGradient ? [
+      elementFragment("defs", `graphic-gloss-defs-${object.id}`, {}, [
+        elementFragment("radialGradient", `graphic-gloss-gradient-${object.id}`, {
+          id: gradientId,
+          cx: plan.glossGradient.cx,
+          cy: plan.glossGradient.cy,
+          r: plan.glossGradient.r,
+          gradientTransform: plan.glossGradient.gradientTransform,
+          gradientUnits: "userSpaceOnUse"
+        }, svgGradientStopFragments(plan.glossGradient.stops, `graphic-gloss-${object.id}`, plan.fill.opacity))
+      ])
+    ] : [])
+  ];
+  let renderedGraphic = false;
+
+  if (plan.projectedShapePathD) {
+    renderedGraphic = true;
+    const source = !hasSketchEffect
+      ? elementFragment("path", `graphic-effect-source-${object.id}`, {
+          d: plan.projectedShapePathD,
+          ...svgEffectSourceAttrs(plan, closedFillEffectSource)
+        })
+      : undefined;
+    children.push(...effectLayerFragmentsForSource(source));
+    children.push(elementFragment("path", `graphic-projected-${object.id}`, {
+      d: plan.projectedShapePathD,
+      ...cleanStrokeAttrs,
+      class: "graphic-glyph-stroke graphic-glyph-projected-shape",
+      ...fillAttrs
+    }));
+  } else if (object.graphicKind === "line" && plan.line) {
+    renderedGraphic = true;
+    const visibleLine = plan.visibleLine ?? plan.line;
+    const source = !hasSketchEffect
+      ? elementFragment("line", `graphic-effect-source-${object.id}`, {
+          x1: visibleLine.x1,
+          y1: visibleLine.y1,
+          x2: visibleLine.x2,
+          y2: visibleLine.y2,
+          ...svgEffectSourceAttrs(plan, false),
+          transform: plan.projectionTransform
+        })
+      : undefined;
+    children.push(...effectLayerFragmentsForSource(source));
+    children.push(elementFragment("line", `graphic-line-${object.id}`, {
+      x1: visibleLine.x1,
+      y1: visibleLine.y1,
+      x2: visibleLine.x2,
+      y2: visibleLine.y2,
+      ...cleanStrokeAttrs,
+      transform: plan.projectionTransform
+    }));
+  } else if (plan.pathD) {
+    renderedGraphic = true;
+    const source = !hasSketchEffect
+      ? elementFragment("path", `graphic-effect-source-${object.id}`, {
+          d: plan.visiblePathD ?? plan.pathD,
+          ...svgEffectSourceAttrs(plan, pathFillEffectSource),
+          transform: plan.projectionTransform
+        })
+      : undefined;
+    children.push(...effectLayerFragmentsForSource(source));
+    children.push(elementFragment("path", `graphic-path-${object.id}`, {
+      d: plan.visiblePathD ?? plan.pathD,
+      ...cleanStrokeAttrs,
+      class: "graphic-glyph-stroke graphic-glyph-path",
+      ...(freehandPath || plan.capabilities.supportsFill ? fillAttrs : { fill: "none" }),
+      transform: plan.projectionTransform
+    }));
+  } else if (object.graphicKind === "rect") {
+    renderedGraphic = true;
+    const source = !hasSketchEffect
+      ? elementFragment("rect", `graphic-effect-source-${object.id}`, {
+          x: object.x + plan.stroke.width / 2,
+          y: object.y + plan.stroke.width / 2,
+          width: Math.max(object.width - plan.stroke.width, 0.5),
+          height: Math.max(object.height - plan.stroke.width, 0.5),
+          rx: plan.cornerRadius,
+          ry: plan.cornerRadius,
+          ...svgEffectSourceAttrs(plan, closedFillEffectSource)
+        })
+      : undefined;
+    children.push(...effectLayerFragmentsForSource(source));
+    children.push(elementFragment("rect", `graphic-rect-${object.id}`, {
+      x: object.x + plan.stroke.width / 2,
+      y: object.y + plan.stroke.width / 2,
+      width: Math.max(object.width - plan.stroke.width, 0.5),
+      height: Math.max(object.height - plan.stroke.width, 0.5),
+      rx: plan.cornerRadius,
+      ry: plan.cornerRadius,
+      ...cleanStrokeAttrs,
+      ...fillAttrs
+    }));
+  } else if (object.graphicKind === "ellipse") {
+    renderedGraphic = true;
+    const source = !hasSketchEffect
+      ? elementFragment("ellipse", `graphic-effect-source-${object.id}`, {
+          cx: object.x + object.width / 2,
+          cy: object.y + object.height / 2,
+          rx: Math.max(object.width / 2 - plan.stroke.width / 2, 0.5),
+          ry: Math.max(object.height / 2 - plan.stroke.width / 2, 0.5),
+          ...svgEffectSourceAttrs(plan, closedFillEffectSource)
+        })
+      : undefined;
+    children.push(...effectLayerFragmentsForSource(source));
+    children.push(elementFragment("ellipse", `graphic-ellipse-${object.id}`, {
+      cx: object.x + object.width / 2,
+      cy: object.y + object.height / 2,
+      rx: Math.max(object.width / 2 - plan.stroke.width / 2, 0.5),
+      ry: Math.max(object.height / 2 - plan.stroke.width / 2, 0.5),
+      ...cleanStrokeAttrs,
+      ...fillAttrs
+    }));
+  }
+
+  if (renderedGraphic) {
+    children.push(...svgSketchEffectFragments(plan, object.id));
+    children.push(...svgFlattenedGraphicMarkerFragments(plan, object.id));
+    return elementFragment("g", `object-${object.id}`, objectAttributes(object, layerIndex, {
+      opacity: plan.opacity === 1 ? undefined : plan.opacity,
+      transform: rotationTransform(object)
+    }), children);
+  }
+
+  warnings.push({
+    code: "export.svg.graphic_fallback",
+    message: `SVG export used a labeled fallback for graphic kind "${object.graphicKind}".`,
+    objectId: object.id
+  });
+  return fallbackObjectFragment(object, layerIndex);
+}
+
+function graphicObjectIsFreehandPath(object: GraphicObject): boolean {
+  return object.graphicKind === "path" && object.data.artPathKind === "freehand";
+}
+
+function svgPaintAttrs(
+  attribute: "fill" | "stroke",
+  paint: NativeArtPaintPlan,
+  id: string
+): Record<string, PageSvgAttributeValue> {
+  const value = svgPaintValue(paint, id);
+  if (paint.kind === "solid") {
+    return {
+      [attribute]: value,
+      [`${attribute}-opacity`]: paint.opacity === 1 ? undefined : paint.opacity
+    };
+  }
+
+  return { [attribute]: value };
+}
+
+function svgPaintValue(paint: NativeArtPaintPlan, id: string): string {
+  if (paint.kind === "none") {
+    return "none";
+  }
+  if (paint.kind === "solid") {
+    return paint.color;
+  }
+  return `url(#${id})`;
+}
+
+function svgPaintDefinitionFragments(paint: NativeArtPaintPlan, id: string): PageSvgFragment[] {
+  if (paint.kind === "linear-gradient") {
+    return [
+      elementFragment("defs", `${id}-defs`, {}, [
+        elementFragment("linearGradient", `${id}-gradient`, {
+          id,
+          x1: paint.x1,
+          y1: paint.y1,
+          x2: paint.x2,
+          y2: paint.y2,
+          gradientTransform: paint.gradientTransform,
+          gradientUnits: "userSpaceOnUse"
+        }, svgGradientStopFragments(paint.stops, id))
+      ])
+    ];
+  }
+
+  if (paint.kind === "radial-gradient") {
+    return [
+      elementFragment("defs", `${id}-defs`, {}, [
+        elementFragment("radialGradient", `${id}-gradient`, {
+          id,
+          cx: paint.cx,
+          cy: paint.cy,
+          r: paint.r,
+          fx: paint.fx,
+          fy: paint.fy,
+          gradientTransform: paint.gradientTransform,
+          gradientUnits: "userSpaceOnUse"
+        }, svgGradientStopFragments(paint.stops, id))
+      ])
+    ];
+  }
+
+  return [];
+}
+
+function svgEffectSourceAttrs(
+  plan: NativeArtVisualPlan,
+  includeFill: boolean
+): Record<string, PageSvgAttributeValue> | undefined {
+  const hasFilter = plan.effects.some((effect) => effect.kind === "shadow" || effect.kind === "glow");
+  if (!hasFilter) {
+    return undefined;
+  }
+
+  return {
+    class: "graphic-glyph-effect-source",
+    "data-graphic-effect-source": "true",
+    fill: includeFill && plan.fill.paint.kind !== "none" ? "#000000" : "none",
+    stroke: plan.capabilities.supportsStroke && plan.stroke.paint.kind !== "none" ? "#000000" : "none",
+    "stroke-width": plan.stroke.width,
+    "stroke-dasharray": plan.stroke.dasharray,
+    "stroke-linecap": plan.stroke.lineCap,
+    "stroke-linejoin": plan.stroke.lineJoin,
+    "stroke-miterlimit": plan.stroke.miterLimit,
+    "vector-effect": "non-scaling-stroke",
+    "pointer-events": "none"
+  };
+}
+
+function svgEffectLayerFragmentsForSource(
+  effects: readonly NativeArtEffectPlan[],
+  objectId: string,
+  sourceFragments: readonly PageSvgElementFragment[]
+): PageSvgElementFragment[] {
+  if (sourceFragments.length === 0) {
+    return [];
+  }
+
+  return effects.flatMap((effect) => {
+    if (effect.kind === "shadow") {
+      const layers = [
+        { width: effect.blurPx * 2, opacity: effect.opacity * 0.18 },
+        { width: effect.blurPx, opacity: effect.opacity * 0.28 },
+        { width: 0, opacity: effect.opacity * 0.54 }
+      ];
+      return layers.flatMap((layer, layerIndex) =>
+        sourceFragments.map((source, sourceIndex) =>
+          svgEffectLayerFragment(source, {
+            objectId,
+            effectKind: "shadow",
+            color: effect.color,
+            opacity: layer.opacity,
+            strokeExpansion: layer.width,
+            transform: `translate(${formatNumber(effect.offsetX)} ${formatNumber(effect.offsetY)})`,
+            layerIndex,
+            sourceIndex,
+            includeFill: true
+          })
+        )
+      );
+    }
+
+    if (effect.kind === "glow") {
+      const layers = [
+        { width: effect.spreadPx * 2 + effect.blurPx * 2.2, opacity: effect.opacity * 0.1 },
+        { width: effect.spreadPx * 2 + effect.blurPx * 1.35, opacity: effect.opacity * 0.16 },
+        { width: effect.spreadPx * 2 + effect.blurPx * 0.65, opacity: effect.opacity * 0.24 },
+        { width: effect.spreadPx * 2, opacity: effect.opacity * 0.32 }
+      ];
+      return layers.flatMap((layer, layerIndex) =>
+        sourceFragments.map((source, sourceIndex) =>
+          svgEffectLayerFragment(source, {
+            objectId,
+            effectKind: "glow",
+            color: effect.color,
+            opacity: layer.opacity,
+            strokeExpansion: layer.width,
+            layerIndex,
+            sourceIndex,
+            includeFill: false
+          })
+        )
+      );
+    }
+
+    return [];
+  });
+}
+
+function svgEffectLayerFragment(
+  source: PageSvgElementFragment,
+  options: {
+    objectId: string;
+    effectKind: "shadow" | "glow";
+    color: string;
+    opacity: number;
+    strokeExpansion: number;
+    transform?: string;
+    layerIndex: number;
+    sourceIndex: number;
+    includeFill: boolean;
+  }
+): PageSvgElementFragment {
+  const sourceStroke = source.attrs.stroke;
+  const sourceFill = source.attrs.fill;
+  const hasStroke = sourceStroke !== undefined && sourceStroke !== "none";
+  const hasFill = sourceFill !== undefined && sourceFill !== "none";
+  const baseStrokeWidth = svgNumericAttribute(source.attrs["stroke-width"]) ?? 0;
+  const effectStrokeWidth = hasStroke
+    ? Math.max(0.5, baseStrokeWidth + options.strokeExpansion)
+    : undefined;
+  return {
+    ...source,
+    key: `${source.key}-${options.effectKind}-${options.layerIndex}-${options.sourceIndex}`,
+    attrs: {
+      ...source.attrs,
+      class: "graphic-glyph-effect-layer",
+      "data-graphic-effect": options.effectKind,
+      "data-graphic-effect-layer": options.layerIndex + 1,
+      "data-graphic-effect-source": undefined,
+      fill: options.includeFill && hasFill ? options.color : "none",
+      "fill-opacity": options.includeFill && hasFill ? clampSvgOpacity(options.opacity) : undefined,
+      stroke: hasStroke ? options.color : "none",
+      "stroke-width": effectStrokeWidth,
+      "stroke-opacity": hasStroke ? clampSvgOpacity(options.opacity) : undefined,
+      transform: appendSvgTransform(source.attrs.transform, options.transform),
+      "pointer-events": "none"
+    },
+    children: source.children
+  };
+}
+
+function svgNumericAttribute(value: PageSvgAttributeValue): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function clampSvgOpacity(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
+function appendSvgTransform(
+  existing: PageSvgAttributeValue,
+  next: string | undefined
+): PageSvgAttributeValue {
+  if (!next) {
+    return existing;
+  }
+  return existing ? `${existing} ${next}` : next;
+}
+
+type SvgEffectFilterRegion = { x: number; y: number; width: number; height: number };
+
+function svgEffectPadding(effect: NativeArtEffectPlan): number {
+  if (effect.kind === "shadow") {
+    return Math.max(Math.abs(effect.offsetX), Math.abs(effect.offsetY)) + effect.blurPx * 4 + 2;
+  }
+  if (effect.kind === "glow") {
+    return effect.blurPx * 4 + effect.spreadPx * 2 + 2;
+  }
+  return 0;
+}
+
+function svgEffectFilterRegionForBounds(
+  effects: readonly NativeArtEffectPlan[],
+  bounds: { x: number; y: number; width: number; height: number }
+): SvgEffectFilterRegion {
+  const padding = Math.max(24, ...effects.map(svgEffectPadding));
+  return {
+    x: bounds.x - padding,
+    y: bounds.y - padding,
+    width: Math.max(bounds.width + padding * 2, 1),
+    height: Math.max(bounds.height + padding * 2, 1)
+  };
+}
+
+function svgEffectDefinitionFragments(plan: NativeArtVisualPlan, id: string): PageSvgFragment[] {
+  return svgEffectDefinitionFragmentsForEffects(
+    plan.effects,
+    id,
+    svgEffectFilterRegionForBounds(plan.effects, plan.frameBounds)
+  );
+}
+
+function svgEffectDefinitionFragmentsForEffects(
+  effects: readonly NativeArtEffectPlan[],
+  id: string,
+  region: SvgEffectFilterRegion
+): PageSvgFragment[] {
+  const filterEffects = effects.filter((effect): effect is Extract<NativeArtEffectPlan, { kind: "shadow" | "glow" }> =>
+    effect.kind === "shadow" || effect.kind === "glow"
+  );
+  if (filterEffects.length === 0) {
+    return [];
+  }
+
+  const filterChildren: PageSvgFragment[] = [];
+  const mergeInputs: string[] = [];
+  filterEffects.forEach((effect) => {
+    if (effect.kind === "shadow") {
+      const blurResult = `${id}-shadow-blur`;
+      const offsetResult = `${id}-shadow-offset`;
+      const floodResult = `${id}-shadow-color`;
+      const result = `${id}-shadow`;
+      filterChildren.push(
+        elementFragment("feGaussianBlur", blurResult, {
+          in: "SourceAlpha",
+          stdDeviation: effect.blurPx,
+          result: blurResult
+        }),
+        elementFragment("feOffset", offsetResult, {
+          in: blurResult,
+          dx: effect.offsetX,
+          dy: effect.offsetY,
+          result: offsetResult
+        }),
+        elementFragment("feFlood", floodResult, {
+          "flood-color": effect.color,
+          "flood-opacity": effect.opacity,
+          result: floodResult
+        }),
+        elementFragment("feComposite", result, {
+          in: floodResult,
+          in2: offsetResult,
+          operator: "in",
+          result
+        })
+      );
+      mergeInputs.push(result);
+      return;
+    }
+
+    const spreadResult = `${id}-glow-spread`;
+    const blurInput = effect.spreadPx > 0 ? spreadResult : "SourceAlpha";
+    const blurResult = `${id}-glow-blur`;
+    const floodResult = `${id}-glow-color`;
+    const compositeResult = `${id}-glow`;
+    if (effect.spreadPx > 0) {
+      filterChildren.push(elementFragment("feMorphology", spreadResult, {
+        in: "SourceAlpha",
+        operator: "dilate",
+        radius: effect.spreadPx,
+        result: spreadResult
+      }));
+    }
+    filterChildren.push(
+      elementFragment("feGaussianBlur", blurResult, {
+        in: blurInput,
+        stdDeviation: effect.blurPx,
+        result: blurResult
+      }),
+      elementFragment("feFlood", floodResult, {
+        "flood-color": effect.color,
+        "flood-opacity": effect.opacity,
+        result: floodResult
+      }),
+      elementFragment("feComposite", compositeResult, {
+        in: floodResult,
+        in2: blurResult,
+        operator: "in",
+        result: compositeResult
+      })
+    );
+    mergeInputs.push(compositeResult);
+  });
+
+  filterChildren.push(elementFragment("feMerge", `${id}-merge`, {}, [
+    ...mergeInputs.map((input, index) => elementFragment("feMergeNode", `${id}-merge-${index}`, { in: input }))
+  ]));
+
+  return [
+    elementFragment("defs", `${id}-defs`, {}, [
+      elementFragment("filter", id, {
+        id,
+        filterUnits: "userSpaceOnUse",
+        x: region.x,
+        y: region.y,
+        width: region.width,
+        height: region.height,
+        "color-interpolation-filters": "sRGB"
+      }, filterChildren)
+    ])
+  ];
+}
+
+function svgSketchEffectFragments(plan: NativeArtVisualPlan, objectId: string): PageSvgFragment[] {
+  const transform = plan.projectedShapePathD ? undefined : plan.projectionTransform;
+  return svgSketchEffectFragmentsForEffects(plan.effects, objectId, {
+    className: "graphic-glyph-sketch",
+    dataAttribute: "data-graphic-effect",
+    keyPrefix: "graphic-sketch",
+    transform
+  });
+}
+
+function svgSketchEffectSourceFragments(plan: NativeArtVisualPlan, objectId: string): PageSvgElementFragment[] {
+  const sketch = plan.effects.find((effect) => effect.kind === "sketch");
+  if (!sketch) {
+    return [];
+  }
+
+  const transform = plan.projectedShapePathD ? undefined : plan.projectionTransform;
+  return sketch.paths.map((path, index) => elementFragment("path", `graphic-sketch-effect-source-${objectId}-${index}`, {
+    class: "graphic-glyph-effect-source",
+    "data-graphic-effect-source": "true",
+    d: path.d,
+    fill: path.fill && path.fill !== "none" ? "#000000" : "none",
+    stroke: "#000000",
+    "stroke-width": path.strokeWidth,
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    transform,
+    "pointer-events": "none"
+  }));
+}
+
+function svgSketchEffectFragmentsForEffects(
+  effects: readonly NativeArtEffectPlan[],
+  objectId: string,
+  options: {
+    className: string;
+    dataAttribute: string;
+    keyPrefix: string;
+    transform?: string;
+  }
+): PageSvgFragment[] {
+  const sketch = effects.find((effect) => effect.kind === "sketch");
+  if (!sketch) {
+    return [];
+  }
+
+  return sketch.paths.map((path, index) => elementFragment("path", `${options.keyPrefix}-${objectId}-${index}`, {
+    class: options.className,
+    [options.dataAttribute]: "sketch",
+    d: path.d,
+    fill: path.fill ?? "none",
+    stroke: path.stroke,
+    "stroke-width": path.strokeWidth,
+    "stroke-opacity": sketch.opacity === 1 ? undefined : sketch.opacity,
+    "fill-opacity": path.fill && sketch.opacity !== 1 ? sketch.opacity : undefined,
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    transform: options.transform,
+    "pointer-events": "none"
+  }));
+}
+
+/** The no-reaction ✗ drawn across a shaft midpoint. Mirrors the canvas renderer's geometry (two
+ *  strokes at ±45° to the local tangent, each `sizePx` long, centred on the mark point) — without
+ *  this the mark was planned but never exported, so a no-reaction arrow left the app as an ordinary
+ *  forward arrow. */
+function svgFlattenedShaftMarkFragments(plan: NativeArtVisualPlan, objectId: string): PageSvgFragment[] {
+  const mark = plan.shaftMark;
+  if (!mark) {
+    return [];
+  }
+
+  const normal = { x: -mark.direction.y, y: mark.direction.x };
+  const arm = mark.sizePx / 2;
+  const invSqrt2 = Math.SQRT1_2;
+  const armA = {
+    x: (mark.direction.x + normal.x) * invSqrt2,
+    y: (mark.direction.y + normal.y) * invSqrt2
+  };
+  const armB = {
+    x: (mark.direction.x - normal.x) * invSqrt2,
+    y: (mark.direction.y - normal.y) * invSqrt2
+  };
+  const d = [
+    `M ${formatNumber(mark.point.x - armA.x * arm)} ${formatNumber(mark.point.y - armA.y * arm)}`,
+    `L ${formatNumber(mark.point.x + armA.x * arm)} ${formatNumber(mark.point.y + armA.y * arm)}`,
+    `M ${formatNumber(mark.point.x - armB.x * arm)} ${formatNumber(mark.point.y - armB.y * arm)}`,
+    `L ${formatNumber(mark.point.x + armB.x * arm)} ${formatNumber(mark.point.y + armB.y * arm)}`
+  ].join(" ");
+  return [elementFragment("path", `graphic-shaft-mark-${objectId}`, {
+    "data-graphic-shaft-mark": mark.kind,
+    d,
+    fill: "none",
+    stroke: plan.stroke.color,
+    "stroke-opacity": plan.stroke.opacity === 1 ? undefined : plan.stroke.opacity,
+    "stroke-width": Math.max(1.6, plan.stroke.width),
+    "stroke-linecap": "round",
+    transform: plan.projectionTransform
+  })];
+}
+
+function svgFlattenedGraphicMarkerFragments(plan: NativeArtVisualPlan, objectId: string): PageSvgFragment[] {
+  return [
+    ...svgFlattenedShaftMarkFragments(plan, objectId),
+    ...(plan.markerStart && plan.markerStartTerminal
+      ? svgFlattenedMarkerFragments(
+          plan.markerStart,
+          plan.markerStartTerminal,
+          `graphic-marker-start-${objectId}`,
+          "start",
+          plan.stroke.color,
+          plan.stroke.opacity,
+          plan.projectionTransform
+        )
+      : []),
+    ...(plan.markerEnd && plan.markerEndTerminal
+      ? svgFlattenedMarkerFragments(
+          plan.markerEnd,
+          plan.markerEndTerminal,
+          `graphic-marker-end-${objectId}`,
+          "end",
+          plan.stroke.color,
+          plan.stroke.opacity,
+          plan.projectionTransform
+        )
+      : [])
+  ];
+}
+
+function svgFlattenedMarkerFragments(
+  marker: NativeArtMarkerPlan,
+  terminal: NativeArtStrokeTerminalPlan,
+  id: string,
+  placement: "start" | "end",
+  color: string,
+  opacity: number,
+  transform: string | undefined
+): PageSvgFragment[] {
+  const size = Math.max(2, marker.sizePx);
+  const half = size / 2;
+  const direction = marker.angleDegrees === 0
+    ? markerTerminalDirection(terminal)
+    : { x: Math.cos(degreesToRadians(marker.angleDegrees)), y: Math.sin(degreesToRadians(marker.angleDegrees)) };
+  const normal = { x: -direction.y, y: direction.x };
+  const strokeWidth = Math.max(1.4, size * 0.16);
+  const strokeAttrs = {
+    stroke: color,
+    "stroke-opacity": opacity === 1 ? undefined : opacity,
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    "stroke-width": strokeWidth
+  };
+  const fillAttrs = {
+    fill: color,
+    "fill-opacity": opacity === 1 ? undefined : opacity
+  };
+
+  const attrs = {
+    id,
+    "data-graphic-marker": placement,
+    transform
+  };
+  const tip = terminal.point;
+  const markerPoint = (back: number, offset: number): LayoutPoint => ({
+    x: tip.x - direction.x * back + normal.x * offset,
+    y: tip.y - direction.y * back + normal.y * offset
+  });
+  const markerPath = (points: readonly LayoutPoint[], closed = true): string => [
+    `M ${formatNumber(points[0]?.x ?? tip.x)} ${formatNumber(points[0]?.y ?? tip.y)}`,
+    ...points.slice(1).map((point) => `L ${formatNumber(point.x)} ${formatNumber(point.y)}`),
+    closed ? "Z" : ""
+  ].filter(Boolean).join(" ");
+
+  if (marker.kind === "filled-arrow") {
+    return [elementFragment("path", id, {
+      ...attrs,
+      d: markerPath([tip, markerPoint(size, -half), markerPoint(size, half)]),
+      ...fillAttrs,
+      stroke: "none"
+    })];
+  }
+
+  if (marker.kind === "half-arrow") {
+    // Fishhook: a single-sided barb whose inner point sits back along the shaft. Same geometry the
+    // canvas draws (MainWindow's marker renderer) — without this branch it fell through to the bar
+    // fallback below and every fishhook/equilibrium head exported as a perpendicular crossbar.
+    return [elementFragment("path", id, {
+      ...attrs,
+      d: markerPath([tip, markerPoint(size, -half), markerPoint(size * 0.4, 0)]),
+      ...fillAttrs,
+      stroke: "none"
+    })];
+  }
+
+  if (marker.kind === "open-arrow") {
+    return [elementFragment("path", id, {
+      ...attrs,
+      d: [
+        `M ${formatNumber(tip.x)} ${formatNumber(tip.y)}`,
+        `L ${formatNumber(markerPoint(size, -half).x)} ${formatNumber(markerPoint(size, -half).y)}`,
+        `M ${formatNumber(tip.x)} ${formatNumber(tip.y)}`,
+        `L ${formatNumber(markerPoint(size, half).x)} ${formatNumber(markerPoint(size, half).y)}`
+      ].join(" "),
+      fill: "none",
+      ...strokeAttrs
+    })];
+  }
+
+  if (marker.kind === "chevron") {
+    return [elementFragment("path", id, {
+      ...attrs,
+      d: markerPath([
+        tip,
+        markerPoint(size * 0.82, -half),
+        markerPoint(size * 0.52, 0),
+        markerPoint(size * 0.82, half)
+      ]),
+      ...fillAttrs,
+      stroke: "none"
+    })];
+  }
+
+  if (marker.kind === "diamond") {
+    return [elementFragment("path", id, {
+      ...attrs,
+      d: markerPath([
+        tip,
+        markerPoint(size * 0.5, -half),
+        markerPoint(size, 0),
+        markerPoint(size * 0.5, half)
+      ]),
+      ...fillAttrs,
+      stroke: "none"
+    })];
+  }
+
+  if (marker.kind === "dot") {
+    const center = markerPoint(half, 0);
+    return [elementFragment("circle", id, {
+      ...attrs,
+      cx: center.x,
+      cy: center.y,
+      r: Math.max(1, size * 0.38),
+      ...fillAttrs
+    })];
+  }
+
+  const barStart = markerPoint(0, -half);
+  const barEnd = markerPoint(0, half);
+  return [elementFragment("path", id, {
+    ...attrs,
+    d: `M ${formatNumber(barStart.x)} ${formatNumber(barStart.y)} L ${formatNumber(barEnd.x)} ${formatNumber(barEnd.y)}`,
+    fill: "none",
+    ...strokeAttrs
+  })];
+}
+
+function markerTerminalDirection(terminal: NativeArtStrokeTerminalPlan): LayoutPoint {
+  const length = Math.hypot(terminal.direction.x, terminal.direction.y);
+  if (!Number.isFinite(length) || length <= 0.001) {
+    return { x: 1, y: 0 };
+  }
+
+  return {
+    x: terminal.direction.x / length,
+    y: terminal.direction.y / length
+  };
+}
+
+function svgGradientStopFragments(
+  stops: readonly NativeArtGradientStopPlan[],
+  id: string,
+  opacityMultiplier = 1
+): PageSvgFragment[] {
+  return stops.map((stop, index) => {
+    const opacity = clamp(stop.opacity * opacityMultiplier, 0, 1);
+    return elementFragment("stop", `${id}-stop-${index}`, {
+      offset: `${Number((stop.offset * 100).toFixed(4))}%`,
+      "stop-color": stop.color,
+      "stop-opacity": opacity === 1 ? undefined : opacity
+    });
+  });
+}
+
+function warnForGraphicSvgEffects(object: GraphicObject, warnings: PageSvgRenderWarning[]): void {
+  if (object.style.effect === "reflection") {
+    warnings.push({
+      code: "export.svg.graphic_effect_approximation",
+      message: `SVG export omitted the native ${object.style.effect} graphic effect.`,
+      objectId: object.id
+    });
+  }
+}
+
+export function planNativeArtVisual(
+  object: GraphicObject,
+  options: { coordinateSpace?: NativeArtVisualCoordinateSpace } = {}
+): NativeArtVisualPlan {
+  // Dual-shaft geometry is a compound path, including on legacy line-kind graphics.
+  const graphic = object.graphicKind === "line" && object.data.dualShaft && object.data.lineStart && object.data.lineEnd
+    ? { ...object, graphicKind: "path" as const, data: { ...object.data, artPathKind: "line" as const } } : object;
+  return planNativeArtVisualFromArtEngine(graphic, options);
+}
+
+function reactionArrowFragment(object: ArrowObject, layerIndex: number): PageSvgElementFragment {
+  const strokeWidth = typeof object.style.strokeWidth === "number" ? object.style.strokeWidth : defaultReactionArrowStrokeWidth;
+  const start = arrowAnchorPointForObject(object, object.start, { x: object.x, y: object.y + object.height / 2 });
+  const end = arrowAnchorPointForObject(object, object.end, { x: object.x + object.width, y: object.y + object.height / 2 });
+  const geometry = planReactionArrowGeometry(object.arrowKind, start, end);
+  const projection = projectedPlaneMatrixForObject(object);
+  // The canvas historically projected arrow points, keeping strokes at 1.5 px. Do the
+  // same in the shared plan, rather than scaling strokes with an SVG group matrix.
+  const project = (point: LayoutPoint) => projection ? projectPointInObjectPlane(object, point, projection) : point;
+  return elementFragment("g", `object-${object.id}`, objectAttributes(object, layerIndex, {
+    transform: projection ? undefined : rotationTransform(object)
+  }), [
+    ...geometry.lines.map((line, index) => {
+      const start = project(line.start);
+      const end = project(line.end);
+      return elementFragment("line", `reaction-arrow-line-${object.id}-${index}`, {
+        class: "reaction-arrow-line",
+        "data-arrow-kind": object.arrowKind,
+        x1: start.x,
+        y1: start.y,
+        x2: end.x,
+        y2: end.y,
+        stroke: "#172026",
+        "stroke-width": strokeWidth,
+        "stroke-linecap": "round"
+      });
+    }),
+    ...geometry.heads.map((head, index) =>
+      elementFragment("polygon", `reaction-arrow-head-${object.id}-${index}`, {
+        class: "reaction-arrow-head",
+        "data-arrow-kind": object.arrowKind,
+        points: head.points
+          .map(project)
+          .map((point) => `${formatNumber(point.x)},${formatNumber(point.y)}`)
+          .join(" "),
+        fill: head.filled ? "#172026" : "none",
+        stroke: head.filled ? "none" : "#172026",
+        "stroke-width": head.filled ? undefined : strokeWidth,
+        "stroke-linejoin": head.filled ? undefined : "round"
+      })
+    )
+  ]);
+}
+
+function arrowAnchorPointForObject(
+  object: ArrowObject,
+  anchor: ArrowObject["start"] | ArrowObject["end"],
+  fallback: LayoutPoint
+): LayoutPoint {
+  if (anchor.kind === "point" && anchor.point) {
+    return anchor.point;
+  }
+  return fallback;
+}
+
+/** Shared bracket glyph outline for the canvas renderer and SVG export, in object-local
+ *  coordinates. "round" is a single open curve, "curly" a brace with a center spur; "polymer" and
+ *  "unknown" fall back to the square outline. An optional projection maps every path point,
+ *  including Bezier controls, without transforming the stroke. */
+export function bracketGlyphPathD(
+  kind: BracketObject["bracketKind"],
+  width: number,
+  height: number,
+  project?: (point: LayoutPoint) => LayoutPoint,
+  side: BracketObject["side"] = "open"
+): string {
+  // Project endpoints and Bezier controls, preserving a constant stroke in SVG/PDF.
+  // Keep raw number serialization for the original, untilted glyph.
+  const point = (x: number, y: number) => {
+    if (side === "close") x = Math.max(width - 1, 0) - x;
+    if (!project) return `${x} ${y}`;
+    const projected = project({ x, y });
+    return `${formatNumber(projected.x)} ${formatNumber(projected.y)}`;
+  };
+  const right = Math.max(width - 1, 0);
+  const bottom = Math.max(height - 1, 0);
+  if (kind === "round") {
+    return `M ${point(right, 0)} C ${point(width * 0.18, height * 0.16)}, ${point(width * 0.18, height * 0.84)}, ${point(right, bottom)}`;
+  }
+  if (kind === "curly") {
+    return [
+      `M ${point(right, 0)}`,
+      `C ${point(width * 0.15, height * 0.1)}, ${point(width * 0.85, height * 0.38)}, ${point(width * 0.2, height * 0.5)}`,
+      `C ${point(width * 0.85, height * 0.62)}, ${point(width * 0.15, height * 0.9)}, ${point(right, bottom)}`
+    ].join(" ");
+  }
+  return `M ${point(right, 0)} L ${point(0, 0)} L ${point(0, bottom)} L ${point(right, bottom)}`;
+}
+
+/** Object-local label metrics, shared with the inline editor, canvas and vector exports. */
+export function bracketLabelPlan(object: BracketObject) {
+  if (!object.repeatUnit || object.side !== "close") return undefined;
+  const style = nativeTextStyleFromObjectStyle(object.style);
+  const fontSize = style.fontSizePx * nativeTextScriptFontScale;
+  const text = object.label ?? "n";
+  const x = Math.max(object.width, 1) + 2;
+  const y = Math.max(object.height - 1, 0) + style.fontSizePx * nativeTextSubscriptOffsetEm;
+  return { text, x, y, fontSize, fontFamily: style.fontFamily,
+    bounds: { x, y: y - fontSize, width: measureTextRun(text, { ...style, fontSizePx: fontSize }),
+      height: fontSize * (1 + nativeTextMetrics.descentEm) } };
+}
+
+/** Hit the painted repeat label in page coordinates, independent of pointer-capture targets. */
+export function bracketLabelContainsPoint(object: BracketObject, point: LayoutPoint): boolean {
+  const label = bracketLabelPlan(object);
+  if (!label) return false;
+  const { x, y, width, height } = label.bounds;
+  const projection = projectedPlaneMatrixForObject(object);
+  const corners = [{ x, y }, { x: x + width, y }, { x: x + width, y: y + height }, { x, y: y + height }]
+    .map(local => {
+      const page = { x: object.x + local.x, y: object.y + local.y };
+      return projection ? projectPointInObjectPlane(object, page, projection) : transformPointForObject(object, page);
+    });
+  return pointInPolygon(point, corners);
+}
+
+export function bracketVisualBounds(object: BracketObject): LayoutBounds {
+  const label = bracketLabelPlan(object);
+  const right = label ? Math.max(object.width, label.bounds.x + label.bounds.width) : object.width;
+  const bottom = label ? Math.max(object.height, label.bounds.y + label.bounds.height) : object.height;
+  const projection = projectedPlaneMatrixForObject(object);
+  const points = [{ x: 0, y: 0 }, { x: right, y: 0 }, { x: right, y: bottom }, { x: 0, y: bottom }]
+    .map(point => {
+      const page = { x: object.x + point.x, y: object.y + point.y };
+      return projection ? projectPointInObjectPlane(object, page, projection) : transformPointForObject(object, page);
+    });
+  const x = Math.min(...points.map(point => point.x)), y = Math.min(...points.map(point => point.y));
+  return { x, y, width: Math.max(...points.map(point => point.x)) - x, height: Math.max(...points.map(point => point.y)) - y };
+}
+
+function bracketObjectFragment(object: BracketObject, layerIndex: number): PageSvgElementFragment {
+  const width = Math.max(object.width, 1);
+  const height = Math.max(object.height, 1);
+  const projection = projectedPlaneMatrixForObject(object);
+  const project = projection ? (point: LayoutPoint) => projectPointInObjectPlane(object,
+    { x: object.x + point.x, y: object.y + point.y }, projection) : undefined;
+  const label = bracketLabelPlan(object);
+  return elementFragment("g", `object-${object.id}`, objectAttributes(object, layerIndex, {
+    transform: projection ? undefined : rotationTransform(object)
+  }), [
+    elementFragment("path", `bracket-path-${object.id}`, {
+      class: "bracket-glyph-path",
+      "data-bracket-kind": object.bracketKind,
+      transform: projection ? undefined : `translate(${formatNumber(object.x)} ${formatNumber(object.y)})`,
+      d: bracketGlyphPathD(object.bracketKind, width, height, project, object.side),
+      fill: "none",
+      stroke: "#172026",
+      "stroke-width": 1.5,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round"
+    }),
+    ...(label ? [elementFragment("text", `bracket-label-${object.id}`, {
+      class: "bracket-repeat-label", x: label.x, y: label.y,
+      transform: projection ? `${projectedPlaneSvgTransformForObject(object)} translate(${formatNumber(object.x)} ${formatNumber(object.y)})`
+        : `translate(${formatNumber(object.x)} ${formatNumber(object.y)})`,
+      "font-size": label.fontSize, "font-family": label.fontFamily, fill: "#172026", stroke: "none"
+    }, [textFragment(`bracket-label-text-${object.id}`, label.text)])] : [])
+  ]);
+}
+
+export interface ReactionArrowGeometry {
+  lines: Array<{ start: LayoutPoint; end: LayoutPoint }>;
+  heads: Array<{ points: readonly LayoutPoint[]; filled: boolean }>;
+}
+
+export const reactionArrowHeadLengthPx = 9;
+const reactionArrowHeadHalfWidthPx = 4.5;
+const equilibriumShaftOffsetPx = 3;
+const retroShaftOffsetPx = 2.5;
+const defaultReactionArrowStrokeWidth = 1.5;
+
+/** Inward depth of the actual heads/chevron, including any stroked outline.
+ * Labels reserve this depth at both ends so their centre stays on the arrow midpoint. */
+export function reactionArrowHeadDepthPx(arrowKind: ArrowObject["arrowKind"]): number {
+  const length = 4 * reactionArrowHeadLengthPx;
+  const geometry = planReactionArrowGeometry(arrowKind, { x: 0, y: 0 }, { x: length, y: 0 });
+  const inwardDepth = (point: LayoutPoint, strokeRadius: number) => Math.min(point.x, length - point.x) + strokeRadius;
+  return Math.max(0,
+    ...geometry.heads.flatMap(head => head.points.map(point =>
+      inwardDepth(point, head.filled ? 0 : defaultReactionArrowStrokeWidth / 2))),
+    ...geometry.lines.filter(line => line.start.y !== line.end.y).flatMap(line =>
+      [line.start, line.end].map(point => inwardDepth(point, defaultReactionArrowStrokeWidth / 2))));
+}
+
+/** Visible vertical bounds for a horizontal reaction arrow, including its rendered stroke.
+ * Shaft-only bounds exclude heads/chevrons: labels reserve their space horizontally instead. */
+export function reactionArrowVerticalExtent(
+  arrowKind: ArrowObject["arrowKind"],
+  length: number,
+  part: "all" | "shafts" = "all",
+  strokeWidth = defaultReactionArrowStrokeWidth
+): { top: number; bottom: number } {
+  const geometry = planReactionArrowGeometry(arrowKind, { x: 0, y: 0 }, { x: length, y: 0 });
+  // Keep the default shared with reactionArrowFragment's round-capped shafts.
+  const strokeRadius = strokeWidth / 2;
+  const ranges = [
+    ...geometry.lines.filter(({ start, end }) => part === "all" || start.y === end.y).map(({ start, end }) => ({
+      top: Math.min(start.y, end.y) - strokeRadius,
+      bottom: Math.max(start.y, end.y) + strokeRadius
+    })),
+    ...(part === "shafts" ? [] : geometry.heads).map((head) => ({
+      top: Math.min(...head.points.map((point) => point.y)) - (head.filled ? 0 : strokeRadius),
+      bottom: Math.max(...head.points.map((point) => point.y)) + (head.filled ? 0 : strokeRadius)
+    }))
+  ];
+  return { top: Math.min(...ranges.map((range) => range.top)), bottom: Math.max(...ranges.map((range) => range.bottom)) };
+}
+
+/** Horizontal and vertical painted extents, including round shaft caps. */
+export function reactionArrowInkBounds(
+  arrowKind: ArrowObject["arrowKind"], length: number, strokeWidth = defaultReactionArrowStrokeWidth
+): LayoutBounds {
+  const geometry = planReactionArrowGeometry(arrowKind, { x: 0, y: 0 }, { x: length, y: 0 });
+  const points = [
+    ...geometry.lines.flatMap(line => [line.start, line.end].flatMap(point => [
+      { x: point.x - strokeWidth / 2, y: point.y - strokeWidth / 2 },
+      { x: point.x + strokeWidth / 2, y: point.y + strokeWidth / 2 }
+    ])),
+    ...geometry.heads.flatMap(head => head.points.flatMap(point => {
+      const r = head.filled ? 0 : strokeWidth / 2;
+      return [{ x: point.x - r, y: point.y - r }, { x: point.x + r, y: point.y + r }];
+    }))
+  ];
+  const x = Math.min(...points.map(p => p.x)), y = Math.min(...points.map(p => p.y));
+  return { x, y, width: Math.max(...points.map(p => p.x)) - x, height: Math.max(...points.map(p => p.y)) - y };
+}
+
+/** Shared reaction-arrow geometry for the canvas renderer and SVG export: shaft lines plus head
+ *  polygons per arrow kind (forward filled head, resonance double head, equilibrium harpoon pair,
+ *  retrosynthesis parallel shafts with an open chevron). "unknown" stays a bare line so imported
+ *  arrows with unrecognized kinds do not invent a direction. */
+export function planReactionArrowGeometry(
+  arrowKind: ArrowObject["arrowKind"],
+  start: LayoutPoint,
+  end: LayoutPoint
+): ReactionArrowGeometry {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const length = Math.hypot(dx, dy);
+  if (length === 0) {
+    return { lines: [{ start, end }], heads: [] };
+  }
+
+  const unit = { x: dx / length, y: dy / length };
+  const normal = { x: -unit.y, y: unit.x };
+  const offsetPoint = (point: LayoutPoint, along: number, aside: number): LayoutPoint => ({
+    x: point.x + unit.x * along + normal.x * aside,
+    y: point.y + unit.y * along + normal.y * aside
+  });
+  const shaftInset = Math.min(reactionArrowHeadLengthPx / 2, length / 3);
+  const filledHead = (tip: LayoutPoint, direction: 1 | -1): ReactionArrowGeometry["heads"][number] => {
+    const base = offsetPoint(tip, -direction * reactionArrowHeadLengthPx, 0);
+    return {
+      points: [
+        tip,
+        offsetPoint(base, 0, reactionArrowHeadHalfWidthPx),
+        offsetPoint(base, 0, -reactionArrowHeadHalfWidthPx)
+      ],
+      filled: true
+    };
+  };
+
+  if (arrowKind === "unknown") {
+    return { lines: [{ start, end }], heads: [] };
+  }
+
+  if (arrowKind === "resonance") {
+    return { lines: [{ start: offsetPoint(start, shaftInset, 0),
+      end: offsetPoint(end, -shaftInset, 0) }], heads: [filledHead(end, 1), filledHead(start, -1)] };
+  }
+
+  if (arrowKind === "equilibrium") {
+    const topStart = offsetPoint(start, 0, -equilibriumShaftOffsetPx);
+    const topEnd = offsetPoint(end, 0, -equilibriumShaftOffsetPx);
+    const bottomStart = offsetPoint(start, 0, equilibriumShaftOffsetPx);
+    const bottomEnd = offsetPoint(end, 0, equilibriumShaftOffsetPx);
+    const topHarpoonBase = offsetPoint(topEnd, -reactionArrowHeadLengthPx, 0);
+    const bottomHarpoonBase = offsetPoint(bottomStart, reactionArrowHeadLengthPx, 0);
+    return {
+      lines: [
+        { start: topStart, end: topEnd },
+        { start: bottomStart, end: bottomEnd }
+      ],
+      heads: [
+        // Top shaft points toward `end` with its single wing away from the centerline; the bottom
+        // shaft mirrors it toward `start`.
+        { points: [topEnd, offsetPoint(topHarpoonBase, 0, -reactionArrowHeadHalfWidthPx), topHarpoonBase], filled: true },
+        { points: [bottomStart, offsetPoint(bottomHarpoonBase, 0, reactionArrowHeadHalfWidthPx), bottomHarpoonBase], filled: true }
+      ]
+    };
+  }
+
+  if (arrowKind === "retrosynthesis") {
+    const shaftEnd = -3;
+    return {
+      lines: [
+        { start: offsetPoint(start, 0, -retroShaftOffsetPx), end: offsetPoint(end, shaftEnd, -retroShaftOffsetPx) },
+        { start: offsetPoint(start, 0, retroShaftOffsetPx), end: offsetPoint(end, shaftEnd, retroShaftOffsetPx) },
+        { start: end, end: offsetPoint(end, -10, 7) },
+        { start: end, end: offsetPoint(end, -10, -7) }
+      ],
+      heads: []
+    };
+  }
+
+  // End inside the filled head: a round shaft cap at the tip protrudes past the triangle.
+  return { lines: [{ start, end: offsetPoint(end, -shaftInset, 0) }], heads: [filledHead(end, 1)] };
+}
+
+function fallbackObjectFragmentWithWarning(
+  object: DocumentObject,
+  warnings: PageSvgRenderWarning[],
+  layerIndex: number
+): PageSvgElementFragment {
+  warnings.push({
+    code: "export.svg.object_fallback",
+    message: `SVG export used a labeled fallback for object type "${object.type}".`,
+    objectId: object.id
+  });
+  return fallbackObjectFragment(object, layerIndex);
+}
+
+function fallbackObjectFragment(object: DocumentObject, layerIndex: number): PageSvgElementFragment {
+  return elementFragment("g", `object-${object.id}`, objectAttributes(object, layerIndex, {
+    transform: rotationTransform(object)
+  }), [
+    elementFragment("rect", `fallback-box-${object.id}`, {
+      x: object.x,
+      y: object.y,
+      width: object.width,
+      height: object.height,
+      rx: 4,
+      fill: "#ffffff",
+      stroke: "#69757d",
+      "stroke-width": 1
+    }),
+    elementFragment("text", `fallback-label-${object.id}`, {
+      x: object.x + 8,
+      y: object.y + 20,
+      "font-family": "Arial, sans-serif",
+      "font-size": 11,
+      fill: "#52616b"
+    }, [textFragment(`fallback-label-text-${object.id}`, "Unsupported object")])
+  ]);
+}
+
+function centeredTextFragment(
+  object: DocumentObject,
+  label: string,
+  fontSize: number,
+  fontWeight: number,
+  layerIndex: number
+): PageSvgElementFragment {
+  return elementFragment("text", `object-${object.id}`, objectAttributes(object, layerIndex, {
+    x: object.x + object.width / 2,
+    y: object.y + object.height / 2,
+    "dominant-baseline": "middle",
+    "text-anchor": "middle",
+    "font-family": "Arial, sans-serif",
+    "font-size": fontSize,
+    "font-weight": fontWeight,
+    fill: "#172026",
+    transform: rotationTransform(object)
+  }), [textFragment(`centered-text-${object.id}`, label)]);
+}
+
+/** @internal Shared object selection and layer attributes. */
+export function objectAttributes(
+  object: DocumentObject,
+  layerIndex: number,
+  extra: Record<string, PageSvgAttributeValue> = {}
+): Record<string, PageSvgAttributeValue> {
+  return {
+    "data-object-id": object.id,
+    "data-layer-index": layerIndex,
+    "data-object-type": object.type,
+    ...extra
+  };
+}
+
+/** @internal SVG fragment constructor. */
+export function elementFragment(
+  tag: string,
+  key: string,
+  attrs: Record<string, PageSvgAttributeValue> = {},
+  children: PageSvgFragment[] = []
+): PageSvgElementFragment {
+  return { kind: "element", key, tag, attrs, children };
+}
+
+function textFragment(key: string, text: string): PageSvgTextFragment {
+  return { kind: "text", key, text };
+}
+
+function bondLineSegments(
+  fromAtom: MoleculeAtom,
+  toAtom: MoleculeAtom,
+  object: MoleculeObject,
+  bond: CoreMoleculeBond,
+  drawingStyle: NativeDrawingStyle,
+  fromLabel?: string,
+  toLabel?: string,
+  fromLabelStyle?: NativeDrawingStyle,
+  toLabelStyle?: NativeDrawingStyle,
+  ringInteriorSide?: DoubleBondSide,
+  fromLabelLayout?: AtomLabelLayout,
+  toLabelLayout?: AtomLabelLayout
+): PageBondLineSegment[] {
+  const dx = toAtom.x - fromAtom.x;
+  const dy = toAtom.y - fromAtom.y;
+  const length = Math.hypot(dx, dy);
+  if (length === 0) {
+    return [{ x1: fromAtom.x, y1: fromAtom.y, x2: toAtom.x, y2: toAtom.y, segment: "primary" }];
+  }
+
+  const unit = { x: dx / length, y: dy / length };
+  const clearance = labelEndpointClearance(
+    fromAtom,
+    toAtom,
+    fromLabel,
+    toLabel,
+    drawingStyle,
+    length,
+    unit,
+    fromLabelStyle,
+    toLabelStyle,
+    fromLabelLayout,
+    toLabelLayout
+  );
+  const bold = nativeBondDisplayStyle(bond) === "bold" && bond.order !== "unknown";
+  if (bold && bond.order !== "double") {
+    // A square band end must clear the whole label, including at oblique angles.
+    // The old centre-ray clearance alone can leave a wide corner inside the glyph.
+    const labelPlane = (atom: MoleculeAtom, label: string | undefined, style: NativeDrawingStyle,
+      layout: AtomLabelLayout | undefined, direction: LayoutPoint) => {
+      if (!label) return 0;
+      const box = atomLabelBoundsRelativeToAtom(atom, label, style, layout);
+      return Math.max(...[box.x, box.x + box.width].flatMap(x =>
+        [box.y, box.y + box.height].map(y => x * direction.x + y * direction.y)));
+    };
+    clearance.from = Math.max(clearance.from, labelPlane(fromAtom, fromLabel, fromLabelStyle ?? drawingStyle, fromLabelLayout, unit));
+    clearance.to = Math.max(clearance.to, labelPlane(toAtom, toLabel, toLabelStyle ?? drawingStyle, toLabelLayout, { x: -unit.x, y: -unit.y }));
+    if (clearance.from + clearance.to >= length) return [];
+  }
+  const x1 = fromAtom.x + unit.x * clearance.from;
+  const y1 = fromAtom.y + unit.y * clearance.from;
+  const x2 = toAtom.x - unit.x * clearance.to;
+  const y2 = toAtom.y - unit.y * clearance.to;
+  const trimmedLength = Math.hypot(x2 - x1, y2 - y1);
+  const normal = { x: -unit.y, y: unit.x };
+  const gap = nativeMultipleBondGapPx(drawingStyle);
+
+  if (bond.order === "double") {
+    if (bond.stereo === "either") {
+      // Use the centered double's clearance and separation, exchanging the far endpoints.
+      // Keep these out of the junction-miter pass so the two strokes retain their shared midpoint.
+      return [gap / 2, -gap / 2].map((offset, index) => ({
+        x1: x1 + normal.x * offset,
+        y1: y1 + normal.y * offset,
+        x2: x2 - normal.x * offset,
+        y2: y2 - normal.y * offset,
+        segment: index === 0 ? "primary" : "secondary",
+        doubleBondSide: "center"
+      }));
+    }
+    if (doubleBondRendersSymmetric(fromAtom, toAtom, object, bond, ringInteriorSide)) {
+      return [gap / 2, -gap / 2].map((offset, index) => ({
+        x1: x1 + normal.x * offset,
+        y1: y1 + normal.y * offset,
+        x2: x2 + normal.x * offset,
+        y2: y2 + normal.y * offset,
+        segment: index === 0 ? "primary" : "secondary",
+        doubleBondSide: "center",
+        ...(bold ? { boldSide: "right" as const } : {})
+      }));
+    }
+    const terminalHeteroatomSide = terminalHeteroatomDoubleBondInnerSide(
+      fromAtom,
+      toAtom,
+      object,
+      bond
+    );
+    // Default a ring double bond's inner line to the ring interior; the user's explicit side
+    // (bond.display.doubleBondSide) always wins. Automatic acyclic C=X and terminal heteroatom
+    // doubles returned centered above; other chain doubles retain their one-sided default.
+    const doubleBondSide =
+      (bond.display?.doubleBondSide === "automatic" ? undefined : bond.display?.doubleBondSide) ??
+      ringInteriorSide ??
+      terminalHeteroatomSide ??
+      "left";
+
+    const offset = doubleBondSide === "left" ? gap : -gap;
+    const minimumSecondaryLength = Math.min(doubleBondMinimumVisibleSegmentPx, trimmedLength);
+    const inset = Math.min(
+      drawingStyle.doubleBondInsetPx,
+      Math.max(0, (trimmedLength - minimumSecondaryLength) / 2)
+    );
+    const flushEnds = doubleBondSecondaryFlushEnds(fromAtom, toAtom, object, bond);
+    const secondaryFromInset = flushEnds.from ? 0 : inset;
+    const secondaryToInset = flushEnds.to ? 0 : inset;
+    return [
+      { x1, y1, x2, y2, segment: "primary", doubleBondSide,
+        ...(bold ? { boldSide: doubleBondSide === "left" ? "left" as const : "right" as const } : {}) },
+      {
+        x1: x1 + unit.x * secondaryFromInset + normal.x * offset,
+        y1: y1 + unit.y * secondaryFromInset + normal.y * offset,
+        x2: x2 - unit.x * secondaryToInset + normal.x * offset,
+        y2: y2 - unit.y * secondaryToInset + normal.y * offset,
+        segment: "secondary",
+        doubleBondSide
+      }
+    ];
+  }
+
+  if (bond.order === "triple") {
+    const tripleGap = bold ? Math.max(gap, depthCuedBondStrokeWidth(
+      drawingStyle.bondBoldWidthPx / 2 + drawingStyle.bondStrokeWidthPx * 1.5, bond.display?.depthWeight)) : gap;
+    return [-tripleGap, 0, tripleGap].map((offset, index) => ({
+      x1: x1 + normal.x * offset,
+      y1: y1 + normal.y * offset,
+      x2: x2 + normal.x * offset,
+      y2: y2 + normal.y * offset,
+      segment: index === 1 ? "primary" : "outer"
+    }));
+  }
+
+  return [{ x1, y1, x2, y2, segment: "primary",
+    ...(bold && (ringInteriorSide === "left" || ringInteriorSide === "right") ? { boldSide: ringInteriorSide } : {}) }];
+}
+
+/**
+ * Miter each centered line to the nearest incident stroke's centreline. Prefer an
+ * intersection on the neighbour's visible segment over its extension (a branched junction can
+ * then join each side to a different neighbour). At a bend the outer intersection lies behind
+ * the atom: extend that neighbouring stroke only as far as the intersection so BOTH centered
+ * lines meet actual ink, with no protruding tail. Labels and terminal ends retain their original
+ * clearance/atom plane, as do ends with wedge, hashed or dashed neighbours. Parallel strokes
+ * remain untouched; very acute joins use a short bevel back to the neighbouring stroke's endpoint
+ * rather than an unbounded miter. Work from a snapshot so bond traversal order
+ * cannot change the joins.
+ */
+function joinCenteredDoubleBondSegments(
+  groups: readonly PageMoleculeBondSegmentGroup[],
+  labeledAtoms: ReadonlySet<string>
+): void {
+  const centeredGroups = groups.filter(({ bond, segments }) =>
+    bond.stereo !== "either" && segments.some((segment) => segment.doubleBondSide === "center")
+  );
+  if (centeredGroups.length === 0) {
+    return;
+  }
+  const incident = new Map<string, PageMoleculeBondSegmentGroup[]>();
+  const original = new Map<PageMoleculeBondSegment, PageBondLineSegment>();
+  const bevels: { group: PageMoleculeBondSegmentGroup; segment: PageMoleculeBondSegment }[] = [];
+  for (const group of groups) {
+    for (const id of [group.bond.fromAtomId, group.bond.toAtomId]) {
+      const connections = incident.get(id) ?? [];
+      connections.push(group);
+      incident.set(id, connections);
+    }
+    for (const segment of group.segments) {
+      original.set(segment, { ...segment });
+    }
+  }
+  for (const group of centeredGroups) {
+    for (const atFrom of [true, false]) {
+      const atomId = atFrom ? group.bond.fromAtomId : group.bond.toAtomId;
+      const neighbors = (incident.get(atomId) ?? []).filter((neighbor) => neighbor !== group);
+      if (labeledAtoms.has(atomId) || neighbors.some(({ bond }) => {
+        const style = nativeBondDisplayStyle(bond);
+        return bond.stereo === "either" || style === "wedge" || style === "hashed" || style === "dashed" || style === "wavy";
+      })) {
+        continue;
+      }
+      for (const segment of group.segments) {
+        const source = original.get(segment)!;
+        const start = { x: source.x1, y: source.y1 };
+        const end = { x: source.x2, y: source.y2 };
+        const endpoint = atFrom ? start : end;
+        const sourceGeometry = nativeSegmentVectorGeometry(source);
+        if (!sourceGeometry) {
+          continue;
+        }
+        const inward = atFrom ? sourceGeometry.unit
+          : { x: -sourceGeometry.unit.x, y: -sourceGeometry.unit.y };
+        // Compare unit vectors so the parallel tolerance is independent of bond length.
+        const isNonparallel = (line: PageBondLineSegment): boolean => {
+          const geometry = nativeSegmentVectorGeometry(line);
+          return geometry !== undefined && Math.abs(cross(sourceGeometry.unit, geometry.unit)) > 1e-8;
+        };
+        const candidates = neighbors.flatMap((neighbor) => {
+          const neighborAtFrom = neighbor.bond.fromAtomId === atomId;
+          return neighbor.segments.flatMap((neighborSegment) => {
+            const line = original.get(neighborSegment)!;
+            if (!isNonparallel(line)) {
+              return [];
+            }
+            const near = neighborAtFrom
+              ? { x: line.x1, y: line.y1 } : { x: line.x2, y: line.y2 };
+            const far = neighborAtFrom
+              ? { x: line.x2, y: line.y2 } : { x: line.x1, y: line.y1 };
+            const point = infiniteLineIntersection(start, end, near, far);
+            const geometry = nativeSegmentVectorGeometry(line);
+            if (!point || !geometry) {
+              return [];
+            }
+            const outward = neighborAtFrom ? geometry.unit
+              : { x: -geometry.unit.x, y: -geometry.unit.y };
+            const along = (point.x - near.x) * outward.x + (point.y - near.y) * outward.y;
+            // Do not join beyond the far end (which may already be label-trimmed), or invert
+            // this centered segment at a very acute/degenerate junction.
+            const centeredAlong = (point.x - endpoint.x) * inward.x + (point.y - endpoint.y) * inward.y;
+            if (along > geometry.length || along < -geometry.length / 2 ||
+              Math.abs(centeredAlong) >= sourceGeometry.length / 2) {
+              return [];
+            }
+            return [{ point, along, neighborSegment, neighborAtFrom, near, outward,
+              score: distance(endpoint, point) }];
+          });
+        });
+        candidates.sort((left, right) =>
+          Number(left.along < 0) - Number(right.along < 0) ||
+          left.score - right.score || left.neighborSegment.key.localeCompare(right.neighborSegment.key)
+        );
+        const join = candidates[0];
+        if (!join) {
+          const neighbor = neighbors.filter((candidate) => {
+            const line = candidate.segments[0];
+            return line !== undefined && isNonparallel(original.get(line)!);
+          }).sort((left, right) => left.bond.id.localeCompare(right.bond.id))[0];
+          const neighborSegment = neighbor?.segments[0];
+          if (neighbor && neighborSegment) {
+            const line = original.get(neighborSegment)!;
+            const near = neighbor.bond.fromAtomId === atomId
+              ? { x: line.x1, y: line.y1 } : { x: line.x2, y: line.y2 };
+            if (distance(near, endpoint) <= 1e-8) {
+              continue;
+            }
+            bevels.push({ group: neighbor, segment: {
+              x1: near.x, y1: near.y, x2: endpoint.x, y2: endpoint.y,
+              segment: "outer", bond: neighbor.bond,
+              key: `${neighbor.bond.id}-center-join-${segment.key}-${atomId}`
+            } });
+          }
+          continue;
+        }
+        if (atFrom) {
+          segment.x1 = join.point.x;
+          segment.y1 = join.point.y;
+        } else {
+          segment.x2 = join.point.x;
+          segment.y2 = join.point.y;
+        }
+        if (join.along < 0) {
+          const current = join.neighborAtFrom
+            ? { x: join.neighborSegment.x1, y: join.neighborSegment.y1 }
+            : { x: join.neighborSegment.x2, y: join.neighborSegment.y2 };
+          const currentAlong = (current.x - join.near.x) * join.outward.x
+            + (current.y - join.near.y) * join.outward.y;
+          if (join.along < currentAlong) {
+            if (join.neighborAtFrom) {
+              join.neighborSegment.x1 = join.point.x;
+              join.neighborSegment.y1 = join.point.y;
+            } else {
+              join.neighborSegment.x2 = join.point.x;
+              join.neighborSegment.y2 = join.point.y;
+            }
+          }
+        }
+      }
+    }
+  }
+  for (const bevel of bevels) {
+    bevel.group.segments.push(bevel.segment);
+  }
+}
+
+export function labelEndpointClearance(
+  fromAtom: MoleculeAtom,
+  toAtom: MoleculeAtom,
+  fromLabel: string | undefined,
+  toLabel: string | undefined,
+  drawingStyle: NativeDrawingStyle,
+  bondLength: number,
+  unit: { x: number; y: number },
+  fromLabelStyle: NativeDrawingStyle = drawingStyle,
+  toLabelStyle: NativeDrawingStyle = drawingStyle,
+  // The labels' planned layouts (`AtomLabelPlan.layout`), so a group label anchored on its atom
+  // clips the bond where it is drawn; omitted, each is laid out centred from its text.
+  fromLabelLayout?: AtomLabelLayout,
+  toLabelLayout?: AtomLabelLayout
+): { from: number; to: number } {
+  const from = atomLabelBondClearance(fromAtom, fromLabel, fromLabelStyle, unit, fromLabelLayout);
+  const to = atomLabelBondClearance(toAtom, toLabel, toLabelStyle, { x: -unit.x, y: -unit.y }, toLabelLayout);
+  const total = from + to;
+  const maximumTotal = bondLength * 0.55;
+  if (total <= maximumTotal || total === 0) {
+    return { from, to };
+  }
+
+  const scale = maximumTotal / total;
+  return { from: from * scale, to: to * scale };
+}
+
+function atomLabelBondClearance(
+  atom: MoleculeAtom,
+  label: string | undefined,
+  drawingStyle: NativeDrawingStyle,
+  direction: { x: number; y: number },
+  layout?: AtomLabelLayout
+): number {
+  if (!label) {
+    return 0;
+  }
+
+  const bounds = atomLabelBoundsRelativeToAtom(atom, label, drawingStyle, layout);
+  const horizontalDistance = direction.x > 0.0001
+    ? (bounds.x + bounds.width) / direction.x
+    : direction.x < -0.0001
+      ? bounds.x / direction.x
+      : Number.POSITIVE_INFINITY;
+  const verticalDistance = direction.y > 0.0001
+    ? (bounds.y + bounds.height) / direction.y
+    : direction.y < -0.0001
+      ? bounds.y / direction.y
+      : Number.POSITIVE_INFINITY;
+  const labelBoundaryDistance = Math.min(horizontalDistance, verticalDistance);
+
+  return Math.max(
+    drawingStyle.atomLabelBondClearancePx,
+    drawingStyle.bondMarginWidthPx,
+    Math.max(0, labelBoundaryDistance)
+  );
+}
+
+export function atomLabelAnchorOffset(
+  atom: MoleculeAtom,
+  label: string,
+  drawingStyle: NativeDrawingStyle = DefaultNativeDrawingStyle,
+  layout = atomLabelLayout(label, drawingStyle)
+): LayoutPoint {
+  if (atom.labelOffset) {
+    return atom.labelOffset;
+  }
+
+  const verticalGap = drawingStyle.atomLabelFontSizePx * 0.35;
+  if (drawingStyle.atomLabelPlacement === "above") {
+    return { x: 0, y: -(layout.bounds.height / 2 + verticalGap) };
+  }
+  if (drawingStyle.atomLabelPlacement === "below") {
+    return { x: 0, y: layout.bounds.height / 2 + verticalGap };
+  }
+
+  return { x: 0, y: 0 };
+}
+
+function atomLabelBoundsRelativeToAtom(
+  atom: MoleculeAtom,
+  label: string,
+  drawingStyle: NativeDrawingStyle,
+  layout: AtomLabelLayout = atomLabelLayout(label, drawingStyle)
+): { x: number; y: number; width: number; height: number } {
+  const { bounds } = layout;
+  const anchorOffset = atomLabelAnchorOffset(atom, label, drawingStyle, layout);
+  return {
+    x: anchorOffset.x + bounds.x,
+    y: anchorOffset.y + bounds.y,
+    width: bounds.width,
+    height: bounds.height
+  };
+}
+
+export type AtomLabelScript = "normal" | "subscript" | "superscript";
+
+export interface AtomLabelRun {
+  text: string;
+  script: AtomLabelScript;
+}
+
+export interface AtomLabelLayoutRun extends AtomLabelRun {
+  x: number;
+  y: number;
+  textAnchor: "middle" | "start" | "end";
+}
+
+export interface AtomLabelLayout {
+  bounds: { x: number; y: number; width: number; height: number };
+  runs: AtomLabelLayoutRun[];
+}
+
+export interface AtomLabelPlan {
+  atom: MoleculeAtom;
+  label: string;
+  /** For a group label, the characters that sit on the atom (`atomDisplayLabelPlacement`). */
+  labelAnchor?: AtomLabelAnchor;
+  anchor: LayoutPoint;
+  anchorOffset: LayoutPoint;
+  layout: AtomLabelLayout;
+  drawingStyle: NativeDrawingStyle;
+  color: string;
+  backgroundColor: string;
+  backgroundVisible: boolean;
+  fontFamily: string;
+  fontSizePx: number;
+  fontWeight: number;
+  fontStyle: NativeDrawingStyle["atomLabelFontStyle"];
+}
+
+export function planMoleculeAtomLabels(
+  object: MoleculeObject,
+  resolution: NativeBondOrderResolution = nativeBondOrderResolution(object.atoms, object.bonds)
+): AtomLabelPlan[] {
+  const drawingStyle = nativeDrawingStyleFromObjectStyle(object.style);
+  return object.atoms.flatMap((atom) => {
+    const atomLabelStyle = nativeMoleculeAtomLabelStyle(object, atom.id, drawingStyle);
+    const plan = planAtomLabel(
+      atom,
+      object.bonds,
+      atomLabelStyle,
+      atomLabelStyle.atomLabelColor,
+      object.atoms,
+      resolution
+    );
+    return plan ? [plan] : [];
+  });
+}
+
+const sansSerifLabelFamilies: ReadonlySet<string> = new Set(["arial", "helvetica", "sans-serif"]);
+const monospaceLabelFamilies: ReadonlySet<string> = new Set(["courier", "courier new", "monospace"]);
+/** Courier's advance, in em, for every character; Courier New and the generic monospace stacks agree. */
+const monospaceAdvanceEm = 0.6;
+/** Horizontal shear of a (possibly synthetic) italic, as run-over-rise. */
+const italicShear = 0.25;
+
+/** How a label font's glyph extents are known: Helvetica/Arial metrics, Courier metrics, or not at all. */
+function atomLabelFontClass(fontFamily: string): "sans-serif" | "monospace" | "unknown" {
+  const families = fontFamily.split(",").map(family => family.trim().replace(/^["']|["']$/g, "").toLowerCase());
+  if (families.every(family => sansSerifLabelFamilies.has(family))) return "sans-serif";
+  // A bare generic monospace renders as Consolas on Windows, whose ink was never checked: only a
+  // stack that names Courier first is known.
+  if (families[0] !== "monospace" && families.every(family => monospaceLabelFamilies.has(family))) return "monospace";
+  return "unknown";
+}
+
+/** Characters whose advance (`sansSerifAdvanceEm`, or the 0.62 em fallback, which is at least as wide)
+ * and vertical extent (`atomLabelCharacterExtent`) are known; @, %, &, Greek, dashes and the like are not. */
+function atomLabelCharacterIsCovered(character: string): boolean {
+  return character in sansSerifAdvanceEm || /^[()[\]{},;_/|.:'"*=<>!?#~^`\u2212]$/.test(character);
+}
+
+/** A character's ink above and below its baseline, in em (below positive), enclosing the Helvetica
+ * and Courier core-14 AFM boxes, regular and bold. Signs sit mid-em, so a minus has no cap-height
+ * box above a negatively charged O; parentheses, brackets, braces, commas and Q descend; a character
+ * outside the table is given the room of an accented capital with a descender. */
+function atomLabelCharacterExtent(character: string): { ascent: number; descent: number } {
+  if (/[gjpqy]/.test(character)) return { ascent: 0.75, descent: 0.23 };
+  if (character === "Q") return { ascent: 0.75, descent: 0.15 };
+  if (/[()[\]{}]/.test(character)) return { ascent: 0.75, descent: 0.22 };
+  if (character === "," || character === ";") return { ascent: 0.75, descent: 0.17 };
+  if (character === "_") return { ascent: 0.75, descent: 0.13 };
+  if (character === "/") return { ascent: 0.75, descent: 0.08 };
+  if (character === "|") return { ascent: 0.78, descent: 0.23 };
+  if (character === "+") return { ascent: 0.62, descent: 0.03 };
+  if (character === "-" || character === "\u2212") return { ascent: 0.36, descent: -0.19 };
+  if (/^[A-Za-z0-9.:'"*=<>!?&%#@~^`]$/.test(character)) return { ascent: 0.75, descent: 0.03 };
+  return { ascent: 0.95, descent: 0.3 };
+}
+
+/** Glyph extents at the renderer's run positions, without bond-clipping padding.
+ * SVG/canvas text uses dy=0.35em, not a vertically centred em box. Keeping the
+ * clipping envelope here used to report separated acid labels as overlapping.
+ * The box must enclose the ink of whichever font draws the label. Helvetica/Arial
+ * (the advances anchored label placement uses) get glyph-tight horizontal extents;
+ * a monospace family is widened to Courier's advance from the run's text anchor; any other
+ * family, or a label with a character this module has no metrics for, gets the padded renderer
+ * bounds, whose extents are unknown to this module. */
+export function atomLabelGlyphBounds(plan: AtomLabelPlan): LayoutBounds {
+  if (isPatrickHandFont(plan.fontFamily)) return handwritingLabelGlyphBounds(plan.layout.runs, plan.drawingStyle);
+  const fontClass = atomLabelFontClass(plan.fontFamily);
+  if (fontClass === "unknown") return { ...plan.layout.bounds };
+  if (plan.layout.runs.some(run => [...run.text].some(character => !atomLabelCharacterIsCovered(character)))) {
+    return { ...plan.layout.bounds };
+  }
+  const italic = plan.drawingStyle.atomLabelFontStyle === "italic";
+  const boxes = plan.layout.runs.map(run => {
+    const size = atomLabelRunFontSize(run.script, plan.drawingStyle) ?? plan.fontSizePx;
+    const characters = [...run.text];
+    const width = fontClass === "monospace"
+      ? characters.length * monospaceAdvanceEm * size
+      : atomLabelRunAdvance(run, plan.drawingStyle);
+    const extents = characters.map(atomLabelCharacterExtent);
+    const ascent = Math.max(...extents.map(extent => extent.ascent));
+    const descent = Math.max(...extents.map(extent => extent.descent));
+    // Ink may overhang the advance a little (a slash, a bold Courier y), and a slanted
+    // glyph leans right above its baseline and left below it.
+    const overhang = size * (fontClass === "monospace" || characters.includes("/") ? 0.02 : 0);
+    const lean = italic ? size * italicShear : 0;
+    const leftEdge = run.x - (run.textAnchor === "middle" ? width / 2 : run.textAnchor === "end" ? width : 0);
+    const left = leftEdge - overhang - lean * Math.max(0, descent);
+    const right = leftEdge + width + overhang + lean * ascent;
+    return {
+      x: left,
+      y: run.y + size * (0.35 - ascent),
+      width: right - left,
+      height: size * (ascent + descent)
+    };
+  });
+  const x = Math.min(...boxes.map(box => box.x)), y = Math.min(...boxes.map(box => box.y));
+  return { x, y, width: Math.max(...boxes.map(box => box.x + box.width)) - x,
+    height: Math.max(...boxes.map(box => box.y + box.height)) - y };
+}
+
+/** Collision boxes follow the drawn glyphs; clipping/halos retain their own padding. */
+export function moleculeLayoutLabelBoxes(object: MoleculeObject): LayoutLabelBox[] {
+  const indices = new Map(object.atoms.map((atom, i) => [atom.id, i]));
+  return planMoleculeAtomLabels(object).map(plan => {
+    const bounds = atomLabelGlyphBounds(plan);
+    return { atom: indices.get(plan.atom.id)!, x: plan.anchor.x + bounds.x,
+      y: plan.anchor.y + bounds.y, width: bounds.width, height: bounds.height };
+  });
+}
+
+/** Room left between an electron mark's frame and its atom's label box, in px. */
+export const electronMarkLabelGapPx = 1;
+
+/** An electron mark's stored page frame and angle, as `electronMarkCentreClearOfAtomLabel` reads it. */
+export interface ElectronMarkLabelClearanceFrame { x: number; y: number; width: number; height: number; rotation?: number }
+
+/**
+ * Where an electron mark beside `atomId` must sit so its frame clears that atom's label box (the
+ * collision box `moleculeLayoutLabelBoxes` gives, plus `gapPx`), as a page-frame centre; undefined
+ * when the frame is already clear or the atom draws no label. The mark keeps its direction from the
+ * atom and moves out along it just far enough, never farther than `maxDistance` from the atom; a
+ * mark on its atom has no direction and goes upper right. The label box and atoms share the
+ * molecule's unrotated frame, so the test runs there, with the mark's extents in that frame: a mark
+ * turned relative to its molecule (its `rotation` less the molecule's) covers its rotated box, not
+ * its stored width and height. `labelBoxes` lets a caller reuse boxes it already measured.
+ */
+export function electronMarkCentreClearOfAtomLabel(
+  molecule: MoleculeObject,
+  atomId: string,
+  mark: ElectronMarkLabelClearanceFrame,
+  maxDistance: number,
+  options: { gapPx?: number; labelBoxes?: readonly LayoutLabelBox[] } = {}
+): LayoutPoint | undefined {
+  const atomIndex = molecule.atoms.findIndex(atom => atom.id === atomId);
+  if (atomIndex < 0) return undefined;
+  const label = (options.labelBoxes ?? moleculeLayoutLabelBoxes(molecule)).find(box => box.atom === atomIndex);
+  if (!label) return undefined;
+  const atom = molecule.atoms[atomIndex];
+  const gap = options.gapPx ?? electronMarkLabelGapPx;
+  const centre = inverseTransformPointForObject(molecule, { x: mark.x + mark.width / 2, y: mark.y + mark.height / 2 });
+  const frame = rotatedFrameHalfExtents(mark.width, mark.height, degreesToRadians((mark.rotation ?? 0) - molecule.rotation));
+  const edges = frameExclusionEdges(label, frame, gap);
+  if (!strictlyInsideEdges(edges, centre)) return undefined;
+  const direction = radialDirection(atom, centre, 1e-6);
+  const reach = Math.min(radialEdgesExit(atom, direction, edges, 1e-9), maxDistance);
+  if (!Number.isFinite(reach) || reach <= direction.length) return undefined;
+  return transformPointForObject(molecule, { x: atom.x + direction.x * reach, y: atom.y + direction.y * reach });
+}
+
+/** Selection frames are unrotated page coordinates, like the atoms. Handwriting labels
+ * can overhang the stored atom frame; reserve their measured boxes before drawing chrome.
+ * Other fonts retain their established selection geometry. */
+export function moleculeSelectionBounds(
+  object: MoleculeObject,
+  frame: LayoutBounds = object,
+  atomIds?: ReadonlySet<string>
+): LayoutBounds {
+  const labels = planMoleculeAtomLabels(object).filter(plan => isPatrickHandFont(plan.fontFamily) &&
+    (!atomIds || atomIds.has(plan.atom.id)));
+  if (!labels.length) return frame;
+  const bounds = [frame, ...labels.map(plan => ({
+    x: plan.anchor.x + plan.layout.bounds.x, y: plan.anchor.y + plan.layout.bounds.y,
+    width: plan.layout.bounds.width, height: plan.layout.bounds.height
+  }))];
+  const x = Math.min(...bounds.map(box => box.x)), y = Math.min(...bounds.map(box => box.y));
+  return { x, y, width: Math.max(...bounds.map(box => box.x + box.width)) - x,
+    height: Math.max(...bounds.map(box => box.y + box.height)) - y };
+}
+
+/** Page-axis bounds of a caption's stored frame, using the same pivot as text SVG rendering. */
+export function textVisualBoundsForArrangement(object: TextObject): LayoutBounds {
+  return objectFrameBoundsForPageFit(object);
+}
+
+/** Frame width allowed by the page while keeping the rotated alignment anchor fixed. The height
+ * is never limited: a box keeps its lowest drawn line even past the page bottom
+ * (docs/plans/textbox-behavior.md H2). An edge along the writing direction (left or right, at a
+ * small rotation) caps the width with the box's content height, so a rotated frame stays on the
+ * page there. An edge the height faces (the bottom) caps it with the minimum height, as before:
+ * the box crosses that edge only by its height, and its width never collapses there. */
+export function textAutoSizePageLimits(
+  object: TextObject, page: { width: number; height: number }, minimumHeight: number,
+  contentHeight = minimumHeight
+): { maxWidth: number } {
+  const { x, alignment } = planTextObjectPlacement(object);
+  // The aligned point on the top edge stays fixed with the baseline. The frame extends
+  // to either side of it along the rotated writing direction and down along the rotated normal.
+  const top = transformPointForObject(object, { x, y: object.y });
+  const radians = degreesToRadians(object.rotation);
+  const cos = Math.cos(radians), sin = Math.sin(radians);
+  const edges = [
+    { room: top.x, along: -cos, down: sin },
+    { room: page.width - top.x, along: cos, down: -sin },
+    { room: top.y, along: -sin, down: -cos },
+    { room: page.height - top.y, along: sin, down: cos }
+  ].map(({ room, along, down }) => ({
+    room,
+    width: Math.max(-along * alignment, along * (1 - alignment)),
+    height: Math.max(0, down)
+  }));
+  const limit = (room: number, direction: number) => direction > 1e-12 ? room / direction : Infinity;
+  // Round inward to the stored frame's hundredth-of-a-pixel precision.
+  const inward = (size: number) => Math.floor((size + 1e-9) * 100) / 100;
+  return {
+    maxWidth: inward(Math.min(...edges.map(edge =>
+      limit(edge.room - (edge.width >= edge.height ? contentHeight : minimumHeight) * edge.height, edge.width))))
+  };
+}
+
+/** Exact rotated frame, without a circumscribed-circle overestimate near page edges. */
+export function objectFrameBoundsForPageFit(object: DocumentObject): LayoutBounds {
+  const corners = [
+    { x: object.x, y: object.y },
+    { x: object.x + object.width, y: object.y },
+    { x: object.x + object.width, y: object.y + object.height },
+    { x: object.x, y: object.y + object.height }
+  ].map(point => transformPointForObject(object, point));
+  const x = Math.min(...corners.map(point => point.x));
+  const y = Math.min(...corners.map(point => point.y));
+  return { x, y,
+    width: Math.max(...corners.map(point => point.x)) - x,
+    height: Math.max(...corners.map(point => point.y)) - y };
+}
+
+/** Page-fit bounds include text that SVG paints beyond a constrained stored box. SVG text uses
+ * explicit lines, anchors and the stored frame's rotation pivot; it does not clip to that frame.
+ * Keep arrangement's frame contract above unchanged. Use the same deterministic font advances
+ * and script metrics as sizing/rendering, rather than measuring host fonts or changing the text.
+ */
+export function textVisualBoundsForPageFit(object: TextObject): LayoutBounds {
+  const frame = textContentFrame(object);
+  const left = frame.x, right = frame.x + frame.width, top = frame.y, bottom = frame.y + frame.height;
+  const corners = [{ x: left, y: top }, { x: right, y: top }, { x: left, y: bottom }, { x: right, y: bottom }]
+    .map(point => transformPointForObject(object, point));
+  const x = Math.min(...corners.map(point => point.x)), y = Math.min(...corners.map(point => point.y));
+  return { x, y, width: Math.max(...corners.map(point => point.x)) - x, height: Math.max(...corners.map(point => point.y)) - y };
+}
+
+/** Unrotated bounds of the stored caption and its visible lines, in page units. */
+export function textContentFrame(object: TextObject): LayoutBounds {
+  const style = nativeTextStyleFromObjectStyle(object.style);
+  const lines = textObjectSpanLines(object);
+  const anchor = style.textAlign === "center" ? object.x + object.width / 2
+    : style.textAlign === "right" ? object.x + object.width : object.x;
+  let left = object.x, right = object.x + object.width;
+  let top = object.y, bottom = object.y + object.height;
+  const advance = style.fontSizePx * style.lineHeight + style.paragraphSpacingPx;
+  const wrappedMetrics = textObjectWrapsAtWidth(object) ? nativeTextObjectLineMetrics(object) : undefined;
+  lines.forEach((line, index) => {
+    const width = measureNativeTextSpanLineWidth(line, style);
+    const x = style.textAlign === "center" ? anchor - width / 2
+      : style.textAlign === "right" ? anchor - width : anchor;
+    left = Math.min(left, x); right = Math.max(right, x + width);
+    for (const span of line) {
+      if (!span.text) continue;
+      const { fontSizePx: size, offsetPx: shift } = nativeTextRenderedSpanFont(span, style.fontSizePx);
+      const baseline = object.y + (wrappedMetrics?.lines[index]?.baseline ?? style.fontSizePx + index * advance) + shift;
+      top = Math.min(top, baseline - size);
+      bottom = Math.max(bottom, baseline + size * nativeTextMetrics.descentEm);
+    }
+  });
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+
+
+/** Centre the visible ring system rather than a tall substituent or a long atom label.
+ * Acyclic structures use their atom frame; clearance still measures every visible part. */
+export function moleculeAnchorForArrangement(object:MoleculeObject):LayoutPoint {
+  const ringIds=new Set(moleculeFillRingCycles(object).flatMap(cycle=>[...cycle.atomIds]));
+  const atoms=object.atoms.filter(atom=>ringIds.has(atom.id));
+  const point=atoms.length ? {x:atoms.reduce((sum,atom)=>sum+atom.x,0)/atoms.length,
+    y:atoms.reduce((sum,atom)=>sum+atom.y,0)/atoms.length} :
+    {x:object.x+object.width/2,y:object.y+object.height/2};
+  return transformPointForObject(object,point);
+}
+
+/** Visible labels can extend beyond a molecule's stored atom frame (notably long nicknames). */
+export function moleculeVisualBoundsForArrangement(object: MoleculeObject): LayoutBounds {
+  const bounds = [object, ...planMoleculeAtomLabels(object).map((plan) => ({
+    x: plan.anchor.x + plan.layout.bounds.x,
+    y: plan.anchor.y + plan.layout.bounds.y,
+    width: plan.layout.bounds.width,
+    height: plan.layout.bounds.height
+  }))];
+  const points=bounds.flatMap(b=>[{x:b.x,y:b.y},{x:b.x+b.width,y:b.y},{x:b.x+b.width,y:b.y+b.height},{x:b.x,y:b.y+b.height}])
+    .map(point=>transformPointForObject(object,point));
+  const x = Math.min(...points.map(p=>p.x));
+  const y = Math.min(...points.map(p=>p.y));
+  return {
+    x, y,
+    width: Math.max(...points.map(p=>p.x)) - x,
+    height: Math.max(...points.map(p=>p.y)) - y
+  };
+}
+
+/** Reaction spacing measures painted bonds and atom labels, never the padded storage frame. */
+export function moleculeInkBounds(object: MoleculeObject): LayoutBounds {
+  const points = moleculeOutlineForArrangement(object);
+  const x = Math.min(...points.map(point => point.x)), y = Math.min(...points.map(point => point.y));
+  return { x, y, width: Math.max(...points.map(point => point.x)) - x,
+    height: Math.max(...points.map(point => point.y)) - y };
+}
+
+export function unionLayoutBounds(bounds: readonly LayoutBounds[]): LayoutBounds | null {
+  if (!bounds.length) return null;
+  const x = Math.min(...bounds.map(box => box.x));
+  const y = Math.min(...bounds.map(box => box.y));
+  return { x, y, width: Math.max(...bounds.map(box => box.x + box.width)) - x,
+    height: Math.max(...bounds.map(box => box.y + box.height)) - y };
+}
+
+function inkBoundsForPoints(points: readonly LayoutPoint[], padding = 0): LayoutBounds | null {
+  if (!points.length) return null;
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const { x, y } of points) {
+    left = Math.min(left, x); top = Math.min(top, y);
+    right = Math.max(right, x); bottom = Math.max(bottom, y);
+  }
+  return { x: left - padding, y: top - padding, width: right - left + padding * 2, height: bottom - top + padding * 2 };
+}
+
+function rotateInkBounds(object: DocumentObject, box: LayoutBounds): LayoutBounds {
+  const { x, y, width, height } = box;
+  return inkBoundsForPoints([{ x, y }, { x: x + width, y }, { x: x + width, y: y + height }, { x, y: y + height }]
+    .map(point => transformPointForObject(object, point)))!;
+}
+
+/** Text ink uses layout font metrics and the same explicit lines and baselines as the renderer. */
+function textInkBounds(object: TextObject): LayoutBounds | null {
+  const conditions = object.arrowAttachment?.kind === "conditions" ? conditionsTextPlacement(object) : undefined;
+  const { x, y, style, alignment, lineAdvance } = conditions ?? planTextObjectPlacement(object);
+  const wrappedMetrics = textObjectWrapsAtWidth(object) ? nativeTextObjectLineMetrics(object) : undefined;
+  const boxes = textObjectSpanLines(object).flatMap((line, index) => {
+    if (!line.some(span => span.text.trim())) return [];
+    const width = measureNativeTextSpanLineWidth(line, style,
+      conditions?.scripted ? span => nativeTextSpanMetrics(span, object.style).fontSize : undefined);
+    const baseline = conditions?.scripted ? object.y + conditions.layout.lines[index]!.baseline
+      : wrappedMetrics ? object.y + wrappedMetrics.lines[index]!.baseline : y + index * lineAdvance;
+    let top = Infinity, bottom = -Infinity;
+    for (const span of line) {
+      if (!span.text.trim()) continue;
+      const metrics = conditions?.scripted ? nativeTextSpanMetrics(span, object.style) : undefined;
+      const rendered = metrics ? undefined : nativeTextRenderedSpanFont(span, style.fontSizePx);
+      const size = metrics?.fontSize ?? rendered!.fontSizePx;
+      const shift = metrics?.offset ?? rendered!.offsetPx;
+      top = Math.min(top, baseline + shift - size);
+      bottom = Math.max(bottom, baseline + shift + size * nativeTextMetrics.descentEm);
+    }
+    return [rotateInkBounds(object, { x: x - alignment * width, y: top, width, height: bottom - top })];
+  });
+  return unionLayoutBounds(boxes);
+}
+
+type ArrowInkSubpath = { points: LayoutPoint[]; closed?: boolean };
+
+/** Preserve the emitted vertices and independent caps of compound paths such as dual shafts. */
+function arrowInkSubpaths(path: string): ArrowInkSubpath[] {
+  const subpaths = /m/.test(path) ? [path] : path.trim().split(/(?=M)/);
+  return subpaths.map(subpath => {
+    const closed = /[Zz]\s*$/.test(subpath);
+    if (!/^[MLZ\s\d.,+eE-]+$/.test(subpath)) return { points: svgPathSamplePoints(subpath), closed };
+    const values = subpath.match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi) ?? [];
+    const points: LayoutPoint[] = [];
+    for (let i = 0; i + 1 < values.length; i += 2) points.push({ x: Number(values[i]), y: Number(values[i + 1]) });
+    return { points, closed };
+  });
+}
+
+/** Graphic paths and their effect layers can carry an inner projection and shadow offset.
+ * SVG applies these transforms in reverse list order, then rotates the outer object. */
+function graphicInkTransform(transform: string): (point: LayoutPoint) => LayoutPoint {
+  const transforms = [...transform.matchAll(/(matrix|translate)\(([^)]+)\)/g)].reverse()
+    .map(([, kind, args]) => ({ kind, values: args!.trim().split(/[\s,]+/).map(Number) }));
+  return point => transforms.reduce((point, { kind, values: [a, b, c, d, e, f] }) =>
+    kind === "translate" ? { x: point.x + a!, y: point.y + (b ?? 0) }
+      : { x: a! * point.x + c! * point.y + e!, y: b! * point.x + d! * point.y + f! }, point);
+}
+
+/** Compute the stroke outline in SVG user coordinates, before projection and rotation. */
+function arrowStrokeExtrema(subpath: ArrowInkSubpath, attrs: PageSvgElementFragment["attrs"],
+  radius: number, roundAxes: readonly LayoutPoint[]): LayoutPoint[] {
+  const points = subpath.closed ? [...subpath.points, subpath.points[0]].filter(point => point !== undefined) : subpath.points;
+  const segments = points.slice(1).flatMap((end, i) => {
+    const start = points[i]!;
+    const dx = end.x - start.x, dy = end.y - start.y;
+    const length = Math.hypot(dx, dy);
+    if (length === 0) return [];
+    return [{ start, end, tangent: { x: dx / length, y: dy / length }, normal: { x: -dy / length, y: dx / length } }];
+  });
+  const extrema: LayoutPoint[] = [];
+  const offset = (point: LayoutPoint, direction: LayoutPoint, distance = radius) =>
+    extrema.push({ x: point.x + direction.x * distance, y: point.y + direction.y * distance });
+  const cap = (point: LayoutPoint, tangent: LayoutPoint, normal: LayoutPoint, sign: number) => {
+    if (attrs["stroke-linecap"] === "square") {
+      const edge = { x: point.x + tangent.x * radius * sign, y: point.y + tangent.y * radius * sign };
+      offset(edge, normal);
+      offset(edge, normal, -radius);
+    } else if (attrs["stroke-linecap"] === "round") {
+      for (const axis of roundAxes) if (dot(axis, tangent) * sign >= 0) offset(point, axis);
+    }
+  };
+  for (const { start, end, tangent, normal } of segments) {
+    for (const point of [start, end]) {
+      offset(point, normal);
+      offset(point, normal, -radius);
+    }
+    // A dash can place a cap anywhere along this segment.
+    if (attrs["stroke-dasharray"] && attrs["stroke-dasharray"] !== "none") {
+      cap(start, tangent, normal, -1);
+      cap(end, tangent, normal, 1);
+    }
+  }
+  const first = segments[0], last = segments.at(-1);
+  if (!first || !last) {
+    if (!subpath.closed && points[0] && attrs["stroke-linecap"] === "round") {
+      for (const axis of roundAxes) offset(points[0], axis);
+    }
+    return extrema;
+  }
+  if (!subpath.closed) {
+    cap(first.start, first.tangent, first.normal, -1);
+    cap(last.end, last.tangent, last.normal, 1);
+  }
+  for (let i = subpath.closed ? 0 : 1; i < segments.length; i++) {
+    const before = segments[i - 1] ?? last, after = segments[i]!;
+    const turn = cross(before.tangent, after.tangent);
+    const alignment = dot(before.tangent, after.tangent);
+    if (attrs["stroke-linejoin"] === "round") {
+      for (const axis of roundAxes) {
+        // The outer arc lies between the two segment normals, on the outside of the turn.
+        if (dot(axis, before.tangent) >= 0 && dot(axis, after.tangent) <= 0) offset(after.start, axis);
+      }
+    } else if (attrs["stroke-linejoin"] !== "bevel" && turn !== 0 && alignment > -1) {
+      const ratio = Math.sqrt(2 / (1 + alignment));
+      if (ratio <= Number(attrs["stroke-miterlimit"] ?? 4)) {
+        offset(after.start, { x: before.normal.x + after.normal.x, y: before.normal.y + after.normal.y },
+          -Math.sign(turn) * radius / (1 + alignment));
+      }
+    }
+  }
+  return extrema;
+}
+
+/** Ink of the path, line, and polygon arrow parts emitted by the page render plan. */
+function arrowFragmentInkBounds(object: DocumentObject, fragment: PageSvgElementFragment): LayoutBounds | null {
+  const boxes = fragment.children.flatMap(child => {
+    if (child.kind !== "element") return [];
+    const attrs = child.attrs;
+    const subpaths: ArrowInkSubpath[] = child.tag === "line"
+      ? [{ points: [{ x: Number(attrs.x1), y: Number(attrs.y1) }, { x: Number(attrs.x2), y: Number(attrs.y2) }] }]
+      : child.tag === "polygon" ? [{ closed: true, points: String(attrs.points).trim().split(/\s+/).map(pair => {
+        const [x, y] = pair.split(",").map(Number);
+        return { x: x!, y: y! };
+      }) }] : child.tag === "path" ? arrowInkSubpaths(String(attrs.d)) : [];
+    const points = child.tag === "circle" ? [
+        { x: Number(attrs.cx) - Number(attrs.r), y: Number(attrs.cy) - Number(attrs.r) },
+        { x: Number(attrs.cx) + Number(attrs.r), y: Number(attrs.cy) - Number(attrs.r) },
+        { x: Number(attrs.cx) - Number(attrs.r), y: Number(attrs.cy) + Number(attrs.r) },
+        { x: Number(attrs.cx) + Number(attrs.r), y: Number(attrs.cy) + Number(attrs.r) }
+      ] : subpaths.flatMap(subpath => subpath.points);
+    const project = object.type === "graphic" && attrs.transform ? graphicInkTransform(String(attrs.transform)) : undefined;
+    const transform = (point: LayoutPoint) => {
+      const projected = project?.(point) ?? point;
+      return fragment.attrs.transform ? transformPointForObject(object, projected) : projected;
+    };
+    const radius = Number(attrs["stroke-width"] ?? 0) / 2;
+    let bounds: LayoutBounds | null;
+    if (object.type === "graphic" && points.length) {
+      const origin = transform({ x: 0, y: 0 }), x = transform({ x: 1, y: 0 }), y = transform({ x: 0, y: 1 });
+      // Rows of the linear transform give the local directions of the page-axis extrema of a circle.
+      const axes = [
+        { x: x.x - origin.x, y: y.x - origin.x },
+        { x: x.y - origin.y, y: y.y - origin.y }
+      ].flatMap(vector => {
+        const axis = normalizeOrUndefined(vector);
+        return axis ? [axis, { x: -axis.x, y: -axis.y }] : [];
+      });
+      const outline = child.tag === "circle" ? axes.map(axis => ({
+        x: Number(attrs.cx) + axis.x * (Number(attrs.r) + radius),
+        y: Number(attrs.cy) + axis.y * (Number(attrs.r) + radius)
+      })) : [...points, ...(radius > 0 && attrs.stroke && attrs.stroke !== "none"
+        ? subpaths.flatMap(subpath => arrowStrokeExtrema(subpath, attrs, radius, axes)) : [])];
+      bounds = inkBoundsForPoints(outline.map(transform));
+    } else {
+      bounds = inkBoundsForPoints(points.map(transform), radius);
+    }
+    return bounds ? [bounds] : [];
+  });
+  return unionLayoutBounds(boxes);
+}
+
+export interface ObjectDepictionBounds {
+  bounds: LayoutBounds | null;
+  labelBounds?: LayoutBounds;
+  atomLabels?: { atomId: string; bounds: LayoutBounds }[];
+}
+
+/** Page-axis bounds from the same drawable geometry as the canvas. The caller resolves page
+ * attachments first. Undefined means this renderer has no measurement for the object kind. */
+export function measureObjectDepiction(page: DocumentPage, object: DocumentObject): ObjectDepictionBounds | undefined {
+  switch (object.type) {
+    case "molecule": {
+      if (!isNativeMoleculeGraph(object)) return undefined;
+      const atomLabels = planMoleculeAtomLabels(object).map(plan => {
+        const glyph = atomLabelGlyphBounds(plan);
+        return { atomId: plan.atom.id, bounds: rotateInkBounds(object, {
+          ...glyph, x: plan.anchor.x + glyph.x, y: plan.anchor.y + glyph.y
+        }) };
+      });
+      const indicators = moleculeStructureIndicatorFragments(object, nativeDrawingStyleFromObjectStyle(object.style), 1);
+      const indicatorBoxes = indicators.map(({ attrs, children }) => {
+        const label = children[0];
+        const size = Number(attrs["font-size"]);
+        const width = measureTextRun(label?.kind === "text" ? label.text : "", {
+          fontSizePx: size, fontWeight: Number(attrs["font-weight"])
+        });
+        // The renderer centres both the text anchor and the dominant baseline.
+        return rotateInkBounds(object, { x: Number(attrs.x) - width / 2, y: Number(attrs.y) - size / 2, width, height: size });
+      });
+      return { bounds: unionLayoutBounds([moleculeInkBounds(object), ...atomLabels.map(label => label.bounds), ...indicatorBoxes]), atomLabels };
+    }
+    case "text": {
+      if (object.text === "+" && object.style.reactionPlus === true) {
+        return { bounds: arrowFragmentInkBounds(object, planTextObjectSvg(object, 0)) };
+      }
+      const bounds = textInkBounds(object);
+      return bounds ? { bounds, labelBounds: bounds } : { bounds };
+    }
+    case "reaction-arrow":
+      return { bounds: arrowFragmentInkBounds(object, reactionArrowFragment(object, 0)) };
+    case "mechanism-arrow": {
+      const fragment = mechanismArrowFragment(object, page, 0);
+      return fragment ? { bounds: arrowFragmentInkBounds(object, fragment) } : undefined;
+    }
+    case "table":
+      return { bounds: tableVisualBoundsForArrangement(object) };
+    case "graphic": {
+      if (!graphicArrowAttachmentFrame(object)) return undefined;
+      return { bounds: arrowFragmentInkBounds(object, graphicObjectFragment(object, [], 0)) };
+    }
+    default:
+      return undefined;
+  }
+}
+
+/** Plus glyphs use the same resolved label size and stroke as the structures beside them. */
+export function reactionSchemeDrawingMetrics(object: MoleculeObject) {
+  const style = nativeDrawingStyleFromObjectStyle(object.style);
+  return { fontSizePx: style.atomLabelFontSizePx, strokeWidth: style.bondStrokeWidthPx,
+    plusSize: Math.max(style.atomLabelFontSizePx * 0.9, style.bondStrokeWidthPx * 5) };
+}
+
+const arrangementMoleculeOutlines = new WeakMap<MoleculeObject, LayoutPoint[]>();
+/** Tight outer ink envelope. Uses the renderer's bond, wedge/hash and label plans, never the
+ * molecule's padded storage box. A hull keeps arrows out of ring interiors and empty cavities. */
+export function moleculeOutlineForArrangement(object: MoleculeObject): LayoutPoint[] {
+  const cached=arrangementMoleculeOutlines.get(object);if(cached) return cached;
+  const resolution=nativeBondOrderResolution(object.atoms,object.bonds);
+  const labels=planMoleculeAtomLabels(object,resolution), byLabel=new Map(labels.map(p=>[p.atom.id,p]));
+  const atoms=new Map(object.atoms.map(a=>[a.id,a])), style=nativeDrawingStyleFromObjectStyle(object.style);
+  const points: LayoutPoint[]=[];
+  const add=(p:LayoutPoint,r=0)=>{for(const dx of [-r,r]) for(const dy of [-r,r]) points.push({x:p.x+dx,y:p.y+dy});};
+  labels.forEach(p=>{const b=p.layout.bounds;add({x:p.anchor.x+b.x,y:p.anchor.y+b.y});add({x:p.anchor.x+b.x+b.width,y:p.anchor.y+b.y+b.height});
+    add({x:p.anchor.x+b.x+b.width,y:p.anchor.y+b.y});add({x:p.anchor.x+b.x,y:p.anchor.y+b.y+b.height});});
+  const collect=(fragment:PageSvgElementFragment)=>{
+    const a=fragment.attrs,r=a.stroke==='none' ? 0 : Number(a['stroke-width']??style.bondStrokeWidthPx)/2;
+    if(fragment.tag==='line') {add({x:Number(a.x1),y:Number(a.y1)},r);add({x:Number(a.x2),y:Number(a.y2)},r);}
+    else if(fragment.tag==='polygon' && typeof a.points==='string') a.points.trim().split(/\s+/).forEach(pair=>{const [x,y]=pair.split(',').map(Number);add({x,y},r);});
+    else if(fragment.tag==='path' && typeof a.d==='string') svgPathSamplePoints(a.d).forEach(p=>add(p,r));
+    fragment.children.forEach(c=>{if(c.kind==='element') collect(c);});
+  };
+  const sides=ringInteriorBondSides(object);
+  for(const bond of object.bonds) {
+    const from=atoms.get(bond.fromAtomId),to=atoms.get(bond.toAtomId);if(!from||!to)continue;
+    const f=byLabel.get(from.id),t=byLabel.get(to.id),drawing=nativeMoleculeBondDrawingStyle(object,bond.id,style);
+    bondLineSegments(from,to,object,bond,drawing,f?.label,t?.label,f?.drawingStyle,t?.drawingStyle,sides.get(bond.id),f?.layout,t?.layout)
+      .forEach((segment,i)=>nativeBondSegmentFragments(object,{...segment,bond,key:`${bond.id}-${i}`},drawing,1,[],resolution).forEach(collect));
+  }
+  if(!points.length) object.atoms.forEach(p=>add(p,style.bondStrokeWidthPx/2));
+  if(!points.length) [object,{x:object.x+object.width,y:object.y},
+    {x:object.x+object.width,y:object.y+object.height},{x:object.x,y:object.y+object.height}].forEach(p=>add(p));
+  const sorted=points.filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)).map(p=>transformPointForObject(object,p)).sort((a,b)=>a.x-b.x||a.y-b.y);
+  const cross=(a:LayoutPoint,b:LayoutPoint,c:LayoutPoint)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+  const half=(list:LayoutPoint[])=>{const out:LayoutPoint[]=[];for(const p of list){while(out.length>1&&cross(out[out.length-2],out[out.length-1],p)<=0)out.pop();out.push(p);}return out;};
+  const lower=half(sorted),upper=half([...sorted].reverse());
+  const outline=sorted.length<3 ? sorted : [...lower.slice(0,-1),...upper.slice(0,-1)];
+  arrangementMoleculeOutlines.set(object,outline);return outline;
+}
+
+export function planAtomLabel(
+  atom: MoleculeAtom,
+  bonds: readonly CoreMoleculeBond[],
+  drawingStyle: NativeDrawingStyle = DefaultNativeDrawingStyle,
+  color = drawingStyle.atomLabelColor,
+  // Required, not defaulted: aromatic bonds count at their Kekulé orders, which needs every ring atom.
+  atoms: readonly MoleculeAtom[],
+  resolution?: NativeBondOrderResolution
+): AtomLabelPlan | undefined {
+  const placement = atomDisplayLabelPlacement(atom, bonds, drawingStyle, atoms, resolution);
+  if (!placement) {
+    return undefined;
+  }
+
+  const { label, anchor: labelAnchor } = placement;
+  const layout = atomLabelLayout(label, drawingStyle, labelAnchor);
+  const anchorOffset = atomLabelAnchorOffset(atom, label, drawingStyle, layout);
+  const anchor = {
+    x: atom.x + anchorOffset.x,
+    y: atom.y + anchorOffset.y
+  };
+  const backgroundColor = drawingStyle.atomLabelBackgroundColor;
+  return {
+    atom,
+    label,
+    ...(labelAnchor ? { labelAnchor } : {}),
+    anchor,
+    anchorOffset,
+    layout,
+    drawingStyle,
+    color,
+    backgroundColor,
+    backgroundVisible: backgroundColor !== "transparent",
+    fontFamily: drawingStyle.atomLabelFontFamily,
+    fontSizePx: drawingStyle.atomLabelFontSizePx,
+    fontWeight: drawingStyle.atomLabelFontWeight,
+    fontStyle: drawingStyle.atomLabelFontStyle
+  };
+}
+
+/**
+ * Lay out a drawn atom label around its atom (x = 0). With an `anchor` (a group label under
+ * automatic alignment, `atomDisplayLabelPlacement`), the label's first or last `anchor.length`
+ * characters are centred on the atom, so its bond meets the atom it bonds to: the O of "OMe", the C
+ * of "MeO2C". Without one, the first normal-script run is centred, as labels always have been.
+ */
+export function atomLabelLayout(label: string, drawingStyle: NativeDrawingStyle, anchor?: AtomLabelAnchor): AtomLabelLayout {
+  const layout = atomLabelLayoutForRuns(label, drawingStyle, anchor);
+  if (!isPatrickHandFont(drawingStyle.atomLabelFontFamily)) return layout;
+  // Selection, hit testing, bond clipping and halo clipping all consume these bounds.
+  // Keep placement intact, but enclose real handwriting ink as well as the old padding.
+  const ink = handwritingLabelGlyphBounds(layout.runs, drawingStyle);
+  const padding = drawingStyle.atomLabelPaddingPx;
+  const x = Math.min(layout.bounds.x, ink.x - padding);
+  const y = Math.min(layout.bounds.y, ink.y - padding);
+  return { ...layout, bounds: { x, y,
+    width: Math.max(layout.bounds.x + layout.bounds.width, ink.x + ink.width + padding) - x,
+    height: Math.max(layout.bounds.y + layout.bounds.height, ink.y + ink.height + padding) - y } };
+}
+
+function handwritingLabelGlyphBounds(runs: readonly AtomLabelLayoutRun[], drawingStyle: NativeDrawingStyle): LayoutBounds {
+  const boxes = runs.map(run => {
+    const size = atomLabelRunFontSize(run.script, drawingStyle) ?? drawingStyle.atomLabelFontSizePx;
+    const ink = patrickHandTextInkBoundsEm(run.text);
+    const advance = atomLabelRunAdvance(run, drawingStyle);
+    const origin = run.x - (run.textAnchor === "middle" ? advance / 2 : run.textAnchor === "end" ? advance : 0);
+    // The face is regular; reserve for browser-synthesized bold and italic when requested.
+    const bold = drawingStyle.atomLabelFontWeight >= 600 ? 0.04 : 0;
+    const lean = drawingStyle.atomLabelFontStyle === "italic" ? italicShear : 0;
+    const left = ink.x - bold - Math.max(0, ink.y + ink.height) * lean;
+    const right = ink.x + ink.width + bold + Math.max(0, -ink.y) * lean;
+    return { x: origin + left * size, y: run.y + (0.35 + ink.y - bold) * size,
+      width: (right - left) * size, height: (ink.height + bold * 2) * size };
+  });
+  const x = Math.min(...boxes.map(box => box.x)), y = Math.min(...boxes.map(box => box.y));
+  return { x, y, width: Math.max(...boxes.map(box => box.x + box.width)) - x,
+    height: Math.max(...boxes.map(box => box.y + box.height)) - y };
+}
+
+function atomLabelLayoutForRuns(label: string, drawingStyle: NativeDrawingStyle, anchor?: AtomLabelAnchor): AtomLabelLayout {
+  const { bodyRuns, chargeRun } = atomLabelParts(label);
+  const anchored = anchor ? anchoredAtomLabelLayout(bodyRuns, chargeRun, anchor, drawingStyle) : undefined;
+  if (anchored) {
+    return anchored;
+  }
+  const leadingHydrogens = leadingImplicitHydrogenElement(label);
+  if (leadingHydrogens) {
+    return leadingImplicitHydrogenAtomLabelLayout(
+      leadingHydrogens.element,
+      leadingHydrogens.count,
+      chargeRun,
+      drawingStyle
+    );
+  }
+  const baseRun = bodyRuns.find((run) => run.script === "normal") ?? { text: label, script: "normal" as const };
+  const followingRuns = bodyRuns.slice(bodyRuns.indexOf(baseRun) + 1);
+  // Runs before the first normal run (a typed "13C" or "2H") go to the LEFT of the base, in
+  // order; they used to be dropped outright.
+  const leadingRuns = bodyRuns.slice(0, bodyRuns.indexOf(baseRun));
+  const baseWidth = atomLabelRunWidth(baseRun, drawingStyle);
+  const baseHalfWidth = baseWidth / 2;
+  const baseHalfHeight = drawingStyle.atomLabelFontSizePx * 0.54;
+  const runs: AtomLabelLayoutRun[] = [
+    {
+      ...baseRun,
+      x: 0,
+      y: 0,
+      textAnchor: "middle"
+    }
+  ];
+  let left = -baseHalfWidth;
+  let right = baseHalfWidth;
+  let top = -baseHalfHeight;
+  let bottom = baseHalfHeight;
+  let cursor = baseHalfWidth + drawingStyle.atomLabelFontSizePx * 0.04;
+  const scriptY = (script: AtomLabelScript): number => atomLabelScriptOffsetY(script, drawingStyle);
+
+  let leadingCursor = -baseHalfWidth - drawingStyle.atomLabelFontSizePx * 0.04;
+  for (const run of [...leadingRuns].reverse()) {
+    const fontSize = atomLabelRunFontSize(run.script, drawingStyle) ?? drawingStyle.atomLabelFontSizePx;
+    const width = atomLabelRunWidth(run, drawingStyle);
+    const y = scriptY(run.script);
+    runs.unshift({
+      ...run,
+      x: leadingCursor,
+      y,
+      textAnchor: "end"
+    });
+    left = Math.min(left, leadingCursor - width);
+    top = Math.min(top, y - fontSize * 0.52);
+    bottom = Math.max(bottom, y + fontSize * 0.52);
+    leadingCursor -= width + drawingStyle.atomLabelFontSizePx * 0.03;
+  }
+
+  for (const run of followingRuns) {
+    const fontSize = atomLabelRunFontSize(run.script, drawingStyle) ?? drawingStyle.atomLabelFontSizePx;
+    const width = atomLabelRunWidth(run, drawingStyle);
+    const y = scriptY(run.script);
+    runs.push({
+      ...run,
+      x: cursor,
+      y,
+      textAnchor: "start"
+    });
+    right = Math.max(right, cursor + width);
+    top = Math.min(top, y - fontSize * 0.52);
+    bottom = Math.max(bottom, y + fontSize * 0.52);
+    cursor += width + drawingStyle.atomLabelFontSizePx * 0.03;
+  }
+
+  if (chargeRun) {
+    const fontSize = atomLabelRunFontSize(chargeRun.script, drawingStyle) ?? drawingStyle.atomLabelFontSizePx;
+    const width = atomLabelRunWidth(chargeRun, drawingStyle);
+    const x = Math.max(cursor, baseHalfWidth + drawingStyle.atomLabelFontSizePx * 0.08);
+    const y = -drawingStyle.atomLabelFontSizePx * 0.48;
+    runs.push({
+      ...chargeRun,
+      x,
+      y,
+      textAnchor: "start"
+    });
+    right = Math.max(right, x + width);
+    top = Math.min(top, y - fontSize * 0.52);
+    bottom = Math.max(bottom, y + fontSize * 0.52);
+  }
+
+  const padding = drawingStyle.atomLabelPaddingPx;
+  const horizontalShift = drawingStyle.atomLabelAlignment === "left"
+    ? baseHalfWidth
+    : drawingStyle.atomLabelAlignment === "right"
+      ? -right
+      : 0;
+  return {
+    bounds: {
+      x: left + horizontalShift - padding,
+      y: top - padding,
+      width: right - left + padding * 2,
+      height: bottom - top + padding * 2
+    },
+    runs: horizontalShift === 0
+      ? runs
+      : runs.map((run) => ({ ...run, x: run.x + horizontalShift }))
+  };
+}
+
+/**
+ * "HO", "H2N", "H3C": a hydrogen count drawn before its element, as `atomDisplayLabelPlacement`
+ * writes it for a bond on the right. The element stays centred on the atom and the hydrogens,
+ * with their subscript count, sit to its left.
+ */
+function leadingImplicitHydrogenElement(label: string): { element: NativeElementSymbol; count: string } | undefined {
+  const { body } = splitAtomLabelCharge(label);
+  const match = body.match(/^H(\d*)([A-Z][a-z]?)$/);
+  if (!match?.[2] || match[2] === "H" || match[1]?.startsWith("0") || match[1] === "1") {
+    return undefined;
+  }
+
+  const element = nativeElementFromAtomLabel(match[2]);
+  return element ? { element, count: match[1] ?? "" } : undefined;
+}
+
+function leadingImplicitHydrogenAtomLabelLayout(
+  element: NativeElementSymbol,
+  count: string,
+  chargeRun: AtomLabelRun | undefined,
+  drawingStyle: NativeDrawingStyle
+): AtomLabelLayout {
+  const hydrogenRun: AtomLabelRun = { text: "H", script: "normal" };
+  const countRun: AtomLabelRun | undefined = count ? { text: count, script: "subscript" } : undefined;
+  const elementRun: AtomLabelRun = { text: element, script: "normal" };
+  const labelFontSize = drawingStyle.atomLabelFontSizePx;
+  // The trailing "OH", "NH2" the centred layout draws keeps the H in one text run with its element,
+  // so the font sets the two letters by their advance widths with no space between. Lay the leading
+  // runs out the same way, each ending where the next glyph's advance begins (`atomLabelRunAdvance`)
+  // with nothing added, so "HO" is exactly as tight as "OH" and "H2N" as "NH2". A fixed half-width
+  // floor and an extra 0.12 em gap here once drew "H O".
+  const elementAdvance = atomLabelRunAdvance(elementRun, drawingStyle);
+  const elementHalfWidth = Math.max(atomLabelRunWidth(elementRun, drawingStyle), elementAdvance) / 2;
+  const hydrogenWidth = Math.max(atomLabelRunWidth(hydrogenRun, drawingStyle), atomLabelRunAdvance(hydrogenRun, drawingStyle));
+  const baseHalfHeight = labelFontSize * 0.54;
+  let top = -baseHalfHeight;
+  let bottom = baseHalfHeight;
+  const runs: AtomLabelLayoutRun[] = [];
+  let hydrogenRight = -elementAdvance / 2;
+  if (countRun) {
+    // The count sits between H and the element at the trailing "CH3"'s subscript size and drop.
+    const countFontSize = atomLabelRunFontSize(countRun.script, drawingStyle) ?? labelFontSize;
+    const countRight = hydrogenRight;
+    const y = atomLabelScriptOffsetY(countRun.script, drawingStyle);
+    runs.push({ ...countRun, x: countRight, y, textAnchor: "end" });
+    top = Math.min(top, y - countFontSize * 0.52);
+    bottom = Math.max(bottom, y + countFontSize * 0.52);
+    hydrogenRight = countRight - atomLabelRunAdvance(countRun, drawingStyle);
+  }
+  runs.unshift({
+    ...hydrogenRun,
+    x: hydrogenRight,
+    y: 0,
+    textAnchor: "end"
+  });
+  runs.push({
+    ...elementRun,
+    x: 0,
+    y: 0,
+    textAnchor: "middle"
+  });
+  let left = hydrogenRight - hydrogenWidth;
+  let right = elementHalfWidth;
+
+  if (chargeRun) {
+    const fontSize = atomLabelRunFontSize(chargeRun.script, drawingStyle) ?? drawingStyle.atomLabelFontSizePx;
+    const width = atomLabelRunWidth(chargeRun, drawingStyle);
+    const x = right + drawingStyle.atomLabelFontSizePx * 0.08;
+    const y = -drawingStyle.atomLabelFontSizePx * 0.48;
+    runs.push({
+      ...chargeRun,
+      x,
+      y,
+      textAnchor: "start"
+    });
+    right = x + width;
+    top = Math.min(top, y - fontSize * 0.52);
+    bottom = Math.max(bottom, y + fontSize * 0.52);
+  }
+
+  const horizontalShift = drawingStyle.atomLabelAlignment === "left"
+    ? -left
+    : drawingStyle.atomLabelAlignment === "right"
+      ? -right
+      : 0;
+  const padding = drawingStyle.atomLabelPaddingPx;
+  return {
+    bounds: {
+      x: left + horizontalShift - padding,
+      y: top - padding,
+      width: right - left + padding * 2,
+      height: bottom - top + padding * 2
+    },
+    runs: horizontalShift === 0
+      ? runs
+      : runs.map((run) => ({ ...run, x: run.x + horizontalShift }))
+  };
+}
+
+function atomLabelScriptOffsetY(script: AtomLabelScript, drawingStyle: NativeDrawingStyle): number {
+  return script === "subscript"
+    ? drawingStyle.atomLabelFontSizePx * 0.34
+    : script === "superscript"
+      ? -drawingStyle.atomLabelFontSizePx * 0.42
+      : 0;
+}
+
+/**
+ * A group label on one line with its first or last `anchor.length` characters centred on the atom.
+ * The run holding them is drawn from the atom outward (text-anchor "start" for a bond on the left,
+ * "end" for one on the right), so only those glyphs' width decides where the atom falls inside the
+ * label; the other runs follow, each placed by its glyphs' advance widths (`atomLabelRunAdvance`).
+ * Undefined when the anchor characters are not a normal-script run's end.
+ */
+function anchoredAtomLabelLayout(
+  bodyRuns: readonly AtomLabelRun[],
+  chargeRun: AtomLabelRun | undefined,
+  anchor: AtomLabelAnchor,
+  drawingStyle: NativeDrawingStyle
+): AtomLabelLayout | undefined {
+  const fontSize = drawingStyle.atomLabelFontSizePx;
+  const fromStart = anchor.side === "start";
+  const anchorRun = fromStart ? bodyRuns[0] : bodyRuns[bodyRuns.length - 1];
+  if (!anchorRun || anchorRun.script !== "normal" || anchor.length < 1 || anchor.length > anchorRun.text.length) {
+    return undefined;
+  }
+  const anchorText = fromStart ? anchorRun.text.slice(0, anchor.length) : anchorRun.text.slice(-anchor.length);
+  const half = atomLabelRunAdvance({ text: anchorText, script: "normal" }, drawingStyle) / 2;
+  // Advance widths already hold the glyphs' side bearings; a hair more where the script changes.
+  const gap = fontSize * 0.02;
+  let top = -fontSize * 0.54;
+  let bottom = fontSize * 0.54;
+  const place = (run: AtomLabelRun, x: number, textAnchor: "start" | "end"): AtomLabelLayoutRun => {
+    const y = atomLabelScriptOffsetY(run.script, drawingStyle);
+    const runFontSize = atomLabelRunFontSize(run.script, drawingStyle) ?? fontSize;
+    top = Math.min(top, y - runFontSize * 0.52);
+    bottom = Math.max(bottom, y + runFontSize * 0.52);
+    return { ...run, x, y, textAnchor };
+  };
+  const runs: AtomLabelLayoutRun[] = [];
+  let left: number;
+  let right: number;
+  if (fromStart) {
+    left = -half;
+    let cursor = -half;
+    for (const run of bodyRuns) {
+      runs.push(place(run, cursor, "start"));
+      cursor += atomLabelRunAdvance(run, drawingStyle) + gap;
+    }
+    right = cursor - gap;
+  } else {
+    right = half;
+    let cursor = half;
+    for (const run of [...bodyRuns].reverse()) {
+      runs.unshift(place(run, cursor, "end"));
+      cursor -= atomLabelRunAdvance(run, drawingStyle) + gap;
+    }
+    left = cursor + gap;
+  }
+  if (chargeRun) {
+    // As in the centred layouts: raised after the label's right end.
+    const chargeFontSize = atomLabelRunFontSize(chargeRun.script, drawingStyle) ?? fontSize;
+    const x = right + fontSize * 0.08;
+    const y = -fontSize * 0.48;
+    runs.push({ ...chargeRun, x, y, textAnchor: "start" });
+    top = Math.min(top, y - chargeFontSize * 0.52);
+    bottom = Math.max(bottom, y + chargeFontSize * 0.52);
+    right = x + atomLabelRunAdvance(chargeRun, drawingStyle);
+  }
+  const padding = drawingStyle.atomLabelPaddingPx;
+  return {
+    bounds: {
+      x: left - padding,
+      y: top - padding,
+      width: right - left + padding * 2,
+      height: bottom - top + padding * 2
+    },
+    runs
+  };
+}
+
+function atomLabelParts(label: string): { bodyRuns: AtomLabelRun[]; chargeRun?: AtomLabelRun } {
+  const { body, charge } = splitAtomLabelCharge(label);
+  const runs = Array.from(body).reduce<AtomLabelRun[]>((currentRuns, character) => {
+    const script = atomLabelScript(character);
+    const previous = currentRuns[currentRuns.length - 1];
+    if (previous?.script === script) {
+      previous.text += character;
+      return currentRuns;
+    }
+
+    currentRuns.push({ text: character, script });
+    return currentRuns;
+  }, []);
+  // Digits BEFORE the first symbol are a mass number (a typed "13C", "2H"), and a mass number
+  // sits top-left as a superscript; only a count after a symbol ("CH3") is a subscript.
+  if (runs.length > 1 && runs[0]!.script === "subscript") {
+    runs[0] = { ...runs[0]!, script: "superscript" };
+  }
+
+  return {
+    bodyRuns: runs.length > 0 ? runs : [{ text: label, script: "normal" }],
+    chargeRun: charge ? { text: charge, script: "superscript" } : undefined
+  };
+}
+
+function splitAtomLabelCharge(label: string): { body: string; charge?: string } {
+  const twoCharacterCharge = label.match(/^(.*?)(\d[+-])$/);
+  if (twoCharacterCharge && twoCharacterCharge[1] && !twoCharacterCharge[1].endsWith("H")) {
+    return { body: twoCharacterCharge[1], charge: twoCharacterCharge[2] };
+  }
+
+  const oneCharacterCharge = label.match(/^(.*)([+-])$/);
+  if (oneCharacterCharge && oneCharacterCharge[1]) {
+    return { body: oneCharacterCharge[1], charge: oneCharacterCharge[2] };
+  }
+
+  return { body: label };
+}
+
+function atomLabelRunWidth(run: AtomLabelRun, drawingStyle: NativeDrawingStyle): number {
+  if (isPatrickHandFont(drawingStyle.atomLabelFontFamily)) return atomLabelRunAdvance(run, drawingStyle);
+  const fontSize = atomLabelRunFontSize(run.script, drawingStyle) ?? drawingStyle.atomLabelFontSizePx;
+  const widthFactor = run.script === "normal" ? 0.62 : 0.5;
+  const weightFactor = drawingStyle.atomLabelFontWeight >= 600 ? 1.08 : 1;
+  const italicFactor = drawingStyle.atomLabelFontStyle === "italic" ? 1.06 : 1;
+  return run.text.length * fontSize * widthFactor * weightFactor * italicFactor;
+}
+
+/**
+ * Advance widths, in em, of Helvetica's glyphs (Arial's are the same), the default label font. The
+ * anchored layout places a label's runs by them, so the letter meant to sit on the atom does, and
+ * a subscript does not run into the letter before it; the flat estimate the centred layout keeps
+ * (0.62 em a letter) is too narrow for O, C or M and too wide for i or l. Any other character is
+ * taken at that flat estimate.
+ */
+export const sansSerifAdvanceEm: Readonly<Record<string, number>> = Object.fromEntries(
+  [..."ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-"].map((character) =>
+    [character, textAdvanceEm(character)])
+);
+
+/** A run's width from `sansSerifAdvanceEm`, at its script's size and the label's weight and slant. */
+export function atomLabelRunAdvance(run: AtomLabelRun, drawingStyle: NativeDrawingStyle): number {
+  const fontSize = atomLabelRunFontSize(run.script, drawingStyle) ?? drawingStyle.atomLabelFontSizePx;
+  if (isPatrickHandFont(drawingStyle.atomLabelFontFamily)) return patrickHandTextAdvanceEm(run.text) * fontSize;
+  const weightFactor = drawingStyle.atomLabelFontWeight >= 600 ? 1.08 : 1;
+  const italicFactor = drawingStyle.atomLabelFontStyle === "italic" ? 1.06 : 1;
+  const em = [...run.text].reduce((sum, character) => sum + (sansSerifAdvanceEm[character] ?? 0.62), 0);
+  return em * fontSize * weightFactor * italicFactor;
+}
+
+function atomLabelScript(character: string): AtomLabelScript {
+  if (/\d/.test(character)) {
+    return "subscript";
+  }
+  if (character === "+" || character === "-") {
+    return "superscript";
+  }
+  return "normal";
+}
+
+export function atomLabelRunFontSize(script: AtomLabelScript, drawingStyle: NativeDrawingStyle): number | undefined {
+  if (script === "normal") {
+    return undefined;
+  }
+
+  return drawingStyle.atomLabelFontSizePx * (script === "superscript" ? 0.88 : nativeTextScriptFontScale);
+}
+
+/**
+ * The label a native atom renders with in 2D — element symbol + implicit hydrogens +
+ * charge, or undefined for plain bonded carbons. Exported so the 3D spin overlay can
+ * label its atoms IDENTICALLY to the drawing it floats over.
+ *
+ * `atoms` is the whole molecule and is required: an aromatic bond counts at its Kekulé order, which
+ * takes every ring atom to resolve, and a defaulted empty list used to count it single — a wrong
+ * hydrogen count with nothing on screen to say so.
+ */
+export function atomDisplayLabel(
+  atom: MoleculeAtom,
+  bonds: readonly CoreMoleculeBond[],
+  drawingStyle: NativeDrawingStyle = DefaultNativeDrawingStyle,
+  atoms: readonly MoleculeAtom[],
+  resolution: NativeBondOrderResolution = nativeBondOrderResolution(atoms, bonds)
+): string | undefined {
+  return atomDisplayLabelPlacement(atom, bonds, drawingStyle, atoms, resolution)?.label;
+}
+
+/** A drawn atom label, and for a group label the characters that sit on the atom. */
+export interface AtomDisplayLabelPlacement {
+  label: string;
+  /** Set for a group label under automatic alignment (`nativeGroupLabelDisplay`); unset, it is centred. */
+  anchor?: AtomLabelAnchor;
+}
+
+/**
+ * `atomDisplayLabel`, with where a group label meets its bond. Under the default (automatic)
+ * alignment, a group label is drawn the way round its bond reads and placed so the atom its bonds
+ * reach sits on the atom: "OMe" with its O on the atom, drawn "MeO" with the bond on its right
+ * (`nativeGroupLabelDisplay`). The side is the one the drawing shows, by chem-core's side test, as
+ * for "HO". Display only: the stored label and its chemistry never change. Every other label, and
+ * any label under an explicit alignment, is laid out as before.
+ */
+export function atomDisplayLabelPlacement(
+  atom: MoleculeAtom,
+  bonds: readonly CoreMoleculeBond[],
+  drawingStyle: NativeDrawingStyle = DefaultNativeDrawingStyle,
+  atoms: readonly MoleculeAtom[],
+  resolution: NativeBondOrderResolution = nativeBondOrderResolution(atoms, bonds)
+): AtomDisplayLabelPlacement | undefined {
+  // The mark-contributed part of the charge is drawn by the floating charge mark itself, so the
+  // label must not repeat it as a superscript — but hydrogen count always follows the FULL
+  // charge, because the deprotonation is real regardless of which object displays the sign.
+  const labelCharge = atom.formalCharge - (atom.markCharge ?? 0);
+  const element = nativeElementFromAtomLabel(atom.element);
+  // A D or T atom is hydrogen to its count (`hydrogenCountElement`) and draws its own symbol.
+  const symbol = element ?? heavyHydrogenSymbol(atom.element);
+  if (!symbol) {
+    const neighbors = heavyAtomNeighbors(atom.id, resolution);
+    return nonElementAtomLabelPlacement(atom, neighbors, drawingStyle, recordedLabelBondSide(atom, neighbors.map((neighbor) => neighbor.id)))!;
+  }
+  const formalCharge = atom.formalCharge;
+  // A literal label (typed with the text tool) means exactly what it says — no auto-drawn
+  // hydrogen count ever. Everything else follows the classic skeletal convention: the
+  // remaining valence (`atomImplicitHydrogenCount`, the one count the formula, the valence check
+  // and the CDXML importer share) is drawn as implicit hydrogens unless the style hides them. A
+  // carbon bonded only datively has no count and draws none. A count the atom states for itself
+  // (chem-core's `atomStatedHydrogenCount`, a kept CDXML NumHydrogens) is drawn in place of the
+  // derived one, as the formula, SMILES and the engine's molfile count it (owner ruling 1.2.3), so
+  // an O stated with 0 H reads "O", a lone H stated with 0 reads "H", and a carbon bonded only
+  // datively stated with 3 reads "CH3", exactly like the typed labels. A hydrogen atom carries no
+  // hydrogen of its own (`atomDerivedHydrogenCount`): a lone H, D or T is one atom, a radical (owner
+  // decision 2026-11-23), and reads "H", "D" or "T"; its radical is drawn as a radical dot.
+  const incidentBonds = resolution.bondsByAtom.get(atom.id) ?? [];
+  const drawnHydrogens = atomDrawnHydrogenCount(atom, bonds, atoms, resolution);
+  const implicitHydrogens = drawingStyle.atomLabelHideImplicitHydrogens || atom.labelLiteral === true
+    ? ""
+    : implicitHydrogenLabel(drawnHydrogens ?? 0);
+
+  if (element === "C" && formalCharge === 0 && atom.isotope === undefined) {
+    const terminalCarbon = atoms.length > 0 && heavyAtomNeighborCount(atom.id, resolution) === 1;
+    // "Naked" means no bond at all, not zero covalent valence: a dashed (dative) bond
+    // contributes no valence, so testing valenceUsed here labeled the carbon at the end of
+    // every dashed bond as CH4 instead of drawing a plain stick.
+    const bonded = incidentBonds.length > 0;
+    // A carbon whose stated count disagrees with the derived one is drawn with its label, as a
+    // typed carbon is: a skeletal vertex cannot show that it carries fewer or more hydrogens. A
+    // carbon bonded only datively draws no count, so any count it states shows.
+    const statedHydrogens = atomStatedHydrogenCount(atom, bonds);
+    const statedCountShows = statedHydrogens !== undefined &&
+      statedHydrogens !== atomImplicitHydrogenCount(atom, bonds, atoms, resolution);
+    const shouldShowCarbon =
+      atom.labelVisible === true ||
+      !bonded ||
+      (atom.labelVisible !== false && (statedCountShows || (drawingStyle.atomLabelShowTerminalCarbons && terminalCarbon)));
+    if (!shouldShowCarbon) {
+      return undefined;
+    }
+  }
+
+  const singleHeavyNeighbor = singleHeavyAtomNeighbor(atom.id, resolution);
+  // HO, H2N, H3C, not OH, NH2, CH3, when the bond comes from the right: chem-core's side test, the
+  // same one that records a cyano label's bond side, so the drawing and the chemistry agree on "right".
+  const hydrogenBeforeElement =
+    atom.isotope === undefined &&
+    implicitHydrogens !== "" &&
+    hydrogenCountElement(atom) !== "H" &&
+    singleHeavyNeighbor !== undefined &&
+    drawnLabelBondSide(atom, [singleHeavyNeighbor]) === "right";
+  return {
+    label: hydrogenBeforeElement
+      ? `${implicitHydrogens}${symbol}${chargeLabelSuffix(labelCharge)}`
+      : `${atom.isotope ?? ""}${symbol}${implicitHydrogens}${chargeLabelSuffix(labelCharge)}`
+  };
+}
+
+/**
+ * The hydrogens an element atom's label draws when its style shows them, for a label that is not a
+ * typed literal: the count the atom states for itself (chem-core's `atomStatedHydrogenCount`, a kept
+ * CDXML NumHydrogens) where it has one, else the derived `atomImplicitHydrogenCount`. The formula,
+ * SMILES and the engine's molfile count the same hydrogens (owner ruling 1.2.3). Undefined where
+ * there is no single count. App code that needs "the hydrogens this atom shows" asks here.
+ */
+export function atomDrawnHydrogenCount(
+  atom: MoleculeAtom,
+  bonds: readonly CoreMoleculeBond[],
+  atoms: readonly MoleculeAtom[],
+  resolution: NativeBondOrderResolution = nativeBondOrderResolution(atoms, bonds)
+): number | undefined {
+  return atomStatedHydrogenCount(atom, bonds) ?? atomImplicitHydrogenCount(atom, bonds, atoms, resolution);
+}
+
+/**
+ * The implicit hydrogens an element atom carries, exactly as `atomDisplayLabelPlacement` draws them
+ * when its style shows hydrogens: valence for the FULL formal charge (a floating mark's charge
+ * included), less the bond orders (aromatic bonds at their Kekulé orders), each radical's unpaired
+ * electron, and any dative deprotonation (`dativeDeprotonationCount`). Undefined where there is no
+ * single count: a label that is not an element symbol, and a carbon bonded only datively, whose
+ * label shows no H while the formula counts them. Display choices (a literal label, the
+ * hidden-hydrogen style) are the planner's and do not change the count. This is always the DERIVED
+ * count (`atomDerivedHydrogenCount`, less that carbon), so the drawing and the badge cannot
+ * disagree. Where an atom states its own count (chem-core's `atomStatedHydrogenCount`), the label
+ * draws that count instead, as the formula, SMILES and the engine's molfile do. A D or T atom is
+ * counted as the hydrogen it is (`hydrogenCountElement`).
+ */
+export function atomImplicitHydrogenCount(
+  atom: MoleculeAtom,
+  bonds: readonly CoreMoleculeBond[],
+  atoms: readonly MoleculeAtom[],
+  resolution: NativeBondOrderResolution = nativeBondOrderResolution(atoms, bonds)
+): number | undefined {
+  const element = hydrogenCountElement(atom);
+  if (!element) return undefined;
+  const incidentBonds = resolution.bondsByAtom.get(atom.id) ?? [];
+  // A carbon whose only bonds are dative (a CO ligand's C drawn as a bare atom) cannot carry
+  // four hydrogens as well: under the terminal-carbon style it reads "C", never "CH4".
+  if (element === "C" && incidentBonds.length > 0 && incidentBonds.every(isDativeBond)) return undefined;
+  return atomDerivedHydrogenCount(atom, bonds, atoms, resolution);
+}
+
+/**
+ * The hydrogens an element atom's bonds, charge and radicals leave room for: valence for the FULL
+ * formal charge, less the bond orders (aromatic bonds at their Kekulé orders), each radical's unpaired
+ * electron, and any dative deprotonation. The count a stated NumHydrogens is compared with (the CDXML
+ * importer, the validator's badge and its fix). It is `atomImplicitHydrogenCount` everywhere except a
+ * carbon bonded only datively: its label draws no H, but the formula and the structure an engine
+ * reads count these (a dative bond costs its donor nothing), so this is the count that carbon has.
+ * Undefined only for a label that is not an element symbol (D and T count as hydrogen,
+ * `hydrogenCountElement`).
+ *
+ * A hydrogen atom (H, D or T) carries no hydrogens of its own, whatever its bonds: bonded, its one
+ * valence is spent (a dative bond too: V2000 writes it as a plain single bond, so RDKit reads the
+ * hydrogen as spent); charged (H+, H-) it has none; lone and neutral it is one hydrogen atom, a
+ * radical (owner decision 2026-11-23, chem-core's `atomImpliedRadicalCount`), which the molfile
+ * writes with the zero-valence sentinel so RDKit reads [H] with no hydrogen and one radical electron.
+ */
+export function atomDerivedHydrogenCount(
+  atom: MoleculeAtom,
+  bonds: readonly CoreMoleculeBond[],
+  atoms: readonly MoleculeAtom[],
+  resolution: NativeBondOrderResolution = nativeBondOrderResolution(atoms, bonds)
+): number | undefined {
+  const element = hydrogenCountElement(atom);
+  if (!element) return undefined;
+  if (element === "H") return 0;
+  return Math.max(
+    0,
+    nativeAtomValenceForCharge(element, atom.formalCharge) - (resolution.bondOrderUsage.get(atom.id) ?? 0)
+      - (atom.markRadicals ?? 0) - dativeDeprotonationCount(atom, bonds, atoms, resolution)
+  );
+}
+
+/** "D" or "T": the CTfile symbol a deuterium or tritium atom is stored and drawn with. */
+function heavyHydrogenSymbol(label: string): "D" | "T" | undefined {
+  return label === "D" || label === "T" ? label : undefined;
+}
+
+/**
+ * The element whose valence an atom's hydrogen count is derived from: its element symbol, or H for a
+ * D or T atom. The molfile writes D and T as their CTfile symbols, and RDKit reads each as an
+ * isotope of hydrogen with hydrogen's valence, so a D or T counts exactly as an H does (no hydrogens
+ * of its own; a lone one is a radical). Undefined for a label that is not an element symbol.
+ */
+export function hydrogenCountElement(atom: Pick<MoleculeAtom, "element">): NativeElementSymbol | undefined {
+  return nativeElementFromAtomLabel(atom.element) ?? (heavyHydrogenSymbol(atom.element) ? "H" : undefined);
+}
+
+/**
+ * Hydrogens a dative (dashed) bond costs its donor. The formula in documentWorkflow imports this
+ * same function, so label and formula cannot drift apart. A donor with
+ * a lone pair to give (pyridine or amine N, ether or aqua O) keeps its hydrogens; a pyrrole-type
+ * N–H (two single bonds, each neighbour carrying a multiple bond: imidazole, pyrazole, pyrrole,
+ * indole) has no free pair and coordinates only deprotonated, so the label reads N, not NH.
+ *
+ * A thiol or selenol is the other deprotonating case, and a much plainer one: R-SH binding a metal
+ * is a thiolate, R-S-M. Gold(I), silver, copper, mercury, iron-sulfur clusters — the S-H proton is
+ * gone in every one, so a coordinated terminal S reads S, not SH. Oxygen is deliberately NOT in
+ * this rule: water and alcohols coordinate neutral all the time ([M(H2O)6] and friends), so an
+ * O-H donor keeps its proton.
+ */
+export function dativeDeprotonationCount(
+  atom: MoleculeAtom,
+  bonds: readonly CoreMoleculeBond[],
+  atoms: readonly MoleculeAtom[],
+  resolution?: NativeBondOrderResolution
+): number {
+  const donorElement = nativeElementFromAtomLabel(atom.element);
+  if (atom.formalCharge !== 0 || atom.labelLiteral === true) {
+    return 0;
+  }
+  if (donorElement === "S" || donorElement === "Se") {
+    return terminalChalcogenolDeprotonation(atom, bonds, atoms, resolution);
+  }
+  if (donorElement !== "N") {
+    return 0;
+  }
+  const graph = resolution ?? nativeBondOrderResolution(atoms, bonds);
+  const atomById = graph.atomById;
+  const covalentNeighborIds: string[] = [];
+  let donatesToMetal = false;
+  let covalentAllSingle = true;
+  (graph.bondsByAtom.get(atom.id) ?? []).forEach((bond) => {
+    if (bond.fromAtomId !== atom.id && bond.toAtomId !== atom.id) {
+      return;
+    }
+    const neighborId = bond.fromAtomId === atom.id ? bond.toAtomId : bond.fromAtomId;
+    if (isDativeBond(bond)) {
+      const neighborElement = nativeElementFromAtomLabel(atomById.get(neighborId)?.element ?? "");
+      if (neighborElement && isMetalSymbol(neighborElement)) {
+        donatesToMetal = true;
+      }
+      return;
+    }
+    covalentNeighborIds.push(neighborId);
+    if (bond.order !== "single") {
+      covalentAllSingle = false;
+    }
+  });
+  if (!donatesToMetal || covalentNeighborIds.length !== 2 || !covalentAllSingle) {
+    return 0;
+  }
+  const conjugated = covalentNeighborIds.every((neighborId) => (graph.bondsByAtom.get(neighborId) ?? []).some((bond) =>
+    (bond.fromAtomId === neighborId || bond.toAtomId === neighborId) &&
+    bond.fromAtomId !== atom.id && bond.toAtomId !== atom.id &&
+    !isDativeBond(bond) &&
+    (bond.order === "double" || bond.order === "aromatic")
+  ));
+  return conjugated ? 1 : 0;
+}
+
+/**
+ * A terminal thiol/selenol (exactly one covalent single bond, so one hydrogen) that donates to a
+ * metal: coordinated as the anion, so the drawn H goes. A sulfur with two covalent bonds is a
+ * thioether — it has a free pair, no proton to lose, and this returns 0 for it anyway.
+ */
+function terminalChalcogenolDeprotonation(
+  atom: MoleculeAtom,
+  bonds: readonly CoreMoleculeBond[],
+  atoms: readonly MoleculeAtom[],
+  resolution?: NativeBondOrderResolution
+): number {
+  const graph = resolution ?? nativeBondOrderResolution(atoms, bonds);
+  const atomById = graph.atomById;
+  let covalentBonds = 0;
+  let covalentAllSingle = true;
+  let donatesToMetal = false;
+  (graph.bondsByAtom.get(atom.id) ?? []).forEach((bond) => {
+    if (bond.fromAtomId !== atom.id && bond.toAtomId !== atom.id) {
+      return;
+    }
+    if (isDativeBond(bond)) {
+      const neighborId = bond.fromAtomId === atom.id ? bond.toAtomId : bond.fromAtomId;
+      const neighborElement = nativeElementFromAtomLabel(atomById.get(neighborId)?.element ?? "");
+      if (neighborElement && isMetalSymbol(neighborElement)) {
+        donatesToMetal = true;
+      }
+      return;
+    }
+    covalentBonds += 1;
+    if (bond.order !== "single") {
+      covalentAllSingle = false;
+    }
+  });
+  return donatesToMetal && covalentBonds === 1 && covalentAllSingle ? 1 : 0;
+}
+
+function heavyAtomNeighborCount(
+  atomId: string,
+  resolution: NativeBondOrderResolution
+): number {
+  const atomById = resolution.atomById;
+  const neighborIds = new Set<string>();
+  for (const bond of resolution.bondsByAtom.get(atomId) ?? []) {
+    const neighborId = bond.fromAtomId === atomId
+      ? bond.toAtomId
+      : bond.toAtomId === atomId
+        ? bond.fromAtomId
+        : undefined;
+    if (!neighborId || neighborIds.has(neighborId)) {
+      continue;
+    }
+    const neighbor = atomById.get(neighborId);
+    if (nativeElementFromAtomLabel(neighbor?.element ?? "") !== "H") {
+      neighborIds.add(neighborId);
+    }
+  }
+  return neighborIds.size;
+}
+
+/**
+ * How a label that is not an element symbol is drawn, given where its bonded heavy atoms lie: the
+ * text (turned round for a bond on its right when it reads the same, `nativeGroupLabelDisplay`)
+ * and the characters that sit on the atom, under automatic alignment. What `atomDisplayLabelPlacement`
+ * returns for such an atom; exported so the 3D spin overlay places a label by its projected bonds
+ * by the same rule. `readingSide` is the side the label's chemistry was recorded with, when it
+ * differs from the drawn side (`recordedLabelBondSide`); unset, the drawn side. Undefined for an
+ * element label.
+ */
+export function nonElementAtomLabelPlacement(
+  atom: MoleculeAtom,
+  neighbors: readonly { x: number; y: number }[],
+  drawingStyle: NativeDrawingStyle = DefaultNativeDrawingStyle,
+  readingSide?: "left" | "right"
+): AtomDisplayLabelPlacement | undefined {
+  if (nativeElementFromAtomLabel(atom.element)) {
+    return undefined;
+  }
+  const charge = chargeLabelSuffix(atom.formalCharge - (atom.markCharge ?? 0));
+  const symbol = atom.element.trim() || "C";
+  const side = drawingStyle.atomLabelAlignment === "automatic" ? groupLabelDisplaySide(atom, symbol, neighbors) : undefined;
+  const group = side ? nativeGroupLabelDisplay(symbol, side, readingSide ?? side) : undefined;
+  return group ? { label: `${group.text}${charge}`, anchor: group.anchor } : { label: `${symbol}${charge}` };
+}
+
+/**
+ * The side a group label is drawn as bonded from. One bond: chem-core's side test, exactly as for
+ * "HO" and as #83 records a cyano label's side (`drawnLabelBondSide`). Two or more (a ring vertex):
+ * the side the bonds pull to, by the sign of their summed x-offsets, so the label points out of the
+ * ring; a vertex whose bonds pull neither way (the top or bottom of a hexagon, offsets summing to
+ * under a tenth of a bond) keeps the label as typed. Display only: the side a label's chemistry is
+ * read with is recorded from one bond and never from this.
+ */
+function groupLabelDisplaySide(
+  atom: { x: number; y: number },
+  label: string,
+  neighbors: readonly { x: number; y: number }[]
+): "left" | "right" | undefined {
+  if (neighbors.length < 2) {
+    return drawnLabelBondSide(atom, neighbors);
+  }
+  const pull = neighbors.reduce((sum, neighbor) => sum + (neighbor.x - atom.x), 0);
+  const bond = neighbors.reduce((sum, neighbor) => sum + Math.hypot(neighbor.x - atom.x, neighbor.y - atom.y), 0) / neighbors.length;
+  if (Math.abs(pull) >= bond * 0.1) {
+    return pull > 0 ? "right" : "left";
+  }
+  // As typed: the side whose reading leaves the label unturned ("MeO" keeps its O at the end).
+  return nativeGroupLabelDisplay(label, "left")?.text === label ? "left" : "right";
+}
+
+/**
+ * The side an atom's label was recorded as read with (`MoleculeAtom.labelBondSide`), while its one
+ * bonded atom is still the recorded one — document-workflow-core's `nativeLabelBondSide` without
+ * its geometric fallback, which is the drawn side the caller already has. A cyano label written
+ * with its bond on the left and later drawn with it on the right is then drawn turned ("NC"), not
+ * as the other isomer.
+ */
+export function recordedLabelBondSide(atom: MoleculeAtom, neighborIds: readonly string[]): "left" | "right" | undefined {
+  const record = atom.labelBondSide;
+  if (!record) return undefined;
+  const uniqueNeighborIds = new Set(neighborIds);
+  return uniqueNeighborIds.size === 1 && uniqueNeighborIds.has(record.atomId) ? record.side : undefined;
+}
+
+/** The atom's bonded neighbours that are not hydrogen, each once. */
+function heavyAtomNeighbors(atomId: string, resolution: NativeBondOrderResolution): MoleculeAtom[] {
+  const neighbors = new Map<string, MoleculeAtom>();
+  for (const bond of resolution.bondsByAtom.get(atomId) ?? []) {
+    const neighborId = bond.fromAtomId === atomId ? bond.toAtomId : bond.toAtomId === atomId ? bond.fromAtomId : undefined;
+    const neighbor = neighborId ? resolution.atomById.get(neighborId) : undefined;
+    if (neighbor && nativeElementFromAtomLabel(neighbor.element) !== "H") {
+      neighbors.set(neighbor.id, neighbor);
+    }
+  }
+  return [...neighbors.values()];
+}
+
+function singleHeavyAtomNeighbor(
+  atomId: string,
+  resolution: NativeBondOrderResolution
+): MoleculeAtom | undefined {
+  const atomById = resolution.atomById;
+  const neighbors = new Map<string, MoleculeAtom>();
+  for (const bond of resolution.bondsByAtom.get(atomId) ?? []) {
+    const neighborId = bond.fromAtomId === atomId
+      ? bond.toAtomId
+      : bond.toAtomId === atomId
+        ? bond.fromAtomId
+        : undefined;
+    const neighbor = neighborId ? atomById.get(neighborId) : undefined;
+    if (neighbor && nativeElementFromAtomLabel(neighbor.element) !== "H") {
+      neighbors.set(neighbor.id, neighbor);
+    }
+  }
+
+  return neighbors.size === 1 ? [...neighbors.values()][0] : undefined;
+}
+
+function implicitHydrogenLabel(count: number): string {
+  if (count <= 0) {
+    return "";
+  }
+
+  return count === 1 ? "H" : `H${count}`;
+}
+
+function chargeLabelSuffix(charge: number): string {
+  if (charge === 0) {
+    return "";
+  }
+
+  const magnitude = Math.abs(charge);
+  const sign = charge > 0 ? "+" : "-";
+  return magnitude === 1 ? sign : `${magnitude}${sign}`;
+}
+
+function nativeBondDisplayStyle(bond: CoreMoleculeBond): BondDisplayStyle | undefined {
+  return bond.display?.bondStyle;
+}
+
+function nativeWavyBondAmplitude(drawingStyle: NativeDrawingStyle, length: number): number {
+  return Math.min(drawingStyle.bondStrokeWidthPx * 1.6, drawingStyle.bondLengthPx * 0.075, length * 0.12);
+}
+
+/** Smooth quarter-wave Hermite cubics on the label-trimmed bond axis. Crossing gaps keep the
+ * original phase and taper, so all normal/effect/sketch consumers trace exactly the same ink.
+ * The smaller amplitude starts at fromAtomId, the explicitly unknown stereo end. */
+function nativeWavyBondPaths(
+  segment: PageBondLineSegment,
+  drawingStyle: NativeDrawingStyle,
+  crossingGaps: readonly BondCrossingGap[]
+): string[] {
+  const geometry = nativeSegmentVectorGeometry(segment);
+  if (!geometry) return [];
+  const { length, unit, normal } = geometry;
+  const amplitude = nativeWavyBondAmplitude(drawingStyle, length);
+  const cycles = clamp(Math.round(length / Math.max(drawingStyle.bondLengthPx / 4, drawingStyle.bondStrokeWidthPx * 5)), 1, 128);
+  const frequency = 2 * Math.PI * cycles;
+  const point = (t: number): LayoutPoint => {
+    const offset = amplitude * (0.4 + 0.6 * t) * Math.sin(frequency * t);
+    return { x: segment.x1 + unit.x * length * t + normal.x * offset,
+      y: segment.y1 + unit.y * length * t + normal.y * offset };
+  };
+  const tangent = (t: number): LayoutPoint => {
+    const slope = amplitude * (0.6 * Math.sin(frequency * t) + (0.4 + 0.6 * t) * frequency * Math.cos(frequency * t));
+    return { x: unit.x * length + normal.x * slope, y: unit.y * length + normal.y * slope };
+  };
+  const xy = (p: LayoutPoint) => `${p.x} ${p.y}`;
+  return splitSegmentByCrossingGaps(segment, crossingGaps).map((visible) => {
+    const parameter = (x: number, y: number) => clamp(((x - segment.x1) * unit.x + (y - segment.y1) * unit.y) / length, 0, 1);
+    const start = parameter(visible.x1, visible.y1);
+    const end = parameter(visible.x2, visible.y2);
+    let d = `M ${xy(point(start))}`;
+    let t = start;
+    while (t < end - 1e-10) {
+      const next = Math.min(end, (Math.floor(t * cycles * 4 + 1e-8) + 1) / (cycles * 4));
+      const dt = (next - t) / 3;
+      const a = point(t), b = point(next), da = tangent(t), db = tangent(next);
+      d += ` C ${xy({ x: a.x + da.x * dt, y: a.y + da.y * dt })} ${xy({ x: b.x - db.x * dt, y: b.y - db.y * dt })} ${xy(b)}`;
+      t = next;
+    }
+    return d;
+  });
+}
+
+function nativeBondStrokeWidth(bond: CoreMoleculeBond, drawingStyle: NativeDrawingStyle): number {
+  const base = nativeBondDisplayStyle(bond) === "bold"
+    ? drawingStyle.bondBoldWidthPx
+    : drawingStyle.bondStrokeWidthPx;
+  return depthCuedBondStrokeWidth(base, bond.display?.depthWeight);
+}
+
+function nativeBondSegmentStrokeWidth(segment: PageMoleculeBondSegment, style: NativeDrawingStyle): number {
+  return segment.bond.order !== "unknown" && nativeBondDisplayStyle(segment.bond) === "bold" && segment.segment !== "primary"
+    ? depthCuedBondStrokeWidth(style.bondStrokeWidthPx, segment.bond.display?.depthWeight)
+    : nativeBondStrokeWidth(segment.bond, style);
+}
+
+const boldBondRingIndices = new WeakMap<MoleculeObject, Map<string, readonly string[]>>();
+const boldBondRenderEdges = new WeakMap<MoleculeObject, {
+  byBond: Map<string, ReadonlyMap<string, BoldBondNeighbor>>;
+  joints: BoldBondJointCache;
+}>();
+
+function boldBondPiSeparation(segment: PageMoleculeBondSegment, style: NativeDrawingStyle): number | undefined {
+  return segment.bond.order === "double" && segment.bond.stereo !== "either"
+    ? nativeMultipleBondGapPx(style) : undefined;
+}
+
+/** One polygon source for normal ink, effects and Sketch; cuts at crossings stay square. */
+function nativeBoldBondPolygons(object: MoleculeObject, segment: PageMoleculeBondSegment,
+  style: NativeDrawingStyle, crossingGaps: readonly BondCrossingGap[], resolution: NativeBondOrderResolution,
+  onJoin?: (join: BoldBondJoin) => void): string[] {
+  let rings = boldBondRingIndices.get(object);
+  if (!rings) {
+    rings = smallestRingAtomIdsByBondId(object);
+    boldBondRingIndices.set(object, rings);
+  }
+  const ring = rings.get(segment.bond.id);
+  const neighbors = (atomId: string, point: LayoutPoint): BoldBondNeighbor[] => {
+    const atom = resolution.atomById.get(atomId);
+    if (!atom) return [];
+    // Centered primary lines are offset sideways from the atom but still join there.
+    // Axial displacement means a label/crossing cut, which must keep its square cap.
+    if (distance(atom, point) > 0.001) {
+      const fromAtom = resolution.atomById.get(segment.bond.fromAtomId);
+      const toAtom = resolution.atomById.get(segment.bond.toAtomId);
+      if (segment.doubleBondSide !== "center" || segment.bond.stereo === "either" || !fromAtom || !toAtom) return [];
+      const length = distance(fromAtom, toAtom);
+      if (length < 0.001 || Math.abs(((point.x - atom.x) * (toAtom.x - fromAtom.x)
+        + (point.y - atom.y) * (toAtom.y - fromAtom.y)) / length) > 0.001) return [];
+    }
+    return (resolution.bondsByAtom.get(atomId) ?? []).flatMap(bond => {
+      if (bond.id === segment.bond.id || bond.order === "unknown") return [];
+      const otherId = bond.fromAtomId === atomId ? bond.toAtomId : bond.fromAtomId;
+      if (ring) {
+        const index = ring.indexOf(atomId);
+        if (otherId !== ring[(index + 1) % ring.length] && otherId !== ring[(index + ring.length - 1) % ring.length]) return [];
+      }
+      const bondStyle = nativeBondDisplayStyle(bond);
+      if (bondStyle === "dashed" || bondStyle === "hashed" || bondStyle === "wavy") return [];
+      const other = resolution.atomById.get(otherId);
+      if (!other) return [];
+      const length = distance(atom, other);
+      if (length < 0.001) return [];
+      const adjacentStyle = nativeMoleculeBondDrawingStyle(object, bond.id);
+      const rendered = boldBondRenderEdges.get(object)?.byBond.get(bond.id)?.get(atomId);
+      if (rendered && ring) return [rendered];
+      return [{ bondId: bond.id, origin: atom, unit: { x: (other.x - atom.x) / length, y: (other.y - atom.y) / length }, length,
+        width: nativeBondStrokeWidth(bond, adjacentStyle) }];
+    });
+  };
+  const width = nativeBondStrokeWidth(segment.bond, style);
+  const lineWidth = depthCuedBondStrokeWidth(style.bondStrokeWidthPx, segment.bond.display?.depthWeight);
+  const piSeparation = boldBondPiSeparation(segment, style);
+  // Square band caps must clear the whole label. Clip only the polygon: changing
+  // the shared double-bond endpoints would also shorten the unchanged pi line.
+  let bandSegment: PageBondLineSegment = segment;
+  const geometry = nativeSegmentVectorGeometry(segment);
+  if (geometry && segment.bond.order === "double") {
+    const project = (p: LayoutPoint) => p.x * geometry.unit.x + p.y * geometry.unit.y;
+    const start = project({ x: segment.x1, y: segment.y1 });
+    const end = project({ x: segment.x2, y: segment.y2 });
+    let from = start, to = end;
+    for (const label of planMoleculeAtomLabels(object, resolution)) {
+      if (![segment.bond.fromAtomId, segment.bond.toAtomId].includes(label.atom.id)) continue;
+      const box = label.layout.bounds;
+      const projections = [box.x, box.x + box.width].flatMap(x => [box.y, box.y + box.height]
+        .map(y => project({ x: label.atom.x + x, y: label.atom.y + y })));
+      if (label.atom.id === segment.bond.fromAtomId) from = Math.max(from, ...projections);
+      else to = Math.min(to, ...projections);
+    }
+    if (from >= to) return [];
+    bandSegment = { ...segment,
+      x1: segment.x1 + geometry.unit.x * (from - start), y1: segment.y1 + geometry.unit.y * (from - start),
+      x2: segment.x2 + geometry.unit.x * (to - end), y2: segment.y2 + geometry.unit.y * (to - end) };
+  }
+  return splitSegmentByCrossingGaps(bandSegment, crossingGaps).map(visible => boldBondPolygonPoints(
+    visible, width, lineWidth, segment.boldSide,
+    neighbors(segment.bond.fromAtomId, { x: visible.x1, y: visible.y1 }),
+    neighbors(segment.bond.toAtomId, { x: visible.x2, y: visible.y2 }), piSeparation, onJoin,
+    { bondId: segment.bond.id, cache: boldBondRenderEdges.get(object)?.joints ?? new Map() }
+  )).filter(Boolean);
+}
+
+/** The normal stroke must reach the outer miter corner behind its atom. Its short
+ * extension is covered by the band, filling the butt-end triangle without a cap,
+ * circle or extra polygon vertex. Only the neighbor's primary line is extended. */
+function joinBoldBondNeighbors(object: MoleculeObject, groups: readonly PageMoleculeBondSegmentGroup[],
+  resolution: NativeBondOrderResolution): void {
+  const boldGroups = groups.filter(group => nativeBondDisplayStyle(group.bond) === "bold" && group.bond.order !== "unknown");
+  if (boldGroups.length === 0) return;
+  // Snapshot the actual primary band axes BEFORE extending ordinary neighbor ink.
+  // Offset ranges include inward growth, centered doubles and pi-clearance shifts.
+  // Both consumers of a joint reuse the same cut, including on effects/export passes.
+  const byBond = new Map<string, ReadonlyMap<string, BoldBondNeighbor>>();
+  for (const group of boldGroups) {
+    const primary = group.segments.find(segment => segment.segment === "primary");
+    const geometry = primary && nativeSegmentVectorGeometry(primary);
+    if (!primary || !geometry) continue;
+    const width = nativeBondStrokeWidth(group.bond, group.drawingStyle);
+    const lineWidth = depthCuedBondStrokeWidth(group.drawingStyle.bondStrokeWidthPx, group.bond.display?.depthWeight);
+    const [low, high] = boldBondEdgeOffsets(width, lineWidth, primary.boldSide,
+      boldBondPiSeparation(primary, group.drawingStyle));
+    const base = { bondId: group.bond.id, length: geometry.length, width };
+    byBond.set(group.bond.id, new Map([
+      [group.bond.fromAtomId, { ...base, origin: { x: primary.x1, y: primary.y1 }, unit: geometry.unit,
+        offsets: [low, high] as const }],
+      [group.bond.toAtomId, { ...base, origin: { x: primary.x2, y: primary.y2 },
+        unit: { x: -geometry.unit.x, y: -geometry.unit.y }, offsets: [-high, -low] as const }]
+    ]));
+  }
+  boldBondRenderEdges.set(object, { byBond, joints: new Map() });
+  const byId = new Map(groups.map(group => [group.bond.id, group]));
+  const joins: BoldBondJoin[] = [];
+  for (const group of boldGroups) {
+    const primary = group.segments.find(segment => segment.segment === "primary");
+    if (primary) nativeBoldBondPolygons(object, primary, group.drawingStyle, [], resolution, join => joins.push(join));
+  }
+  for (const { neighbor, points } of joins) {
+    const group = byId.get(neighbor.bondId);
+    if (!group || nativeBondDisplayStyle(group.bond) === "bold") continue;
+    const primary = group.segments.find(segment => segment.segment === "primary");
+    if (!primary || primary.doubleBondSide === "center") continue;
+    const project = (point: LayoutPoint) => (point.x - neighbor.origin.x) * neighbor.unit.x
+      + (point.y - neighbor.origin.y) * neighbor.unit.y;
+    const from = { x: primary.x1, y: primary.y1 }, to = { x: primary.x2, y: primary.y2 };
+    const atFrom = distance(from, neighbor.origin) < distance(to, neighbor.origin);
+    const current = atFrom ? from : to;
+    const along = Math.min(...points.map(project));
+    if (along >= project(current)) continue;
+    const x = neighbor.origin.x + neighbor.unit.x * along;
+    const y = neighbor.origin.y + neighbor.unit.y * along;
+    if (atFrom) { primary.x1 = x; primary.y1 = y; }
+    else { primary.x2 = x; primary.y2 = y; }
+  }
+}
+
+/** Unknown chemical order always uses separated round dots, even with a retained display style.
+ * Unlike dashed coordination bonds or hashed wedges, it cannot be mistaken for a known order.
+ * Zero-length round-capped dashes are shared SVG/PDF geometry, independent of optional indicators. */
+function nativeBondStrokePattern(
+  bond: CoreMoleculeBond,
+  drawingStyle: NativeDrawingStyle
+): Record<string, PageSvgAttributeValue> {
+  if (bond.order === "unknown") {
+    return {
+      "stroke-linecap": "round",
+      "stroke-dasharray": `0 ${formatNumber(Math.max(3, nativeBondStrokeWidth(bond, drawingStyle) * 2.5))}`
+    };
+  }
+  const dashed = nativeBondDisplayStyle(bond) === "dashed";
+  return {
+    "stroke-linecap": dashed ? "butt" : drawingStyle.bondLineCap,
+    "stroke-dasharray": dashed ? nativeDashedBondDashArray(drawingStyle) : undefined
+  };
+}
+
+/**
+ * Perspective depth → stroke width, shared by the committed 2D rendering AND the live
+ * 3D spin overlay so flatten-on-release changes nothing visually. Near bonds are a
+ * little heavier, far bonds a little lighter (1.2px–2.8px for a 2px drawing style)
+ * without turning face-on structures chunky.
+ */
+export function depthCuedBondStrokeWidth(baseWidthPx: number, depthWeight: number | undefined): number {
+  if (depthWeight === undefined) return baseWidthPx;
+  return baseWidthPx * (0.6 + clamp(depthWeight, 0, 1) * 0.8);
+}
+
+function nativeDashedBondPattern(drawingStyle: NativeDrawingStyle): { dash: number; gap: number } {
+  return {
+    dash: Math.max(3, drawingStyle.bondStrokeWidthPx * 2.2),
+    gap: Math.max(3, drawingStyle.bondStrokeWidthPx * 1.8)
+  };
+}
+
+function nativeDashedBondDashArray(drawingStyle: NativeDrawingStyle): string {
+  const { dash, gap } = nativeDashedBondPattern(drawingStyle);
+  return `${formatNumber(dash)} ${formatNumber(gap)}`;
+}
+
+/** The dashes SVG draws for `stroke-dasharray` on one line: pattern restarts at the line's start. */
+function nativeDashedBondDashes(
+  segment: Pick<PageBondLineSegment, "x1" | "y1" | "x2" | "y2">,
+  drawingStyle: NativeDrawingStyle
+): Pick<PageBondLineSegment, "x1" | "y1" | "x2" | "y2">[] {
+  const length = Math.hypot(segment.x2 - segment.x1, segment.y2 - segment.y1);
+  if (length === 0) {
+    return [];
+  }
+  // Use the rounded values the dasharray attribute carries, so these match the rendered dashes.
+  const [dash, gap] = nativeDashedBondDashArray(drawingStyle).split(" ").map(Number) as [number, number];
+  const ux = (segment.x2 - segment.x1) / length;
+  const uy = (segment.y2 - segment.y1) / length;
+  const dashes: Pick<PageBondLineSegment, "x1" | "y1" | "x2" | "y2">[] = [];
+  for (let start = 0; start < length; start += dash + gap) {
+    const end = Math.min(length, start + dash);
+    dashes.push({
+      x1: segment.x1 + ux * start,
+      y1: segment.y1 + uy * start,
+      x2: segment.x1 + ux * end,
+      y2: segment.y1 + uy * end
+    });
+  }
+  return dashes;
+}
+
+function nativeWedgeWidth(drawingStyle: NativeDrawingStyle, visibleLength?: number): number {
+  // The physical preset specifies its broad wedge end explicitly, like its bold bonds.
+  if ([DocumentStylePreset.id, Acs1996StylePreset.id, RscJournalStylePreset.id]
+    .some(id => drawingStyle.stylePresetId === id)) return drawingStyle.bondBoldWidthPx;
+  // Keep the wide end proportional to the document's bond length. This matters for pasted SMILES,
+  // which use a 28 px bond instead of the 22 px drawing default: a fixed 5.04 px base shrank from
+  // 23% to 18% of a bond. The 24% profile matches the ruler-normalized reference while remaining
+  // far narrower than the old 48% wedge. Cap label-trimmed wedges by their visible length so they
+  // cannot turn into squat triangles.
+  const nominalWidth = Math.max(
+    4,
+    drawingStyle.bondStrokeWidthPx * 2.2,
+    drawingStyle.bondBoldWidthPx * 1.05,
+    drawingStyle.bondLengthPx * 0.24
+  );
+  return visibleLength === undefined
+    ? nominalWidth
+    : Math.min(nominalWidth, visibleLength * 0.28);
+}
+
+export function nativeMultipleBondGapPx(drawingStyle: NativeDrawingStyle): number {
+  if (drawingStyle.bondSpacingMode === "percent") {
+    return Math.max(0.5, drawingStyle.bondLengthPx * drawingStyle.bondSpacingPercent / 100);
+  }
+  return drawingStyle.multipleBondGapPx;
+}
+
+function nativeWedgePolygonPoints(
+  segment: Pick<PageBondLineSegment, "x1" | "y1" | "x2" | "y2">,
+  drawingStyle: NativeDrawingStyle,
+  object: MoleculeObject,
+  bond: CoreMoleculeBond,
+  // Length used for the width cap. Crossing gaps split one wedge into several fragments; each
+  // fragment must inherit the whole segment's base width or the pieces flare at different rates.
+  widthCapLength: number | undefined,
+  resolution: NativeBondOrderResolution
+): string {
+  const geometry = nativeSegmentVectorGeometry(segment);
+  if (!geometry) {
+    return `${formatNumber(segment.x1)},${formatNumber(segment.y1)} ${formatNumber(segment.x2)},${formatNumber(segment.y2)}`;
+  }
+
+  const width = nativeWedgeWidth(drawingStyle, widthCapLength ?? geometry.length);
+  const miteredWideEnd = object && bond
+    ? nativeWedgeWideEndMiter(object, bond, segment, geometry, width, resolution)
+    : undefined;
+  if (miteredWideEnd) {
+    const points = [
+      `${formatNumber(segment.x1)},${formatNumber(segment.y1)}`,
+      `${formatNumber(miteredWideEnd.wideLeft.x)},${formatNumber(miteredWideEnd.wideLeft.y)}`
+    ];
+    if (miteredWideEnd.leftContinuation && miteredWideEnd.rightContinuation) {
+      points.push(
+        `${formatNumber(miteredWideEnd.leftContinuation.x)},${formatNumber(miteredWideEnd.leftContinuation.y)}`,
+        `${formatNumber(miteredWideEnd.rightContinuation.x)},${formatNumber(miteredWideEnd.rightContinuation.y)}`
+      );
+    }
+    points.push(
+      `${formatNumber(miteredWideEnd.wideRight.x)},${formatNumber(miteredWideEnd.wideRight.y)}`
+    );
+    return points.join(" ");
+  }
+
+  const halfWidth = width / 2;
+  const wideLeft = {
+    x: segment.x2 + geometry.normal.x * halfWidth,
+    y: segment.y2 + geometry.normal.y * halfWidth
+  };
+  const wideRight = {
+    x: segment.x2 - geometry.normal.x * halfWidth,
+    y: segment.y2 - geometry.normal.y * halfWidth
+  };
+
+  return [
+    `${formatNumber(segment.x1)},${formatNumber(segment.y1)}`,
+    `${formatNumber(wideLeft.x)},${formatNumber(wideLeft.y)}`,
+    `${formatNumber(wideRight.x)},${formatNumber(wideRight.y)}`
+  ].join(" ");
+}
+
+function nativeWedgeWideEndMiter(
+  object: MoleculeObject,
+  bond: CoreMoleculeBond,
+  segment: Pick<PageBondLineSegment, "x1" | "y1" | "x2" | "y2">,
+  geometry: NonNullable<ReturnType<typeof nativeSegmentVectorGeometry>>,
+  width: number,
+  resolution: NativeBondOrderResolution
+): {
+  wideLeft: LayoutPoint;
+  wideRight: LayoutPoint;
+  leftContinuation?: LayoutPoint;
+  rightContinuation?: LayoutPoint;
+} | undefined {
+  const narrowAtom = object.atoms.find((atom) => atom.id === bond.fromAtomId);
+  const wideAtom = object.atoms.find((atom) => atom.id === bond.toAtomId);
+  if (
+    !narrowAtom ||
+    !wideAtom ||
+    distance(narrowAtom, { x: segment.x1, y: segment.y1 }) > 0.001 ||
+    distance(wideAtom, { x: segment.x2, y: segment.y2 }) > 0.001
+  ) {
+    return undefined;
+  }
+
+  const atomById = new Map(object.atoms.map((atom) => [atom.id, atom]));
+  const adjacentConnections = object.bonds
+    .filter((candidate) => candidate.id !== bond.id)
+    .flatMap((candidate) => {
+      const neighborId = candidate.fromAtomId === wideAtom.id
+        ? candidate.toAtomId
+        : candidate.toAtomId === wideAtom.id
+          ? candidate.fromAtomId
+          : undefined;
+      const neighbor = neighborId ? atomById.get(neighborId) : undefined;
+      if (!neighbor) {
+        return [];
+      }
+      const dx = neighbor.x - wideAtom.x;
+      const dy = neighbor.y - wideAtom.y;
+      const length = Math.hypot(dx, dy);
+      return length > 0.001
+        ? [{
+            bond: candidate,
+            length,
+            unit: { x: dx / length, y: dy / length }
+          }]
+        : [];
+    });
+  // Changing a regular bond into a wedge must retain the regular bond's centerline as the wedge
+  // axis. ChemDraw's toggle behavior makes this especially clear: the broad end expands equally to
+  // both sides while every neighboring bond remains fixed. Keep the full 24%-of-bond base centered
+  // on the atom instead of pushing the entire flare toward the outside of the turn.
+  const halfWidth = width / 2;
+  const wideLeft = {
+    x: wideAtom.x + geometry.normal.x * halfWidth,
+    y: wideAtom.y + geometry.normal.y * halfWidth
+  };
+  const wideRight = {
+    x: wideAtom.x - geometry.normal.x * halfWidth,
+    y: wideAtom.y - geometry.normal.y * halfWidth
+  };
+  const result: {
+    wideLeft: LayoutPoint;
+    wideRight: LayoutPoint;
+    leftContinuation?: LayoutPoint;
+    rightContinuation?: LayoutPoint;
+  } = { wideLeft, wideRight };
+
+  // Two wedges that are both broad at the same carbon must share one outside corner. Rendering
+  // their centered bases independently leaves two visible horns ("twin peaks") at the turn.
+  // Intersect the two outside taper edges and give both polygons that same miter point, just as a
+  // continuous stroked path would do. The inside corners remain centered on the atom and are
+  // covered by the normal carbon-junction fill.
+  const adjacentWideEndWedges = adjacentConnections.filter((connection) =>
+    nativeBondDisplayStyle(connection.bond) === "wedge" &&
+    connection.bond.toAtomId === wideAtom.id
+  );
+  if (adjacentWideEndWedges.length === 1) {
+    const adjacentConnection = adjacentWideEndWedges[0]!;
+    // A label at the adjacent wedge's narrow end trims its rendered segment, so that wedge fails
+    // the exact-endpoint guard above: it skips mitering and caps its base width by the shorter
+    // visible length. A shared corner computed here from its full atom-to-atom flare would never
+    // meet any edge it actually draws, so keep the plain centered base instead.
+    const adjacentNarrowAtom = atomById.get(adjacentConnection.bond.fromAtomId);
+    const adjacentNarrowLabel = adjacentNarrowAtom
+      ? atomDisplayLabel(
+          adjacentNarrowAtom,
+          object.bonds,
+          nativeMoleculeAtomLabelStyle(
+            object,
+            adjacentNarrowAtom.id,
+            nativeDrawingStyleFromObjectStyle(object.style)
+          ),
+          object.atoms,
+          resolution
+        )
+      : undefined;
+    if (adjacentNarrowLabel !== undefined) {
+      return result;
+    }
+    const adjacentDrawingStyle = nativeMoleculeBondDrawingStyle(
+      object,
+      adjacentConnection.bond.id
+    );
+    const adjacentWidth = nativeWedgeWidth(
+      adjacentDrawingStyle,
+      adjacentConnection.length
+    );
+    const sharedMiter = nativeSharedWideEndWedgeMiter(
+      { x: segment.x1, y: segment.y1 },
+      wideAtom,
+      geometry,
+      width,
+      adjacentConnection.unit,
+      adjacentConnection.length,
+      adjacentWidth
+    );
+    if (sharedMiter) {
+      if (sharedMiter.currentSide === "left") {
+        result.wideLeft = sharedMiter.point;
+      } else {
+        result.wideRight = sharedMiter.point;
+      }
+    }
+    return result;
+  }
+
+  // A narrow-end stereo bond does not own either outside corner at this carbon. It may therefore
+  // coexist with one ordinary bond without forcing the broad solid wedge back to an isolated,
+  // centered base. This is the common wedge + hash + plain-bond stereocenter: the ordinary bond
+  // still owns the visible continuation, while the narrow hash emerges from the carbon center.
+  const plainSingleConnections = adjacentConnections.filter((connection) =>
+    connection.bond.order === "single" &&
+    nativeBondDisplayStyle(connection.bond) === undefined
+  );
+  const nonPlainConnectionsAreNarrowStereo = adjacentConnections.every((connection) => {
+    if (plainSingleConnections.includes(connection)) {
+      return true;
+    }
+    const style = nativeBondDisplayStyle(connection.bond);
+    return (
+      (style === "wedge" || style === "hashed") &&
+      connection.bond.fromAtomId === wideAtom.id
+    );
+  });
+  if (
+    plainSingleConnections.length !== 1 ||
+    !nonPlainConnectionsAreNarrowStereo
+  ) {
+    return result;
+  }
+  const adjacentConnection = plainSingleConnections[0]!;
+
+  // A plain single bond must cover the wedge's entire broad edge. Continue both wedge corners only
+  // far enough to meet the unchanged neighboring stroke. This overlap is fully inside that stroke:
+  // visually, only the selected bond changes from a centerline into a taper.
+  const adjacentDrawingStyle = nativeMoleculeBondDrawingStyle(
+    object,
+    adjacentConnection.bond.id
+  );
+  const adjacentHalfStroke = nativeBondStrokeWidth(
+    adjacentConnection.bond,
+    adjacentDrawingStyle
+  ) / 2;
+  const adjacentNormal = {
+    x: -adjacentConnection.unit.y,
+    y: adjacentConnection.unit.x
+  };
+  const adjacentEdgeLeftAtAtom = {
+    x: wideAtom.x + adjacentNormal.x * adjacentHalfStroke,
+    y: wideAtom.y + adjacentNormal.y * adjacentHalfStroke
+  };
+  const adjacentEdgeRightAtAtom = {
+    x: wideAtom.x - adjacentNormal.x * adjacentHalfStroke,
+    y: wideAtom.y - adjacentNormal.y * adjacentHalfStroke
+  };
+  const leftAssignment =
+    distance(wideLeft, adjacentEdgeLeftAtAtom) + distance(wideRight, adjacentEdgeRightAtAtom);
+  const rightAssignment =
+    distance(wideLeft, adjacentEdgeRightAtAtom) + distance(wideRight, adjacentEdgeLeftAtAtom);
+  let leftEdgeAtAtom: LayoutPoint;
+  let rightEdgeAtAtom: LayoutPoint;
+  if (leftAssignment <= rightAssignment) {
+    leftEdgeAtAtom = adjacentEdgeLeftAtAtom;
+    rightEdgeAtAtom = adjacentEdgeRightAtAtom;
+  } else {
+    leftEdgeAtAtom = adjacentEdgeRightAtAtom;
+    rightEdgeAtAtom = adjacentEdgeLeftAtAtom;
+  }
+
+  // The visible wedge edges must flow directly into the two parallel edges of the ordinary bond.
+  // Keeping the old centered base corners made each edge take a short diagonal step before it
+  // reached the regular stroke, producing a little roof/bump. Intersect each taper edge with its
+  // assigned regular-bond edge instead. The continuation remains as overlap inside the unchanged
+  // regular stroke, while the outside silhouette becomes one clean publication-style miter.
+  const leftMiter = infiniteLineIntersection(
+    { x: segment.x1, y: segment.y1 },
+    wideLeft,
+    leftEdgeAtAtom,
+    {
+      x: leftEdgeAtAtom.x + adjacentConnection.unit.x,
+      y: leftEdgeAtAtom.y + adjacentConnection.unit.y
+    }
+  );
+  const rightMiter = infiniteLineIntersection(
+    { x: segment.x1, y: segment.y1 },
+    wideRight,
+    rightEdgeAtAtom,
+    {
+      x: rightEdgeAtAtom.x + adjacentConnection.unit.x,
+      y: rightEdgeAtAtom.y + adjacentConnection.unit.y
+    }
+  );
+  const miterLimit = Math.max(width, adjacentHalfStroke * 2) * 2;
+  if (
+    !leftMiter ||
+    !rightMiter ||
+    distance(leftMiter, wideAtom) > miterLimit ||
+    distance(rightMiter, wideAtom) > miterLimit
+  ) {
+    // Near-collinear junctions reject the miter, and then the continuation overlap is NOT hidden
+    // by the adjacent stroke: extending the full-width centered base along a bond of ordinary
+    // stroke width paints a visible barb past the wide atom. Fall back to the plain centered base.
+    return result;
+  }
+  result.wideLeft = leftMiter;
+  result.wideRight = rightMiter;
+
+  // Carry the overlap slightly beyond whichever miter lands farther along the regular bond. This
+  // keeps the five-point fill ordered and prevents a sub-pixel fold-back on the inside edge, while
+  // remaining entirely hidden under the unchanged regular-bond stroke.
+  const leftForward = (
+    (result.wideLeft.x - wideAtom.x) * adjacentConnection.unit.x +
+    (result.wideLeft.y - wideAtom.y) * adjacentConnection.unit.y
+  );
+  const rightForward = (
+    (result.wideRight.x - wideAtom.x) * adjacentConnection.unit.x +
+    (result.wideRight.y - wideAtom.y) * adjacentConnection.unit.y
+  );
+  const continuationLength = Math.min(
+    adjacentConnection.length * 0.5,
+    Math.max(halfWidth, leftForward, rightForward, 0) + adjacentHalfStroke
+  );
+  result.leftContinuation = {
+    x: leftEdgeAtAtom.x + adjacentConnection.unit.x * continuationLength,
+    y: leftEdgeAtAtom.y + adjacentConnection.unit.y * continuationLength
+  };
+  result.rightContinuation = {
+    x: rightEdgeAtAtom.x + adjacentConnection.unit.x * continuationLength,
+    y: rightEdgeAtAtom.y + adjacentConnection.unit.y * continuationLength
+  };
+  return result;
+}
+
+function nativeSharedWideEndWedgeMiter(
+  currentTip: LayoutPoint,
+  wideAtom: LayoutPoint,
+  currentGeometry: NonNullable<ReturnType<typeof nativeSegmentVectorGeometry>>,
+  currentWidth: number,
+  adjacentRay: LayoutPoint,
+  adjacentLength: number,
+  adjacentWidth: number
+): { point: LayoutPoint; currentSide: "left" | "right" } | undefined {
+  const currentRay = {
+    x: currentTip.x - wideAtom.x,
+    y: currentTip.y - wideAtom.y
+  };
+  const turn = cross(currentRay, adjacentRay);
+  if (Math.abs(turn) <= crossingIntersectionEpsilon) {
+    return undefined;
+  }
+
+  const currentHalfWidth = currentWidth / 2;
+  const currentWideLeft = {
+    x: wideAtom.x + currentGeometry.normal.x * currentHalfWidth,
+    y: wideAtom.y + currentGeometry.normal.y * currentHalfWidth
+  };
+  const currentWideRight = {
+    x: wideAtom.x - currentGeometry.normal.x * currentHalfWidth,
+    y: wideAtom.y - currentGeometry.normal.y * currentHalfWidth
+  };
+
+  // adjacentRay points from the shared atom toward the other wedge's narrow end. Its wedge axis
+  // runs in the opposite direction, so this is the normal for the adjacent tip-to-atom segment.
+  const adjacentNormal = {
+    x: adjacentRay.y,
+    y: -adjacentRay.x
+  };
+  const adjacentHalfWidth = adjacentWidth / 2;
+  const adjacentWideLeft = {
+    x: wideAtom.x + adjacentNormal.x * adjacentHalfWidth,
+    y: wideAtom.y + adjacentNormal.y * adjacentHalfWidth
+  };
+  const adjacentWideRight = {
+    x: wideAtom.x - adjacentNormal.x * adjacentHalfWidth,
+    y: wideAtom.y - adjacentNormal.y * adjacentHalfWidth
+  };
+  const adjacentTip = {
+    x: wideAtom.x + adjacentRay.x * adjacentLength,
+    y: wideAtom.y + adjacentRay.y * adjacentLength
+  };
+
+  const currentSide = turn > 0 ? "left" : "right";
+  const currentOutside = currentSide === "left" ? currentWideLeft : currentWideRight;
+  const adjacentOutside = turn > 0 ? adjacentWideRight : adjacentWideLeft;
+  const point = infiniteLineIntersection(
+    currentTip,
+    currentOutside,
+    adjacentTip,
+    adjacentOutside
+  );
+  if (
+    !point ||
+    distance(point, wideAtom) > Math.max(currentWidth, adjacentWidth) * 2
+  ) {
+    return undefined;
+  }
+  return { point, currentSide };
+}
+
+function infiniteLineIntersection(
+  leftStart: LayoutPoint,
+  leftThrough: LayoutPoint,
+  rightStart: LayoutPoint,
+  rightThrough: LayoutPoint
+): LayoutPoint | undefined {
+  const leftVector = {
+    x: leftThrough.x - leftStart.x,
+    y: leftThrough.y - leftStart.y
+  };
+  const rightVector = {
+    x: rightThrough.x - rightStart.x,
+    y: rightThrough.y - rightStart.y
+  };
+  const denominator = cross(leftVector, rightVector);
+  if (Math.abs(denominator) <= crossingIntersectionEpsilon) {
+    return undefined;
+  }
+  const originDelta = {
+    x: rightStart.x - leftStart.x,
+    y: rightStart.y - leftStart.y
+  };
+  const leftT = cross(originDelta, rightVector) / denominator;
+  const point = {
+    x: leftStart.x + leftVector.x * leftT,
+    y: leftStart.y + leftVector.y * leftT
+  };
+  return Number.isFinite(point.x) && Number.isFinite(point.y) ? point : undefined;
+}
+
+function nativeHashedWedgePlan(
+  segment: Pick<PageBondLineSegment, "x1" | "y1" | "x2" | "y2">,
+  drawingStyle: NativeDrawingStyle,
+  object: MoleculeObject,
+  bond: CoreMoleculeBond,
+  crossingGaps: readonly BondCrossingGap[],
+  resolution: NativeBondOrderResolution
+): {
+  hashes: Pick<PageBondLineSegment, "x1" | "y1" | "x2" | "y2">[];
+  strokeWidth: number;
+  terminalJoin?: { index: number; points: string };
+} {
+  const strokeWidth = bond
+    ? nativeBondStrokeWidth(bond, drawingStyle)
+    : drawingStyle.bondStrokeWidthPx;
+  const geometry = nativeSegmentVectorGeometry(segment);
+  if (!geometry) {
+    return { hashes: [], strokeWidth };
+  }
+
+  const profileLength = nativeStereoBondProfileLength(
+    geometry.length,
+    object,
+    bond
+  );
+  const hashSpacing = Math.max(2, drawingStyle.bondHashSpacingPx);
+  const nominalBondLength = Math.max(hashSpacing, drawingStyle.bondLengthPx);
+  const nominalHashCount = Math.max(5, Math.round(nominalBondLength / hashSpacing));
+  const wideEndCollides = Boolean(
+    object && bond && nativeHashedWedgeWideEndCollides(object, bond, segment)
+  );
+  // Collision handling omits the terminal bar at the shared broad endpoint. Start with at least
+  // three bars in that case so even a short wedge retains the two marks needed to read as hashed.
+  const minimumHashCount = wideEndCollides ? 3 : 2;
+  const minimumWhiteGap = Math.max(1, strokeWidth);
+  const maximumReadableHashCount = Math.max(
+    minimumHashCount,
+    Math.floor(
+      geometry.length /
+        (strokeWidth + minimumWhiteGap)
+    )
+  );
+  const hashCount = Math.max(
+    minimumHashCount,
+    // White space is part of a hashed wedge's meaning. Count bars from the visible ink length and
+    // keep each white interval at least one stroke wide, so antialiasing cannot fuse a short bond
+    // into a solid wedge at fit-to-page zoom. The independent profileLength below still preserves
+    // the full atom-to-atom flare.
+    Math.min(
+      24,
+      maximumReadableHashCount,
+      Math.round(nominalHashCount * geometry.length / nominalBondLength)
+    )
+  );
+  const maxWidth = nativeWedgeWidth(drawingStyle, profileLength);
+  const minWidth = Math.min(maxWidth, strokeWidth);
+  const visibleHashCount = wideEndCollides ? hashCount - 1 : hashCount;
+  const nominalCenterSpacing = geometry.length / hashCount;
+  const requiredCenterSpacing = strokeWidth + minimumWhiteGap;
+  const maximumFittingCenterSpacing = visibleHashCount > 1
+    ? Math.max(0, (geometry.length - strokeWidth) / (visibleHashCount - 1))
+    : geometry.length;
+  const collisionCenterSpacing = Math.min(
+    maximumFittingCenterSpacing,
+    Math.max(nominalCenterSpacing, requiredCenterSpacing)
+  );
+  const collisionFirstCenter = (
+    geometry.length - collisionCenterSpacing * (visibleHashCount - 1)
+  ) / 2;
+  const hashes = Array.from({ length: visibleHashCount }, (_, index) => {
+    // Do not put a bar at the narrow stereocenter endpoint: it merges into the adjoining bond
+    // strokes and turns a five-element hash into four visible stripes. Publication-style wedges
+    // place five bars at 20/40/60/80/100% of a full bond; shorter visible segments use fewer bars,
+    // leaving every interval distinct while the wide base still meets the far atom. When another
+    // broad stereo bond owns that endpoint, center the surviving bars after reserving an omitted
+    // terminal position. Expand their axial spacing to one ink width plus one white ink-width gap
+    // whenever that physically fits inside the bond.
+    const distance = wideEndCollides
+      ? collisionFirstCenter + collisionCenterSpacing * index
+      : nominalCenterSpacing * (index + 1);
+    const progress = distance / geometry.length;
+    const center = {
+      x: segment.x1 + geometry.unit.x * distance,
+      y: segment.y1 + geometry.unit.y * distance
+    };
+    const halfWidth = (minWidth + (maxWidth - minWidth) * progress) / 2;
+    return {
+      x1: center.x + geometry.normal.x * halfWidth,
+      y1: center.y + geometry.normal.y * halfWidth,
+      x2: center.x - geometry.normal.x * halfWidth,
+      y2: center.y - geometry.normal.y * halfWidth
+    };
+  });
+  if (wideEndCollides) {
+    return { hashes, strokeWidth };
+  }
+
+  const wideEndMiter = object && bond
+    ? nativeWedgeWideEndMiter(object, bond, segment, geometry, maxWidth, resolution)
+    : undefined;
+  const terminalHash = hashes.at(-1);
+  if (
+    !terminalHash ||
+    !wideEndMiter?.leftContinuation ||
+    !wideEndMiter.rightContinuation
+  ) {
+    return { hashes, strokeWidth };
+  }
+
+  // Individual hash bars are split by crossing gaps at the call sites, but the solid terminal
+  // band is a polygon and would paint straight across a gap at the wide end. Run the same
+  // splitter over the band's axial extent; if a gap touches it, keep the plain terminal crossbar
+  // (which then participates in normal gap splitting) instead of the band.
+  const bandAxis = {
+    x1: segment.x2 - geometry.unit.x * strokeWidth,
+    y1: segment.y2 - geometry.unit.y * strokeWidth,
+    x2: segment.x2,
+    y2: segment.y2
+  };
+  const bandAxisPieces = splitSegmentByCrossingGaps(bandAxis, crossingGaps);
+  if (bandAxisPieces.length !== 1 || bandAxisPieces[0] !== bandAxis) {
+    return { hashes, strokeWidth };
+  }
+
+  // A complete terminal crossbar sticks out on both sides of the ordinary bond leaving the wide
+  // carbon. Replace only that last bar with a filled band: its tip-side edge is exactly the leading
+  // edge of the old hash stroke, while its two taper edges meet the same clean miters used by a
+  // solid wedge and continue beneath the regular bond. The fifth stripe remains visible, but its
+  // root is absorbed into the backbone instead of reading as a hook or tiny letter.
+  const halfStroke = strokeWidth / 2;
+  const terminalNearLeft = {
+    x: terminalHash.x1 - geometry.unit.x * halfStroke,
+    y: terminalHash.y1 - geometry.unit.y * halfStroke
+  };
+  const terminalNearRight = {
+    x: terminalHash.x2 - geometry.unit.x * halfStroke,
+    y: terminalHash.y2 - geometry.unit.y * halfStroke
+  };
+  const terminalJoinPoints = [
+    terminalNearLeft,
+    wideEndMiter.wideLeft,
+    wideEndMiter.leftContinuation,
+    wideEndMiter.rightContinuation,
+    wideEndMiter.wideRight,
+    terminalNearRight
+  ].map((point) => `${formatNumber(point.x)},${formatNumber(point.y)}`).join(" ");
+  return {
+    hashes: hashes.slice(0, -1),
+    strokeWidth,
+    terminalJoin: {
+      index: hashes.length - 1,
+      points: terminalJoinPoints
+    }
+  };
+}
+
+function nativeStereoBondProfileLength(
+  visibleLength: number,
+  object?: MoleculeObject,
+  bond?: CoreMoleculeBond
+): number {
+  if (!object || !bond) {
+    return visibleLength;
+  }
+  const fromAtom = object.atoms.find((atom) => atom.id === bond.fromAtomId);
+  const toAtom = object.atoms.find((atom) => atom.id === bond.toAtomId);
+  if (!fromAtom || !toAtom) {
+    return visibleLength;
+  }
+
+  // Atom labels shorten only the amount of stereo ink that remains visible; they must not change
+  // the stereochemical profile itself. Base hash count and flare on the complete atom-to-atom
+  // length so an N/O label cannot collapse a hashed wedge into four nearly equal dashes.
+  return Math.max(visibleLength, distance(fromAtom, toAtom));
+}
+
+function nativeHashedWedgeWideEndCollides(
+  object: MoleculeObject,
+  bond: CoreMoleculeBond,
+  segment: Pick<PageBondLineSegment, "x1" | "y1" | "x2" | "y2">
+): boolean {
+  const wideAtom = object.atoms.find((atom) => atom.id === bond.toAtomId);
+  if (!wideAtom || distance(wideAtom, { x: segment.x2, y: segment.y2 }) > 0.001) {
+    return false;
+  }
+
+  // When two hashed wedges widen toward the same atom, their terminal bars cross and read as the
+  // letter X. Publication drawings omit those two colliding bars while keeping the preceding taper.
+  // Do this only at the shared wide endpoint; ordinary five-bar hashes remain unchanged.
+  return object.bonds.filter((candidate) =>
+    candidate.toAtomId === wideAtom.id && nativeBondDisplayStyle(candidate) === "hashed"
+  ).length > 1;
+}
+
+function nativeSegmentVectorGeometry(
+  segment: Pick<PageBondLineSegment, "x1" | "y1" | "x2" | "y2">
+): { length: number; unit: { x: number; y: number }; normal: { x: number; y: number } } | undefined {
+  const dx = segment.x2 - segment.x1;
+  const dy = segment.y2 - segment.y1;
+  const length = Math.hypot(dx, dy);
+  if (length === 0) {
+    return undefined;
+  }
+
+  const unit = { x: dx / length, y: dy / length };
+  return {
+    length,
+    unit,
+    normal: { x: -unit.y, y: unit.x }
+  };
+}
+
+/** True for double bonds that default to Center: acyclic C=X or terminal heteroatom doubles.
+ * Test connectivity without this edge so exocyclic bonds and degenerate ring geometry are
+ * classified by topology. Callers converting a single bond pass a copy with order double.
+ */
+export function isDefaultCenteredDoubleBond(
+  object: MoleculeObject,
+  bond: CoreMoleculeBond
+): boolean {
+  if (bond.order !== "double") return false;
+  const from = object.atoms.find((atom) => atom.id === bond.fromAtomId);
+  const to = object.atoms.find((atom) => atom.id === bond.toAtomId);
+  if (!from || !to) return false;
+  const a = nativeElementFromAtomLabel(from.element);
+  const b = nativeElementFromAtomLabel(to.element);
+  const carbonHeteroatom = (a === "C" && b !== "C" && b !== "H") || (b === "C" && a !== "C" && a !== "H");
+  if (!carbonHeteroatom && !isTerminalHeteroatomDoubleBond(from, to, object, bond)) {
+    return false;
+  }
+  const adjacency = new Map<string, string[]>();
+  for (const edge of object.bonds) {
+    if (edge.id === bond.id) continue;
+    adjacency.set(edge.fromAtomId, [...(adjacency.get(edge.fromAtomId) ?? []), edge.toAtomId]);
+    adjacency.set(edge.toAtomId, [...(adjacency.get(edge.toAtomId) ?? []), edge.fromAtomId]);
+  }
+  const visited = new Set([bond.fromAtomId]);
+  const pending = [bond.fromAtomId];
+  for (let index = 0; index < pending.length; index++) {
+    for (const id of adjacency.get(pending[index]!) ?? []) {
+      if (id === bond.toAtomId) return false;
+      if (!visited.has(id)) { visited.add(id); pending.push(id); }
+    }
+  }
+  return true;
+}
+
+/** The same symmetric rule used by the canvas, exports, joins and Spin 3D. Automatic is
+ * stored as an unset side for new bonds (the explicit automatic spelling is also accepted).
+ * Explicit display choices always win.
+ */
+export function doubleBondRendersSymmetric(
+  _fromAtom: MoleculeAtom,
+  _toAtom: MoleculeAtom,
+  object: MoleculeObject,
+  bond: CoreMoleculeBond,
+  _ringInteriorSide: DoubleBondSide | undefined
+): boolean {
+  return bond.order === "double" && (bond.display?.doubleBondSide === "center" || (
+    (bond.display?.doubleBondSide === undefined || bond.display.doubleBondSide === "automatic") &&
+    isDefaultCenteredDoubleBond(object, bond)
+  ));
+}
+
+/** Where the canvas draws a double bond's second stroke, resolving Automatic exactly as
+ * `bondLineSegments` does: "left" is the bond's +normal side, as stored in
+ * `display.doubleBondSide`. Undefined for a bond that is not a drawable double bond. */
+export function renderedDoubleBondSide(
+  object: MoleculeObject,
+  bond: CoreMoleculeBond
+): "left" | "center" | "right" | undefined {
+  if (bond.order !== "double") return undefined;
+  const fromAtom = object.atoms.find(atom => atom.id === bond.fromAtomId);
+  const toAtom = object.atoms.find(atom => atom.id === bond.toAtomId);
+  if (!fromAtom || !toAtom) return undefined;
+  if (bond.stereo === "either") return "center";
+  const ringInteriorSide = ringInteriorBondSides(object).get(bond.id);
+  if (doubleBondRendersSymmetric(fromAtom, toAtom, object, bond, ringInteriorSide)) return "center";
+  const explicit = bond.display?.doubleBondSide === "automatic" ? undefined : bond.display?.doubleBondSide;
+  const side = explicit ?? ringInteriorSide ?? terminalHeteroatomDoubleBondInnerSide(fromAtom, toAtom, object, bond) ?? "left";
+  return side === "automatic" ? "left" : side;
+}
+
+export function isTerminalHeteroatomDoubleBond(
+  fromAtom: MoleculeAtom,
+  toAtom: MoleculeAtom,
+  object: MoleculeObject,
+  bond: CoreMoleculeBond
+): boolean {
+  if (bond.order !== "double") {
+    return false;
+  }
+
+  return isTerminalHeteroatom(fromAtom, object) || isTerminalHeteroatom(toAtom, object);
+}
+
+function terminalHeteroatomDoubleBondInnerSide(
+  fromAtom: MoleculeAtom,
+  toAtom: MoleculeAtom,
+  object: MoleculeObject,
+  bond: CoreMoleculeBond
+): DoubleBondSide | undefined {
+  if (!isTerminalHeteroatomDoubleBond(fromAtom, toAtom, object, bond)) {
+    return undefined;
+  }
+
+  const terminalAtom = isTerminalHeteroatom(fromAtom, object) ? fromAtom : toAtom;
+  const junctionAtom = terminalAtom.id === fromAtom.id ? toAtom : fromAtom;
+  const atomById = new Map(object.atoms.map((atom) => [atom.id, atom]));
+  const adjacentAtoms = object.bonds
+    .filter((candidate) => candidate.id !== bond.id)
+    .flatMap((candidate) => {
+      const neighborId = candidate.fromAtomId === junctionAtom.id
+        ? candidate.toAtomId
+        : candidate.toAtomId === junctionAtom.id
+          ? candidate.fromAtomId
+          : undefined;
+      const neighbor = neighborId ? atomById.get(neighborId) : undefined;
+      return neighbor && nativeElementFromAtomLabel(neighbor.element) !== "H"
+        ? [neighbor]
+        : [];
+    });
+  if (adjacentAtoms.length !== 1) {
+    return undefined;
+  }
+
+  const bondDx = toAtom.x - fromAtom.x;
+  const bondDy = toAtom.y - fromAtom.y;
+  const bondLength = Math.hypot(bondDx, bondDy);
+  if (bondLength <= 0.001) {
+    return undefined;
+  }
+
+  const normal = { x: -bondDy / bondLength, y: bondDx / bondLength };
+  const adjacentDirection = {
+    x: adjacentAtoms[0]!.x - junctionAtom.x,
+    y: adjacentAtoms[0]!.y - junctionAtom.y
+  };
+  const adjacentSide = adjacentDirection.x * normal.x + adjacentDirection.y * normal.y;
+  if (Math.abs(adjacentSide) <= 0.001) {
+    return undefined;
+  }
+
+  return adjacentSide > 0 ? "left" : "right";
+}
+
+/**
+ * Which ends of a double bond draw their secondary line FLUSH with the primary instead of inset.
+ *
+ * A terminal methylene (=CH2) has no backbone junction to tuck the short line away from, so insetting
+ * it just makes the bond look truncated. Exported because the 3D spin overlay draws the same bond and
+ * must reach the same answer: it copied the inset formula but not this exception, so ethylene and
+ * every terminal alkene drew shortened while spinning and flush once committed — the divergence
+ * AGENTS.md 5.26 exists to prevent.
+ */
+export function doubleBondSecondaryFlushEnds(
+  fromAtom: MoleculeAtom,
+  toAtom: MoleculeAtom,
+  object: MoleculeObject,
+  bond: CoreMoleculeBond
+): { from: boolean; to: boolean } {
+  const methyleneEnds = terminalMethyleneCarbons(fromAtom, toAtom, object, bond);
+  return {
+    from: methyleneEnds.some((atom) => atom.id === fromAtom.id),
+    to: methyleneEnds.some((atom) => atom.id === toAtom.id)
+  };
+}
+
+function terminalMethyleneCarbons(
+  fromAtom: MoleculeAtom,
+  toAtom: MoleculeAtom,
+  object: MoleculeObject,
+  bond: CoreMoleculeBond
+): MoleculeAtom[] {
+  if (bond.order !== "double") {
+    return [];
+  }
+  if (
+    nativeElementFromAtomLabel(fromAtom.element) !== "C" ||
+    nativeElementFromAtomLabel(toAtom.element) !== "C"
+  ) {
+    return [];
+  }
+
+  // Both ends can qualify (ethylene): each terminal CH2 keeps its secondary line flush, so the
+  // symmetric molecule renders symmetrically instead of favoring whichever atom comes first.
+  return [fromAtom, toAtom].filter((atom) =>
+    atom.formalCharge === 0 &&
+    atomBondCount(object, atom.id) === 1
+  );
+}
+
+function isTerminalHeteroatom(atom: MoleculeAtom, object: MoleculeObject): boolean {
+  const element = nativeElementFromAtomLabel(atom.element);
+  if (element === "C" || element === "H") return false;
+  const atoms = new Map(object.atoms.map((candidate) => [candidate.id, candidate]));
+  const heavyBonds = object.bonds.filter((bond) => {
+    const neighborId = bond.fromAtomId === atom.id ? bond.toAtomId
+      : bond.toAtomId === atom.id ? bond.fromAtomId : undefined;
+    return neighborId !== undefined && nativeElementFromAtomLabel(atoms.get(neighborId)?.element ?? "") !== "H";
+  });
+  return heavyBonds.length === 1;
+}
+
+function atomBondCount(object: MoleculeObject, atomId: string): number {
+  return object.bonds.filter((bond) => bond.fromAtomId === atomId || bond.toAtomId === atomId).length;
+}
+
+function nativeMoleculeBondColor(
+  object: MoleculeObject,
+  bond: CoreMoleculeBond,
+  drawingStyle: NativeDrawingStyle
+): string {
+  const baseColor = styleColorMapValue(object.style.bondColors, bond.id) ?? drawingStyle.bondColor;
+  return depthCuedBondColor(baseColor, bond.display?.depthWeight);
+}
+
+const drawingBondIndices = new WeakMap<readonly CoreMoleculeBond[], ReadonlyMap<string, CoreMoleculeBond>>();
+
+export function nativeMoleculeBondDrawingStyle(
+  object: MoleculeObject,
+  bondId: string,
+  drawingStyle: NativeDrawingStyle = nativeDrawingStyleFromObjectStyle(object.style)
+): NativeDrawingStyle {
+  const strokeWidth = styleNumberMapValue(object.style.bondStrokeWidths, bondId) ?? drawingStyle.bondStrokeWidthPx;
+  const bondLength = styleNumberMapValue(object.style.bondLengths, bondId) ?? drawingStyle.bondLengthPx;
+  let boldWidth = styleNumberMapValue(object.style.bondBoldWidths, bondId) ?? drawingStyle.bondBoldWidthPx;
+  // Documents replace edited bond arrays. Index once, rather than adding a graph
+  // scan for every style lookup in rendering, crossings and the inspector.
+  let byId = drawingBondIndices.get(object.bonds);
+  if (!byId) {
+    byId = new Map(object.bonds.map(bond => [bond.id, bond]));
+    drawingBondIndices.set(object.bonds, byId);
+  }
+  const bond = byId.get(bondId);
+  if (bond && bond.order !== "unknown" && nativeBondDisplayStyle(bond) === "bold"
+    && styleNumberMapValue(object.style.bondBoldWidths, bondId) === undefined) {
+    const preset = NativeStylePresets.find(preset => preset.id === drawingStyle.stylePresetId)?.drawing ?? DefaultNativeDrawingStyle;
+    // Presets store the historical bold/wedge width in one field. Keep wedge dimensions
+    // intact, but size bold ink against both line width and bond length.
+    // A custom molecule width or a per-bond width remains authoritative.
+    const presetWidth = preset.bondBoldWidthPx;
+    const scaledPresetWidth = presetWidth * drawingStyle.bondStrokeWidthPx / preset.bondStrokeWidthPx;
+    if (object.style.bondBoldWidthPx === undefined || Math.abs(boldWidth - presetWidth) < 1e-6
+      || Math.abs(boldWidth - scaledPresetWidth) < 1e-6) boldWidth = boldBondWidth(strokeWidth, bondLength);
+  }
+  return {
+    ...drawingStyle,
+    bondLengthPx: bondLength,
+    bondStrokeWidthPx: strokeWidth,
+    bondBoldWidthPx: boldWidth,
+    bondColor: styleColorMapValue(object.style.bondColors, bondId) ?? drawingStyle.bondColor,
+    bondLineCap: styleBondLineCapMapValue(object.style.bondLineCaps, bondId) ?? drawingStyle.bondLineCap,
+    bondSpacingMode: styleBondSpacingModeMapValue(object.style.bondSpacingModes, bondId) ?? drawingStyle.bondSpacingMode,
+    bondSpacingPercent: styleNumberMapValue(object.style.bondSpacingPercents, bondId) ?? drawingStyle.bondSpacingPercent,
+    multipleBondGapPx: styleNumberMapValue(object.style.bondMultipleBondGaps, bondId) ?? drawingStyle.multipleBondGapPx,
+    doubleBondInsetPx: styleNumberMapValue(object.style.bondDoubleBondInsets, bondId) ?? drawingStyle.doubleBondInsetPx,
+    bondMarginWidthPx: styleNumberMapValue(object.style.bondMarginWidths, bondId) ?? drawingStyle.bondMarginWidthPx,
+    bondHashSpacingPx: styleNumberMapValue(object.style.bondHashSpacings, bondId) ?? drawingStyle.bondHashSpacingPx,
+    bondOverlapClearancePx: styleNumberMapValue(object.style.bondOverlapClearances, bondId) ?? drawingStyle.bondOverlapClearancePx,
+    bondIndicatorShowQuery: styleBooleanMapValue(
+      object.style.bondIndicatorShowQueryByBondId,
+      bondId
+    ) ?? drawingStyle.bondIndicatorShowQuery,
+    bondIndicatorShowStereochemistry: styleBooleanMapValue(
+      object.style.bondIndicatorShowStereochemistryByBondId,
+      bondId
+    ) ?? drawingStyle.bondIndicatorShowStereochemistry,
+    bondIndicatorShowReaction: styleBooleanMapValue(
+      object.style.bondIndicatorShowReactionByBondId,
+      bondId
+    ) ?? drawingStyle.bondIndicatorShowReaction
+  };
+}
+
+export function nativeMoleculeAtomIndicatorStyle(
+  object: MoleculeObject,
+  atomId: string,
+  drawingStyle: NativeDrawingStyle = nativeDrawingStyleFromObjectStyle(object.style)
+): NativeDrawingStyle {
+  return {
+    ...drawingStyle,
+    atomIndicatorShowQuery: styleBooleanMapValue(
+      object.style.atomIndicatorShowQueryByAtomId,
+      atomId
+    ) ?? drawingStyle.atomIndicatorShowQuery,
+    atomIndicatorShowStereochemistry: styleBooleanMapValue(
+      object.style.atomIndicatorShowStereochemistryByAtomId,
+      atomId
+    ) ?? drawingStyle.atomIndicatorShowStereochemistry,
+    atomIndicatorShowEnhancedStereochemistry: styleBooleanMapValue(
+      object.style.atomIndicatorShowEnhancedStereochemistryByAtomId,
+      atomId
+    ) ?? drawingStyle.atomIndicatorShowEnhancedStereochemistry,
+    atomIndicatorShowAtomNumbers: styleBooleanMapValue(
+      object.style.atomIndicatorShowAtomNumbersByAtomId,
+      atomId
+    ) ?? drawingStyle.atomIndicatorShowAtomNumbers
+  };
+}
+
+/**
+ * Perspective depth → bond color, shared by the committed 2D rendering AND the live
+ * 3D spin overlay: far bonds fade toward a neutral grey, near bonds keep the full
+ * drawing color.
+ */
+export function depthCuedBondColor(baseColor: string, depthWeight: number | undefined): string {
+  if (depthWeight === undefined) {
+    return baseColor;
+  }
+
+  const color = parseCssRgbColor(baseColor);
+  if (!color) {
+    return baseColor;
+  }
+
+  const near = clamp(depthWeight, 0, 1);
+  const farGrey = 150;
+  return rgbToHex({
+    r: farGrey + (color.r - farGrey) * near,
+    g: farGrey + (color.g - farGrey) * near,
+    b: farGrey + (color.b - farGrey) * near
+  });
+}
+
+/**
+ * A labeled atom's depth weight, derived as the mean of the depth weights of the bonds meeting
+ * it. Atoms don't carry a baked depth weight of their own, but the SAME derivation runs in the
+ * committed 2D render and the live spin overlay — both average the identical per-bond weights —
+ * so label depth-cueing matches on flatten (no snap on release). Returns undefined when no
+ * incident bond is depth-cued (a near-planar view), i.e. no cue, exactly like the bonds.
+ */
+export function averageDefinedDepthWeights(weights: readonly (number | undefined)[]): number | undefined {
+  let sum = 0;
+  let count = 0;
+  for (const weight of weights) {
+    if (weight !== undefined) {
+      sum += weight;
+      count += 1;
+    }
+  }
+  return count === 0 ? undefined : sum / count;
+}
+
+/**
+ * Perspective depth → atom-label fill: the label counterpart of {@link depthCuedBondColor}. Fades
+ * a far label toward light grey so it recedes with the bonds; near labels keep their base colour.
+ * The far grey is a little darker than the bond fog (125 vs 150) so small glyphs stay legible at
+ * the back. Shared by the committed render and the live overlay so releasing a spin re-shades
+ * nothing.
+ */
+export function depthCuedLabelColor(baseColor: string, depthWeight: number | undefined): string {
+  if (depthWeight === undefined) return baseColor;
+  const color = parseCssRgbColor(baseColor);
+  if (!color) return baseColor;
+  const near = clamp(depthWeight, 0, 1);
+  const farGrey = 125;
+  return rgbToHex({
+    r: farGrey + (color.r - farGrey) * near,
+    g: farGrey + (color.g - farGrey) * near,
+    b: farGrey + (color.b - farGrey) * near
+  });
+}
+
+/**
+ * Perspective depth → atom-label scale (0.92 far … 1.08 near). A gentle size cue echoing the bond
+ * stroke-width cue, applied as a transform scale about the label anchor so the run layout and the
+ * halo stay consistent. Kept subtle so the drawing doesn't visibly reflow while spinning.
+ */
+export function depthCuedLabelScale(depthWeight: number | undefined): number {
+  if (depthWeight === undefined) return 1;
+  return 0.92 + clamp(depthWeight, 0, 1) * 0.16;
+}
+
+/** Glyph-hugging halo stroke width — the paper-coloured knockout that replaces the label box. */
+export function atomLabelHaloWidthPx(drawingStyle: NativeDrawingStyle): number {
+  return drawingStyle.atomLabelFontSizePx * 0.3;
+}
+
+function parseCssRgbColor(value: string): { r: number; g: number; b: number } | undefined {
+  const trimmed = value.trim();
+  const shortHex = trimmed.match(/^#([0-9a-f]{3})$/i);
+  if (shortHex?.[1]) {
+    const [r, g, b] = shortHex[1].split("").map((channel) => parseInt(`${channel}${channel}`, 16));
+    return { r, g, b };
+  }
+
+  const hex = trimmed.match(/^#([0-9a-f]{6})$/i);
+  if (hex?.[1]) {
+    return {
+      r: parseInt(hex[1].slice(0, 2), 16),
+      g: parseInt(hex[1].slice(2, 4), 16),
+      b: parseInt(hex[1].slice(4, 6), 16)
+    };
+  }
+
+  const rgb = trimmed.match(/^rgba?\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)(?:\s*,\s*\d*(?:\.\d+)?)?\s*\)$/i);
+  if (!rgb?.[1] || !rgb[2] || !rgb[3]) {
+    return undefined;
+  }
+
+  return {
+    r: clamp(Number(rgb[1]), 0, 255),
+    g: clamp(Number(rgb[2]), 0, 255),
+    b: clamp(Number(rgb[3]), 0, 255)
+  };
+}
+
+function isDefaultAtomLabelBackgroundColor(value: string): boolean {
+  const defaultColor = parseCssRgbColor(DefaultNativeDrawingStyle.atomLabelBackgroundColor);
+  const trimmed = value.trim();
+  const color = trimmed.toLowerCase() === "white"
+    ? { r: 255, g: 255, b: 255 }
+    : parseCssRgbColor(value);
+  if (!defaultColor || !color
+    || color.r !== defaultColor.r || color.g !== defaultColor.g || color.b !== defaultColor.b) {
+    return false;
+  }
+
+  const alpha = trimmed.match(/^rgba?\(\s*\d+(?:\.\d+)?\s*,\s*\d+(?:\.\d+)?\s*,\s*\d+(?:\.\d+)?(?:\s*,\s*(\d*(?:\.\d+)?))?\s*\)$/i)?.[1];
+  return alpha === undefined || Number(alpha) === 1;
+}
+
+function rgbToHex(color: { r: number; g: number; b: number }): string {
+  return `#${hexChannel(color.r)}${hexChannel(color.g)}${hexChannel(color.b)}`;
+}
+
+function hexChannel(value: number): string {
+  return Math.round(clamp(value, 0, 255)).toString(16).padStart(2, "0");
+}
+
+/** Per-atom molecule-style maps consumed by the native atom-label style resolver. */
+export const NativeAtomLabelStyleMapKeys = [
+  "atomLabelFontFamilies",
+  "atomLabelFontSizes",
+  "atomLabelFontWeights",
+  "atomLabelFontStyles",
+  "atomLabelColors",
+  "atomLabelBackgroundColors",
+  "atomLabelPaddings",
+  "atomLabelBondClearances",
+  "atomLabelAlignments",
+  "atomLabelPlacements",
+  "atomLabelShowTerminalCarbonsByAtomId",
+  "atomLabelHideImplicitHydrogensByAtomId"
+] as const satisfies readonly (keyof MoleculeObject["style"])[];
+
+function nativeMoleculeAtomLabelColor(
+  object: MoleculeObject,
+  atomId: string,
+  drawingStyle: NativeDrawingStyle
+): string {
+  return styleColorMapValue(object.style.atomLabelColors, atomId) ?? drawingStyle.atomLabelColor;
+}
+
+function nativeMoleculeAtomLabelStyle(
+  object: MoleculeObject,
+  atomId: string,
+  drawingStyle: NativeDrawingStyle
+): NativeDrawingStyle {
+  return {
+    ...drawingStyle,
+    atomLabelFontFamily: styleStringMapValue(object.style.atomLabelFontFamilies, atomId) ?? drawingStyle.atomLabelFontFamily,
+    atomLabelFontSizePx: styleNumberMapValue(object.style.atomLabelFontSizes, atomId) ?? drawingStyle.atomLabelFontSizePx,
+    atomLabelFontWeight: styleNumberMapValue(object.style.atomLabelFontWeights, atomId) ?? drawingStyle.atomLabelFontWeight,
+    atomLabelFontStyle: styleFontStyleMapValue(object.style.atomLabelFontStyles, atomId) ?? drawingStyle.atomLabelFontStyle,
+    atomLabelColor: nativeMoleculeAtomLabelColor(object, atomId, drawingStyle),
+    atomLabelBackgroundColor: styleStringMapValue(
+      object.style.atomLabelBackgroundColors,
+      atomId
+    ) ?? drawingStyle.atomLabelBackgroundColor,
+    atomLabelPaddingPx: styleNumberMapValue(object.style.atomLabelPaddings, atomId) ?? drawingStyle.atomLabelPaddingPx,
+    atomLabelBondClearancePx: styleNumberMapValue(
+      object.style.atomLabelBondClearances,
+      atomId
+    ) ?? drawingStyle.atomLabelBondClearancePx,
+    atomLabelAlignment: styleAtomLabelAlignmentMapValue(
+      object.style.atomLabelAlignments,
+      atomId
+    ) ?? drawingStyle.atomLabelAlignment,
+    atomLabelPlacement: styleAtomLabelPlacementMapValue(
+      object.style.atomLabelPlacements,
+      atomId
+    ) ?? drawingStyle.atomLabelPlacement,
+    atomLabelShowTerminalCarbons: styleBooleanMapValue(
+      object.style.atomLabelShowTerminalCarbonsByAtomId,
+      atomId
+    ) ?? drawingStyle.atomLabelShowTerminalCarbons,
+    atomLabelHideImplicitHydrogens: styleBooleanMapValue(
+      object.style.atomLabelHideImplicitHydrogensByAtomId,
+      atomId
+    ) ?? drawingStyle.atomLabelHideImplicitHydrogens
+  };
+}
+
+function nativeMoleculeStrokeOpacity(object: MoleculeObject): number {
+  return clamp(metadataNumber(object.style.strokeOpacity) ?? 1, 0, 1);
+}
+
+function nativeMoleculeObjectOpacity(object: MoleculeObject): number {
+  return clamp(metadataNumber(object.style.opacity) ?? 1, 0, 1);
+}
+
+function moleculeFillOpacity(object: MoleculeObject): number {
+  const explicitOpacity = metadataNumber(object.style.fillOpacity);
+  if (explicitOpacity !== undefined) {
+    return clamp(explicitOpacity, 0, 1);
+  }
+  const paint = moleculeFillPaintForObject(object);
+  return paint.kind === "solid"
+    ? clamp(paint.opacity ?? 1, 0, 1)
+    : clamp(metadataNumber(object.style.fillOpacity) ?? 1, 0, 1);
+}
+
+function moleculeFillPaintForObject(object: MoleculeObject): GraphicPaint {
+  const paint = graphicPaintFromMetadata(object.style.fillPaint);
+  if (paint) {
+    return paint;
+  }
+
+  const fillColor = metadataString(object.style.fillColor);
+  return fillColor && fillColor.toLowerCase() !== "none"
+    ? { kind: "solid", color: fillColor, opacity: moleculeFillOpacityFromStyle(object) }
+    : { kind: "none" };
+}
+
+function moleculeFillOpacityFromStyle(object: MoleculeObject): number {
+  return clamp(metadataNumber(object.style.fillOpacity) ?? 1, 0, 1);
+}
+
+function moleculeRingStyle(object: MoleculeObject, ringKey: string): Record<string, unknown> {
+  const styles = object.style.ringStyles;
+  if (!styles || typeof styles !== "object" || Array.isArray(styles)) {
+    return {};
+  }
+
+  const style = (styles as Record<string, unknown>)[ringKey];
+  return style && typeof style === "object" && !Array.isArray(style)
+    ? style as Record<string, unknown>
+    : {};
+}
+
+function moleculeRingFillPaint(object: MoleculeObject, ringKey: string): GraphicPaint {
+  const style = moleculeRingStyle(object, ringKey);
+  const ringPaint = graphicPaintFromMetadata(style.fillPaint);
+  if (ringPaint) {
+    return ringPaint;
+  }
+
+  const fillColor = metadataString(style.fillColor);
+  if (fillColor) {
+    return fillColor.toLowerCase() === "none"
+      ? { kind: "none" }
+      : { kind: "solid", color: fillColor, opacity: metadataNumber(style.fillOpacity) };
+  }
+
+  return moleculeFillPaintForObject(object);
+}
+
+function moleculeRingFillOpacity(
+  object: MoleculeObject,
+  ringKey: string,
+  paint: GraphicPaint
+): number {
+  const style = moleculeRingStyle(object, ringKey);
+  const explicitOpacity = metadataNumber(style.fillOpacity);
+  if (explicitOpacity !== undefined) {
+    return clamp(explicitOpacity, 0, 1);
+  }
+
+  if (paint.kind === "solid" && paint.opacity !== undefined) {
+    return clamp(paint.opacity, 0, 1);
+  }
+
+  return moleculeFillOpacity(object);
+}
+
+function graphicPaintFromMetadata(value: unknown): GraphicPaint | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+
+  const paint = value as Record<string, unknown>;
+  if (paint.kind === "none") {
+    return { kind: "none" };
+  }
+  if (paint.kind === "solid" && typeof paint.color === "string") {
+    return {
+      kind: "solid",
+      color: paint.color,
+      ...(typeof paint.opacity === "number" ? { opacity: clamp(paint.opacity, 0, 1) } : {})
+    };
+  }
+  if (
+    paint.kind === "linear-gradient" &&
+    paint.units === "object" &&
+    typeof paint.x1 === "number" &&
+    typeof paint.y1 === "number" &&
+    typeof paint.x2 === "number" &&
+    typeof paint.y2 === "number" &&
+    Array.isArray(paint.stops)
+  ) {
+    return {
+      kind: "linear-gradient",
+      units: "object",
+      x1: clamp(paint.x1, 0, 1),
+      y1: clamp(paint.y1, 0, 1),
+      x2: clamp(paint.x2, 0, 1),
+      y2: clamp(paint.y2, 0, 1),
+      stops: sanitizeGradientStops(paint.stops)
+    };
+  }
+  if (
+    paint.kind === "radial-gradient" &&
+    paint.units === "object" &&
+    typeof paint.cx === "number" &&
+    typeof paint.cy === "number" &&
+    typeof paint.r === "number" &&
+    Array.isArray(paint.stops)
+  ) {
+    return {
+      kind: "radial-gradient",
+      units: "object",
+      cx: clamp(paint.cx, 0, 1),
+      cy: clamp(paint.cy, 0, 1),
+      r: Math.max(0, paint.r),
+      ...(typeof paint.fx === "number" ? { fx: clamp(paint.fx, 0, 1) } : {}),
+      ...(typeof paint.fy === "number" ? { fy: clamp(paint.fy, 0, 1) } : {}),
+      stops: sanitizeGradientStops(paint.stops)
+    };
+  }
+  return undefined;
+}
+
+function sanitizeGradientStops(
+  stops: unknown[]
+): Extract<GraphicPaint, { kind: "linear-gradient" | "radial-gradient" }>["stops"] {
+  const sanitized = stops.flatMap((stop) => {
+    if (!stop || typeof stop !== "object" || Array.isArray(stop)) {
+      return [];
+    }
+    const entry = stop as Record<string, unknown>;
+    return typeof entry.offset === "number" && typeof entry.color === "string"
+      ? [{
+          offset: clamp(entry.offset, 0, 1),
+          color: entry.color,
+          ...(typeof entry.opacity === "number" ? { opacity: clamp(entry.opacity, 0, 1) } : {})
+        }]
+      : [];
+  }).sort((left, right) => left.offset - right.offset);
+
+  return sanitized.length >= 2
+    ? sanitized
+    : [
+        { offset: 0, color: "#1d7f68" },
+        { offset: 1, color: "#ffffff" }
+      ];
+}
+
+export function styleColorMapValue(value: unknown, id: string): string | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+
+  const color = (value as Record<string, unknown>)[id];
+  return typeof color === "string" ? color : undefined;
+}
+
+function styleStringMapValue(value: unknown, id: string): string | undefined {
+  const entry = styleMapEntry(value, id);
+  return typeof entry === "string" ? entry : undefined;
+}
+
+function styleNumberMapValue(value: unknown, id: string): number | undefined {
+  const entry = styleMapEntry(value, id);
+  return typeof entry === "number" && Number.isFinite(entry) ? entry : undefined;
+}
+
+function styleBooleanMapValue(value: unknown, id: string): boolean | undefined {
+  const entry = styleMapEntry(value, id);
+  return typeof entry === "boolean" ? entry : undefined;
+}
+
+function styleFontStyleMapValue(
+  value: unknown,
+  id: string
+): NativeDrawingStyle["atomLabelFontStyle"] | undefined {
+  const entry = styleStringMapValue(value, id);
+  return entry === "normal" || entry === "italic" ? entry : undefined;
+}
+
+function styleBondLineCapMapValue(
+  value: unknown,
+  id: string
+): NativeDrawingStyle["bondLineCap"] | undefined {
+  const entry = styleStringMapValue(value, id);
+  return entry === "butt" || entry === "round" || entry === "square" ? entry : undefined;
+}
+
+function styleBondSpacingModeMapValue(
+  value: unknown,
+  id: string
+): NativeDrawingStyle["bondSpacingMode"] | undefined {
+  const entry = styleStringMapValue(value, id);
+  return entry === "absolute" || entry === "percent" ? entry : undefined;
+}
+
+function styleAtomLabelAlignmentMapValue(
+  value: unknown,
+  id: string
+): NativeDrawingStyle["atomLabelAlignment"] | undefined {
+  const entry = styleStringMapValue(value, id);
+  return entry === "automatic" || entry === "left" || entry === "center" || entry === "right"
+    ? entry
+    : undefined;
+}
+
+function styleAtomLabelPlacementMapValue(
+  value: unknown,
+  id: string
+): NativeDrawingStyle["atomLabelPlacement"] | undefined {
+  const entry = styleStringMapValue(value, id);
+  return entry === "automatic" || entry === "above" || entry === "below" ? entry : undefined;
+}
+
+function styleMapEntry(value: unknown, id: string): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  return (value as Record<string, unknown>)[id];
+}
+
+function metadataString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+function stableSvgIdPart(value: string): string {
+  return value.replace(/[^A-Za-z0-9_-]+/g, "_");
+}
+
+function metadataNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function metadataFontStyle(value: unknown): string | undefined {
+  return value === "italic" || value === "normal" ? value : undefined;
+}
+
+export interface ProjectedPlaneMatrix {
+  a: number;
+  b: number;
+  c: number;
+  d: number;
+}
+
+/** Screen-space projection of local z=0 points: in-plane Z rotation, then Y and X tilt.
+ * Shared by the arrow/bracket render plans and their canvas controls and catchers. */
+export function projectedPlaneMatrix(
+  tiltXDegrees: number,
+  tiltYDegrees: number,
+  rotationDegrees: number
+): ProjectedPlaneMatrix {
+  const cx = Math.cos(degreesToRadians(tiltXDegrees));
+  const sx = Math.sin(degreesToRadians(tiltXDegrees));
+  const cy = Math.cos(degreesToRadians(tiltYDegrees));
+  const sy = Math.sin(degreesToRadians(tiltYDegrees));
+  const cz = Math.cos(degreesToRadians(rotationDegrees));
+  const sz = Math.sin(degreesToRadians(rotationDegrees));
+  return { a: cy * cz, b: cx * sz + sx * sy * cz, c: -cy * sz, d: cx * cz - sx * sy * sz };
+}
+
+export function projectedPlaneMatrixForObject(object: DocumentObject): ProjectedPlaneMatrix | undefined {
+  const tiltX = metadataNumber(object.style.tiltXDegrees) ?? 0;
+  const tiltY = metadataNumber(object.style.tiltYDegrees) ?? 0;
+  if (Math.abs(tiltX) < 0.001 && Math.abs(tiltY) < 0.001) return undefined;
+  return projectedPlaneMatrix(tiltX, tiltY, object.rotation);
+}
+
+export function projectPointInObjectPlane(object: DocumentObject, point: LayoutPoint, matrix: ProjectedPlaneMatrix): LayoutPoint {
+  const cx = object.x + Math.max(object.width, 1) / 2;
+  const cy = object.y + Math.max(object.height, 1) / 2;
+  return {
+    x: cx + matrix.a * (point.x - cx) + matrix.c * (point.y - cy),
+    y: cy + matrix.b * (point.x - cx) + matrix.d * (point.y - cy)
+  };
+}
+
+/** Page-coordinate affine transform for arrow/bracket paths and hit rectangles.
+ * Keep the existing rotation syntax for untilted objects, preserving their exported SVG. */
+export function projectedPlaneSvgTransformForObject(object: ArrowObject | BracketObject): string | undefined {
+  const matrix = projectedPlaneMatrixForObject(object);
+  if (!matrix) return rotationTransform(object);
+  const cx = object.x + Math.max(object.width, 1) / 2;
+  const cy = object.y + Math.max(object.height, 1) / 2;
+  const values = [matrix.a, matrix.b, matrix.c, matrix.d,
+    cx - matrix.a * cx - matrix.c * cy, cy - matrix.b * cx - matrix.d * cy];
+  return `matrix(${values.map(formatNumber).join(" ")})`;
+}
+
+/** @internal Shared SVG object rotation around the stored frame. */
+export function rotationTransform(object: DocumentObject): string | undefined {
+  if (object.rotation === 0) {
+    return undefined;
+  }
+
+  return `rotate(${formatNumber(object.rotation)} ${formatNumber(object.x + object.width / 2)} ${formatNumber(object.y + object.height / 2)})`;
+}
+
+/** The stored frame an object is drawn in: where it sits and how far it is turned about its centre. */
+export type ObjectRotationFrame = Pick<DocumentObject, "x" | "y" | "width" | "height" | "rotation">;
+
+/** @internal Bounds must use the same pivot as SVG rendering. */
+export function transformPointForObject(object: ObjectRotationFrame, point: LayoutPoint): LayoutPoint {
+  if (object.rotation === 0) {
+    return point;
+  }
+
+  return rotatePoint(point, objectRotationCenter(object), degreesToRadians(object.rotation));
+}
+
+/** @internal Convert a page point into the object's unrotated coordinate frame. */
+export function inverseTransformPointForObject(object: ObjectRotationFrame, point: LayoutPoint): LayoutPoint {
+  if (object.rotation === 0) {
+    return point;
+  }
+
+  return rotatePoint(point, objectRotationCenter(object), degreesToRadians(-object.rotation));
+}
+
+/** @internal Preserve the renderer's pivot when an operation replaces the stored frame. */
+export function objectRotationCenter(object: ObjectRotationFrame): LayoutPoint {
+  return {
+    x: object.x + object.width / 2,
+    y: object.y + object.height / 2
+  };
+}
+
+/**
+ * The parts of a molecule the electron-mark carry reads: atoms, bonds and the object frame they are
+ * drawn in, and the glyph boxes of the atom labels it draws there (`electronMarkCarryMolecule` fills
+ * them in from `moleculeLayoutLabelBoxes`; left out, labels are not avoided).
+ */
+export type ElectronMarkCarryMolecule = {
+  atoms: readonly Pick<MoleculeAtom, "id" | "x" | "y">[];
+  bonds: readonly Pick<CoreMoleculeBond, "fromAtomId" | "toAtomId">[];
+  /** Each label's glyph box in the molecule's own frame, with the id of the atom it labels. */
+  labelBoxes?: readonly (LayoutBounds & { atomId: string })[];
+} & ObjectRotationFrame;
+
+const electronMarkCarryMolecules = new WeakMap<MoleculeObject, ElectronMarkCarryMolecule>();
+
+/**
+ * A molecule as the electron-mark carry reads it, with the glyph boxes of the labels it draws at
+ * these atom positions (`moleculeLayoutLabelBoxes`, the collision boxes of the labels the page
+ * renderer draws: an NH3 redrawn as H3N is boxed as H3N). Memoised per molecule object.
+ */
+export function electronMarkCarryMolecule(molecule: MoleculeObject): ElectronMarkCarryMolecule {
+  const known = electronMarkCarryMolecules.get(molecule);
+  if (known) return known;
+  const carried: ElectronMarkCarryMolecule = {
+    atoms: molecule.atoms, bonds: molecule.bonds,
+    x: molecule.x, y: molecule.y, width: molecule.width, height: molecule.height, rotation: molecule.rotation,
+    labelBoxes: moleculeLayoutLabelBoxes(molecule).map(({ atom, x, y, width, height }) => ({ atomId: molecule.atoms[atom]!.id, x, y, width, height }))
+  };
+  electronMarkCarryMolecules.set(molecule, carried);
+  return carried;
+}
+
+/** The parts of an electron mark its drawn ink depends on (`electronMarkInkRadius`). */
+export type ElectronMarkInkShape = Pick<ElectronMarkObject, "id" | "markKind" | "x" | "y" | "width" | "height"> &
+  Partial<Pick<ElectronMarkObject, "charge" | "chargeStyle" | "radical" | "style">>;
+
+/**
+ * How far an electron mark's ink reaches from its centre, as the page renderer draws it (it turns a
+ * mark about that centre, so the reach is the same at any angle). A charge is measured on the very
+ * fragments `chargeMarkFragment` builds for it: its circle to the circle's radius plus half its
+ * stroke (a 2+ or 3− is drawn in a larger circle than a single charge), each round-capped bar to its
+ * ends plus half its stroke, a radical ion's dot to its edge, and a numeral to the corner of its
+ * sans-serif box (`sansSerifAdvanceEm`). A lone pair or radical dot keeps the footprint
+ * `carriedElectronMarkInkRadius` gives its size.
+ */
+export function electronMarkInkRadius(mark: ElectronMarkInkShape): number {
+  if (mark.markKind !== "charge") return carriedElectronMarkInkRadius(mark);
+  const object = {
+    type: "electron-mark", rotation: 0, style: {}, anchor: { kind: "point", point: { x: 0, y: 0 } }, ...mark
+  } as ElectronMarkObject;
+  const centerX = mark.x + mark.width / 2;
+  const centerY = mark.y + mark.height / 2;
+  const number = (value: PageSvgAttributeValue | undefined) => typeof value === "number" ? value : Number(value ?? 0);
+  let reach = 0;
+  const measure = (fragment: PageSvgFragment) => {
+    if (fragment.kind !== "element") return;
+    const attrs = fragment.attrs;
+    const halfStroke = attrs.stroke !== undefined && attrs.stroke !== "none" ? number(attrs["stroke-width"]) / 2 : 0;
+    if (fragment.tag === "circle") {
+      reach = Math.max(reach, Math.hypot(number(attrs.cx) - centerX, number(attrs.cy) - centerY) + number(attrs.r) + halfStroke);
+    } else if (fragment.tag === "line") {
+      reach = Math.max(reach,
+        Math.hypot(number(attrs.x1) - centerX, number(attrs.y1) - centerY) + halfStroke,
+        Math.hypot(number(attrs.x2) - centerX, number(attrs.y2) - centerY) + halfStroke);
+    } else if (fragment.tag === "text") {
+      const text = fragment.children.map(child => child.kind === "text" ? child.text : "").join("");
+      const size = number(attrs["font-size"]);
+      const width = [...text].reduce((sum, character) => sum + (sansSerifAdvanceEm[character] ?? 0.62), 0) * size;
+      const left = attrs["text-anchor"] === "middle" ? width / 2 : attrs["text-anchor"] === "end" ? width : 0;
+      const dx = Math.max(Math.abs(number(attrs.x) - left - centerX), Math.abs(number(attrs.x) - left + width - centerX));
+      reach = Math.max(reach, Math.hypot(dx, Math.abs(number(attrs.y) - centerY) + size / 2) + halfStroke);
+    }
+    fragment.children.forEach(measure);
+  };
+  measure(chargeMarkFragment(object, 0, electronMarkUsesScaledGeometry(object)));
+  return reach;
+}
+
+/** One mark a redrawn molecule carries: the stored mark (page frame) and the atom it follows. */
+export interface ElectronMarkCarryEntry {
+  mark: Pick<ElectronMarkObject, "id" | "markKind" | "x" | "y" | "width" | "height" | "rotation"> &
+    Partial<Pick<ElectronMarkObject, "charge" | "chargeStyle" | "radical" | "style">>;
+  atomId: string;
+}
+
+/** Where one carried mark goes, in the page frame the mark is stored in. Its size never changes. */
+export interface ElectronMarkCarryPlacement {
+  markId: string;
+  atomId: string;
+  /** The mark's new top-left corner. */
+  x: number;
+  y: number;
+  /** The mark's new rotation in degrees: a lone pair that turned turns with it; every other mark keeps its own. */
+  rotation: number;
+  /** Degrees the mark turned about its atom to reach a free side (0 when it kept its offset). */
+  turnDegrees: number;
+}
+
+/**
+ * The ONE placement rule for the marks a molecule carries when it is redrawn with new atom positions
+ * (same atom ids): the Spin 3D live overlay and its flatten (and so a reopened model, a typed or
+ * dragged X/Y rotation, and an Interactive 3D tug), and 3D clean-up. The overlay paints each mark
+ * exactly where the commit stores it because both call this with the atoms they draw.
+ *
+ * Each mark keeps the page offset from its atom it had in `before`, read in `after`'s frame, unless
+ * that spot lands on another atom, a bond, or an atom label's letters (`after`'s labels, as it will
+ * draw them) — its own molecule's or those of `others`, the other molecules on its page, each read
+ * in its own frame — and then it turns about its atom, at the same distance, to the nearest free side
+ * (`carryElectronMarksWithAtoms`). A mark keeps clear by its drawn ink (`electronMarkInkRadius`), and
+ * may sit as deep in a label of its own molecule as it was drawn in `before` (both read from
+ * `labelBoxes`, which `electronMarkCarryMolecule` fills in).
+ * Positions only: the caller keeps every chemical fact (anchor atom, association, charge) as it was.
+ */
+export function carryElectronMarksToRedrawnMolecule(
+  before: ElectronMarkCarryMolecule,
+  after: ElectronMarkCarryMolecule,
+  entries: readonly ElectronMarkCarryEntry[],
+  others: readonly ElectronMarkCarryMolecule[] = []
+): Map<string, ElectronMarkCarryPlacement> {
+  const beforeAtoms = new Map(before.atoms.map(atom => [atom.id, atom] as const));
+  const afterAtoms = new Map(after.atoms.map(atom => [atom.id, atom] as const));
+  const carried = entries.flatMap(entry => {
+    const from = beforeAtoms.get(entry.atomId);
+    const to = afterAtoms.get(entry.atomId);
+    if (!from || !to) return [];
+    // The offset the reader sees is on the page; hold it there, read in the redrawn molecule's frame.
+    const fromPage = transformPointForObject(before, from);
+    const toPage = transformPointForObject(after, to);
+    const center = objectRotationCenter(entry.mark);
+    const local = inverseTransformPointForObject(after, { x: toPage.x + center.x - fromPage.x, y: toPage.y + center.y - fromPage.y });
+    // How deep the mark was drawn into its own molecule's labels: it may stay that deep, no deeper.
+    const inkRadius = electronMarkInkRadius(entry.mark);
+    const drawnCenter = inverseTransformPointForObject(before, center);
+    const labelDepths = new Map<string, number>();
+    for (const box of before.labelBoxes ?? []) {
+      const depth = carriedMarkLabelDepth(drawnCenter, inkRadius, box);
+      if (depth > 0) labelDepths.set(box.atomId, Math.max(depth, labelDepths.get(box.atomId) ?? 0));
+    }
+    return [{ ...entry, offset: { x: local.x - to.x, y: local.y - to.y }, inkRadius, labelDepths }];
+  });
+  if (carried.length === 0) return new Map();
+  // Everything else on the page, read in the redrawn molecule's frame: a molecule turned differently
+  // from it has its points turned into that frame, and its label boxes turned with them.
+  const toAfterFrame = (molecule: ElectronMarkCarryMolecule, point: LayoutPoint) =>
+    inverseTransformPointForObject(after, transformPointForObject(molecule, point));
+  const obstacleAtoms: LayoutPoint[] = [];
+  const obstacleSegments: Array<{ from: LayoutPoint; to: LayoutPoint }> = [];
+  const labelBoxes: CarriedMarkLabelBox[] = [...(after.labelBoxes ?? [])];
+  for (const other of others) {
+    const points = new Map(other.atoms.map(atom => [atom.id, toAfterFrame(other, atom)] as const));
+    obstacleAtoms.push(...points.values());
+    for (const bond of other.bonds) {
+      const from = points.get(bond.fromAtomId);
+      const to = points.get(bond.toAtomId);
+      if (from && to) obstacleSegments.push({ from, to });
+    }
+    const turn = ((other.rotation - after.rotation) % 360 + 360) % 360;
+    for (const box of other.labelBoxes ?? []) {
+      const center = toAfterFrame(other, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+      labelBoxes.push({ x: center.x - box.width / 2, y: center.y - box.height / 2, width: box.width, height: box.height, rotation: turn });
+    }
+  }
+  const placed = carryElectronMarksWithAtoms(after.atoms, after.bonds, carried.map(({ mark, atomId, offset, inkRadius, labelDepths }) => ({
+    atomId, offset, width: mark.width, height: mark.height, inkRadius, labelDepths
+  })), { atoms: obstacleAtoms, segments: obstacleSegments, labelBoxes });
+  const placements = new Map<string, ElectronMarkCarryPlacement>();
+  carried.forEach(({ mark, atomId }, index) => {
+    const placement = placed[index];
+    if (!placement) return;
+    const center = transformPointForObject(after, placement.center);
+    const turnDegrees = placement.turn * 180 / Math.PI;
+    // A lone pair's two dots sit across the direction to its atom, so they turn with the mark.
+    const rotation = mark.markKind === "lone-pair" && turnDegrees !== 0
+      ? ((mark.rotation + turnDegrees) % 360 + 360) % 360
+      : mark.rotation;
+    placements.set(mark.id, {
+      markId: mark.id, atomId, x: center.x - mark.width / 2, y: center.y - mark.height / 2, rotation, turnDegrees
+    });
+  });
+  return placements;
+}
+
+/**
+ * The SVG transform that paints a mark's stored drawing (its page fragments, already turned by its
+ * own rotation) at `placement`: moved by the placement's offset and turned about its centre by the
+ * rotation it gained. The Spin 3D overlay draws carried marks with this.
+ */
+export function carriedElectronMarkSvgTransform(
+  mark: ElectronMarkCarryEntry["mark"],
+  placement: Pick<ElectronMarkCarryPlacement, "x" | "y" | "rotation">
+): string {
+  const center = objectRotationCenter(mark);
+  const turn = ((placement.rotation - mark.rotation) % 360 + 540) % 360 - 180;
+  // Unrounded, like every other transform the Spin 3D overlay paints (its atom labels, and this
+  // mark's own translate before marks could turn): flatten commits the unrounded placement, so a
+  // rounded transform would paint the mark up to 0.0005 px from where it lands (AGENTS.md §9).
+  const move = `translate(${placement.x - mark.x} ${placement.y - mark.y})`;
+  return Math.abs(turn) > 1e-9
+    ? `${move} rotate(${turn} ${center.x} ${center.y})`
+    : move;
+}
+
+function moleculeDrawingPrimitive(object: MoleculeObject): "single-bond" | undefined {
+  return object.style.drawingPrimitive === "single-bond" && object.atoms.length === 2 ? "single-bond" : undefined;
+}
+
+function isNativeMoleculeGraph(object: MoleculeObject): boolean {
+  return object.atoms.length > 0;
+}
+
+function formatChemistrySummary(chemistry: NonNullable<MoleculeObject["chemistry"]>): string {
+  const parts = [
+    chemistry.averageMass !== undefined ? `avg ${chemistry.averageMass.toFixed(3)}` : undefined,
+    chemistry.exactMass !== undefined ? `exact ${chemistry.exactMass.toFixed(4)}` : undefined,
+    chemistry.totalCharge ? `charge ${chemistry.totalCharge}` : undefined,
+    chemistry.stereochemistry.length > 0 ? chemistry.stereochemistry.join(", ") : undefined
+  ].filter(Boolean);
+
+  return parts.join(" | ");
+}
+
+export * from "./molfileCoordinateScale";
