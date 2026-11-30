@@ -938,6 +938,7 @@ import {
 import { MenuBar } from "./MenuBar";
 import { isHiddenGameCommand, suppressHiddenGameShortcut } from "./game/gameShortcuts";
 import { LoadingCard } from "./game/ui/GameDialog";
+import { GameElementBar, gameElementName, type GameElement } from "./game/ui/GameElementBar";
 import { buildAppMenuModel, structureSearchMenuItems, PLUGIN_MANAGER_COMMAND_ID, PLUGIN_UPDATES_COMMAND_ID } from "./appMenu";
 import { registerVibeCodeStarter, VIBE_CODE_SAVE_COMMAND_ID } from "./commands/vibeCodeStarter";
 import {
@@ -2167,6 +2168,8 @@ function eyedropperSameTargetStatusLabel(target: GraphicStylePaintTarget): strin
 // distance (zoom-independent), shared by the page and object selection handlers.
 const DOUBLE_PRESS_MS = 400;
 const DOUBLE_PRESS_SCREEN_PX = 6;
+/** Game build: how far (screen px) a press on an atom may move and still count as an element click. */
+const GAME_ELEMENT_CLICK_SLOP_PX = 4;
 
 export interface SelectionPressSample {
   time: number;
@@ -2356,6 +2359,42 @@ export function MainWindow({
 }: MainWindowProps) {
   const gameMode = import.meta.env.MODE === "game";
   const [gamePane, setGamePane] = useState<HTMLElement | null>(null);
+  // Game build: the element armed on the element bar (none by default), and a press on an atom whose
+  // element differs from it. While armed, a plain click (no drag) on that atom with a bond or selection
+  // tool changes it to this element; unarmed, every click does what ChemDraft normally does.
+  const [gameElement, setGameElement] = useState<GameElement | null>(null);
+  const gameElementRef = useRef<GameElement | null>(null);
+  const gameElementClickRef = useRef<{ pointerId: number; objectId: string; atomId: string; clientX: number; clientY: number } | null>(null);
+  useEffect(() => {
+    if (!gameMode) return;
+    // Capture on window runs before the canvas handlers, so a recorded press never outlives its gesture.
+    const forgetPress = () => { gameElementClickRef.current = null; };
+    globalThis.addEventListener("pointerdown", forgetPress, true);
+    return () => globalThis.removeEventListener("pointerdown", forgetPress, true);
+  }, [gameMode]);
+  /** Game build: stop applying an armed element; clicks go back to ordinary ChemDraft behaviour. */
+  const disarmGameElement = useCallback(() => {
+    if (!gameElementRef.current) return;
+    gameElementRef.current = null;
+    gameElementClickRef.current = null;
+    setGameElement(null);
+  }, []);
+  useEffect(() => {
+    if (!gameMode) return;
+    // Escape stops the armed element and nothing else: the tool stays as it was. A dialog, menu or
+    // text field that has the key keeps its own Escape as well.
+    const disarmOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !gameElementRef.current) return;
+      disarmGameElement();
+      const target = event.target instanceof Element ? event.target : null;
+      if (isBlockedByModalDialog(event.target) || isEditableTarget(event.target) ||
+        target?.closest("dialog, [role='menu'], [role='listbox']")) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    globalThis.addEventListener("keydown", disarmOnEscape, true);
+    return () => globalThis.removeEventListener("keydown", disarmOnEscape, true);
+  }, [disarmGameElement, gameMode]);
   useEffect(() => installBrowserReloadGuard(shortcutPlatform), [shortcutPlatform]);
   useEffect(() => installNativeFlyoutKeyboard(shortcutPlatform), [shortcutPlatform]);
   useEffect(() => installMainWindowPalettePendingKeys(), []);
@@ -5021,14 +5060,55 @@ export function MainWindow({
     setPageStageInset(measurement.inset);
   }, [rulersVisible]);
 
+  /** Game build: delete everything on the active page as one undoable edit. */
+  const clearActiveGamePage = useCallback((undoLabel: string) => commitDocumentChange(current => {
+    const objectIds = activeMoleculePage(current)?.objects.map(object => object.id);
+    return objectIds?.length ? deleteSelectedDocumentObjects(current, objectIds) : current;
+  }, undoLabel, false, undefined, CHEMISTRY_EDIT), [commitDocumentChange]);
+
   const clearGameDrawing = useCallback(() => {
-    commitDocumentChange(current => {
-      const objectIds = activeMoleculePage(current)?.objects.map(object => object.id);
-      return objectIds?.length ? deleteSelectedDocumentObjects(current, objectIds) : current;
-    }, "New puzzle", false, undefined, CHEMISTRY_EDIT);
+    disarmGameElement();
+    clearActiveGamePage("New puzzle");
     centreInitialPageView(true);
     return documentRef.current;
-  }, [centreInitialPageView, commitDocumentChange]);
+  }, [centreInitialPageView, clearActiveGamePage, disarmGameElement]);
+
+  /** The tool card's Clear button: the new-puzzle clear, without moving the view or the puzzle. */
+  const clearGamePage = useCallback(() => {
+    disarmGameElement();
+    const cleared = clearActiveGamePage("Clear");
+    if (cleared) {
+      setSelectedNativeMoleculePart(undefined);
+      assignHoveredNativeDeleteTarget(undefined);
+      setHoveredNativeAtom(undefined);
+      setFreeformNativeBond(undefined);
+    }
+    setStatus(cleared ? "Cleared the drawing" : "Nothing to clear");
+  }, [assignHoveredNativeDeleteTarget, clearActiveGamePage, disarmGameElement, setSelectedNativeMoleculePart]);
+
+  /** The element bar: arm the element a clicked atom becomes, or disarm it when it is already armed.
+   *  A tool that cannot take a click on an atom (eraser, text, …) gives way to the bond tool so the
+   *  next click applies the element. */
+  const chooseGameElement = useCallback((element: GameElement) => {
+    if (gameElementRef.current === element) {
+      disarmGameElement();
+      setStatus("Stopped changing atoms");
+      return;
+    }
+    gameElementRef.current = element;
+    gameElementClickRef.current = null;
+    setGameElement(element);
+    if (!nativeBondStyleForToolCommand(activeToolState.activeCommandId) && activeToolState.activeKind !== "selection") {
+      void invokeCommandRef.current("tool.bond");
+    }
+    setStatus(`Click atoms to make them ${gameElementName(element).toLowerCase()}`);
+  }, [activeToolState.activeCommandId, activeToolState.activeKind, disarmGameElement]);
+
+  /** The game's tool card: choosing a ChemDraft tool there disarms the element bar. */
+  const invokeFromGameToolCard = useCallback((commandId: string, options?: CommandInvokeOptions) => {
+    if (commandId.startsWith("tool.")) disarmGameElement();
+    return invokeCommandRef.current(commandId, options);
+  }, [disarmGameElement]);
 
   useLayoutEffect(() => {
     const measurement = pendingInitialPageViewRef.current;
@@ -5569,6 +5649,39 @@ export function MainWindow({
         : `Set hovered bond display to ${bondStyle}`);
   }, [assignHoveredNativeDeleteTarget, commitDocumentChange, selectedNativeMoleculePart]);
 
+  /**
+   * The one element mutator behind both the `atom.setHoveredElement.*` hotkey commands and the game's
+   * element bar: a single labelled CHEMISTRY_EDIT commit. The game passes `substituent: false`, so an
+   * element that would be attached as a new substituent atom (Cl over a chain carbon with two bonds) is
+   * refused instead and nothing but the clicked atom can change.
+   */
+  const setNativeAtomElement = useCallback((
+    target: NativeMoleculeDeleteTarget,
+    element: NativeHotkeyElement,
+    options: { noun: string; substituent: boolean; undoLabel?: string }
+  ): boolean => {
+    const currentDocument = documentRef.current;
+    const result = commitNativeAtomLabelTarget(currentDocument, target, element);
+    const nextDocument = result.document;
+    if (nextDocument === currentDocument) {
+      setStatus(`Cannot set ${options.noun} to ${element}`);
+      return false;
+    }
+
+    const split = result.target.kind === "atom" && target.kind === "atom" && result.target.atomId !== target.atomId;
+    if (split && !options.substituent) {
+      setStatus(`${element} takes one bond and this atom already has more: choose an end atom`);
+      return false;
+    }
+    commitDocumentChange(nextDocument, split ? `Add ${element} substituent` : options.undoLabel, false, undefined, CHEMISTRY_EDIT);
+    setActiveTextEditObjectId(undefined);
+    setActiveAtomLabelEdit(undefined);
+    setHoveredNativeAtom(undefined);
+    setFreeformNativeBond(undefined);
+    setStatus(result.message ?? `Set ${options.noun} to ${element}`);
+    return true;
+  }, [commitDocumentChange]);
+
   const setHoveredNativeAtomElement = useCallback((element: NativeHotkeyElement) => {
     const target = hoveredNativeDeleteTargetRef.current
       ?? nativeDeleteTargetFromSelectionPart(documentRef.current, selectedNativeMoleculePart);
@@ -5576,23 +5689,26 @@ export function MainWindow({
       setStatus(`No hovered atom for ${element}`);
       return;
     }
+    setNativeAtomElement(target, element, { noun: "hovered atom", substituent: true });
+  }, [selectedNativeMoleculePart, setNativeAtomElement]);
 
-    const currentDocument = documentRef.current;
-    const result = commitNativeAtomLabelTarget(currentDocument, target, element);
-    const nextDocument = result.document;
-    if (nextDocument === currentDocument) {
-      setStatus(`Cannot set hovered atom to ${element}`);
-      return;
-    }
-
-    const split = result.target.kind === "atom" && result.target.atomId !== target.atomId;
-    commitDocumentChange(nextDocument, split ? `Add ${element} substituent` : undefined, false, undefined, CHEMISTRY_EDIT);
-    setActiveTextEditObjectId(undefined);
-    setActiveAtomLabelEdit(undefined);
-    setHoveredNativeAtom(undefined);
-    setFreeformNativeBond(undefined);
-    setStatus(result.message ?? `Set hovered atom to ${element}`);
-  }, [commitDocumentChange, selectedNativeMoleculePart]);
+  /**
+   * Game build: finish a press recorded on an atom whose element differs from the element bar's. A
+   * release within a few pixels of the press is a click and sets that atom's element (or reports why
+   * not); the caller then skips its own click action. Any other release returns false.
+   */
+  const takeGameElementClick = useCallback((event: ObjectPointerEvent): boolean => {
+    const click = gameElementClickRef.current;
+    if (!click || click.pointerId !== event.pointerId) return false;
+    gameElementClickRef.current = null;
+    if (Math.hypot(event.clientX - click.clientX, event.clientY - click.clientY) > GAME_ELEMENT_CLICK_SLOP_PX) return false;
+    event.stopPropagation();
+    const element = gameElementRef.current;
+    if (!element) return false;
+    setNativeAtomElement({ kind: "atom", objectId: click.objectId, atomId: click.atomId, distanceToPointer: 0 }, element,
+      { noun: "atom", substituent: false, undoLabel: `Change atom to ${gameElementName(element)}` });
+    return true;
+  }, [setNativeAtomElement]);
 
   const setHoveredNativeAtomLabel = useCallback((label: string) => {
     const target = hoveredNativeDeleteTargetRef.current
@@ -17935,11 +18051,11 @@ export function MainWindow({
     if (drag.dragging) {
       applyFreeformBondDocumentAtPoint(selectedDocument, drag.objectId, drag.atomId, drag.latestPoint,
         drag.freeformUnlocked || drag.connectsForeignAtom, drag.bondStyle, drag.altKey, drag.bondOrder, drag.bondStereo);
-    } else {
+    } else if (!takeGameElementClick(event)) {
       applySingleBondDocumentAtPoint(selectedDocument, point, drag.bondStyle, drag.bondOrder, drag.bondStereo);
     }
     clearNativeBondDrag(event);
-  }, [applyFreeformBondDocumentAtPoint, applySingleBondDocumentAtPoint, clearNativeBondDrag, pagePointFromPointerEvent]);
+  }, [applyFreeformBondDocumentAtPoint, applySingleBondDocumentAtPoint, clearNativeBondDrag, pagePointFromPointerEvent, takeGameElementClick]);
 
   const clearNativeBondEditDrag = useCallback((event: ObjectPointerEvent) => {
     const drag = nativeBondEditDragRef.current;
@@ -20630,6 +20746,8 @@ export function MainWindow({
         const moveStatus = objectDrag.dropStatus ?? (changed ? "Moved selected object" : "Object did not move");
         setStatus(objectDragSaveStatusRef.current?.drag === objectDrag ? `${objectDragSaveStatusRef.current.status}; ${moveStatus}` : moveStatus);
         objectDragSaveStatusRef.current = undefined;
+      } else if (takeGameElementClick(event)) {
+        // Game build: the click changed the atom's element.
       } else if (objectDrag.bondTarget) {
         cycleNativeBondOrder(objectDrag.bondTarget);
       } else {
@@ -20648,6 +20766,8 @@ export function MainWindow({
       const point = pagePointFromPointerEvent(event) ?? nativePartDrag.latestPoint;
       if (nativePartDrag.dragging) {
         commitNativePartDrag(nativePartDrag, point);
+      } else {
+        takeGameElementClick(event);
       }
       clearNativePartDrag(event);
       return;
@@ -20823,7 +20943,8 @@ export function MainWindow({
     commitDocumentHistoryFrom,
     pageRulerUnit,
     pagePointFromPointerEvent,
-    replacePresentDocument
+    replacePresentDocument,
+    takeGameElementClick
   ]);
 
   const handlePagePointerCancel = useCallback((event: ObjectPointerEvent) => {
@@ -21081,6 +21202,16 @@ export function MainWindow({
       ? nativeMoleculeRingSelectionFromPointerTarget(object, event.target, point)
       : undefined;
     const selectionShiftActive = event.shiftKey || event.getModifierState("Shift") || shiftKeyPressedRef.current;
+    // Game build: remember a plain press on an atom whose element differs from the element bar's; the
+    // release decides whether it was a click (takeGameElementClick) or the start of a drag.
+    const gameClickAtom = gameMode && object?.type === "molecule" && nativeMoleculeHit?.kind === "atom"
+      ? object.atoms.find(atom => atom.id === nativeMoleculeHit.atomId)
+      : undefined;
+    gameElementClickRef.current = gameClickAtom && gameElementRef.current && gameClickAtom.element !== gameElementRef.current &&
+      (activeNativeBondToolStyle || activeToolState.activeKind === "selection") &&
+      !selectionShiftActive && !event.altKey && !event.metaKey && !event.ctrlKey && event.detail < 2
+      ? { pointerId: event.pointerId, objectId, atomId: gameClickAtom.id, clientX: event.clientX, clientY: event.clientY }
+      : null;
 
     if (activeToolState.activeCommandId === "tool.art.measure" && point) {
       startTapeMeasureDrag(event, point);
@@ -21888,6 +22019,7 @@ export function MainWindow({
       // click: Alt/Option can still aim it toward open room. The release decides click vs drag.
       const dragAtomId = preview?.atomId ?? nativeBondDragSourceAtomId(object, point);
       if (!dragAtomId) {
+        if (takeGameElementClick(event)) return;
         applySingleBondDocumentAtPoint(selectDocumentObject(document, objectId), point, activeNativeBondDisplayStyle, activeNativeBondOrder, activeNativeBondStereo);
         return;
       }
@@ -21955,6 +22087,8 @@ export function MainWindow({
     setFreeformNativeBond(undefined);
     setNativeDoubleBondSidePreview(undefined);
   }, [
+    gameMode,
+    takeGameElementClick,
     directElectronMarkEditing,
     activeToolState.activeCommandId,
     activeToolState.activeKind,
@@ -23508,6 +23642,8 @@ export function MainWindow({
       const point = pagePointFromPointerEvent(event) ?? nativePartDrag.latestPoint;
       if (nativePartDrag.dragging) {
         commitNativePartDrag(nativePartDrag, point);
+      } else {
+        takeGameElementClick(event);
       }
       clearNativePartDrag(event);
       return;
@@ -23614,6 +23750,8 @@ export function MainWindow({
         const moveStatus = objectDrag.dropStatus ?? (changed ? "Moved selected object" : "Object did not move");
         setStatus(objectDragSaveStatusRef.current?.drag === objectDrag ? `${objectDragSaveStatusRef.current.status}; ${moveStatus}` : moveStatus);
         objectDragSaveStatusRef.current = undefined;
+      } else if (takeGameElementClick(event)) {
+        // Game build: the click changed the atom's element.
       } else if (objectDrag.bondTarget) {
         cycleNativeBondOrder(objectDrag.bondTarget);
       } else {
@@ -23628,11 +23766,14 @@ export function MainWindow({
 
     const drag = nativeBondDragRef.current;
     if (!drag || drag.pointerId !== event.pointerId || drag.objectId !== objectId) {
+      // Game build: a selection-tool click that only selected the atom.
+      takeGameElementClick(event);
       return;
     }
 
     finishNativeBondDrag(event);
   }, [
+    takeGameElementClick,
     directElectronMarkEditing,
     finishNativePlacementDrag,
     finishNativeBondDrag,
@@ -24420,6 +24561,7 @@ export function MainWindow({
             const paletteGroups = getToolsetPaletteGroups(toolset.id, toolsetRegistry, shellCommandsById, compoundLayoutsEnabled, compoundLayoutSettings);
             // Render from a given set of groups — the controller passes an optimistic overlay while a
             // drop settles so the palette doesn't flash the old layout during the broadcast round-trip.
+            const paletteInvoke = gameMode && toolset.id === DEFAULT_TOOLSET_ID ? invokeFromGameToolCard : invoke;
             const renderPalette = (renderGroups: readonly ToolbarPaletteGroupModel[]) => (
               <ToolPalette
                 itemGroups={renderGroups.map((group) => group.items)}
@@ -24430,7 +24572,7 @@ export function MainWindow({
                 mode="floating"
                 orientation={toolset.gridLayout?.orientation ?? "vertical"}
                 title={toolset.title}
-                onInvoke={invoke}
+                onInvoke={paletteInvoke}
                 customize={customizingThis ? { groupIds: renderGroups.map((group) => group.id) } : undefined}
                 widgetState={{
                   commandSpecs: shellCommandSpecs,
@@ -24454,7 +24596,7 @@ export function MainWindow({
                   onMoleculeInspectorCancel: cancelMoleculeInspectorPreview,
                   onMolecularInspectorCopy: copyAnalysisText,
                   onMolecularInspectorChangeInterpretation: recomputeAnalysisFor,
-                  onInvoke: invoke
+                  onInvoke: paletteInvoke
                 }}
               />
             );
@@ -24508,6 +24650,10 @@ export function MainWindow({
                   </ToolbarCustomizeController>
                 ) : (
                   renderPalette(paletteGroups)
+                )}
+                {fixedGameToolbar && !customizingThis && (
+                  <GameElementBar element={gameElement} onElement={chooseGameElement} onClear={clearGamePage}
+                    canClear={(activeMoleculePage(document)?.objects.length ?? 0) > 0} />
                 )}
               </WebFloatingPaletteSection>
             );

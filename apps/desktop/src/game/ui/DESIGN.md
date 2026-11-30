@@ -32,6 +32,14 @@ Checked by computed CSS and by headless Chrome screenshots at 1280Ã—800 and 768Ã
 - [x] Tool card: 12 px from the top-left corner, white at 95% over a 4 px backdrop blur, a slate-200
       border at 90%, a very small shadow. The ChemDraft icons are unchanged. Hover is slate-100.
       Separators are 16 px slate-200 rules.
+- [x] Element row under the tools, after a slate-200 hairline, as on the teacher's prototype: C, O, N,
+      Cl, Br, F, S and H as 24 px buttons with 12 px semibold symbols in CPK-style colours (C slate-700,
+      O red-600, N blue-600, Cl green-700, Br amber-800 brown, F teal-700, S amber-700, H slate-500).
+      An armed element is filled with its colour and carries `aria-pressed="true"`; none is armed by
+      default. Clear sits at
+      the right end as a header-style button and is disabled on an empty page. The row wraps inside
+      the card's width (one row at 768 px and up). Tooltips read "Oxygen (O)" and "Clear the drawing";
+      an armed button's reads "Click atoms to make them oxygen (Esc to stop)".
 - [x] Hint card: 12 px from the top-right corner, 11 px slate-400 text on white at 85%, a faint
       slate-200 border at 70%, 4 px corners, 4 Ã— 10 px padding. It hides below 768 px unless it carries
       the model Retry button.
@@ -78,6 +86,29 @@ Checked by computed CSS and by headless Chrome screenshots at 1280Ã—800 and 768Ã
       outward from behind the card, slow, fall and spin, then fade out by 2.8 s.
 - [x] The animation, shimmer and confetti play once per puzzle per round. The card and its action
       stay visible for as long as the puzzle is solved. Reduced motion shows the card at rest.
+
+## Element row behaviour
+
+- No element is armed by default, so every click does what ChemDraft normally does (the bond tool
+  sprouts a bond from any atom, O and N included; the selection tool selects). Element changes
+  happen only after the student picks an element.
+- Clicking an element button arms it, C included (armed C turns a heteroatom back into carbon).
+  Arming while a tool that cannot take an atom click is active (eraser, text) switches to the bond
+  tool. The element stays armed until the student clicks the armed button again, presses Escape,
+  chooses any ChemDraft tool on the card, or presses Clear; changing puzzle also disarms. Escape
+  while armed only disarms: the tool stays as it was (unless a dialog, menu or text field has focus,
+  which keeps its own Escape).
+- While armed, a plain click (no drag) with a bond tool or a selection tool on an atom whose element
+  differs from the armed one changes that atom, as one undo step ("Change atom to Oxygen"). It uses the same
+  mutator as ChemDraft's element hotkeys (`atom.setHoveredElement.*`), so implicit hydrogens follow
+  the usual rules. Where the hotkey would attach a one-bond element (Cl, Br, F, H) as a new
+  substituent atom, on a chain carbon with two or more bonds, the click is refused with a status
+  message instead, so only the clicked atom can ever change.
+- A click on an atom that already has the armed element does what the tool normally does (the
+  bond tool adds a bond, the selection tool selects). Drags always draw or move as usual, and new
+  bond ends are carbon: change them afterwards with a click.
+- Clear removes everything on the page as one undo step labelled "Clear". It reuses the new-puzzle
+  clear but keeps the view and the puzzle, and counts as an ordinary edit.
 
 ## Deliberate differences
 

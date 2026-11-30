@@ -4,8 +4,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { act, Suspense } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ChemDraftDocument } from "@chemdraft/chem-core";
 import { MainWindow } from "../MainWindow";
+import { createPhase4Document, insertNativeSingleBondMolecule } from "../documentWorkflow";
 import { MemoryStorage } from "../testSupport/memoryStorage";
 import { DOM_COMMAND_EVENT } from "../window-manager";
 
@@ -58,11 +60,12 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
-async function mount(mode: "game" | "test") {
+async function mount(mode: "game" | "test", options: { initialDocument?: ChemDraftDocument; tool?: string } = {}) {
   vi.stubEnv("MODE", mode);
   if (mode === "game") await import("./ui/GameLayout");
   await act(async () => root.render(
-    <Suspense><MainWindow nativePalette={false} shortcutPlatform="macos" tourMode="suppress" /></Suspense>
+    <Suspense><MainWindow nativePalette={false} shortcutPlatform="macos" tourMode="suppress"
+      initialDocument={options.initialDocument} initialActiveToolCommandId={options.tool} /></Suspense>
   ));
 }
 
@@ -205,4 +208,208 @@ it("runs the host modules the game shell depends on in the game CI command", () 
     "apps/desktop/src/plugins/selectionSnapshot.test.ts", "apps/desktop/src/plugins/livePanelRerun.dom.test.ts"
   ]) expect(scripts["test:game"].split(/\s+/), path).toContain(path);
   expect(readFileSync(join(root, ".github", "workflows", "ci.yml"), "utf8")).toContain("pnpm test:game");
+});
+
+describe("element bar and Clear on the tool card", () => {
+  const toolCard = () => container.querySelector<HTMLElement>('.sm-pane .web-floating-palette[data-toolset-id="core.main"]')!;
+  const elementButton = (symbol: string) => toolCard().querySelector<HTMLButtonElement>(`.sm-element[data-element="${symbol}"]`)!;
+  const clearButton = () => toolCard().querySelector<HTMLButtonElement>(".sm-clear")!;
+  const molecules = () => window.__CHEMDRAFT_AGENT__!.snapshot().document.pages[0].objects
+    .filter(object => object.type === "molecule");
+  const atoms = () => molecules().flatMap(molecule => molecule.type === "molecule" ? molecule.atoms : []);
+  const command = (commandId: string) => act(async () => {
+    window.dispatchEvent(new CustomEvent(DOM_COMMAND_EVENT, { detail: { commandId } }));
+  });
+
+  beforeEach(() => window.history.replaceState(null, "", "/?agentBridge=1"));
+  afterEach(() => {
+    delete window.__CHEMDRAFT_AGENT__;
+    window.history.replaceState(null, "", "/");
+  });
+
+  function ethane() {
+    return insertNativeSingleBondMolecule(createPhase4Document("Element bar"), { x: 300, y: 300 });
+  }
+
+  /** Mount the game and map page points to client points through the page's mocked rectangle. */
+  async function mountGame(tool?: string) {
+    await mount("game", { initialDocument: ethane(), tool });
+    const page = container.querySelector<HTMLElement>(".page")!;
+    vi.spyOn(page, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 980, 1260));
+  }
+
+  async function clickAtom(atomId: string) {
+    const scale = Number(container.querySelector<HTMLElement>(".page-stage")?.style.getPropertyValue("--page-scale") || 1);
+    const atom = atoms().find(candidate => candidate.id === atomId)!;
+    const target = container.querySelector(`[data-hit-target="atom"][data-atom-id="${atomId}"]`)!;
+    for (const type of ["pointerdown", "pointerup"]) {
+      await act(async () => target.dispatchEvent(new PointerEvent(type, {
+        pointerId: 1, pointerType: "mouse", isPrimary: true, button: 0, buttons: type === "pointerdown" ? 1 : 0,
+        clientX: atom.x * scale, clientY: atom.y * scale, bubbles: true, cancelable: true
+      })));
+    }
+  }
+
+  it("shows the eight element buttons and Clear in the game build only", async () => {
+    await mount("game");
+    const buttons = Array.from(toolCard().querySelectorAll<HTMLButtonElement>(".sm-element"));
+    expect(buttons.map(button => button.textContent)).toEqual(["C", "O", "N", "Cl", "Br", "F", "S", "H"]);
+    // No element is armed until the student picks one.
+    expect(buttons.map(button => button.getAttribute("aria-pressed"))).toEqual(Array(8).fill("false"));
+    expect(elementButton("O").title).toBe("Oxygen (O)");
+    expect(elementButton("O").getAttribute("aria-label")).toBe("Oxygen (O)");
+    expect(elementButton("Cl").title).toBe("Chlorine (Cl)");
+    expect(clearButton().title).toBe("Clear the drawing");
+    expect(clearButton().textContent).toBe("Clear");
+    // An empty page has nothing to clear.
+    expect(clearButton().disabled).toBe(true);
+    expect(toolCard().querySelector('[data-command-id="edit.undo"]')).toBeTruthy();
+  });
+
+  it("keeps the element bar out of the ordinary build", async () => {
+    await mount("test");
+    expect(container.querySelector(".sm-element-bar, .sm-element, .sm-clear")).toBeNull();
+  });
+
+  const pressed = () => Array.from(toolCard().querySelectorAll<HTMLButtonElement>(".sm-element"))
+    .filter(button => button.getAttribute("aria-pressed") === "true").map(button => button.dataset.element);
+  const pressKey = (key: string) => act(async () => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  });
+
+  /** Arm O, turn the first atom into oxygen, then disarm with Escape. */
+  async function makeFirstAtomOxygen() {
+    const [first] = atoms();
+    await act(async () => elementButton("O").click());
+    await clickAtom(first.id);
+    expect(atoms()[0].element).toBe("O");
+    await pressKey("Escape");
+    expect(pressed()).toEqual([]);
+    return first;
+  }
+
+  it.each(["tool.bond", "tool.select"])("turns a clicked carbon into the armed element in one undo step (%s)", async tool => {
+    await mountGame(tool);
+    const [first, second] = atoms();
+    expect([first.element, second.element]).toEqual(["C", "C"]);
+    await act(async () => elementButton("O").click());
+    expect(pressed()).toEqual(["O"]);
+    expect(elementButton("O").title).toBe("Click atoms to make them oxygen (Esc to stop)");
+    expect(elementButton("C").title).toBe("Carbon (C)");
+
+    await clickAtom(first.id);
+    expect(atoms().map(atom => [atom.id, atom.element])).toEqual([[first.id, "O"], [second.id, "C"]]);
+    expect(molecules()).toHaveLength(1);
+    const bonds = molecules()[0].type === "molecule" ? molecules()[0].bonds : [];
+    expect(bonds).toHaveLength(1);
+
+    await command("edit.undo");
+    expect(atoms().map(atom => atom.element)).toEqual(["C", "C"]);
+    await command("edit.redo");
+    expect(atoms().map(atom => atom.element)).toEqual(["O", "C"]);
+
+    // The element stays armed: the next click makes the other end oxygen too.
+    expect(pressed()).toEqual(["O"]);
+    await clickAtom(second.id);
+    expect(atoms().map(atom => atom.element)).toEqual(["O", "O"]);
+    await command("edit.undo");
+    expect(atoms().map(atom => atom.element)).toEqual(["O", "C"]);
+
+    // Armed C changes a heteroatom back to carbon.
+    await act(async () => elementButton("C").click());
+    expect(pressed()).toEqual(["C"]);
+    await clickAtom(first.id);
+    expect(atoms().map(atom => atom.element)).toEqual(["C", "C"]);
+    await command("edit.undo");
+    expect(atoms().map(atom => atom.element)).toEqual(["O", "C"]);
+  });
+
+  it("sprouts a bond from a clicked oxygen while no element is armed", async () => {
+    await mountGame("tool.bond");
+    const oxygen = await makeFirstAtomOxygen();
+    // Escape stops the element and leaves the bond tool in place.
+    expect(window.__CHEMDRAFT_AGENT__!.snapshot().activeToolCommandId).toBe("tool.bond");
+    await clickAtom(oxygen.id);
+    expect(atoms()).toHaveLength(3);
+    expect(atoms().find(atom => atom.id === oxygen.id)?.element).toBe("O");
+  });
+
+  it("sprouts a bond from a carbon by default", async () => {
+    await mountGame("tool.bond");
+    const [first, second] = atoms();
+    await clickAtom(first.id);
+    expect(atoms()).toHaveLength(3);
+    await clickAtom(second.id);
+    expect(atoms()).toHaveLength(4);
+    expect(atoms().every(atom => atom.element === "C")).toBe(true);
+  });
+
+  it("keeps ordinary bond drawing on an atom that already has the armed element", async () => {
+    await mountGame("tool.bond");
+    await act(async () => elementButton("C").click());
+    const [first] = atoms();
+    await clickAtom(first.id);
+    expect(atoms()).toHaveLength(3);
+    expect(atoms().every(atom => atom.element === "C")).toBe(true);
+  });
+
+  it("disarms when the armed button is clicked again", async () => {
+    await mountGame("tool.bond");
+    await act(async () => elementButton("N").click());
+    expect(pressed()).toEqual(["N"]);
+    await act(async () => elementButton("N").click());
+    expect(pressed()).toEqual([]);
+    expect(elementButton("N").title).toBe("Nitrogen (N)");
+    const [first] = atoms();
+    await clickAtom(first.id);
+    expect(atoms()).toHaveLength(3);
+    expect(atoms().every(atom => atom.element === "C")).toBe(true);
+  });
+
+  it("disarms when a ChemDraft tool is chosen on the card", async () => {
+    await mountGame("tool.bond");
+    await act(async () => elementButton("O").click());
+    const tool = toolCard().querySelector<HTMLButtonElement>('[data-command-id="tool.bond"]')!;
+    expect(tool).toBeTruthy();
+    await act(async () => tool.click());
+    expect(pressed()).toEqual([]);
+    const [first] = atoms();
+    await clickAtom(first.id);
+    expect(atoms()).toHaveLength(3);
+    expect(atoms().every(atom => atom.element === "C")).toBe(true);
+  });
+
+  it("disarms on Clear and on a new puzzle", async () => {
+    await mountGame("tool.bond");
+    await act(async () => elementButton("O").click());
+    await act(async () => clearButton().click());
+    expect(pressed()).toEqual([]);
+
+    await act(async () => elementButton("O").click());
+    expect(pressed()).toEqual(["O"]);
+    const next = container.querySelector<HTMLButtonElement>(".sm-stepper [aria-label='Next problem']")!;
+    await vi.waitFor(() => expect(next.disabled).toBe(false));
+    await act(async () => next.click());
+    expect(pressed()).toEqual([]);
+  });
+
+  it("clears the page in one undoable step without changing the puzzle", async () => {
+    await mountGame();
+    const position = () => container.querySelector(".sm-stepper-position")?.textContent;
+    await vi.waitFor(() => expect(position()).toBe("Level 1 · 1 / 8"));
+    const before = molecules();
+    expect(before).toHaveLength(1);
+    expect(clearButton().disabled).toBe(false);
+
+    await act(async () => clearButton().click());
+    expect(molecules()).toEqual([]);
+    expect(clearButton().disabled).toBe(true);
+    expect(position()).toBe("Level 1 · 1 / 8");
+
+    await command("edit.undo");
+    expect(molecules().map(molecule => molecule.id)).toEqual(before.map(molecule => molecule.id));
+    expect(atoms()).toHaveLength(2);
+    await command("edit.redo");
+    expect(molecules()).toEqual([]);
+  });
 });

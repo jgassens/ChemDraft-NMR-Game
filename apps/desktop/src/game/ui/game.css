@@ -96,6 +96,39 @@
   height: 16px;
   background: var(--sm-slate-200);
 }
+/* Element row and Clear under the tools: wraps inside the card's width rather than widening it. */
+.sm-element-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+  padding: 4px 6px 6px;
+  border-top: 1px solid var(--sm-slate-200);
+  font-family: var(--sm-sans);
+}
+.sm-elements { display: flex; flex-wrap: wrap; gap: 2px; }
+.sm-element, .sm-clear {
+  height: 24px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  font: 600 12px/1 var(--sm-sans);
+  cursor: pointer;
+}
+.sm-element { min-width: 24px; padding: 0 4px; color: var(--sm-element); }
+.sm-element:hover { background: var(--sm-slate-100); }
+.sm-element[aria-pressed="true"] { border-color: var(--sm-element); background: var(--sm-element); color: #fff; }
+.sm-clear {
+  margin-inline-start: auto;
+  padding: 0 8px;
+  border-color: var(--sm-slate-200);
+  color: var(--sm-slate-600);
+  font-weight: 500;
+}
+.sm-clear:hover:not(:disabled) { background: var(--sm-slate-50); }
+.sm-clear:disabled { opacity: .4; cursor: default; }
+.sm-element:focus-visible, .sm-clear:focus-visible { outline: 2px solid var(--sm-accent); outline-offset: 1px; }
 
 .sm-header, .sm-dock, .sm-dialog, .sm-celebration, .sm-workspace-hint {
   color: var(--sm-ink);
