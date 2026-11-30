@@ -12,9 +12,10 @@ const originalNames = [
 ];
 
 describe("starter problem bank", () => {
-  it("groups all puzzles into four difficulty levels and preserves the original flat indices", () => {
+  it("groups all puzzles into five difficulty levels and preserves the original flat indices", () => {
     expect(listLevels().map(level => level.levelName)).toEqual([
-      "One or two signals", "Ethyl and isopropyl patterns", "Carbonyl compounds", "Aromatic rings"
+      "One or two signals", "Ethyl and isopropyl patterns", "Carbonyl compounds", "Aromatic rings",
+      "Stereocentres and diastereotopic CH2"
     ]);
     const levels = listLevels().map(({ level }) => puzzlesInLevel(level));
     for (const puzzles of levels) {
@@ -29,6 +30,7 @@ describe("starter problem bank", () => {
     expect(levels[2].map(puzzle => puzzle.name)).toEqual(expect.arrayContaining([
       "Methyl propanoate", "Isobutyraldehyde", "Ethyl propanoate"
     ]));
+    expect(levels[4].map(puzzle => puzzle.name)).toEqual(expect.arrayContaining(["2-Butanol", "1-Penten-3-ol"]));
     expect(puzzlesInLevel(0)).toEqual([]);
   });
 

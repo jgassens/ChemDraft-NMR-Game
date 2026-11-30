@@ -1,8 +1,11 @@
 /** Turn an NMR prediction into plain spectra (for scoring and for puzzle codes). */
 import type { NmrPredictionResult, NmrResonance } from "@chemdraft/plugin-nmr-predictor/src/domain/contracts";
 
+import { isDiastereotopicSplitResonance } from "../application/diastereotopicSplit";
 import { exchangeableResonanceKind, isExchangeableResonance } from "../application/exchangeableProtons";
-import { EXCHANGEABLE_PROTON_NOTE, type Nucleus, type Spectrum, type SpectrumPeak } from "../domain/spectrum";
+import {
+  DIASTEREOTOPIC_SPLIT_NOTE, EXCHANGEABLE_PROTON_NOTE, type Nucleus, type Spectrum, type SpectrumPeak
+} from "../domain/spectrum";
 
 /**
  * A rule estimate from the HOSE fallback or the game's exchangeable-proton table.
@@ -47,6 +50,10 @@ export function resonanceToPeak(resonance: NmrResonance): SpectrumPeak {
         note: EXCHANGEABLE_PROTON_NOTE
       }
     : {};
+  // A split CH2 hydrogen: the predicted mean moved by a rule-of-thumb half-gap, so always an estimate.
+  const split = isDiastereotopicSplitResonance(resonance)
+    ? { estimated: true, estimate: true, diastereotopic: true, note: DIASTEREOTOPIC_SPLIT_NOTE }
+    : {};
   return {
     ppm: resonance.deltaPpm,
     nH: count,
@@ -54,6 +61,7 @@ export function resonanceToPeak(resonance: NmrResonance): SpectrumPeak {
     jHz: (resonance.multiplet?.couplings ?? []).map(coupling => coupling.jHz),
     ...estimated,
     ...alternative,
-    ...exchangeable
+    ...exchangeable,
+    ...split
   };
 }

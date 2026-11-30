@@ -5,6 +5,9 @@
  *
  * The answer SMILES live in starter-molecules.json, which is never bundled. Codes carry peaks, a
  * formula hint and salted hashes. The answer names are stored outside the codes for the solve screen.
+ * An answer with exactly one stereocentre and no configuration drawn is racemic; its code also carries
+ * the stereo-free `racemic` hash, so either enantiomer solves it. ¹H peaks go through the game's own
+ * predictor wrapper, including the labelled diastereotopic CH2 split, so a correct drawing scores 100.
  * Generation is deterministic (fixed per-puzzle salts, no timestamps), so a test regenerates the set
  * with the real predictor and checks the committed JSON is current.
  */
@@ -27,7 +30,7 @@ import type { Nucleus } from "../src/domain/spectrum";
 import { encodePuzzleCode } from "../src/puzzles/code";
 import { sha256Hex } from "../src/puzzles/encoding";
 import { predictionToSpectra } from "../src/puzzles/fromPrediction";
-import { hashOclIdCode, oclIdCode } from "../src/puzzles/identity";
+import { hashOclIdCode, hashRacemicIdCode, oclIdCode, racemicAnswerIdCode } from "../src/puzzles/identity";
 import type { StarterPuzzleFile } from "../src/puzzles/starter";
 import source from "./starter-molecules.json";
 
@@ -36,7 +39,7 @@ export const STARTER_SMILES: readonly string[] = source.molecules.map(molecule =
 const NUCLEI: readonly Nucleus[] = ["1H", "13C"];
 export const STARTER_GENERATOR = "scripts/generate-starter-puzzles.ts";
 export const STARTER_PREDICTOR =
-  "@chemdraft/plugin-nmr-predictor v0.4.0 GnnShiftPredictor (GNN for 1H/13C, HOSE lookup fallback: median, HOSE spheres 4-1) with labelled exchangeable proton estimates";
+  "@chemdraft/plugin-nmr-predictor v0.4.0 GnnShiftPredictor (GNN for 1H/13C, HOSE lookup fallback: median, HOSE spheres 4-1) with labelled exchangeable proton estimates and labelled rule-of-thumb diastereotopic CH2 splits";
 
 /**
  * The game's GnnShiftPredictor in Node. Node's fetch cannot read file: URLs, so the model files are
@@ -87,8 +90,12 @@ export async function generateStarterPuzzles(): Promise<StarterPuzzleFile> {
     }
     const salt = await starterSalt(index);
     const formula = OCL.Molecule.fromSmiles(smiles).getMolecularFormula().formula;
-    const ocl = await hashOclIdCode(salt, oclIdCode({ format: "smiles", value: smiles }));
-    codes.push(await encodePuzzleCode({ spectra, formula, salt, hashes: { ocl }, predictor: GNN_PREDICTOR_ID }));
+    const structure = { format: "smiles", value: smiles } as const;
+    const ocl = await hashOclIdCode(salt, oclIdCode(structure));
+    // An answer given with one undrawn stereocentre is racemic: either enantiomer, or no wedges, solves it.
+    const racemicId = racemicAnswerIdCode(structure);
+    const hashes = racemicId === undefined ? { ocl } : { ocl, racemic: await hashRacemicIdCode(salt, racemicId) };
+    codes.push(await encodePuzzleCode({ spectra, formula, salt, hashes, predictor: GNN_PREDICTOR_ID }));
   }
   return {
     generator: STARTER_GENERATOR,

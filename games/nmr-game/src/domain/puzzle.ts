@@ -9,10 +9,15 @@ export type PuzzleKind = "code" | "measured";
  *  - `smiles`: SHA-256(salt + canonical isomeric SMILES from the host's chemistry.inspectStructure)
  *  - `ocl`:    SHA-256(salt + "ocl:" + OpenChemLib ID code), used when the host cannot canonicalise
  *              (and by the starter set, which is generated outside the host).
+ *  - `racemic`: SHA-256(salt + "ocl-racemic:" + OpenChemLib ID code with all stereo removed). Only for an
+ *              answer given as a racemate whose one stereo element is a single stereocentre, so either
+ *              enantiomer, or the molecule drawn without wedges, is the answer. Never set for any other
+ *              answer: it would let a different stereoisomer count as solved.
  */
 export interface StructureHashes {
   smiles?: string;
   ocl?: string;
+  racemic?: string;
 }
 
 export interface Puzzle {

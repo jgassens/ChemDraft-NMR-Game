@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { EXCHANGEABLE_PROTON_NOTE, type Spectrum } from "../domain/spectrum";
+import { DIASTEREOTOPIC_SPLIT_NOTE, EXCHANGEABLE_PROTON_NOTE, type Spectrum } from "../domain/spectrum";
 import { decodePuzzleCode, encodePuzzleCode, PuzzleCodeError, roundSpectrum } from "../puzzles/code";
 import { base64UrlDecode, base64UrlEncode, sha256Hex } from "../puzzles/encoding";
 import { hashCanonicalSmiles, hashOclIdCode, matchesHashes, oclIdCode } from "../puzzles/identity";
@@ -251,16 +251,31 @@ describe("estimated peaks in codes", () => {
     await expectRejected(code, /malformed 1H estimate list/);
   });
 
-  it("marks only the added exchangeable shifts as estimates in the GNN starter set", async () => {
+  it("marks only the added exchangeable shifts and diastereotopic splits as estimates in the GNN starter set", async () => {
     const flagged = await Promise.all(
       STARTER_PUZZLES.codes.map(async (code) =>
         (await decodePuzzleCode(code)).spectra.flatMap(spectrum => spectrum.peaks.filter(peak => peak.estimated))
       )
     );
     expect(flagged.flat().length).toBeGreaterThan(0);
-    for (const peak of flagged.flat()) {
+    const split = flagged.flat().filter(peak => peak.diastereotopic);
+    expect(split.length).toBeGreaterThan(0);
+    for (const peak of split) {
+      expect(peak).toMatchObject({ estimate: true, nH: 1, note: DIASTEREOTOPIC_SPLIT_NOTE });
+      expect(peak.exchangeable).toBeUndefined();
+    }
+    for (const peak of flagged.flat().filter(peak => !peak.diastereotopic)) {
       expect(peak).toMatchObject({ exchangeable: true, estimate: true, multiplicity: "br s" });
     }
+    // Only the stereocentre level has split peaks.
+    for (const [index, peaks] of flagged.entries()) {
+      if (index < 32) expect(peaks.some(peak => peak.diastereotopic)).toBe(false);
+    }
+  });
+
+  it("rejects a malformed diastereotopic split list", async () => {
+    const d = { n: ["1H"], p: { "1H": [[1.22, 3, "t", [7]]] }, t: [1], v: "gnn-0.4.0", s: "x", h: {} };
+    await expectRejected(await forgedCode(d, 4), /malformed diastereotopic split list/);
   });
 });
 

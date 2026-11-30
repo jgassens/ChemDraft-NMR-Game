@@ -11,6 +11,9 @@ export const BROAD_SINGLET = "br s";
 export const EXCHANGEABLE_PROTON_NOTE = "exchangeable proton, position varies with concentration and solvent";
 export const EXCHANGEABLE_PROTON_KINDS = ["alcohol", "carboxylic-acid", "amine", "amide"] as const;
 export type ExchangeableProtonKind = (typeof EXCHANGEABLE_PROTON_KINDS)[number];
+/** Note on every peak of a diastereotopic CH2 pair that the game split by rule of thumb. */
+export const DIASTEREOTOPIC_SPLIT_NOTE =
+  "diastereotopic CH2: the split between its two H is a rule-of-thumb estimate; the predictor gives one shift per carbon";
 
 /** One peak (resonance) of a spectrum. */
 export interface SpectrumPeak {
@@ -25,15 +28,24 @@ export interface SpectrumPeak {
   /** Coupling constants in Hz, one per distinct J group, in the order of the multiplicity letters. */
   jHz?: number[];
   /**
-   * A rule-based shift from the HOSE fallback or the game's exchangeable-proton table.
-   * A measured shift or a GNN value never carries this flag.
+   * A rule-based shift from the HOSE fallback, the game's exchangeable-proton table, or the game's
+   * rule-of-thumb diastereotopic CH2 split (a predicted mean ± a fixed gap). A measured shift or an
+   * unmodified GNN value never carries this flag.
    */
   estimated?: boolean;
   /** An exchangeable ¹H peak shown as a broad singlet. */
   exchangeable?: boolean;
   exchangeableKind?: ExchangeableProtonKind;
-  /** True for an exchangeable shift estimated from rules. Also sets the existing estimated flag. */
+  /**
+   * True for an exchangeable shift estimated from rules, and for every peak of a diastereotopic CH2
+   * split. Also sets the existing estimated flag.
+   */
   estimate?: boolean;
+  /**
+   * One hydrogen of a diastereotopic CH2 pair split by the game's rule of thumb (see
+   * application/diastereotopicSplit.ts): its shift is the predicted mean ± half a fixed gap.
+   */
+  diastereotopic?: boolean;
   note?: string;
   /**
    * The comparison value shown next to the primary shift in the figure's comparison dropdown. From the

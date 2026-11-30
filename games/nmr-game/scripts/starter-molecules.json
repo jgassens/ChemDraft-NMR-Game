@@ -3,7 +3,8 @@
     { "level": 1, "levelName": "One or two signals" },
     { "level": 2, "levelName": "Ethyl and isopropyl patterns" },
     { "level": 3, "levelName": "Carbonyl compounds" },
-    { "level": 4, "levelName": "Aromatic rings" }
+    { "level": 4, "levelName": "Aromatic rings" },
+    { "level": 5, "levelName": "Stereocentres and diastereotopic CH2" }
   ],
   "molecules": [
     { "smiles": "CC(C)=O", "name": "Acetone", "level": 1 },
@@ -37,6 +38,14 @@
     { "smiles": "COc1ccc(C)cc1", "name": "4-Methylanisole", "level": 4 },
     { "smiles": "Cc1ccc(C)cc1", "name": "p-Xylene", "level": 4 },
     { "smiles": "c1ccccc1", "name": "Benzene", "level": 4 },
-    { "smiles": "COC(=O)c1ccccc1", "name": "Methyl benzoate", "level": 4 }
+    { "smiles": "COC(=O)c1ccccc1", "name": "Methyl benzoate", "level": 4 },
+    { "smiles": "CCC(C)O", "name": "2-Butanol", "level": 5 },
+    { "smiles": "CCC(C)Cl", "name": "2-Chlorobutane", "level": 5 },
+    { "smiles": "CC(O)c1ccccc1", "name": "1-Phenylethanol", "level": 5 },
+    { "smiles": "CCC(C)CO", "name": "2-Methyl-1-butanol", "level": 5 },
+    { "smiles": "C=CC(O)CC", "name": "1-Penten-3-ol", "level": 5 },
+    { "smiles": "CCC(C)C(=O)OC", "name": "Methyl 2-methylbutanoate", "level": 5 },
+    { "smiles": "CC(O)Cc1ccccc1", "name": "1-Phenyl-2-propanol", "level": 5 },
+    { "smiles": "CCC(C)c1ccccc1", "name": "2-Phenylbutane", "level": 5 }
   ]
 }

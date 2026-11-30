@@ -18,7 +18,7 @@ import {
   sharedLookupPredictor,
   sharedPredictor
 } from "../application/predictor";
-import { EXCHANGEABLE_PROTON_NOTE } from "../domain/spectrum";
+import { DIASTEREOTOPIC_SPLIT_NOTE, EXCHANGEABLE_PROTON_NOTE } from "../domain/spectrum";
 import { predictionToSpectra } from "../puzzles/fromPrediction";
 import { base64UrlDecode } from "../puzzles/encoding";
 import { STARTER_PUZZLES } from "../puzzles/starter";
@@ -29,7 +29,7 @@ import {
   STARTER_SMILES
 } from "../../scripts/generate-starter-puzzles";
 import { decodePuzzleCode, roundSpectrum } from "../puzzles/code";
-import { matchesHashes, oclIdCode } from "../puzzles/identity";
+import { matchesHashes, oclIdCode, oclStereoFreeIdCode } from "../puzzles/identity";
 import { CODE_TOLERANCES, scoreSpectra } from "../scoring";
 
 /**
@@ -174,6 +174,24 @@ slow("real predictor (slow)", () => {
       expect(p.resonances).toHaveLength(0); // the game switches the ³¹P table off
     } finally {
       resetSharedPredictorForTests({ fetchAsset: async (url) => new Uint8Array(await readFile(url)) });
+    }
+  });
+
+  it("splits a diastereotopic CH2 in the live spectrum and solves a racemic starter with either enantiomer", { timeout: 60_000 }, async () => {
+    const index = STARTER_SMILES.indexOf("CCC(C)O");
+    const puzzle = await decodePuzzleCode(STARTER_PUZZLES.codes[index]);
+    const split = puzzle.spectra[0].peaks.filter(peak => peak.diastereotopic);
+    expect(split).toHaveLength(2);
+    for (const peak of split) expect(peak).toMatchObject({ nH: 1, estimated: true, estimate: true, note: DIASTEREOTOPIC_SPLIT_NOTE });
+    for (const drawn of ["CCC(C)O", "CC[C@H](C)O", "CC[C@@H](C)O"]) {
+      const structure = { format: "smiles", value: drawn } as const;
+      const result = await (await sharedPredictor()).predict({ structure, nuclei: ["1H", "13C"], options: PREDICTION_OPTIONS });
+      expect(result.warnings.map(warning => warning.message)).toContain(DIASTEREOTOPIC_SPLIT_NOTE);
+      const predicted = predictionToSpectra(result, ["1H", "13C"]).map(roundSpectrum);
+      expect(scoreSpectra(predicted, puzzle.spectra, CODE_TOLERANCES).score, drawn).toBe(100);
+      expect(await matchesHashes(puzzle.salt!, puzzle.hashes!, {
+        oclIdCode: oclIdCode(structure), oclStereoFreeIdCode: oclStereoFreeIdCode(structure)
+      }), drawn).toBe(true);
     }
   });
 

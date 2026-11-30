@@ -27,10 +27,32 @@ import type {
   GnnModelProvider,
   GnnModelRuntimeOptions
 } from "@chemdraft/plugin-nmr-predictor/src/providers/gnn/runtime";
+import { withDiastereotopicSplit } from "./diastereotopicSplit";
+import { enantiomerNeutralStructure } from "./enantiomers";
 import { withExchangeableProtons } from "./exchangeableProtons";
 import { trackModelDownloads, type ModelDownloadProgress } from "./modelDownload";
 
 export type { ModelDownloadProgress } from "./modelDownload";
+
+/**
+ * The game's ¹H additions at the predictor boundary, shared by the live board, the lookup predictor and
+ * the starter generator: labelled exchangeable-proton estimates, then the labelled rule-of-thumb split of
+ * diastereotopic CH2 pairs.
+ */
+function withGameProtonRules(result: NmrPredictionResult, request: Parameters<NmrPredictor["predict"]>[0]): NmrPredictionResult {
+  if (!request.nuclei.includes("1H")) return result;
+  return withDiastereotopicSplit(withExchangeableProtons(result, request.structure), request.structure);
+}
+
+/**
+ * The request the upstream predictor sees: a lone stereocentre's drawn configuration is left out, so both
+ * enantiomers get the same spectrum (see enantiomers.ts). The atom order, and so every index the game's
+ * own additions use, is unchanged.
+ */
+function upstreamRequest(request: Parameters<NmrPredictor["predict"]>[0]): Parameters<NmrPredictor["predict"]>[0] {
+  const structure = enantiomerNeutralStructure(request.structure);
+  return structure === request.structure ? request : { ...request, structure };
+}
 
 /** Keep labile couplings out of the upstream spectrum. The game adds broad singlets separately. */
 export const PREDICTION_OPTIONS: NmrPredictionOptions = {
@@ -233,8 +255,7 @@ export async function createGamePredictor(
   return {
     getCapabilities: () => inner.getCapabilities(),
     async predict(request, signal) {
-      const result = await inner.predict(request, signal);
-      return request.nuclei.includes("1H") ? withExchangeableProtons(result, request.structure) : result;
+      return withGameProtonRules(await inner.predict(upstreamRequest(request), signal), request);
     }
   };
 }
@@ -285,8 +306,8 @@ export async function createLookupPredictor(extra: { now?: () => string } = {}):
   return {
     getCapabilities: () => inner.getCapabilities(),
     async predict(request, signal) {
-      const raw = await inner.predict(request, signal);
-      const result = request.nuclei.includes("1H") ? withExchangeableProtons(raw, request.structure) : raw;
+      const raw = await inner.predict(upstreamRequest(request), signal);
+      const result = withGameProtonRules(raw, request);
       return {
         ...result,
         backend: { ...result.backend, id: LOOKUP_BACKEND_ID },

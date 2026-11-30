@@ -2,7 +2,7 @@ import type { ChemDraftDocument } from "@chemdraft/chem-core";
 import {
   CODE_TOLERANCES, MEASURED_TOLERANCES, decodePuzzleCode, encodePuzzleCode,
   getStarterPuzzle, hashCanonicalSmiles, hashOclIdCode, looksLikePuzzleCode, matchesHashes, NUCLEI,
-  nucleusLabel, oclIdCode, parsePeakList, predictionToSpectra, randomSalt, roundSpectrum,
+  nucleusLabel, oclIdCode, oclStereoFreeIdCode, parsePeakList, predictionToSpectra, randomSalt, roundSpectrum,
   scoreSpectra, STARTER_PUZZLES, starterLabel, type Nucleus, type Puzzle
 } from "@nmr-game/core";
 import { predictorIdOf, restrictPredictorId } from "@nmr-game/core/predictor";
@@ -101,6 +101,15 @@ function readerMessage(source: unknown): string | undefined {
 function legacyIdentity(drawing: GameDrawing): string | undefined {
   try {
     return oclIdCode(drawing.structure);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The drawing's constitution only, for a racemic answer: either enantiomer, or no wedges, matches. */
+function stereoFreeIdentity(drawing: GameDrawing): string | undefined {
+  try {
+    return oclStereoFreeIdCode(drawing.structure);
   } catch {
     return undefined;
   }
@@ -521,7 +530,8 @@ export class GameController {
         const inspected = puzzle.hashes.smiles ? await this.readIdentity(drawing, signal) : undefined;
         solved = await matchesHashes(puzzle.salt, puzzle.hashes, {
           canonicalIsomericSmiles: inspected?.canonicalIsomericSmiles,
-          oclIdCode: puzzle.hashes.ocl ? legacyIdentity(drawing) : undefined
+          oclIdCode: puzzle.hashes.ocl ? legacyIdentity(drawing) : undefined,
+          oclStereoFreeIdCode: puzzle.hashes.racemic ? stereoFreeIdentity(drawing) : undefined
         });
       }
       signal.throwIfAborted();

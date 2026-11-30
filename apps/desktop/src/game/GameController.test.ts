@@ -1,5 +1,8 @@
 import { applyPatch, createEmptyDocument, MoleculeObjectSchema, type ChemDraftDocument } from "@chemdraft/chem-core";
-import { decodePuzzleCode, encodePuzzleCode, getStarterPuzzle, hashCanonicalSmiles, STARTER_PUZZLES, type Spectrum } from "@nmr-game/core";
+import {
+  decodePuzzleCode, encodePuzzleCode, getStarterPuzzle, hashCanonicalSmiles, hashOclIdCode, hashRacemicIdCode, oclIdCode,
+  oclStereoFreeIdCode, STARTER_PUZZLES, type Spectrum
+} from "@nmr-game/core";
 import { GNN_PREDICTOR_ID, LOOKUP_BACKEND_ID } from "@nmr-game/core/predictor";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeResult } from "../../../../games/nmr-game/src/tests/fakePrediction";
@@ -224,6 +227,30 @@ describe("GameController", () => {
     });
   });
 
+  it("solves a racemic code with either enantiomer, and keeps a stereo-specific code strict", async () => {
+    const racemic = await encodePuzzleCode({
+      spectra, salt, predictor: "gnn-0.4.0", hashes: {
+        ocl: await hashOclIdCode(salt, oclIdCode({ format: "smiles", value: "CCC(C)O" })),
+        racemic: await hashRacemicIdCode(salt, oclStereoFreeIdCode({ format: "smiles", value: "CCC(C)O" }))
+      }
+    });
+    const strict = await encodePuzzleCode({
+      spectra, salt, predictor: "gnn-0.4.0",
+      hashes: { ocl: await hashOclIdCode(salt, oclIdCode({ format: "smiles", value: "CC[C@H](C)O" })) }
+    });
+    for (const [code, drawn, solved] of [
+      [racemic, "CC[C@@H](C)O", true], [racemic, "CC[C@H](C)O", true], [racemic, "CCC(C)O", true],
+      [racemic, "CCCCO", false], [strict, "CC[C@@H](C)O", false], [strict, "CC[C@H](C)O", true]
+    ] as const) {
+      const { game, calls } = setup({ inspect: async () => { throw new Error("no host identity"); } });
+      await game.loadFromText(code);
+      game.setDocument(documentWith(drawn));
+      await vi.advanceTimersByTimeAsync(250);
+      calls[0].respond(lookupResult());
+      await vi.waitFor(() => expect(game.getSnapshot(), `${drawn}`).toMatchObject({ status: "scored", solved }));
+    }
+  });
+
   it("records the first solve when the model's rescore matches without counting a move", async () => {
     const { values, storage } = memoryStorage();
     let identityFails = true;
@@ -346,8 +373,8 @@ describe("GameController", () => {
     const { game, calls } = setup({ storage: () => { throw new Error("SecurityError"); } });
     await game.setPuzzle(0);
     await game.previous();
-    expect(STARTER_PUZZLES.codes).toHaveLength(32);
-    expect(game.getSnapshot().puzzle).toMatchObject({ index: 31, level: 4, levelPosition: { index: 7, total: 8 } });
+    expect(STARTER_PUZZLES.codes).toHaveLength(40);
+    expect(game.getSnapshot().puzzle).toMatchObject({ index: 39, level: 5, levelPosition: { index: 7, total: 8 } });
     await game.next();
     expect(game.getSnapshot().puzzle?.index).toBe(0);
 
@@ -393,20 +420,20 @@ describe("GameController progression", () => {
     const { game } = setup({ random: () => 0.25 });
     game.setDocument(documentWith());
     await vi.waitFor(() => expect(game.getSnapshot().puzzle).not.toBeNull());
-    const visited = await walk(game, 31);
-    expect(visited.map(puzzle => puzzle.level)).toEqual([1, 2, 3, 4].flatMap(level => Array(8).fill(level)));
-    expect(visited.map(puzzle => puzzle.index)).toEqual([...Array(32).keys()]);
-    expect(visited.map(puzzle => puzzle.levelPosition?.index)).toEqual([0, 1, 2, 3].flatMap(() => [...Array(8).keys()]));
-    expect(visited.flatMap((puzzle, position) => puzzle.endsLevel ? [position] : [])).toEqual([7, 15, 23, 31]);
+    const visited = await walk(game, 39);
+    expect(visited.map(puzzle => puzzle.level)).toEqual([1, 2, 3, 4, 5].flatMap(level => Array(8).fill(level)));
+    expect(visited.map(puzzle => puzzle.index)).toEqual([...Array(40).keys()]);
+    expect(visited.map(puzzle => puzzle.levelPosition?.index)).toEqual([0, 1, 2, 3, 4].flatMap(() => [...Array(8).keys()]));
+    expect(visited.flatMap((puzzle, position) => puzzle.endsLevel ? [position] : [])).toEqual([7, 15, 23, 31, 39]);
     // Every starter once, and not the bank's flat order (which mixes levels).
     const names = new Set(visited.map(puzzle => puzzle.name));
-    expect(names.size).toBe(32);
-    expect(visited.map(puzzle => puzzle.label)).toContain("Starter puzzle 32 of 32");
+    expect(names.size).toBe(40);
+    expect(visited.map(puzzle => puzzle.label)).toContain("Starter puzzle 40 of 40");
 
     await game.next();
     expect(game.getSnapshot().puzzle).toMatchObject({ index: 0, name: visited[0].name });
     await game.previous();
-    expect(game.getSnapshot().puzzle).toMatchObject({ index: 31, name: visited[31].name, endsLevel: true });
+    expect(game.getSnapshot().puzzle).toMatchObject({ index: 39, name: visited[39].name, endsLevel: true });
   });
 
   it("saves the seeded order with progress and continues it after a reload", async () => {

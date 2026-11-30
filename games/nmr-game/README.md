@@ -22,12 +22,26 @@ the game.
 
 ## Starter problem bank
 
-The bank has eight puzzles in each of four levels, in difficulty order.
+The bank has eight puzzles in each of five levels, in difficulty order.
 
 1. One or two signals
 2. Ethyl and isopropyl patterns
 3. Carbonyl compounds
 4. Aromatic rings
+5. Stereocentres and diastereotopic CH2 (2-butanol, 2-chlorobutane, 1-phenylethanol, 2-methyl-1-butanol,
+   1-penten-3-ol, methyl 2-methylbutanoate, 1-phenyl-2-propanol, 2-phenylbutane)
+
+The level 5 answers are racemic. Drawing the molecule without wedges, or either enantiomer with wedges,
+solves the puzzle and scores 100. Their codes carry an extra salted hash of the answer's stereo-free
+OpenChemLib ID code (`h.r`). The generator adds this hash only when the answer has exactly one
+stereocentre, its configuration is not drawn, and the answer has no stereo double bond. In that case the
+only stereoisomers are its two enantiomers. Other codes, including teachers' codes, keep their exact
+stereo-aware check.
+
+Enantiomers have identical spectra in an achiral solvent. The GNN treats a drawn configuration as an
+input, so for a molecule whose only stereo element is one stereocentre, the game predicts it with that
+configuration left unspecified. R, S and the plain drawing therefore get the same predicted spectrum.
+A molecule with more than one stereo element is predicted as drawn.
 
 `listLevels()` returns the levels in order, and `puzzlesInLevel(level)` returns their entries and
 flat indices. `getStarterPuzzle(index)` decodes a bundled puzzle and adds its level and answer name.
@@ -53,14 +67,16 @@ A code looks like `SM4.eyJk…`. It holds:
 - the predicted ¹H peaks (shift to 0.01 ppm, number of protons, multiplicity, J values) and ¹³C peaks
   (shift to 0.1 ppm);
 - the HOSE lookup value beside each GNN shift, where there is one (a comparison shift outside scoring);
-- which peaks are exchangeable broad singlets and which shifts are estimates;
+- which peaks are exchangeable broad singlets, which come from a diastereotopic CH2 split, and which
+  shifts are estimates;
 - which predictor made it, judged per nucleus from the peaks themselves: `gnn-0.4.0` with the model,
   `hose-0.4.0` with the lookup tables or where the network could not load or run on the teacher's
   machine, and a mixed id such as `h.hose-0.4.0.c.gnn-0.4.0` when the two nuclei differ (here ¹H from
   the lookup, ¹³C from the model); Make puzzle uses the same worker as the board;
 - the molecular formula, as an optional hint (when the host can compute it);
 - a random salt and a salted SHA-256 hash of the answer's canonical structure, so the game can say
-  *Solved* without knowing the answer;
+  *Solved* without knowing the answer (bundled racemic answers also carry a stereo-free hash, see the
+  starter bank);
 - a checksum: a code edited by hand is rejected with a message saying so.
 
 It **never** contains the structure, a SMILES string, a molfile or atom numbers. A determined student
@@ -101,6 +117,45 @@ Supply one peak per line:
 ```
 
 Every error names its line and the problem.
+
+## Diastereotopic CH2 split (estimate)
+
+The predictor gives one ¹H shift per carbon, so both hydrogens of a CH2 share it. When those two
+hydrogens are diastereotopic, the game splits them by a rule of thumb. For example, the C3 CH2 of
+2-butanol becomes two 1H signals. The split is an estimate. A per-hydrogen model will replace it.
+
+**What triggers it.** OpenChemLib's `getDiastereotopicAtomIDs()` compares the two hydrogens. It adds the
+missing chirality to every hydrogen, so an undrawn (racemic) stereocentre counts. The split applies to:
+
+- an sp3 CH2 whose two hydrogens are diastereotopic. Enantiotopic pairs, such as the CH2 of ethanol,
+  diethyl ether or propanoic acid, stay together.
+- a terminal =CH2 whose partner carbon has two different groups, such as propene or a vinyl group.
+  2-Methylpropene's =CH2 stays together.
+
+**Shifts.** The predicted shift stays the mean of the pair. The two hydrogens sit at mean ± gap / 2.
+The gap comes from this table in `src/application/diastereotopicSplit.ts`. These are rule-of-thumb
+defaults and have not been fitted to any data:
+
+| Site | Gap |
+| --- | --- |
+| sp3 CH2 bonded to a stereocentre | 0.20 ppm |
+| sp3 CH2 two bonds from a stereocentre | 0.10 ppm |
+| sp3 CH2 three or more bonds away, or open-chain with no stereocentre (e.g. 3-pentanol) | 0.05 ppm |
+| sp3 ring CH2 diastereotopic only through ring stereo (no stereocentre) | 0.25 ppm |
+| terminal =CH2 | 0.15 ppm |
+
+**Couplings.** Each hydrogen keeps the predictor's first-order vicinal couplings and gains a geminal
+coupling: |²J| = 14 Hz for an sp3 CH2 and 1.5 Hz for a =CH2. The two =CH2 hydrogens get their own
+couplings to the vinylic H on the partner carbon: 17 Hz (trans) for one and 10 Hz (cis) for the other.
+That vinylic H's own multiplet uses the same two values. Which hydrogen of the pair comes first is
+arbitrary. Multiplicity labels follow the predictor's first-order rules, so a complex pattern becomes `m`.
+
+**Labelling.** Every split peak is an estimate. It shows ≈ and carries the note “diastereotopic CH2: the
+split between its two H is a rule-of-thumb estimate; the predictor gives one shift per carbon.” That note
+also appears in the warnings line. Puzzle codes mark these peaks as estimates. A code lists them in its
+optional `t` field, so the note survives a round trip. Starter puzzles go through the same pipeline, so a
+correct drawing scores 100. The 32 puzzles in levels 1–4 have no diastereotopic hydrogens, and their
+codes are unchanged.
 
 ## Exchangeable protons
 

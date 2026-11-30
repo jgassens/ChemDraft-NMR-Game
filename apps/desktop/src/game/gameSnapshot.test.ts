@@ -1,7 +1,9 @@
 import { CODE_TOLERANCES, scoreSpectra, type Spectrum } from "@nmr-game/core";
 import { LOOKUP_BACKEND_ID } from "@nmr-game/core/predictor";
 import { describe, expect, it } from "vitest";
+import { withDiastereotopicSplit } from "../../../../games/nmr-game/src/application/diastereotopicSplit";
 import { withExchangeableProtons } from "../../../../games/nmr-game/src/application/exchangeableProtons";
+import { DIASTEREOTOPIC_SPLIT_NOTE } from "../../../../games/nmr-game/src/domain/spectrum";
 import { fakeResult } from "../../../../games/nmr-game/src/tests/fakePrediction";
 import type { GameDrawing } from "./gameDrawing";
 import { predictionSnapshot, predictorNoteFor, type GamePrediction, type GamePuzzle } from "./gameSnapshot";
@@ -33,6 +35,25 @@ describe("prediction snapshots", () => {
     });
     expect(snapshot.spectra[1].peaks[0].alternativePpm).toBeUndefined();
     expect(scoreSpectra(snapshot.spectra, spectra, CODE_TOLERANCES).score).toBe(100);
+  });
+
+  it("marks both halves of a diastereotopic CH2 split as estimates and adds the note to the warnings", () => {
+    const fake = fakeResult([{ nucleus: "1H", peaks: [{ ppm: 9, nH: 1 }, { ppm: 1.42, nH: 2, multiplicity: "quint", jHz: [7] }] }]);
+    const model = fake.resonances[1];
+    const butanol: GameDrawing = { ...drawing, structure: { format: "smiles", value: "CCC(C)O" } };
+    const result = withDiastereotopicSplit(
+      { ...fake, resonances: [{ ...model, atomRefs: [{ sourceAtomIndex: 1, element: "H", equivalentCount: 2 }] }] },
+      butanol.structure
+    );
+    const snapshot = predictionSnapshot(butanol, { result, atomIds: ["c1", "c2", "c3", "c4", "o"] }, ["1H"]);
+    expect(snapshot.warnings).toContainEqual({ code: "NMR_GAME_DIASTEREOTOPIC_SPLIT", message: DIASTEREOTOPIC_SPLIT_NOTE });
+    expect(snapshot.spectra[0].peaks).toMatchObject([
+      { ppm: 1.52, nH: 1, estimated: true, estimate: true, note: DIASTEREOTOPIC_SPLIT_NOTE, provenance: "model", atomIds: ["c2"],
+        label: "≈1.52 (dt, 1H, J 14.0, 7.0 Hz)" },
+      { ppm: 1.32, nH: 1, estimated: true, estimate: true, note: DIASTEREOTOPIC_SPLIT_NOTE, provenance: "model", atomIds: ["c2"],
+        label: "≈1.32 (dt, 1H, J 14.0, 7.0 Hz)" }
+    ]);
+    expect(new Set(snapshot.spectra[0].peaks.map(peak => peak.id)).size).toBe(2);
   });
 
   it("labels the exchangeable-proton table estimate as a rule, never as a lookup value", () => {
