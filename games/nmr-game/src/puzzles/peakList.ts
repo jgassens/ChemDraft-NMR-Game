@@ -12,9 +12,11 @@
  * Every error names its line number and the problem.
  */
 import type { Puzzle } from "../domain/puzzle";
-import { MAX_TARGET_PEAKS, PLAUSIBLE_PPM_RANGE, type Nucleus, type SpectrumPeak } from "../domain/spectrum";
+import {
+  BROAD_SINGLET, EXCHANGEABLE_PROTON_NOTE, MAX_TARGET_PEAKS, PLAUSIBLE_PPM_RANGE, type Nucleus, type SpectrumPeak
+} from "../domain/spectrum";
 
-export const PEAK_LIST_MULTIPLICITIES = ["s", "d", "t", "q", "quint", "sext", "sept", "m", "dd", "dt", "td"] as const;
+export const PEAK_LIST_MULTIPLICITIES = ["s", "d", "t", "q", "quint", "sext", "sept", "m", "dd", "dt", "td", BROAD_SINGLET] as const;
 
 /** Number of J values each multiplicity can carry. */
 const MAX_J: Record<(typeof PEAK_LIST_MULTIPLICITIES)[number], number> = {
@@ -28,7 +30,8 @@ const MAX_J: Record<(typeof PEAK_LIST_MULTIPLICITIES)[number], number> = {
   m: 0,
   dd: 2,
   dt: 2,
-  td: 2
+  td: 2,
+  [BROAD_SINGLET]: 0
 };
 
 export const MAX_PEAK_LIST_PEAKS = MAX_TARGET_PEAKS;
@@ -145,7 +148,8 @@ export function parsePeakList(text: string): Puzzle {
       }
       jHz.push(j);
     }
-    peaks.push({ ppm, nH, multiplicity, ...(jHz.length > 0 ? { jHz } : {}) });
+    const exchangeable = multiplicity === BROAD_SINGLET ? { exchangeable: true, note: EXCHANGEABLE_PROTON_NOTE } : {};
+    peaks.push({ ppm, nH, multiplicity, ...(jHz.length > 0 ? { jHz } : {}), ...exchangeable });
   });
 
   if (problems.length === 0 && peaks.length === 0) {

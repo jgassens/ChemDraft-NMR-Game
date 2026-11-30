@@ -7,6 +7,11 @@ export type Nucleus = "1H" | "13C";
 
 export const NUCLEI: readonly Nucleus[] = ["1H", "13C"];
 
+export const BROAD_SINGLET = "br s";
+export const EXCHANGEABLE_PROTON_NOTE = "exchangeable proton, position varies with concentration and solvent";
+export const EXCHANGEABLE_PROTON_KINDS = ["alcohol", "carboxylic-acid", "amine", "amide"] as const;
+export type ExchangeableProtonKind = (typeof EXCHANGEABLE_PROTON_KINDS)[number];
+
 /** One peak (resonance) of a spectrum. */
 export interface SpectrumPeak {
   /** Chemical shift in ppm. */
@@ -20,11 +25,16 @@ export interface SpectrumPeak {
   /** Coupling constants in Hz, one per distinct J group, in the order of the multiplicity letters. */
   jHz?: number[];
   /**
-   * The predictor estimated this shift from rules rather than matching it in its database (only a HOSE
-   * fallback value can be one; a GNN prediction never is). Set only on
-   * predicted peaks (and targets made from a prediction); a measured peak list is never estimated.
+   * A rule-based shift from the HOSE fallback or the game's exchangeable-proton table.
+   * A measured shift or a GNN value never carries this flag.
    */
   estimated?: boolean;
+  /** An exchangeable ¹H peak shown as a broad singlet. */
+  exchangeable?: boolean;
+  exchangeableKind?: ExchangeableProtonKind;
+  /** True for an exchangeable shift estimated from rules. Also sets the existing estimated flag. */
+  estimate?: boolean;
+  note?: string;
   /**
    * The comparison value shown next to the primary shift in the figure's comparison dropdown. From the
    * GNN predictor (SM4 codes and live predictions): the HOSE lookup value for the same atoms. In an SM3

@@ -33,12 +33,10 @@ describe("vite-with-web-plugins launcher", () => {
     expect(env.CHEMDRAFT_WEB_STARTUP_ALLOW_PERMISSIONS).toBe("model.load");
   });
 
-  it("is what the game scripts run, with the Spectrum Match board as the startup command allowed model.load", () => {
+  it("starts the game in its own Vite mode", () => {
     const pkg = JSON.parse(readFileSync(join(__dirname, "..", "apps", "desktop", "package.json"), "utf8")) as { scripts: Record<string, string> };
-    for (const name of ["dev:web:game", "build:web:game"]) {
-      expect(pkg.scripts[name]).toContain("--startup-command=plugin.nmrGame.play");
-      expect(pkg.scripts[name]).toContain("--startup-allow-permissions=model.load");
-    }
+    expect(pkg.scripts["dev:web:game"]).toMatch(/^vite --mode game /);
+    expect(pkg.scripts["build:web:game"]).toBe("vite build --mode game");
     for (const name of ["dev:web", "build:web", "dev:web:plugins", "build:web:plugins"]) {
       expect(pkg.scripts[name]).not.toContain("--startup-command");
       expect(pkg.scripts[name]).not.toContain("--startup-allow-permissions");

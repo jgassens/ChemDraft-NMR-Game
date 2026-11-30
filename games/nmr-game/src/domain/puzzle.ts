@@ -29,4 +29,8 @@ export interface Puzzle {
   predictor?: string;
   /** Display label, e.g. "Starter puzzle 2 of 8". */
   label?: string;
+  level?: number;
+  levelName?: string;
+  /** Bundled answer label. Reveal only after the structure hash matches. */
+  name?: string;
 }

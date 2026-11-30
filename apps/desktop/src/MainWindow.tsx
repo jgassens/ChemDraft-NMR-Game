@@ -936,6 +936,8 @@ import {
   type ToolbarPaletteGroupModel
 } from "./toolsets";
 import { MenuBar } from "./MenuBar";
+import { isHiddenGameCommand, suppressHiddenGameShortcut } from "./game/gameShortcuts";
+import { LoadingCard } from "./game/ui/GameDialog";
 import { buildAppMenuModel, structureSearchMenuItems, PLUGIN_MANAGER_COMMAND_ID, PLUGIN_UPDATES_COMMAND_ID } from "./appMenu";
 import { registerVibeCodeStarter, VIBE_CODE_SAVE_COMMAND_ID } from "./commands/vibeCodeStarter";
 import {
@@ -975,7 +977,7 @@ import {
   type PageStageInset
 } from "./initialPageView";
 import { PLUGIN_DIAGNOSTICS_COMMAND_ID } from "./plugins/pluginMenuModel";
-import { buildPluginSelectionSnapshot, computeObjectFingerprint } from "./plugins/selectionSnapshot";
+import { activeMoleculePage, buildPluginSelectionSnapshot, computeObjectFingerprint } from "./plugins/selectionSnapshot";
 import type { OpenPluginPanel } from "./plugins/types";
 import { liveRerunCommandId, liveRerunCommandIds, pluginCommandQueue, pluginPanelOutOfDate, useLivePanelRerun, withSetMember } from "./plugins/livePanelRerun";
 import { buildMainWindowNativeMenuItems, syncPluginNativeMenuItems } from "./plugins/nativePluginMenu";
@@ -2032,6 +2034,7 @@ function clearTableDraftRecoveryWarnings(report: OpenWarningsReport | undefined)
   return warnings.length ? { ...report, warnings } : undefined;
 }
 const VibeCodeGuideForm = lazy(() => import("./dialogs/VibeCodeGuideForm").then(module => ({ default: module.VibeCodeGuideForm })));
+const GameLayout = lazy(() => import("./game/ui/GameLayout").then(module => ({ default: module.GameLayout })));
 const StructureTemplatePicker = lazy(() => import("./dialogs/StructureTemplatePicker").then(module => ({ default: module.StructureTemplatePicker })));
 /** Starts in the background for the document webview under the existing probe gate. */
 export function startMainWindowPerfProbe(): void {
@@ -2279,7 +2282,7 @@ export interface MainWindowProps {
   shortcutPlatform?: ShortcutPlatform;
   tourMode?: TourMode;
   /** Browser build: a preloaded plugin's command to run once its plugins have loaded. Defaults to the
-   *  build's `CHEMDRAFT_WEB_STARTUP_COMMAND` (unset everywhere but the game build); see webStartupCommand.ts. */
+   *  build's `CHEMDRAFT_WEB_STARTUP_COMMAND`; see webStartupCommand.ts. */
   webStartupCommand?: string;
   /**
    * Floating native palette windows instead of in-window palettes. Defaults to on only in the desktop
@@ -2351,6 +2354,8 @@ export function MainWindow({
   webStartupCommand = webStartupCommandId,
   nativePalette = shouldDefaultToNativePalettes()
 }: MainWindowProps) {
+  const gameMode = import.meta.env.MODE === "game";
+  const [gamePane, setGamePane] = useState<HTMLElement | null>(null);
   useEffect(() => installBrowserReloadGuard(shortcutPlatform), [shortcutPlatform]);
   useEffect(() => installNativeFlyoutKeyboard(shortcutPlatform), [shortcutPlatform]);
   useEffect(() => installMainWindowPalettePendingKeys(), []);
@@ -2364,6 +2369,7 @@ export function MainWindow({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const moleculeTemplateInputRef = useRef<HTMLInputElement>(null);
   const canvasRegionRef = useRef<HTMLElement | null>(null);
+  const focusDrawing = useCallback(() => canvasRegionRef.current?.focus({ preventScroll: true }), []);
   const canvasFocusCompositionRef = useRef({ active: false, recentKey: false });
   useEffect(() => {
     // Observe composition anywhere, including editors that stop event propagation.
@@ -3009,7 +3015,7 @@ export function MainWindow({
   const insertTableFromDialogRef = useRef<(tabId: string, options: InsertTableOptions) => Promise<void>>(async () => {});
   const insertTableCommandRef = useRef<(dimensions: TableInsertDimensions, tabId?: string, preset?: "three-line" | "grid") => void>(() => {});
 
-  const [activeToolState, setActiveToolState] = useState(() => createActiveToolState(initialActiveToolCommandId));
+  const [activeToolState, setActiveToolState] = useState(() => createActiveToolState(initialActiveToolCommandId ?? (gameMode ? "tool.bond" : undefined)));
   const compoundLayoutSettings = useCompoundLayoutSettings();
   const compoundLayoutsEnabled = compoundLayoutSettings.enabled;
   const structureSearchEnabled = useStructureSearchEnabled();
@@ -3090,8 +3096,10 @@ export function MainWindow({
   const [webPalettePositions, setWebPalettePositions] = useState<Record<string, PalettePosition>>(() =>
     createDefaultToolsetPositions(desktopToolsetRegistry)
   );
-  const [rulersVisible, setRulersVisible] = useState(initialRulersVisible);
-  const [crosshairsVisible, setCrosshairsVisible] = useState(initialCrosshairsVisible);
+  const [showRulers, setRulersVisible] = useState(initialRulersVisible);
+  const [showCrosshairs, setCrosshairsVisible] = useState(initialCrosshairsVisible);
+  const rulersVisible = !gameMode && showRulers;
+  const crosshairsVisible = !gameMode && showCrosshairs;
   const [hoveredNativeAtom, setHoveredNativeAtom] = useState<HoveredNativeAtom | undefined>();
   // Live mirror for the hover hotkeys ('1'/'2'): when the growth arrow is on screen they commit
   // exactly what it previews, so keydown handlers need the current value without re-subscribing.
@@ -4991,12 +4999,19 @@ export function MainWindow({
   /**
    * The game build's initial view: the page centred in the part of the canvas no docked panel
    * covers, at the build's starting zoom (set in the viewport's initial state). Runs at first layout
-   * and once more when a panel first docks over the canvas, never after the user zooms or scrolls.
+   * and once more when a panel first docks over the canvas. A new puzzle explicitly resets it.
    */
-  const centreInitialPageView = useCallback(() => {
-    const progress = initialPageViewProgressRef.current;
+  const centreInitialPageView = useCallback((reset = false) => {
     const canvas = canvasRegionRef.current;
-    if (!buildInitialPageView || !canvas || progress.settled) return;
+    if (!buildInitialPageView || !canvas) return;
+    if (reset) {
+      initialPageViewProgressRef.current = createInitialPageViewProgress();
+      const next = setViewportScale(viewportRef.current, buildInitialPageView.scale);
+      viewportRef.current = next;
+      setViewport(next);
+    }
+    const progress = initialPageViewProgressRef.current;
+    if (progress.settled) return;
     const occluders = Array.from(globalThis.document.querySelectorAll(`[${CANVAS_OCCLUDER_ATTRIBUTE}]`));
     const measurement = measureInitialPageView(canvas, occluders, rulersVisible ? RULER_THICKNESS : 0);
     if (!shouldCentreInitialPageView(progress, measurement.occluderPresent)) return;
@@ -5005,6 +5020,15 @@ export function MainWindow({
     pendingInitialPageViewRef.current = measurement;
     setPageStageInset(measurement.inset);
   }, [rulersVisible]);
+
+  const clearGameDrawing = useCallback(() => {
+    commitDocumentChange(current => {
+      const objectIds = activeMoleculePage(current)?.objects.map(object => object.id);
+      return objectIds?.length ? deleteSelectedDocumentObjects(current, objectIds) : current;
+    }, "New puzzle", false, undefined, CHEMISTRY_EDIT);
+    centreInitialPageView(true);
+    return documentRef.current;
+  }, [centreInitialPageView, commitDocumentChange]);
 
   useLayoutEffect(() => {
     const measurement = pendingInitialPageViewRef.current;
@@ -5039,7 +5063,6 @@ export function MainWindow({
       const expected = initialPageViewScrollRef.current;
       if (canvas.scrollLeft !== expected.left || canvas.scrollTop !== expected.top) {
         settleInitialPageView(initialPageViewProgressRef.current);
-        canvas.removeEventListener("scroll", onScroll);
       }
     };
     canvas.addEventListener("scroll", onScroll, { passive: true });
@@ -12994,7 +13017,7 @@ export function MainWindow({
     shortcutOverrides: shortcutSettings.overrides,
     platform: shortcutPlatform,
     plugins: () => tourPluginCommandsRef.current,
-    mode: tourModeForStartupCommand(tourMode, webStartupCommand),
+    mode: gameMode ? "suppress" : tourModeForStartupCommand(tourMode, webStartupCommand),
     setStatus
   });
   deferTourRef.current = tour.deferred;
@@ -15087,7 +15110,15 @@ export function MainWindow({
     []
   );
 
+  useEffect(() => {
+    if (!gameMode) return;
+    const onKey = (event: KeyboardEvent) => suppressHiddenGameShortcut(event, shortcutRegistry);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [gameMode, shortcutRegistry]);
+
   const invokeUnmeasured = useCallback(async (commandId: string, options?: CommandInvokeOptions) => {
+    if (gameMode && (isHiddenGameCommand(commandId) || pluginCommandExists(commandId))) return;
     if (!isSelectionNudgeCommand(commandId)) arrowNudgeBurstRef.current = undefined;
     if (commandId === "arrow.conditions" && !isDesktopRuntime()) { arrowCommandTargetRef.current = undefined; return; }
     const featureDisabled = compoundLayoutCommandDisabledReason(commandId, compoundLayoutSettingsRef.current);
@@ -15329,6 +15360,7 @@ export function MainWindow({
     clearAnalyzerNoticeFor,
     setPluginCommandFailed,
     exportMoleculeInspectorTemplate,
+    gameMode,
     importMoleculeInspectorTemplate,
     invokePluginCommand,
     pluginCommandExists,
@@ -23996,7 +24028,7 @@ export function MainWindow({
 
   // The browser build has no native OS menu, so it renders the shared app-menu model in-viewport.
   // On the Tauri desktop build the native menu owns this, so the in-window bar stays hidden.
-  const showAppMenuBar = !isDesktopRuntime();
+  const showAppMenuBar = !gameMode && !isDesktopRuntime();
   const appMenuSections = useMemo(
     () =>
       buildAppMenuModel({
@@ -24254,7 +24286,8 @@ export function MainWindow({
       className={[
         "app-shell",
         effectiveNativePalette ? "native-shell" : "web-shell",
-        showAppMenuBar ? "has-app-menu-bar" : ""
+        showAppMenuBar ? "has-app-menu-bar" : "",
+        gameMode ? "game-shell" : ""
       ].filter(Boolean).join(" ")}
       aria-label="ChemDraft desktop workspace"
       data-active-tool={activeToolState.activeCommandId}
@@ -24280,6 +24313,12 @@ export function MainWindow({
         onChange={handleMoleculeTemplateFile}
       />
 
+      {gameMode && (
+        <Suspense fallback={<LoadingCard stage="tools" />}>
+          <GameLayout document={document} tabId={activeDocumentTabId} onDockReady={centreInitialPageView}
+            clearDrawing={clearGameDrawing} pane={gamePane} focusDrawing={focusDrawing} />
+        </Suspense>
+      )}
       {showAppMenuBar ? <MenuBar sections={appMenuSections} onInvoke={invoke} /> : null}
 
       {pluginManagerOpen ? (
@@ -24374,7 +24413,7 @@ export function MainWindow({
 
 
 
-      {!effectiveNativePalette
+      {!effectiveNativePalette && (!gameMode || gamePane)
         ? visibleFloatingToolsets.map((toolset) => {
             const position = webPalettePositions[toolset.id] ?? defaultToolsetPosition(toolset.id, toolsetRegistry);
             const customizingThis = customizeMainToolbarActive && toolset.id === DEFAULT_TOOLSET_ID;
@@ -24419,14 +24458,15 @@ export function MainWindow({
                 }}
               />
             );
-            return (
+            const fixedGameToolbar = gameMode && toolset.id === DEFAULT_TOOLSET_ID;
+            const palette = (
               <WebFloatingPaletteSection
                 toolsetId={toolset.id}
                 title={toolset.title}
                 key={toolset.id}
                 naturalWidth={webFloatingPaletteWidth(toolset, paletteGroups.map(group => group.items))}
                 position={position}
-                onPointerDown={(event) => startWebPaletteDrag(toolset.id, event)}
+                onPointerDown={(event) => { if (!fixedGameToolbar) startWebPaletteDrag(toolset.id, event); }}
                 onPointerMove={moveWebPalette}
                 onPointerUp={stopWebPaletteDrag}
                 onPointerCancel={stopWebPaletteDrag}
@@ -24471,6 +24511,7 @@ export function MainWindow({
                 )}
               </WebFloatingPaletteSection>
             );
+            return fixedGameToolbar && gamePane ? createPortal(palette, gamePane, toolset.id) : palette;
           })
         : null}
 
@@ -24526,8 +24567,8 @@ export function MainWindow({
           </section>
         </div>
       ) : null}
-      <section className="workspace workspace-with-tabs">
-        <div className="document-tab-strip">
+      <section ref={gameMode ? setGamePane : undefined} className={gameMode ? "workspace sm-pane" : "workspace workspace-with-tabs"}>
+        {!gameMode && <div className="document-tab-strip">
           <DocumentTabList ref={documentTabListRef} activeId={activeDocumentTabId} order={documentTabOrder}
             activeTitle={activeDocumentTabTitle}>
             {documentTabs.map((tab) => {
@@ -24548,7 +24589,7 @@ export function MainWindow({
           </DocumentTabList>
           <button type="button" className="document-tab-new" aria-label="New tab" title="New tab"
             onClick={() => void invoke("document.new")}><span aria-hidden="true">+</span></button>
-        </div>
+        </div>}
         <div className="document-viewport">
         <section
           ref={canvasRegionRef}
@@ -25204,7 +25245,7 @@ export function MainWindow({
             Positioned apart, a long status or a branch build's long stamp ran one into the other.
             With rulers on it starts past the vertical ruler (the same RULER_THICKNESS the ruler is drawn at),
             which it used to cover. */}
-        <div ref={statusRowRef} className="status-row" data-status-row
+        {!gameMode && <div ref={statusRowRef} className="status-row" data-status-row
           style={rulersVisible ? { paddingLeft: RULER_THICKNESS } : undefined}>
           <div className="status-row-main">
             <span data-status-message role="status" aria-live="polite" className="status-message"
@@ -25242,7 +25283,7 @@ export function MainWindow({
           <div className="build-stamp" data-build-stamp title={`Build ${CURRENT_BUILD_STAMP} · ${__BUILD_STAMP__}`}>
             Build {CURRENT_BUILD_STAMP} · {__BUILD_STAMP__}
           </div>
-        </div>
+        </div>}
         {useHtmlFileWarnings && openWarningsListShown && openWarnings ? (
           <FileWarningsList
             reports={warningReports}

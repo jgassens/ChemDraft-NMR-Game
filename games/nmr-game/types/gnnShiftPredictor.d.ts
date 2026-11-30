@@ -1,8 +1,7 @@
 /**
- * Type-only view of @chemdraft/plugin-nmr-predictor@0.4.0's GnnShiftPredictor, used by `tsc` alone
- * (tsconfig.typecheck.json `paths`), because the predictor ships
- * TypeScript source that does not pass this repo's strict settings everywhere. Only the options the
- * game uses are declared. Vite, tsx and vitest ignore `paths` and load the real module.
+ * TypeScript uses this type-only view of GnnShiftPredictor v0.4.0 through the workspace paths.
+ * The predictor ships source that does not pass the workspace's strict settings everywhere.
+ * Vite, tsx and Vitest load the real module.
  */
 import type {
   NmrPredictionRequest,

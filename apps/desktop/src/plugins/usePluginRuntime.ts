@@ -375,7 +375,7 @@ export function usePluginRuntime(providers: PluginRuntimeProviders): PluginRunti
   const [preloadedPluginsLoad, setPreloadedPluginsLoad] = useState<PreloadedPluginsLoad>();
   const preloadOwnerGenerationRef = useRef(0);
   useEffect(() => {
-    if (isTauriHost()) {
+    if (isTauriHost() || import.meta.env.MODE === "game") {
       return;
     }
     const generation = ++preloadOwnerGenerationRef.current;

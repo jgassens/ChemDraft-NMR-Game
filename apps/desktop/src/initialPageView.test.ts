@@ -97,6 +97,20 @@ describe("game build initial page view", () => {
     expect(stage.left - scroll.scrollLeft).toBeCloseTo(32, 10);
   });
 
+  it("centres the page above a spectrum dock, including when the page is larger than the view", () => {
+    const dock = { ...box(0, 520, 768, 220), getAttribute: () => "bottom" };
+    const page = { left: 68, top: 160, width: LETTER_WIDTH * 1.2, height: 1056 * 1.2 };
+    for (const height of [400, 620]) {
+      const measurement = measureInitialPageView(canvas(768, height, 120), [dock], 0);
+      expect(measurement.visible).toEqual({ left: 0, right: 768 });
+      expect(measurement.aboveBottomDock).toEqual({ top: 120, bottom: 520 });
+      expect(measurement.occluderPresent).toBe(true);
+      const scroll = initialPageScroll({ scrollLeft: 0, scrollTop: 0 }, page, measurement);
+      expect(page.left + page.width / 2 - scroll.scrollLeft).toBeCloseTo(384);
+      expect(page.top + page.height / 2 - scroll.scrollTop).toBeCloseTo(320);
+    }
+  });
+
   it("without a panel, keeps the page centred in the whole canvas and the scroll where it is", () => {
     const measurement = measureInitialPageView(canvas(1440), [], 0);
     expect(measurement.occluderPresent).toBe(false);

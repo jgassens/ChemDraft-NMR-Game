@@ -48,6 +48,13 @@ describe("parsePeakList", () => {
     expect(parsePeakList(text).spectra[0].peaks).toHaveLength(11);
   });
 
+  it("takes an exchangeable broad singlet as a measured shift", () => {
+    const peak = parsePeakList("10.6, br s, 1").spectra[0].peaks[0];
+    expect(peak).toMatchObject({ ppm: 10.6, multiplicity: "br s", nH: 1, exchangeable: true });
+    expect(peak.estimated).toBeUndefined();
+    expect(problemsOf("10.6, br s, 1, 7")[0]).toMatch(/takes no coupling constant/);
+  });
+
   it.each([
     ["1.25, t, 3\nabc, s, 1", 2, /"abc" is not a number/],
     ["1.25, x, 3", 1, /"x" is not a multiplicity/],

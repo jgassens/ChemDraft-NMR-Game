@@ -62,7 +62,8 @@ export default defineConfig({
       "packages/**/*.test.ts",
       "examples/plugins/**/*.test.ts",
       "scripts/**/*.test.ts",
-      "tools/**/*.test.ts"
+      "tools/**/*.test.ts",
+      "games/nmr-game/**/*.test.ts"
     ]
   }
 });

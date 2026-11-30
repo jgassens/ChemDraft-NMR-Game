@@ -3,21 +3,22 @@
  * End-to-end tests with the real GnnShiftPredictor from @chemdraft/plugin-nmr-predictor v0.4.0: its
  * ¹H/¹³C GNN models run on ONNX Runtime Web's WebAssembly backend, which also runs in Node, with the
  * bundled nmrshiftdb2-derived HOSE database as fallback. Node's fetch cannot read file: URLs, so the
- * model files are read from disk here (the plugin worker fetches them from the package). They take a
- * few seconds; set SKIP_SLOW_TESTS=1 to skip them. `npm test` runs them.
+ * model files are read from disk here (the browser worker fetches them from the app). They take a
+ * few seconds; set SKIP_SLOW_TESTS=1 to skip them. `pnpm test:game` runs them.
  */
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { createGameCommands } from "../application/game";
 import {
   GNN_MODEL_UNAVAILABLE_CODE,
   PREDICTION_OPTIONS,
   resetSharedPredictorForTests,
+  sharedLookupPredictor,
   sharedPredictor
 } from "../application/predictor";
+import { EXCHANGEABLE_PROTON_NOTE } from "../domain/spectrum";
 import { predictionToSpectra } from "../puzzles/fromPrediction";
 import { base64UrlDecode } from "../puzzles/encoding";
 import { STARTER_PUZZLES } from "../puzzles/starter";
@@ -27,7 +28,33 @@ import {
   STARTER_JSON_PATH,
   STARTER_SMILES
 } from "../../scripts/generate-starter-puzzles";
-import { keyValue, makeHarness, molecule } from "./harness";
+import { decodePuzzleCode, roundSpectrum } from "../puzzles/code";
+import { matchesHashes, oclIdCode } from "../puzzles/identity";
+import { CODE_TOLERANCES, scoreSpectra } from "../scoring";
+
+/**
+ * The ethanol starter as issued at 0fb7e89, before the game added exchangeable-proton estimates: its
+ * ¹H target has only the CH2 and CH3 peaks.
+ */
+const ETHANOL_CODE_0FB7E89 = "SM4.eyJkIjp7Im4iOlsiMUgiLCIxM0MiXSwicCI6eyIxSCI6W1szLjY0LDIsInEiLFs3XV0sWzEuMiwzLCJ0IixbN11dXSwiMTNDIjpbWzU4LDFdLFsxOC43LDFdXX0sInMiOiJhODg0MzViY2ExMDhjMjBmIiwiaCI6eyJvIjoiYzg3OWQ4ZWZiYjYxNTljNDBjYmU3NzVlYWYzMWYyZmE0ZmY4ZGFmNzMzYWM3MjZkNDExYjY1YzFmOTU0YzkyOSJ9LCJhIjp7IjFIIjpbWzEsMS4wOV1dLCIxM0MiOltbMSwxMy45XV19LCJ2IjoiZ25uLTAuNC4wIiwiZiI6IkMySDZPIn0sImMiOiJjMmYwZDI0YzZjOTVkZDVhIn0";
+
+async function scoreCode(code: string, smiles: string) {
+  const puzzle = await decodePuzzleCode(code);
+  const structure = { format: "smiles", value: smiles } as const;
+  const nuclei = puzzle.spectra.map(spectrum => spectrum.nucleus);
+  const result = await (await sharedPredictor()).predict({ structure, nuclei, options: PREDICTION_OPTIONS });
+  const predicted = predictionToSpectra(result, nuclei).map(roundSpectrum);
+  return {
+    score: scoreSpectra(predicted, puzzle.spectra, CODE_TOLERANCES).score,
+    solved: await matchesHashes(puzzle.salt!, puzzle.hashes!, { oclIdCode: oclIdCode(structure) }),
+    nuclei: scoreSpectra(predicted, puzzle.spectra, CODE_TOLERANCES).nuclei.map(({ nucleus, score }) => ({ nucleus, score }))
+  };
+}
+
+async function scoreStarter(index: number, smiles: string) {
+  const { score, solved } = await scoreCode(STARTER_PUZZLES.codes[index], smiles);
+  return { score, solved };
+}
 
 const slow = describe.skipIf(Boolean(process.env.SKIP_SLOW_TESTS));
 
@@ -54,17 +81,21 @@ slow("real predictor (slow)", () => {
     });
     expect(result.warnings.map((warning) => warning.code)).not.toContain(GNN_MODEL_UNAVAILABLE_CODE);
     expect(result.backend).toMatchObject({ method: "gnn", model: { id: "chemdraft.gnn-shift", version: "nmrexp-02" } });
-    expect(result.resonances.map((resonance) => resonance.method)).toEqual(["GNN prediction", "GNN prediction"]);
-    for (const resonance of result.resonances) {
+    const modelPeaks = result.resonances.filter(resonance => resonance.source === "model");
+    expect(modelPeaks).toHaveLength(2);
+    for (const resonance of modelPeaks) {
+      expect(resonance.method).toBe("GNN prediction");
       expect(resonance).toMatchObject({ source: "model", evidence: { method: "gnn" } });
       expect(["high", "medium", "low"]).toContain(resonance.tier);
       expect(resonance.crossCheck).toBeUndefined();
     }
     const [spectrum] = predictionToSpectra(result, ["1H"]);
-    expect(spectrum.peaks.some((peak) => peak.estimated)).toBe(false);
-    // OH is labile and omitted by the predictor's options; CH2 and CH3 remain.
-    expect(spectrum.peaks).toHaveLength(2);
-    const [ch2, ch3] = spectrum.peaks;
+    const [ch2, oh, ch3] = spectrum.peaks;
+    expect(spectrum.peaks).toHaveLength(3);
+    expect(oh).toEqual({
+      ppm: 2, nH: 1, multiplicity: "br s", jHz: [], exchangeable: true,
+      exchangeableKind: "alcohol", estimate: true, estimated: true, note: EXCHANGEABLE_PROTON_NOTE
+    });
     expect(ch2).toMatchObject({ nH: 2, multiplicity: "q" });
     expect(ch3).toMatchObject({ nH: 3, multiplicity: "t" });
     expect(ch2.ppm).toBeGreaterThan(3.3);
@@ -73,18 +104,53 @@ slow("real predictor (slow)", () => {
     expect(ch3.ppm).toBeLessThan(1.5);
     expect(ch3.jHz?.[0]).toBeGreaterThan(5);
 
-    // Through the play command: ethanol drawn against the ethanol starter puzzle.
     const ethanolIndex = STARTER_SMILES.indexOf("CCO");
-    const harness = makeHarness({ molecules: [molecule("CCO")] });
-    const commands = createGameCommands({
-      getPredictor: sharedPredictor,
-      starterCodes: [STARTER_PUZZLES.codes[ethanolIndex]]
+    expect(await scoreStarter(ethanolIndex, "CCO")).toEqual({ score: 100, solved: true });
+  });
+
+  it("scores an ethanol code issued before exchangeable estimates exactly as it was made", { timeout: 60_000 }, async () => {
+    const puzzle = await decodePuzzleCode(ETHANOL_CODE_0FB7E89);
+    expect(puzzle.predictor).toBe("gnn-0.4.0");
+    expect(puzzle.spectra.find(spectrum => spectrum.nucleus === "1H")?.peaks.some(peak => peak.exchangeable)).toBe(false);
+    expect(await scoreCode(ETHANOL_CODE_0FB7E89, "CCO")).toEqual({
+      score: 100,
+      solved: true,
+      nuclei: [{ nucleus: "1H", score: 100 }, { nucleus: "13C", score: 100 }]
     });
-    const played = await commands.play(harness.context);
-    expect(played).toMatchObject({ ok: true, data: { status: "scored", solved: true } });
-    if (played.ok) expect(played.data?.score?.score).toBe(100);
-    expect(keyValue(harness.reports.at(-1)!.report, "Solved")).toBe("Yes, in 1 move");
-    expect(JSON.stringify(harness.reports.at(-1)!.report)).not.toMatch(/older predictor|could not load/);
+    // The added OH estimate is still on the live prediction; it is only left out of this score.
+    const result = await (await sharedPredictor()).predict({
+      structure: { format: "smiles", value: "CCO" }, nuclei: ["1H"], options: PREDICTION_OPTIONS
+    });
+    expect(predictionToSpectra(result, ["1H"])[0].peaks.filter(peak => peak.exchangeable)).toHaveLength(1);
+  });
+
+  it("includes the acid OH with the same estimate in the model and lookup paths", { timeout: 60_000 }, async () => {
+    const structure = { format: "smiles", value: "CCC(=O)O" } as const;
+    for (const predictor of [await sharedPredictor(), await sharedLookupPredictor()]) {
+      const result = await predictor.predict({ structure, nuclei: ["1H"], options: PREDICTION_OPTIONS });
+      const [spectrum] = predictionToSpectra(result, ["1H"]);
+      expect(spectrum.peaks.filter(peak => peak.exchangeable)).toEqual([{
+        ppm: 11, nH: 1, multiplicity: "br s", jHz: [], exchangeable: true,
+        exchangeableKind: "carboxylic-acid", estimate: true, estimated: true, note: EXCHANGEABLE_PROTON_NOTE
+      }]);
+      expect(result.warnings.map(warning => warning.code)).not.toContain("NMR_LABILE_PROTON_OMITTED");
+    }
+  });
+
+  it("preserves a predictor-provided OH shift and its model provenance", { timeout: 60_000 }, async () => {
+    const result = await (await sharedPredictor()).predict({
+      structure: { format: "smiles", value: "CCO" },
+      nuclei: ["1H"],
+      options: { ...PREDICTION_OPTIONS, ignoreLabileHydrogens: false }
+    });
+    const modelOh = result.resonances.find(resonance => resonance.atomRefs.some(ref => ref.sourceAtomIndex === 2));
+    expect(modelOh).toMatchObject({ source: "model" });
+    const [spectrum] = predictionToSpectra(result, ["1H"]);
+    expect(spectrum.peaks.filter(peak => peak.exchangeable)).toHaveLength(1);
+    const oh = spectrum.peaks.find(peak => peak.exchangeable);
+    expect(oh).toMatchObject({ ppm: modelOh?.deltaPpm, nH: 1, multiplicity: "br s", jHz: [] });
+    expect(oh?.estimate).toBeUndefined();
+    expect(oh?.estimated).toBeUndefined();
   });
 
   it("never loads the 19F model or reads a 31P table for the game's 1H/13C requests", { timeout: 60_000 }, async () => {
@@ -121,11 +187,7 @@ slow("real predictor (slow)", () => {
     for (const [index, smiles] of STARTER_SMILES.entries()) {
       const json = base64UrlDecode(STARTER_PUZZLES.codes[index].slice(4))!;
       expect(json).not.toContain(smiles);
-      const harness = makeHarness({ molecules: [molecule(smiles)] });
-      const commands = createGameCommands({ getPredictor: sharedPredictor, starterCodes: [STARTER_PUZZLES.codes[index]] });
-      const played = await commands.play(harness.context);
-      expect(played, smiles).toMatchObject({ ok: true, data: { solved: true } });
-      if (played.ok) expect(played.data?.score?.score, smiles).toBe(100);
+      expect(await scoreStarter(index, smiles), smiles).toEqual({ score: 100, solved: true });
     }
     expect(readFileSync(STARTER_JSON_PATH, "utf8")).not.toMatch(/"(CCO|CC\(C\)=O|Cc1ccccc1)"/);
   });

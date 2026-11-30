@@ -1,0 +1,125 @@
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import type { ChemDraftDocument } from "@chemdraft/chem-core";
+import { useGame } from "../useGame";
+import type { GameController } from "../GameController";
+import { Celebration } from "./Celebration";
+import { GameDialog, HowToPlay, LoadingCard } from "./GameDialog";
+import { GameHeader, type TeacherAction } from "./GameHeader";
+import { SpectrumDock } from "./SpectrumDock";
+
+type Dialog = Exclude<TeacherAction, "reset"> | "help";
+type TeacherCode = Awaited<ReturnType<GameController["makePuzzleCodeFromDrawing"]>>;
+
+function LoadPuzzle({ error, onLoad, onClose }: {
+  error?: string;
+  onLoad: (text: string) => Promise<boolean>;
+  onClose: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [text, setText] = useState("");
+  const [submitted, setSubmitted] = useState(false);
+  return <GameDialog title="Load a puzzle code or peak list" onDismiss={busy ? undefined : onClose}>
+    <form onSubmit={async event => {
+      event.preventDefault();
+      setSubmitted(true);
+      setBusy(true);
+      if (await onLoad(text)) onClose();
+      else setBusy(false);
+    }}>
+      <label>Paste your code or list
+        <textarea data-initial-focus value={text} onChange={event => setText(event.target.value)} rows={5} readOnly={busy}
+          placeholder={"Example peak: 1.25, t, 3, 7.1"} />
+      </label>
+      {submitted && error && <p role="alert">{error}</p>}
+      <footer>
+        <button type="button" disabled={busy} onClick={onClose}>Cancel</button>
+        <button type="submit" className="sm-primary" disabled={busy}>{busy ? "Loading…" : "Load"}</button>
+      </footer>
+    </form>
+  </GameDialog>;
+}
+
+export function GameLayout({ document, tabId, onDockReady, clearDrawing, focusDrawing, pane }: {
+  document: ChemDraftDocument;
+  tabId: string;
+  onDockReady: () => void;
+  clearDrawing: () => ChemDraftDocument;
+  focusDrawing?: () => void;
+  pane?: HTMLElement | null;
+}) {
+  const { snapshot, actions } = useGame(document, tabId, clearDrawing);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [code, setCode] = useState<TeacherCode | undefined>();
+  const codeRequest = useRef(0);
+  const [round, setRound] = useState(0);
+  const [loadingDismissed, setLoadingDismissed] = useState(false);
+  const modelLoading = snapshot.modelLoadState === "loading" || snapshot.modelLoadState === "idle";
+  const puzzleReady = snapshot.puzzle !== null || snapshot.errors.puzzle !== undefined;
+  const ready = !modelLoading && puzzleReady;
+  const showLoading = !loadingDismissed && !ready;
+  useEffect(() => { if (ready) setLoadingDismissed(true); }, [ready]);
+  const activeDialog = showLoading ? null : snapshot.showIntro ? "help" : dialog;
+  const closeDialog = () => setDialog(null);
+  const resetRound = async () => {
+    if (await actions.resetProgress()) {
+      setRound(value => value + 1);
+      closeDialog();
+    }
+  };
+
+  const onTeacher = (item: TeacherAction) => {
+    if (item === "reset") {
+      void resetRound();
+      return;
+    }
+    setDialog(item);
+    if (item === "giveUp") actions.giveUp();
+    if (item === "make") {
+      const request = ++codeRequest.current;
+      setCode(undefined);
+      void actions.makePuzzleCodeFromDrawing().then(result => {
+        if (request === codeRequest.current) setCode(result);
+      });
+    }
+  };
+
+  const paneContents = <>
+    <div className="sm-workspace-hint">
+      <p>Click with the bond tool to start · Drag from an atom to add a bond</p>
+      {snapshot.modelLoadState === "unavailable" && <>
+        <span role="status">Model unavailable, using lookup tables</span>
+        <button type="button" onClick={() => { actions.retryModel(); focusDrawing?.(); }}>Retry</button>
+      </>}
+    </div>
+    <SpectrumDock snapshot={snapshot} onReady={onDockReady} />
+    <Celebration key={round} snapshot={snapshot} onNext={() => void actions.next()} onReplay={() => void resetRound()} />
+  </>;
+
+  return <>
+    <GameHeader snapshot={snapshot} actions={actions}
+      onHelp={() => setDialog("help")}
+      showModelProgress={!showLoading}
+      onTeacher={onTeacher} />
+    {pane === undefined ? paneContents : pane && createPortal(paneContents, pane)}
+    {showLoading && <LoadingCard stage={modelLoading ? "model" : "puzzle"} progress={snapshot.modelProgress}
+      onStart={() => setLoadingDismissed(true)} fallbackFocus={focusDrawing} />}
+    {activeDialog === "help" && <HowToPlay onClose={() => { actions.dismissIntro(); closeDialog(); }} fallbackFocus={focusDrawing} />}
+    {activeDialog === "load" && <LoadPuzzle error={snapshot.errors.puzzle} onLoad={actions.loadFromText} onClose={closeDialog} />}
+    {activeDialog === "make" && <GameDialog title="Make a puzzle code" onDismiss={closeDialog}>
+      {code === undefined && <p role="status">Making puzzle code…</p>}
+      {code === null && <p role="alert">{snapshot.errors.teacher ?? "The drawing changed before the code was ready. Try again."}</p>}
+      {code && <>
+        <label>Puzzle code to share
+          <textarea readOnly value={code.code} onFocus={event => event.currentTarget.select()} rows={5} />
+        </label>
+        {code.warnings.length > 0 && <p>{code.warnings.map(warning => warning.message).join(" · ")}</p>}
+      </>}
+      <footer><button type="button" data-initial-focus onClick={closeDialog}>Done</button></footer>
+    </GameDialog>}
+    {activeDialog === "giveUp" && <GameDialog title="Give up" onDismiss={closeDialog}>
+      <p>{snapshot.puzzle?.formulaHint ? `Molecular formula: ${snapshot.puzzle.formulaHint}` : "This problem has no formula hint."}</p>
+      <footer><button type="button" data-initial-focus onClick={closeDialog}>Done</button></footer>
+    </GameDialog>}
+  </>;
+}
