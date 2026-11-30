@@ -22,7 +22,6 @@
     "smoke:engine3d-hold-steady": "node scripts/smoke-engine3d-hold-steady.mjs",
     "smoke:engine3d-anneal-energy": "node scripts/smoke-engine3d-anneal-energy.mjs",
     "smoke:windows-menu-churn": "node scripts/smoke-windows-menu-churn.mjs",
-    "release:windows-manifest": "tsx tools/release/windows-update-manifest.ts",
     "test": "vitest run",
     "templates:layouts": "node tools/template-layouts/build.mjs",
     "templates:check-images": "node tools/template-layouts/render-check.mjs",

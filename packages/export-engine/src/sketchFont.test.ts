@@ -49,8 +49,6 @@ describe("locally bundled Sketch handwriting", () => {
     expect(ofl).toContain("SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007");
     expect(ofl).toContain("PERMISSION & CONDITIONS");
     expect(ofl).toContain("OTHER DEALINGS IN THE FONT SOFTWARE.");
-    const { requiredLicenseFiles } = await import("../../../tools/release/required-license-files.mjs");
-    expect(requiredLicenseFiles).toContainEqual({ source: "packages/export-engine/src/fonts/LICENSE_PATRICK_HAND.txt", target: "licenses/LICENSE_PATRICK_HAND.txt" });
     const config = JSON.parse(readFileSync(new URL("../../../apps/desktop/src-tauri/tauri.conf.json", import.meta.url), "utf8"));
     expect(config.bundle.resources["../../../packages/export-engine/src/fonts/LICENSE_PATRICK_HAND.txt"]).toBe("licenses/LICENSE_PATRICK_HAND.txt");
     expect(ofl).toContain("Copyright (c) 2010-2012 Patrick Wagesreiter");
