@@ -46,6 +46,12 @@ export interface SpectrumPeak {
    * application/diastereotopicSplit.ts): its shift is the predicted mean ± half a fixed gap.
    */
   diastereotopic?: boolean;
+  /**
+   * For a diastereotopic split peak from a live prediction: the predictor's unrounded shift for the pair
+   * (the mean of its two peaks). Puzzle codes round the pair through it so the stored pair keeps the rounded
+   * mean (see roundSpectrum). Not stored in codes.
+   */
+  splitMeanPpm?: number;
   note?: string;
   /**
    * The comparison value shown next to the primary shift in the figure's comparison dropdown. From the

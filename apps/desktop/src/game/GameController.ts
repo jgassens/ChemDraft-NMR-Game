@@ -1,9 +1,9 @@
 import type { ChemDraftDocument } from "@chemdraft/chem-core";
 import {
   CODE_TOLERANCES, MEASURED_TOLERANCES, decodePuzzleCode, encodePuzzleCode,
-  getStarterPuzzle, hashCanonicalSmiles, hashOclIdCode, looksLikePuzzleCode, matchesHashes, NUCLEI,
-  nucleusLabel, oclIdCode, oclStereoFreeIdCode, parsePeakList, predictionToSpectra, randomSalt, roundSpectrum,
-  scoreSpectra, STARTER_PUZZLES, starterLabel, type Nucleus, type Puzzle
+  getStarterPuzzle, hashCanonicalSmiles, hashOclIdCode, hashRacemicIdCode, looksLikePuzzleCode, matchesHashes, NUCLEI,
+  nucleusLabel, oclIdCode, oclMirrorIdCode, parsePeakList, predictionToSpectra, randomSalt, roundSpectrum,
+  racemicAnswerIdCode, scoredWithDiastereotopicSplit, scoreSpectra, STARTER_PUZZLES, starterLabel, type Nucleus, type Puzzle
 } from "@nmr-game/core";
 import { predictorIdOf, restrictPredictorId } from "@nmr-game/core/predictor";
 import { documentContentChanged } from "../documentContentChanged";
@@ -106,10 +106,19 @@ function legacyIdentity(drawing: GameDrawing): string | undefined {
   }
 }
 
-/** The drawing's constitution only, for a racemic answer: either enantiomer, or no wedges, matches. */
-function stereoFreeIdentity(drawing: GameDrawing): string | undefined {
+/** The drawing's mirror image: enantiomers have identical spectra, so either one matches an answer. */
+function mirrorIdentity(drawing: GameDrawing): string | undefined {
   try {
-    return oclStereoFreeIdCode(drawing.structure);
+    return oclMirrorIdCode(drawing.structure);
+  } catch {
+    return undefined;
+  }
+}
+
+/** An answer drawn as a racemate (undrawn configuration naming one enantiomer pair); see racemicAnswerIdCode. */
+function racemicIdentity(drawing: GameDrawing): string | undefined {
+  try {
+    return racemicAnswerIdCode(drawing.structure);
   } catch {
     return undefined;
   }
@@ -299,12 +308,14 @@ export class GameController {
       if (!spectra.length) throw new Error("The predictor found no ¹H or ¹³C peaks for this drawing.");
       const inspected = await this.readIdentity(drawing, signal);
       const idCode = legacyIdentity(drawing);
+      const racemicId = racemicIdentity(drawing);
       const salt = randomSalt();
       const canonical = inspected?.canonicalIsomericSmiles;
       if (canonical === undefined && idCode === undefined) throw new Error("The drawing's structure could not be identified.");
       const hashes = {
         smiles: canonical === undefined ? undefined : await hashCanonicalSmiles(salt, canonical),
-        ocl: idCode === undefined ? undefined : await hashOclIdCode(salt, idCode)
+        ocl: idCode === undefined ? undefined : await hashOclIdCode(salt, idCode),
+        racemic: racemicId === undefined ? undefined : await hashRacemicIdCode(salt, racemicId)
       };
       const code = await encodePuzzleCode({
         spectra, salt, hashes, formula: inspected?.formula,
@@ -491,8 +502,10 @@ export class GameController {
     }
   };
 
-  private predict(drawing: GameDrawing, nuclei: readonly Nucleus[], signal: AbortSignal) {
-    return this.getWorker().predict({ structure: drawing.structure, nuclei, atomIds: drawing.atomIds }, signal);
+  private predict(drawing: GameDrawing, nuclei: readonly Nucleus[], signal: AbortSignal, diastereotopicSplit = true) {
+    return this.getWorker().predict({
+      structure: drawing.structure, nuclei, atomIds: drawing.atomIds, ...(diastereotopicSplit ? {} : { diastereotopicSplit })
+    }, signal);
   }
 
   private async readIdentity(drawing: GameDrawing, signal: AbortSignal) {
@@ -517,7 +530,7 @@ export class GameController {
         return;
       }
       const nuclei = puzzle.spectra.map(spectrum => spectrum.nucleus);
-      const workerResult = await this.predict(drawing, nuclei, signal);
+      const workerResult = await this.predict(drawing, nuclei, signal, scoredWithDiastereotopicSplit(puzzle));
       signal.throwIfAborted();
       markGamePrediction(edit, "result");
       const prediction = predictionSnapshot(drawing, workerResult, nuclei);
@@ -530,8 +543,8 @@ export class GameController {
         const inspected = puzzle.hashes.smiles ? await this.readIdentity(drawing, signal) : undefined;
         solved = await matchesHashes(puzzle.salt, puzzle.hashes, {
           canonicalIsomericSmiles: inspected?.canonicalIsomericSmiles,
-          oclIdCode: puzzle.hashes.ocl ? legacyIdentity(drawing) : undefined,
-          oclStereoFreeIdCode: puzzle.hashes.racemic ? stereoFreeIdentity(drawing) : undefined
+          oclIdCode: puzzle.hashes.ocl || puzzle.hashes.racemic ? legacyIdentity(drawing) : undefined,
+          oclMirrorIdCode: puzzle.hashes.ocl || puzzle.hashes.racemic ? mirrorIdentity(drawing) : undefined
         });
       }
       signal.throwIfAborted();

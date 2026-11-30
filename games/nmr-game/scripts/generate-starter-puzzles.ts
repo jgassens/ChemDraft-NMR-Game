@@ -5,8 +5,8 @@
  *
  * The answer SMILES live in starter-molecules.json, which is never bundled. Codes carry peaks, a
  * formula hint and salted hashes. The answer names are stored outside the codes for the solve screen.
- * An answer with exactly one stereocentre and no configuration drawn is racemic; its code also carries
- * the stereo-free `racemic` hash, so either enantiomer solves it. ¹H peaks go through the game's own
+ * An answer whose undrawn configuration names one enantiomer pair is racemic; its code also carries the
+ * `racemic` hash of one enantiomer, so either enantiomer, or the drawing without wedges, solves it. ¹H peaks go through the game's own
  * predictor wrapper, including the labelled diastereotopic CH2 split, so a correct drawing scores 100.
  * Generation is deterministic (fixed per-puzzle salts, no timestamps), so a test regenerates the set
  * with the real predictor and checks the committed JSON is current.
@@ -92,7 +92,7 @@ export async function generateStarterPuzzles(): Promise<StarterPuzzleFile> {
     const formula = OCL.Molecule.fromSmiles(smiles).getMolecularFormula().formula;
     const structure = { format: "smiles", value: smiles } as const;
     const ocl = await hashOclIdCode(salt, oclIdCode(structure));
-    // An answer given with one undrawn stereocentre is racemic: either enantiomer, or no wedges, solves it.
+    // A racemic answer (see racemicAnswerIdCode): either enantiomer, or no wedges, solves it.
     const racemicId = racemicAnswerIdCode(structure);
     const hashes = racemicId === undefined ? { ocl } : { ocl, racemic: await hashRacemicIdCode(salt, racemicId) };
     codes.push(await encodePuzzleCode({ spectra, formula, salt, hashes, predictor: GNN_PREDICTOR_ID }));

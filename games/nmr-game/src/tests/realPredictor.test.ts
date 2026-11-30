@@ -16,7 +16,8 @@ import {
   PREDICTION_OPTIONS,
   resetSharedPredictorForTests,
   sharedLookupPredictor,
-  sharedPredictor
+  sharedPredictor,
+  UNSPLIT_PREDICTION_OPTIONS
 } from "../application/predictor";
 import { DIASTEREOTOPIC_SPLIT_NOTE, EXCHANGEABLE_PROTON_NOTE } from "../domain/spectrum";
 import { predictionToSpectra } from "../puzzles/fromPrediction";
@@ -28,8 +29,8 @@ import {
   STARTER_JSON_PATH,
   STARTER_SMILES
 } from "../../scripts/generate-starter-puzzles";
-import { decodePuzzleCode, roundSpectrum } from "../puzzles/code";
-import { matchesHashes, oclIdCode, oclStereoFreeIdCode } from "../puzzles/identity";
+import { decodePuzzleCode, roundSpectrum, scoredWithDiastereotopicSplit } from "../puzzles/code";
+import { matchesHashes, oclIdCode, oclMirrorIdCode } from "../puzzles/identity";
 import { CODE_TOLERANCES, scoreSpectra } from "../scoring";
 
 /**
@@ -190,9 +191,33 @@ slow("real predictor (slow)", () => {
       const predicted = predictionToSpectra(result, ["1H", "13C"]).map(roundSpectrum);
       expect(scoreSpectra(predicted, puzzle.spectra, CODE_TOLERANCES).score, drawn).toBe(100);
       expect(await matchesHashes(puzzle.salt!, puzzle.hashes!, {
-        oclIdCode: oclIdCode(structure), oclStereoFreeIdCode: oclStereoFreeIdCode(structure)
+        oclIdCode: oclIdCode(structure), oclMirrorIdCode: oclMirrorIdCode(structure)
       }), drawn).toBe(true);
     }
+  });
+
+  it("scores a code made before the diastereotopic split against the unsplit prediction it was made with", { timeout: 60_000 }, async () => {
+    // Made by the predictor before the split existed (SM4, no `t` list): 2-butanol and propene.
+    const fixtures: [string, string][] = [
+      ["CCC(C)O", "SM4.eyJkIjp7Im4iOlsiMUgiLCIxM0MiXSwicCI6eyIxSCI6W1szLjY0LDEsInNleHQiLFs3XV0sWzIsMSwiYnIgcyIsW11dLFsxLjQyLDIsInF1aW50IixbN11dLFsxLjE1LDMsImQiLFs3XV0sWzAuOTUsMywidCIsWzddXV0sIjEzQyI6W1s2OC45LDFdLFszMiwxXSxbMjMuMywxXSxbOS43LDFdXX0sInMiOiJwcmUtc3BsaXQtZml4dHVyZSIsImgiOnsibyI6IjMxNjBlNzRjYTFmNDA3Y2I3NzFiYzAxN2I1OGFkMTY0MDljZjVlZDlkNjE1YTFlNTkwYTAwNjQ2NGQwNzU3YzEifSwiZSI6eyIxSCI6WzFdfSwiYSI6eyIxSCI6W1swLDMuODJdLFsyLDEuNTZdLFszLDEuMTddLFs0LDAuOV1dLCIxM0MiOltbMCw2Ny4xXSxbMSwyNi4yXSxbMiwyMy40XSxbMywxMS40XV19LCJ4IjpbWzEsImFsY29ob2wiXV0sInYiOiJnbm4tMC40LjAifSwiYyI6IjU4N2UyZDAzNTYyMWRhNjcifQ"],
+      ["C=CC", "SM4.eyJkIjp7Im4iOlsiMUgiLCIxM0MiXSwicCI6eyIxSCI6W1s1Ljc3LDEsInNleHQiLFs3XV0sWzUuMSwyLCJkIixbN11dLFsxLjY3LDMsImQiLFs3XV1dLCIxM0MiOltbMTM1LDFdLFsxMTUuMywxXSxbMTguOSwxXV19LCJzIjoicHJlLXNwbGl0LWZpeHR1cmUiLCJoIjp7Im8iOiJhOGMwNmYwMTRjYzA5YWFhNGI0YTQzNDk5MTRjNzJhZjUxODE0Y2Q2OThiYmU1OGEwNDFhNjBlM2MxODA3YjgwIn0sImEiOnsiMUgiOltbMSw1LjIyXSxbMiwxLjE1XV0sIjEzQyI6W1sxLDExNi4yXSxbMiwxOS4yXV19LCJ2IjoiZ25uLTAuNC4wIn0sImMiOiI5NTU4ZjVlYTg0ZWVjZjFhIn0"]
+    ];
+    const predictor = await sharedPredictor();
+    for (const [answer, code] of fixtures) {
+      const puzzle = await decodePuzzleCode(code);
+      expect(scoredWithDiastereotopicSplit(puzzle), answer).toBe(false);
+      const structure = { format: "smiles", value: answer } as const;
+      const score = async (options: typeof PREDICTION_OPTIONS) => scoreSpectra(
+        predictionToSpectra(await predictor.predict({ structure, nuclei: ["1H", "13C"], options }), ["1H", "13C"]).map(roundSpectrum),
+        puzzle.spectra, CODE_TOLERANCES
+      ).score;
+      expect(await score(UNSPLIT_PREDICTION_OPTIONS), answer).toBe(100);
+      // What every old code scored a correct drawing before: the split prediction against an unsplit target.
+      expect(await score(PREDICTION_OPTIONS), answer).toBeLessThan(100);
+    }
+    // A new code of the same molecule carries its split peaks and is scored with the split.
+    const index = STARTER_SMILES.indexOf("CCC(C)O");
+    expect(scoredWithDiastereotopicSplit(await decodePuzzleCode(STARTER_PUZZLES.codes[index]))).toBe(true);
   });
 
   it("keeps the committed starter set identical to a fresh generation", { timeout: 120_000 }, async () => {

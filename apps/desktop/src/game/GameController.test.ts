@@ -1,7 +1,7 @@
 import { applyPatch, createEmptyDocument, MoleculeObjectSchema, type ChemDraftDocument } from "@chemdraft/chem-core";
 import {
-  decodePuzzleCode, encodePuzzleCode, getStarterPuzzle, hashCanonicalSmiles, hashOclIdCode, hashRacemicIdCode, oclIdCode,
-  oclStereoFreeIdCode, STARTER_PUZZLES, type Spectrum
+  decodePuzzleCode, DIASTEREOTOPIC_SPLIT_NOTE, encodePuzzleCode, getStarterPuzzle, hashCanonicalSmiles, hashOclIdCode,
+  hashRacemicIdCode, oclIdCode, racemicAnswerIdCode, STARTER_PUZZLES, type Spectrum
 } from "@nmr-game/core";
 import { GNN_PREDICTOR_ID, LOOKUP_BACKEND_ID } from "@nmr-game/core/predictor";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -227,20 +227,29 @@ describe("GameController", () => {
     });
   });
 
-  it("solves a racemic code with either enantiomer, and keeps a stereo-specific code strict", async () => {
+  it("solves a code with the answer or its mirror image, never with another diastereomer", async () => {
+    const answer = (value: string) => ({ format: "smiles", value } as const);
     const racemic = await encodePuzzleCode({
       spectra, salt, predictor: "gnn-0.4.0", hashes: {
-        ocl: await hashOclIdCode(salt, oclIdCode({ format: "smiles", value: "CCC(C)O" })),
-        racemic: await hashRacemicIdCode(salt, oclStereoFreeIdCode({ format: "smiles", value: "CCC(C)O" }))
+        ocl: await hashOclIdCode(salt, oclIdCode(answer("CCC(C)O"))),
+        racemic: await hashRacemicIdCode(salt, racemicAnswerIdCode(answer("CCC(C)O"))!)
       }
     });
-    const strict = await encodePuzzleCode({
+    const single = await encodePuzzleCode({
       spectra, salt, predictor: "gnn-0.4.0",
-      hashes: { ocl: await hashOclIdCode(salt, oclIdCode({ format: "smiles", value: "CC[C@H](C)O" })) }
+      hashes: { ocl: await hashOclIdCode(salt, oclIdCode(answer("CC[C@H](C)O"))) }
+    });
+    const ring = await encodePuzzleCode({
+      spectra, salt, predictor: "gnn-0.4.0", hashes: {
+        ocl: await hashOclIdCode(salt, oclIdCode(answer("CC(O)[C@H]1CC[C@H](C)CC1"))),
+        racemic: await hashRacemicIdCode(salt, racemicAnswerIdCode(answer("CC(O)[C@H]1CC[C@H](C)CC1"))!)
+      }
     });
     for (const [code, drawn, solved] of [
       [racemic, "CC[C@@H](C)O", true], [racemic, "CC[C@H](C)O", true], [racemic, "CCC(C)O", true],
-      [racemic, "CCCCO", false], [strict, "CC[C@@H](C)O", false], [strict, "CC[C@H](C)O", true]
+      [racemic, "CCCCO", false], [single, "CC[C@@H](C)O", true], [single, "CC[C@H](C)O", true],
+      [ring, "C[C@H](O)[C@H]1CC[C@H](C)CC1", true], [ring, "C[C@@H](O)[C@H]1CC[C@H](C)CC1", true],
+      [ring, "CC(O)[C@H]1CC[C@@H](C)CC1", false], [ring, "C[C@@H](O)[C@H]1CC[C@@H](C)CC1", false]
     ] as const) {
       const { game, calls } = setup({ inspect: async () => { throw new Error("no host identity"); } });
       await game.loadFromText(code);
@@ -248,6 +257,40 @@ describe("GameController", () => {
       await vi.advanceTimersByTimeAsync(250);
       calls[0].respond(lookupResult());
       await vi.waitFor(() => expect(game.getSnapshot(), `${drawn}`).toMatchObject({ status: "scored", solved }));
+    }
+  });
+
+  it("gives a teacher's racemic drawing a racemic hash, and an achiral one none", async () => {
+    for (const [drawn, racemic] of [["CCC(C)O", true], ["CCO", false]] as const) {
+      const { game, calls } = setup();
+      await game.loadFromText(measured);
+      game.setDocument(documentWith(drawn));
+      await vi.advanceTimersByTimeAsync(250);
+      calls[0].respond(lookupResult());
+      await vi.advanceTimersByTimeAsync(0);
+      const before = calls.length;
+      const making = game.makePuzzleCodeFromDrawing();
+      await vi.waitFor(() => expect(calls.length).toBe(before + 1));
+      calls.at(-1)!.respond(lookupResult());
+      const made = await making;
+      expect(made, game.getSnapshot().errors.teacher).not.toBeNull();
+      expect((await decodePuzzleCode(made!.code)).hashes?.racemic !== undefined, drawn).toBe(racemic);
+    }
+  });
+
+  it("scores a code made before the diastereotopic split without it, and a newer split code with it", async () => {
+    const splitPeaks: Spectrum[] = [{ nucleus: "1H", peaks: [
+      { ppm: 1.52, nH: 1, multiplicity: "m", jHz: [14, 7], estimated: true, estimate: true, diastereotopic: true, note: DIASTEREOTOPIC_SPLIT_NOTE },
+      { ppm: 1.32, nH: 1, multiplicity: "m", jHz: [14, 7], estimated: true, estimate: true, diastereotopic: true, note: DIASTEREOTOPIC_SPLIT_NOTE }
+    ] }];
+    const old = await encodePuzzleCode({ spectra, salt, predictor: "gnn-0.4.0", hashes: {} });
+    const split = await encodePuzzleCode({ spectra: splitPeaks, salt, predictor: "gnn-0.4.0", hashes: {} });
+    for (const [text, expected] of [[old, false], [split, undefined], ["1.25, s, 3", undefined]] as const) {
+      const { game, calls } = setup();
+      await game.loadFromText(text);
+      game.setDocument(documentWith("CCC(C)O"));
+      await vi.advanceTimersByTimeAsync(250);
+      expect(calls[0].request.diastereotopicSplit, text.slice(0, 12)).toBe(expected);
     }
   });
 

@@ -31,17 +31,26 @@ The bank has eight puzzles in each of five levels, in difficulty order.
 5. Stereocentres and diastereotopic CH2 (2-butanol, 2-chlorobutane, 1-phenylethanol, 2-methyl-1-butanol,
    1-penten-3-ol, methyl 2-methylbutanoate, 1-phenyl-2-propanol, 2-phenylbutane)
 
-The level 5 answers are racemic. Drawing the molecule without wedges, or either enantiomer with wedges,
-solves the puzzle and scores 100. Their codes carry an extra salted hash of the answer's stereo-free
-OpenChemLib ID code (`h.r`). The generator adds this hash only when the answer has exactly one
-stereocentre, its configuration is not drawn, and the answer has no stereo double bond. In that case the
-only stereoisomers are its two enantiomers. Other codes, including teachers' codes, keep their exact
-stereo-aware check.
+Enantiomers have identical spectra in an achiral solvent, so every puzzle code is solved by its answer
+or by the answer's mirror image. The mirror image inverts every configuration at once (stereocentres, ring
+cis/trans, stereo axes) and leaves E/Z double bonds unchanged, so relative configuration is kept: a
+different diastereomer, such as the other ring isomer of a 1,4-disubstituted cyclohexane or meso- instead
+of (R,R)-2,3-butanediol, never solves a puzzle. An achiral answer is its own mirror image, so those codes
+behave exactly as before.
 
-Enantiomers have identical spectra in an achiral solvent. The GNN treats a drawn configuration as an
-input, so for a molecule whose only stereo element is one stereocentre, the game predicts it with that
-configuration left unspecified. R, S and the plain drawing therefore get the same predicted spectrum.
-A molecule with more than one stereo element is predicted as drawn.
+The level 5 answers are racemic. Drawing the molecule without wedges, or either enantiomer with wedges,
+solves the puzzle and scores 100. Their codes carry an extra salted hash (`h.r`) of the OpenChemLib ID
+code of one enantiomer. The generator, and Make puzzle, add it when the answer leaves some configuration
+undrawn and every way of filling that in gives the same molecule or its mirror image: then the drawing
+means one enantiomer pair. Drawn configuration (a ring cis/trans, an E double bond) is kept in the fill.
+An answer whose undrawn configuration could mean diastereomers (unwedged 2,3-butanediol or 4-methylcyclohexanol,
+or an undrawn E/Z) gets no racemic hash and only solves as drawn.
+
+The GNN treats a drawn configuration as an input, so the game sends it one representative of a molecule
+and its mirror image: the one with the smaller OpenChemLib ID code, with the same atom order and all
+relative configuration. Both enantiomers therefore get the same predicted spectrum. A molecule whose only
+stereo element of any kind is one stereocentre is predicted with that configuration left unspecified, so
+R, S and the plain drawing get the same spectrum.
 
 `listLevels()` returns the levels in order, and `puzzlesInLevel(level)` returns their entries and
 flat indices. `getStarterPuzzle(index)` decodes a bundled puzzle and adds its level and answer name.
@@ -75,7 +84,7 @@ A code looks like `SM4.eyJk…`. It holds:
   the lookup, ¹³C from the model); Make puzzle uses the same worker as the board;
 - the molecular formula, as an optional hint (when the host can compute it);
 - a random salt and a salted SHA-256 hash of the answer's canonical structure, so the game can say
-  *Solved* without knowing the answer (bundled racemic answers also carry a stereo-free hash, see the
+  *Solved* without knowing the answer (racemic answers also carry a hash of one enantiomer, see the
   starter bank);
 - a checksum: a code edited by hand is rejected with a message saying so.
 
@@ -124,13 +133,23 @@ The predictor gives one ¹H shift per carbon, so both hydrogens of a CH2 share i
 hydrogens are diastereotopic, the game splits them by a rule of thumb. For example, the C3 CH2 of
 2-butanol becomes two 1H signals. The split is an estimate. A per-hydrogen model will replace it.
 
-**What triggers it.** OpenChemLib's `getDiastereotopicAtomIDs()` compares the two hydrogens. It adds the
-missing chirality to every hydrogen, so an undrawn (racemic) stereocentre counts. The split applies to:
+**What triggers it.** Two hydrogens on one carbon are diastereotopic when OpenChemLib's
+`getDiastereotopicAtomIDs()` gives them different IDs. The check runs on each molecule of a drawing on its
+own, so a stereocentre in one molecule never splits another molecule's CH2. Explicit [1H] counts as an
+ordinary hydrogen; a CH2 carrying D or T is not split. The split applies to:
 
 - an sp3 CH2 whose two hydrogens are diastereotopic. Enantiotopic pairs, such as the CH2 of ethanol,
   diethyl ether or propanoic acid, stay together.
 - a terminal =CH2 whose partner carbon has two different groups, such as propene or a vinyl group.
   2-Methylpropene's =CH2 stays together.
+
+Undrawn configuration is handled by an explicit rule, so the result never depends on the order the atoms
+were drawn in: a CH2 splits only when its hydrogens are diastereotopic in every stereoisomer the drawing
+allows. An undrawn stereocentre on its own (racemic 2-butanol) splits its neighbour CH2 either way, so it
+splits. Unwedged 2,4-pentanediol could be meso (C3 hydrogens diastereotopic) or dl (C3 hydrogens
+equivalent), so its C3 CH2 stays one peak; wedged meso-2,4-pentanediol splits. A molecule with an undrawn
+E/Z bond or more than four undrawn stereo atoms is not split. Where the molecule has no undrawn
+configuration, the game reuses the predictor's own per-molecule analysis rather than repeating it.
 
 **Shifts.** The predicted shift stays the mean of the pair. The two hydrogens sit at mean ± gap / 2.
 The gap comes from this table in `src/application/diastereotopicSplit.ts`. These are rule-of-thumb
@@ -144,18 +163,30 @@ defaults and have not been fitted to any data:
 | sp3 ring CH2 diastereotopic only through ring stereo (no stereocentre) | 0.25 ppm |
 | terminal =CH2 | 0.15 ppm |
 
-**Couplings.** Each hydrogen keeps the predictor's first-order vicinal couplings and gains a geminal
-coupling: |²J| = 14 Hz for an sp3 CH2 and 1.5 Hz for a =CH2. The two =CH2 hydrogens get their own
-couplings to the vinylic H on the partner carbon: 17 Hz (trans) for one and 10 Hz (cis) for the other.
-That vinylic H's own multiplet uses the same two values. Which hydrogen of the pair comes first is
-arbitrary. Multiplicity labels follow the predictor's first-order rules, so a complex pattern becomes `m`.
+**Couplings.** Each hydrogen's first-order couplings are rebuilt from its own neighbours. It gains a
+geminal coupling, |²J| = 14 Hz for an sp3 CH2 and 1.5 Hz for a =CH2, and keeps the predictor's vicinal
+constant to every hydrogen it is not equivalent to. That includes the now-distinct hydrogen on a
+neighbouring CH2 split from the same resonance: each ring CH2 hydrogen of methylcyclopropane is a dt. The
+two =CH2 hydrogens get their own couplings to the vinylic H on the partner carbon: 17 Hz (trans) for one
+and 10 Hz (cis) for the other. That vinylic H's own multiplet uses the same two values. Which hydrogen of
+the pair comes first is arbitrary. Multiplicity labels follow the predictor's first-order rules, so a
+complex pattern becomes `m`.
 
 **Labelling.** Every split peak is an estimate. It shows ≈ and carries the note “diastereotopic CH2: the
 split between its two H is a rule-of-thumb estimate; the predictor gives one shift per carbon.” That note
-also appears in the warnings line. Puzzle codes mark these peaks as estimates. A code lists them in its
-optional `t` field, so the note survives a round trip. Starter puzzles go through the same pipeline, so a
-correct drawing scores 100. The 32 puzzles in levels 1–4 have no diastereotopic hydrogens, and their
-codes are unchanged.
+appears once in the spectrum notes whenever either lane shows a split peak, including a code's target
+when the live prediction has none. It replaces the predictor's own disclosure (“N methylene site(s) have
+distinct OpenChemLib diastereotopic hydrogen IDs…”) for the sites it split; that disclosure stays for any
+site the game did not split. Puzzle codes mark these peaks as estimates. A code lists them in its
+optional `t` field, so the note survives a round trip. A code stores the pair as its rounded mean ± the
+rounded half-gap, so the stored pair keeps the predicted mean. Starter puzzles go through the same
+pipeline, so a correct drawing scores 100. The 32 puzzles in levels 1–4 have no diastereotopic hydrogens,
+and their codes are unchanged.
+
+**Older codes.** A code is scored in the mode it was made with. A code with split peaks (a `t` list) is
+compared with the split prediction. Any other code, including every code made before the split existed,
+is compared with the prediction without the split, so a correct drawing still scores 100 against it. A
+measured peak list is compared with the split prediction.
 
 ## Exchangeable protons
 

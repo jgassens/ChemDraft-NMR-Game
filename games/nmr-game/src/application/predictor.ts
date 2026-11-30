@@ -35,23 +35,42 @@ import { trackModelDownloads, type ModelDownloadProgress } from "./modelDownload
 export type { ModelDownloadProgress } from "./modelDownload";
 
 /**
- * The game's ¹H additions at the predictor boundary, shared by the live board, the lookup predictor and
- * the starter generator: labelled exchangeable-proton estimates, then the labelled rule-of-thumb split of
- * diastereotopic CH2 pairs.
+ * The game's own prediction options on top of the predictor's. `diastereotopicSplit: false` leaves out the
+ * rule-of-thumb diastereotopic CH2 split, to score against a puzzle code made before the split existed
+ * (see UNSPLIT_PREDICTION_OPTIONS). The game strips its options before the upstream predictor sees them.
  */
-function withGameProtonRules(result: NmrPredictionResult, request: Parameters<NmrPredictor["predict"]>[0]): NmrPredictionResult {
-  if (!request.nuclei.includes("1H")) return result;
-  return withDiastereotopicSplit(withExchangeableProtons(result, request.structure), request.structure);
+export type GamePredictionOptions = NmrPredictionOptions & { diastereotopicSplit?: boolean };
+type PredictRequest = Parameters<NmrPredictor["predict"]>[0];
+
+function splitEnabled(request: PredictRequest): boolean {
+  return (request.options as GamePredictionOptions | undefined)?.diastereotopicSplit !== false;
 }
 
 /**
- * The request the upstream predictor sees: a lone stereocentre's drawn configuration is left out, so both
- * enantiomers get the same spectrum (see enantiomers.ts). The atom order, and so every index the game's
+ * The game's ¹H additions at the predictor boundary, shared by the live board, the lookup predictor and
+ * the starter generator: labelled exchangeable-proton estimates, then the labelled rule-of-thumb split of
+ * diastereotopic CH2 pairs (unless the request turns it off). The result is the pinned predictor's for
+ * this structure's atom order, so the split may reuse its diastereotopic-hydrogen disclosure.
+ */
+function withGameProtonRules(result: NmrPredictionResult, request: PredictRequest): NmrPredictionResult {
+  if (!request.nuclei.includes("1H")) return result;
+  const exchangeable = withExchangeableProtons(result, request.structure);
+  return splitEnabled(request)
+    ? withDiastereotopicSplit(exchangeable, request.structure, { fromPinnedPredictor: true })
+    : exchangeable;
+}
+
+/**
+ * The request the upstream predictor sees: one representative of the drawing and its mirror image (see
+ * enantiomers.ts), and only the predictor's own options. The atom order, and so every index the game's
  * own additions use, is unchanged.
  */
-function upstreamRequest(request: Parameters<NmrPredictor["predict"]>[0]): Parameters<NmrPredictor["predict"]>[0] {
+function upstreamRequest(request: PredictRequest): PredictRequest {
   const structure = enantiomerNeutralStructure(request.structure);
-  return structure === request.structure ? request : { ...request, structure };
+  const { diastereotopicSplit: _split, ...options } = (request.options ?? {}) as GamePredictionOptions;
+  const gameOptions = request.options !== undefined && "diastereotopicSplit" in request.options;
+  if (structure === request.structure && !gameOptions) return request;
+  return { ...request, structure, ...(gameOptions ? { options } : {}) };
 }
 
 /** Keep labile couplings out of the upstream spectrum. The game adds broad singlets separately. */
@@ -60,6 +79,12 @@ export const PREDICTION_OPTIONS: NmrPredictionOptions = {
   hoseLevels: [4, 3, 2, 1],
   ignoreLabileHydrogens: true
 };
+
+/**
+ * PREDICTION_OPTIONS without the diastereotopic CH2 split. A puzzle code made before the split (no split
+ * peaks in its target) is scored against this prediction, the mode it was made with.
+ */
+export const UNSPLIT_PREDICTION_OPTIONS: GamePredictionOptions = { ...PREDICTION_OPTIONS, diastereotopicSplit: false };
 
 export type { NmrNucleus, NmrPredictionResult, NmrPredictor };
 

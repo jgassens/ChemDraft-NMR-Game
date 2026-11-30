@@ -14,7 +14,7 @@
  *     f?: "C2H6O",                                         molecular formula hint (optional)
  *     s: "<salt>",                                         random salt
  *     h: { s?: sha256(salt + canonical isomeric SMILES), o?: sha256(salt + "ocl:" + OCL ID code),
- *          r?: sha256(salt + "ocl-racemic:" + stereo-free OCL ID code) }   racemic answers only (SM4)
+ *          r?: sha256(salt + "ocl-racemate:" + OCL ID code of one enantiomer) }   racemic answers only (SM4)
  *   }
  *   checksum = first 16 hex digits of SHA-256("SM4|" + JSON.stringify(payload)).
  *
@@ -111,6 +111,21 @@ function roundJ(j: number): number {
   return Math.round(j * 10) / 10;
 }
 
+/**
+ * The stored shift of one peak of a diastereotopic split pair: the rounded pair mean plus or minus the
+ * rounded half-gap, so the two stored peaks keep the rounded mean exactly (rounding each peak on its own
+ * can move the mean by 0.005 ppm). A peak without its pair mean is rounded on its own.
+ */
+function roundSplitPpm(peak: SpectrumPeak): number {
+  if (peak.splitMeanPpm === undefined || !Number.isFinite(peak.splitMeanPpm)) return roundPpm("1H", peak.ppm);
+  const offset = peak.ppm - peak.splitMeanPpm;
+  // Hundredths as integers, so no floating-point residue survives into the code. The half-gap is first
+  // taken to 0.001 ppm (the split's own precision), so 0.075 always rounds up to 0.08.
+  const mean = Math.round(peak.splitMeanPpm * 100);
+  const half = Math.round(Math.round(Math.abs(offset) * 1000) / 10);
+  return (mean + Math.sign(offset) * half) / 100;
+}
+
 /** Round a spectrum the way a puzzle code stores it. */
 export function roundSpectrum(spectrum: Spectrum): Spectrum {
   return {
@@ -119,7 +134,7 @@ export function roundSpectrum(spectrum: Spectrum): Spectrum {
       const rounded: SpectrumPeak =
         spectrum.nucleus === "1H"
           ? {
-              ppm: roundPpm("1H", peak.ppm),
+              ppm: peak.diastereotopic ? roundSplitPpm(peak) : roundPpm("1H", peak.ppm),
               nH: peak.nH ?? 1,
               multiplicity: peak.multiplicity ?? "m",
               jHz: (peak.jHz ?? []).map(roundJ)
@@ -199,6 +214,16 @@ export async function encodePuzzleCode(input: PuzzleCodeInput): Promise<string> 
     throw new PuzzleCodeError(`This molecule cannot become a puzzle code: ${detail}.`, detail);
   }
   return code;
+}
+
+/**
+ * Whether a target is scored against the prediction with the diastereotopic CH2 split. A code is scored in
+ * the mode it was made with: one with split peaks (the SM4 `t` list) with the split; any other code (made
+ * before the split existed, or for a molecule with nothing to split) without it, so a correct drawing still
+ * scores 100 against an old code. A measured spectrum is real, so it is compared with the split prediction.
+ */
+export function scoredWithDiastereotopicSplit(puzzle: Pick<Puzzle, "kind" | "spectra">): boolean {
+  return puzzle.kind !== "code" || puzzle.spectra.some(spectrum => spectrum.peaks.some(peak => peak.diastereotopic));
 }
 
 /** Whether a pasted text looks like a puzzle code (of any version) rather than a peak list. */

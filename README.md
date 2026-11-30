@@ -26,12 +26,17 @@ predictor can only read by changing its bonds, charges or atoms is scored as dra
 
 ### Levels
 
-The starter bank has four levels of eight puzzles, in difficulty order:
+The starter bank has five levels of eight puzzles, in difficulty order:
 
 1. One or two signals
 2. Ethyl and isopropyl patterns
 3. Carbonyl compounds
 4. Aromatic rings
+5. Stereocentres and diastereotopic CH2
+
+Enantiomers have identical spectra, so a puzzle is solved by its answer or the answer's mirror image. The
+level 5 answers are racemic: drawing them without wedges, or as either enantiomer, solves them. A
+different diastereomer never does.
 
 Teachers can make a puzzle code from a drawing (Teacher menu), or paste a measured peak list. A puzzle
 code never contains the structure, a SMILES string, a molfile or atom numbers: it holds the predicted

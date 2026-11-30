@@ -267,6 +267,39 @@ describe("Spectrum Match layout", () => {
     expect(notes.toLowerCase()).not.toContain("lookup");
   });
 
+  it("explains a rule-of-thumb split once, whether the split peaks are in the target or the prediction", () => {
+    const note = "diastereotopic CH2: the split between its two H is a rule-of-thumb estimate; the predictor gives one shift per carbon";
+    type TargetPeak = NonNullable<GameSnapshot["puzzle"]>["target"][number]["peaks"][number];
+    const splitTarget: TargetPeak = { ppm: 1.52, nH: 1, multiplicity: "m", jHz: [14, 7], estimated: true, estimate: true, diastereotopic: true,
+      note, label: "≈1.52 (m, 1H)" };
+    const plainTarget: TargetPeak = { ppm: 1.52, nH: 2, multiplicity: "m", jHz: [7], label: "1.52 (m, 2H)" };
+    const splitPredicted: PredictedPeak = { ...splitTarget, id: "s", atomIds: [], provenance: "model", flags: ["diastereotopic-split"] };
+    const plainPredicted: PredictedPeak = { id: "p", label: "1.22 (t, 3H)", ppm: 1.22, nH: 3, multiplicity: "t", jHz: [7], atomIds: [], provenance: "model", flags: [] };
+    const render = (target: TargetPeak[], predicted: PredictedPeak[], warnings: { code: string; message: string }[] = []) =>
+      act(() => root.render(<SpectrumDock snapshot={{
+        ...fixed,
+        puzzle: { ...fixed.puzzle!, target: [{ nucleus: "1H", label: "Predicted target · ¹H", peaks: target }] },
+        prediction: { ...fixed.prediction!, warnings, spectra: [
+          { nucleus: "1H", label: "Predicted ¹H", source: "gnn", provenance: "model", peaks: predicted }
+        ] }
+      }} />));
+    const notes = () => container.querySelector(".sm-spectrum-notes")?.textContent ?? "";
+    const count = () => notes().split(note).length - 1;
+
+    // A code's split target, scored against a drawing whose prediction has no split (an old code, a wrong molecule).
+    render([splitTarget], [plainPredicted]);
+    expect(count()).toBe(1);
+    // Split peaks in both lanes and the split warning: still said once.
+    render([splitTarget], [splitPredicted], [{ code: "NMR_GAME_DIASTEREOTOPIC_SPLIT", message: note }]);
+    expect(count()).toBe(1);
+    // Only the prediction has them.
+    render([plainTarget], [splitPredicted]);
+    expect(count()).toBe(1);
+    // Neither lane: no note.
+    render([plainTarget], [plainPredicted]);
+    expect(count()).toBe(0);
+  });
+
   it("explains a score made with a different predictor than the target's", () => {
     const withNote = (predictorNote?: { target: string; live: string }) =>
       ({ ...fixed, solved: true, score: { ...fixed.score!, score: 13 }, predictorNote }) as GameSnapshot;

@@ -7,6 +7,11 @@ export type PredictionRequest = {
   structure: StructureSource;
   nuclei: readonly Nucleus[];
   atomIds: readonly (string | null)[];
+  /**
+   * False to predict without the rule-of-thumb diastereotopic CH2 split, for scoring against a puzzle code
+   * made before the split existed. Absent means split.
+   */
+  diastereotopicSplit?: boolean;
 };
 
 export type WorkerRequest =
