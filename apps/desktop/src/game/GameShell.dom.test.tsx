@@ -112,8 +112,17 @@ async function mount(mode: "game" | "test", options: { initialDocument?: ChemDra
   });
 }
 
+/** The saved progress record; a storage or parse failure fails the test with the original error. */
+function savedProgress(): { starterIndex?: number; orders?: Record<number, number[]> } {
+  try {
+    return JSON.parse(localStorage.getItem("spectrumMatch.progress.v1") ?? "{}") as { starterIndex?: number; orders?: Record<number, number[]> };
+  } catch (error) {
+    throw new Error(`Could not read the saved progress: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+  }
+}
+
 function savedStarterIndex(): number | undefined {
-  return (JSON.parse(localStorage.getItem("spectrumMatch.progress.v1") ?? "{}") as { starterIndex?: number }).starterIndex;
+  return savedProgress().starterIndex;
 }
 
 /**
@@ -302,8 +311,9 @@ it("steps through level one in the stepper before reaching level two", async () 
     await vi.waitFor(() => expect(position()).toBe(step <= 8 ? `Level 1 · ${step} / 8` : "Level 2 · 1 / 8"));
   }
   expect(previous.disabled).toBe(false);
-  const saved = JSON.parse(localStorage.getItem("spectrumMatch.progress.v1")!);
-  expect(saved.orders[2][0]).toBe(saved.starterIndex);
+  const saved = savedProgress();
+  expect(saved.starterIndex).toBeTypeOf("number");
+  expect(saved.orders?.[2]?.[0]).toBe(saved.starterIndex);
 });
 
 it("runs the host modules the game shell depends on in the game CI command", () => {
@@ -428,6 +438,17 @@ describe("element bar and Clear on the tool card", () => {
     expect(atoms().map(atom => atom.element)).toEqual(["C", "C"]);
     await command("edit.undo");
     expect(atoms().map(atom => atom.element)).toEqual(["O", "C"]);
+  });
+
+  it("leaves the eraser for the bond tool when an element is armed, so a click changes the atom", async () => {
+    await mountGame("tool.eraser");
+    expect(window.__CHEMDRAFT_AGENT__!.snapshot().activeToolCommandId).toBe("tool.eraser");
+    const [first, second] = atoms();
+    await act(async () => elementButton("O").click());
+    expect(pressed()).toEqual(["O"]);
+    expect(window.__CHEMDRAFT_AGENT__!.snapshot().activeToolCommandId).toBe("tool.bond");
+    await clickAtom(first.id);
+    expect(atoms().map(atom => [atom.id, atom.element])).toEqual([[first.id, "O"], [second.id, "C"]]);
   });
 
   it("sprouts a bond from a clicked oxygen while no element is armed", async () => {

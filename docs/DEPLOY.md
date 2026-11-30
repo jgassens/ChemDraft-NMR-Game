@@ -24,12 +24,15 @@ Cloudflare dashboard > Workers & Pages > `chemdraft-game` > Settings > Builds > 
 A Worker connected to Builds after Cloudflare introduced Worker Previews uses them for preview builds,
 and `npx wrangler preview` (the dashboard's default) creates or updates the branch's Preview.
 `npx wrangler versions upload` would only upload a Worker version with a Version URL, not a Preview.
-Previews do not use production settings; this Worker needs none (static assets only: no variables,
-secrets or bindings), so it needs no `previews` block in `wrangler.jsonc`. Worker Previews need a
-recent Wrangler (Cloudflare's docs name 4.135.0 or later); this repo does not pin Wrangler, so `npx`
-fetches the current release. A Worker connected to Builds before Worker Previews keeps its previous
-preview model, where `npx wrangler versions upload` stays valid, until its one-time switch, which
-cannot be undone.
+Previews do not use production variables, secrets or bindings; they take theirs from the `previews`
+block in `wrangler.jsonc`. `wrangler preview` refuses to run without that block, even for a Worker with
+nothing to put in it, so `wrangler.jsonc` has an empty `"previews": {}`: this Worker is static assets
+only (no variables, secrets or bindings), and a Preview falls back to the top-level `observability`
+setting. Assets and the compatibility date stay at the top level. (Checked against Wrangler 4.147.0's
+`wrangler preview` and its config schema.) Worker Previews need a recent Wrangler (Cloudflare's docs
+name 4.135.0 or later); this repo does not pin Wrangler, so `npx` fetches the current release. A
+Worker connected to Builds before Worker Previews keeps its previous preview model, where
+`npx wrangler versions upload` stays valid, until its one-time switch, which cannot be undone.
 
 Environment variables (Settings > Variables and Secrets > Build): none are required. `.node-version`
 (Node 24, same as `.github/workflows/ci.yml`) and `packageManager` in `package.json` (pnpm 10.12.1)
@@ -37,8 +40,10 @@ are read automatically. If the build log shows another Node version, set `NODE_V
 `NODE_OPTIONS` in the build command is the same heap setting CI uses; the Vite build needs it.
 
 Pushes to `main` deploy to https://game.chemdraft.ai. Every other branch and pull request builds and
-gets its own Preview with its own URL. Production keeps `workers_dev` off, so there is no
-`chemdraft-game.<subdomain>.workers.dev` URL; `preview_urls: true` keeps preview URLs on. (On the
+gets its own Preview with its own URL, `https://<preview-name>-chemdraft-game.<subdomain>.workers.dev`.
+Production keeps `workers_dev` off, so there is no `chemdraft-game.<subdomain>.workers.dev` URL;
+`preview_urls: true` keeps preview URLs on. Wrangler applies `preview_urls` to the Worker on a
+production deploy, so a change to it takes effect after it reaches `main`. (On the
 previous preview model each version instead gets a `https://<version>-chemdraft-game.<subdomain>.workers.dev`
 Version URL.) Trade-off: preview URLs are public to anyone with the link, so do not put unpublished
 answers in a branch you share.

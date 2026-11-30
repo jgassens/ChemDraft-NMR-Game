@@ -5128,7 +5128,9 @@ export function MainWindow({
     gameElementRef.current = element;
     gameElementClickRef.current = null;
     setGameElement(element);
-    if (!nativeBondStyleForToolCommand(activeToolState.activeCommandId) && activeToolState.activeKind !== "selection") {
+    // The eraser is a selection-kind tool, but its press deletes the atom before the element can apply.
+    if (activeToolState.activeCommandId === "tool.eraser" ||
+        (!nativeBondStyleForToolCommand(activeToolState.activeCommandId) && activeToolState.activeKind !== "selection")) {
       void invokeCommandRef.current("tool.bond");
     }
     setStatus(`Click atoms to make them ${gameElementName(element).toLowerCase()}`);
