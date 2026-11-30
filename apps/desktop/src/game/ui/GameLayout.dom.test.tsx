@@ -131,6 +131,22 @@ describe("Spectrum Match layout", () => {
     expect(actions.previous).toHaveBeenCalledOnce();
   });
 
+  it("labels a code's target with the predictor that made it, per nucleus, and a measured target as measured", () => {
+    const caption = () => container.querySelector(".sm-caption.sm-target")?.textContent;
+    const withTarget = (puzzle: Partial<NonNullable<GameSnapshot["puzzle"]>>) =>
+      act(() => root.render(<SpectrumDock snapshot={{ ...fixed, prediction: null, puzzle: { ...fixed.puzzle!, ...puzzle } }} />));
+    withTarget({ predictorId: "hose-0.4.0" });
+    expect(caption()).toBe("Target ¹H NMR · predicted with lookup tables");
+    withTarget({ predictorId: "gnn-0.4.0" });
+    expect(caption()).toBe("Target ¹H NMR · predicted with the GNN model");
+    withTarget({ predictorId: "h.hose-0.4.0.c.gnn-0.4.0" });
+    expect(caption()).toBe("Target ¹H NMR · predicted with lookup tables");
+    act(() => button("¹³C")!.click());
+    expect(caption()).toBe("Target ¹³C NMR · predicted with the GNN model");
+    withTarget({ kind: "measured", predictorId: undefined });
+    expect(caption()).toBe("Target ¹³C NMR · measured");
+  });
+
   it("draws both nuclei on a shared ppm axis and keeps estimate and lookup markers on the labels", () => {
     vi.stubGlobal("devicePixelRatio", 2);
     act(() => root.render(<SpectrumDock snapshot={fixed} />));

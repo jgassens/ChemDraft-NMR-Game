@@ -294,6 +294,9 @@
 .sm-workspace-hint p { margin: 0; }
 .sm-workspace-hint [role="status"] { color: #b45309; }
 .sm-workspace-hint button { min-height: 20px; padding: 1px 6px; font-size: 11px; pointer-events: auto; }
+/* A refusal from the drawing editor, on its own line; while empty it takes no room in the card. */
+.sm-editor-notice { flex: 1 1 100%; text-align: end; font-weight: 500; }
+.sm-editor-notice:empty { position: absolute; }
 
 /* Spectrum card: floats across the bottom of the pane, 12 px from each edge. */
 .sm-dock {
@@ -502,14 +505,19 @@
 @media (max-width: 1100px) { .sm-legend .sm-conditions { display: none; } .sm-workspace-hint { max-width: min(320px, calc(100% - 24px)); } }
 @media (max-width: 900px) { .sm-legend { display: none; } .sm-legend + .sm-header-actions { margin-inline-start: auto; } }
 @media (max-width: 767px) {
-  .sm-workspace-hint:not(:has(button)) { display: none; }
-  .sm-workspace-hint p { display: none; }
+  .sm-workspace-hint:not(:has(button, .sm-editor-notice > *)) { display: none; }
+  .sm-workspace-hint p:not(.sm-editor-notice) { display: none; }
 }
 @media (max-width: 720px) { .sm-workspace-hint { top: 78px; } }
 @media (max-width: 620px) {
   .sm-header { flex-wrap: wrap; gap: 6px 8px; height: auto; min-height: 48px; padding: 6px 10px; }
   .sm-divider, .sm-moves { display: none; }
   .sm-header-actions { margin-inline-start: auto; }
+  /* The expanded dock's tools do not fit beside the captions: wrap them onto their own rows,
+     the readouts on one and the nucleus and collapse buttons on the next. */
+  .sm-dock-bar { flex-wrap: wrap; row-gap: 6px; }
+  .sm-dock-tools:has(.sm-readouts) { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-end; gap: 6px 8px; }
+  .sm-dock-tools .sm-readouts { flex: 1 1 100%; }
 }
 @media (max-width: 420px) {
   .sm-pane > .web-floating-palette[data-toolset-id="core.main"] { zoom: .88; }

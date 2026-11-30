@@ -224,6 +224,63 @@ describe("GameController", () => {
     });
   });
 
+  it("records the first solve when the model's rescore matches without counting a move", async () => {
+    const { values, storage } = memoryStorage();
+    let identityFails = true;
+    const { game, calls, modelState } = setup({
+      storage,
+      inspect: async source => {
+        if (identityFails) throw new Error("identity check unavailable");
+        return { canonicalIsomericSmiles: source.value, formula: "C2H6O" };
+      }
+    });
+    const code = await encodePuzzleCode({
+      spectra, salt, hashes: { smiles: await hashCanonicalSmiles(salt, "CCO") }, predictor: "gnn-0.4.0"
+    });
+    await game.loadFromText(code);
+    game.setDocument(documentWith("CCO"));
+    await vi.advanceTimersByTimeAsync(250);
+    calls[0].respond(lookupResult());
+    await vi.waitFor(() => expect(game.getSnapshot()).toMatchObject({ status: "scored", solved: false, moves: 1, solvedInMoves: null }));
+
+    identityFails = false;
+    modelState("loaded");
+    await vi.advanceTimersByTimeAsync(0);
+    calls[1].respond(lookupResult());
+    await vi.waitFor(() => expect(game.getSnapshot()).toMatchObject({ solved: true, moves: 1, solvedInMoves: 1 }));
+    expect(JSON.parse(values.get("spectrumMatch.progress.v1")!)).toMatchObject({ moves: 1, solvedInMoves: 1 });
+  });
+
+  it("clears the drawing error when the model's rescore succeeds", async () => {
+    const replies: ((reply: WorkerPrediction | Error) => void)[] = [];
+    let notify: ((update: ModelUpdate) => void) | undefined;
+    const createWorker = vi.fn((update: (update: ModelUpdate) => void) => {
+      notify = update;
+      return {
+        predict: () => new Promise<WorkerPrediction>((resolve, reject) => {
+          replies.push(reply => reply instanceof Error ? reject(reply) : resolve(reply));
+        }),
+        loadModel: vi.fn(), close: vi.fn()
+      };
+    });
+    const { game } = setup({ createWorker });
+    await game.loadFromText(measured);
+    game.setDocument(documentWith("CCO"));
+    await vi.advanceTimersByTimeAsync(250);
+    replies[0](new Error("lookup tables failed"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(game.getSnapshot()).toMatchObject({
+      status: "predictionFailed", errors: { drawing: "The drawing could not be scored. lookup tables failed" }
+    });
+
+    notify!({ kind: "modelState", state: "loaded" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(replies).toHaveLength(2);
+    replies[1](lookupResult());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(game.getSnapshot()).toMatchObject({ status: "scored", moves: 1, errors: { drawing: undefined } });
+  });
+
   it("retries a failed model in a fresh worker and rescores an in-flight drawing without a failure", async () => {
     const { game, calls, createWorker, close, loadModel, modelState } = setup();
     await game.loadFromText(measured);
@@ -415,6 +472,24 @@ describe("GameController progression", () => {
     restored.setDocument(documentWith());
     await vi.waitFor(() => expect(restored.getSnapshot()).toMatchObject({ status: "empty", moves: 0 }));
     expect(restored.getSnapshot().puzzle?.name).not.toBe("2-Butanone");
+  });
+
+  it("keeps the plugin build's save when a disconnect interrupts its migration", async () => {
+    const butanone = await getStarterPuzzle(4);
+    const { storage } = memoryStorage({
+      "chemdraft.pluginStorage.org.chemdraft.nmr.game": {
+        "game.state.v1": { puzzle: { ...butanone, label: "Starter puzzle 5 of 8" }, moves: 7, solvedInMoves: 5, starterIndex: 4 }
+      }
+    });
+    const { game } = setup({ storage });
+    // React Strict Mode: mount, unmount before the migration resolves, then mount again.
+    game.setDocument(documentWith());
+    game.disconnect();
+    game.connect();
+    game.setDocument(documentWith());
+    await vi.waitFor(() => expect(game.getSnapshot()).toMatchObject({
+      puzzle: { name: "2-Butanone", level: 3 }, moves: 7, solvedInMoves: 5
+    }));
   });
 
   it("migrates a pasted puzzle code from the plugin build with its moves", async () => {

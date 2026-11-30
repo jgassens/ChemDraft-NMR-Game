@@ -18,8 +18,18 @@ Cloudflare dashboard > Workers & Pages > `chemdraft-game` > Settings > Builds > 
 - Root directory: `/`
 - Build command: `pnpm install --frozen-lockfile && NODE_OPTIONS=--max-old-space-size=6144 pnpm build:game`
 - Deploy command: `npx wrangler deploy`
-- Non-production branch deploy command: `npx wrangler versions upload`
+- Preview command (non-production branches): `npx wrangler preview`
 - Build watch paths: leave the default (all)
+
+A Worker connected to Builds after Cloudflare introduced Worker Previews uses them for preview builds,
+and `npx wrangler preview` (the dashboard's default) creates or updates the branch's Preview.
+`npx wrangler versions upload` would only upload a Worker version with a Version URL, not a Preview.
+Previews do not use production settings; this Worker needs none (static assets only: no variables,
+secrets or bindings), so it needs no `previews` block in `wrangler.jsonc`. Worker Previews need a
+recent Wrangler (Cloudflare's docs name 4.135.0 or later); this repo does not pin Wrangler, so `npx`
+fetches the current release. A Worker connected to Builds before Worker Previews keeps its previous
+preview model, where `npx wrangler versions upload` stays valid, until its one-time switch, which
+cannot be undone.
 
 Environment variables (Settings > Variables and Secrets > Build): none are required. `.node-version`
 (Node 24, same as `.github/workflows/ci.yml`) and `packageManager` in `package.json` (pnpm 10.12.1)
@@ -27,10 +37,11 @@ are read automatically. If the build log shows another Node version, set `NODE_V
 `NODE_OPTIONS` in the build command is the same heap setting CI uses; the Vite build needs it.
 
 Pushes to `main` deploy to https://game.chemdraft.ai. Every other branch and pull request builds and
-is uploaded as a preview version. Production keeps `workers_dev` off, so there is no
-`chemdraft-game.<subdomain>.workers.dev` URL, but `preview_urls: true` still gives each non-production
-version its own `https://<version>-chemdraft-game.<subdomain>.workers.dev` URL. (Trade-off: preview
-URLs are public to anyone with the link, so do not put unpublished answers in a branch you share.)
+gets its own Preview with its own URL. Production keeps `workers_dev` off, so there is no
+`chemdraft-game.<subdomain>.workers.dev` URL; `preview_urls: true` keeps preview URLs on. (On the
+previous preview model each version instead gets a `https://<version>-chemdraft-game.<subdomain>.workers.dev`
+Version URL.) Trade-off: preview URLs are public to anyone with the link, so do not put unpublished
+answers in a branch you share.
 
 ## Asset limits (Workers static assets)
 

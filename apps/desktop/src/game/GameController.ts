@@ -314,14 +314,15 @@ export class GameController {
   private async restore() {
     if (this.legacy) {
       const legacy = this.legacy;
-      this.legacy = undefined;
       const version = this.puzzleVersion;
       this.loadingTarget = true;
       try {
         const migrated = await migrateLegacyProgress(legacy, this.starterCodes.length);
-        // A puzzle the student opened meanwhile wins over the migrated one.
+        // A puzzle the student opened meanwhile wins over the migrated one. A disconnect meanwhile
+        // (React Strict Mode replays the mount effect) keeps the save for the next restore.
         if (version !== this.puzzleVersion) return;
         this.progress = { ...this.progress, ...migrated };
+        this.legacy = undefined;
       } finally {
         if (version === this.puzzleVersion) this.loadingTarget = false;
       }
@@ -366,6 +367,8 @@ export class GameController {
       }
       this.puzzle = puzzle;
       this.progress = progress;
+      // Saved progress of this build's own supersedes the plugin build's save.
+      this.legacy = undefined;
       this.saveProgress();
       this.publish({
         status: restoring ? "starting" : "empty",
@@ -522,17 +525,27 @@ export class GameController {
         });
       }
       signal.throwIfAborted();
+      let changed = false;
       if (this.movePending) {
         this.progress.moves++;
-        if (solved) this.progress.solvedInMoves ??= this.progress.moves;
         this.movePending = false;
-        this.saveProgress();
+        changed = true;
       }
+      // The first solve is recorded on the first hash match, even when a model refresh finds it
+      // without counting a move (an identity check that failed earlier can succeed on the rescore).
+      if (solved && this.progress.solvedInMoves === null && this.progress.moves > 0) {
+        this.progress.solvedInMoves = this.progress.moves;
+        changed = true;
+      }
+      if (changed) this.saveProgress();
       if (this.pendingEdit === edit) this.pendingEdit = undefined;
       trackGamePrediction(prediction, edit);
+      markGamePrediction(edit, "publish");
       const target = isCode && puzzle.predictor ? restrictPredictorId(puzzle.predictor, nuclei) : undefined;
       this.publish({
         status: "scored", prediction, solved, moves: this.progress.moves, solvedInMoves: this.progress.solvedInMoves,
+        // A model refresh skips the pending reset, so a successful score replaces any earlier failure.
+        errors: { ...this.snapshot.errors, drawing: lossy?.reason },
         predictorNote: target !== undefined && target !== prediction.predictorId
           ? { target, live: prediction.predictorId } : undefined,
         score: {
@@ -541,7 +554,6 @@ export class GameController {
           unmatchedPredictedPeaks: prediction.spectra.reduce((total, spectrum) => total + spectrum.peaks.length, 0) - score.matchedPeaks
         }
       });
-      if (lossy) this.setError("drawing", lossy.reason);
     } catch (error) {
       if (!signal.aborted) {
         this.publish({ status: "predictionFailed" });

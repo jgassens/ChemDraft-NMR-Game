@@ -42,7 +42,11 @@ Checked by computed CSS and by headless Chrome screenshots at 1280×800 and 768�
       an armed button's reads "Click atoms to make them oxygen (Esc to stop)".
 - [x] Hint card: 12 px from the top-right corner, 11 px slate-400 text on white at 85%, a faint
       slate-200 border at 70%, 4 px corners, 4 × 10 px padding. It hides below 768 px unless it carries
-      the model Retry button.
+      the model Retry button or an editor refusal.
+- [x] Editor refusals: ChemDraft's status row stays hidden, but a status that reports a refused
+      action ("Dashed (dative) display needs a single bond", "Can't grow a chain from that atom",
+      "Nothing to undo", a refused document drop) shows for 5 s on its own amber line in the hint
+      card, in a polite live region. Ordinary narration and tool help stay out.
 
 ## Spectrum card
 

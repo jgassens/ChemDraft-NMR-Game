@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import type { ChemDraftDocument } from "@chemdraft/chem-core";
 import { useGame } from "../useGame";
 import type { GameController } from "../GameController";
+import type { EditorNotice } from "../gameNotice";
 import { Celebration } from "./Celebration";
 import { GameDialog, HowToPlay, LoadingCard } from "./GameDialog";
 import { GameHeader, type TeacherAction } from "./GameHeader";
@@ -40,13 +41,15 @@ function LoadPuzzle({ error, onLoad, onClose }: {
   </GameDialog>;
 }
 
-export function GameLayout({ document, tabId, onDockReady, clearDrawing, focusDrawing, pane }: {
+export function GameLayout({ document, tabId, onDockReady, clearDrawing, focusDrawing, pane, editorNotice }: {
   document: ChemDraftDocument;
   tabId: string;
   onDockReady: () => void;
   clearDrawing: () => ChemDraftDocument;
   focusDrawing?: () => void;
   pane?: HTMLElement | null;
+  /** A refusal from the drawing editor, whose own status row the game hides. */
+  editorNotice?: EditorNotice;
 }) {
   const { snapshot, actions } = useGame(document, tabId, clearDrawing);
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -87,6 +90,10 @@ export function GameLayout({ document, tabId, onDockReady, clearDrawing, focusDr
   const paneContents = <>
     <div className="sm-workspace-hint">
       <p>Click with the bond tool to start · Drag from an atom to add a bond</p>
+      {/* Always present, so assistive technology announces each refusal as it arrives. */}
+      <p className="sm-editor-notice" role="status" aria-live="polite">
+        {editorNotice && <span key={editorNotice.id}>{editorNotice.message}</span>}
+      </p>
       {snapshot.modelLoadState === "unavailable" && <>
         <span role="status">Model unavailable, using lookup tables</span>
         <button type="button" onClick={() => { actions.retryModel(); focusDrawing?.(); }}>Retry</button>

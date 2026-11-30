@@ -128,6 +128,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent,
   type RefObject,
+  type SetStateAction,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode
 } from "react";
@@ -936,6 +937,7 @@ import {
   type ToolbarPaletteGroupModel
 } from "./toolsets";
 import { MenuBar } from "./MenuBar";
+import { EDITOR_NOTICE_MS, isEditorRefusal, type EditorNotice } from "./game/gameNotice";
 import { isHiddenGameCommand, suppressHiddenGameShortcut } from "./game/gameShortcuts";
 import { LoadingCard } from "./game/ui/GameDialog";
 import { GameElementBar, gameElementName, type GameElement } from "./game/ui/GameElementBar";
@@ -2895,6 +2897,9 @@ export function MainWindow({
   const dispatchTemplateRef = useRef<(tabId: string, id: string) => Promise<void>>(async () => {});
   const activeDocumentTabIdRef = useRef("initial");
   const smilesListPasteAbortRef = useRef<AbortController | undefined>(undefined);
+  // Game build: counts the clears of the drawing (Clear, Next problem). A SMILES paste still being
+  // prepared when one happens belongs to the cleared drawing, so it is dropped rather than inserted.
+  const gameClearGenerationRef = useRef(0);
   useEffect(() => () => smilesListPasteAbortRef.current?.abort(), []);
   // Refs carry synchronous command snapshots; activation and strip membership are React state.
   const browserFileKeysRef = useRef(new Map<string, string>());
@@ -3268,7 +3273,21 @@ export function MainWindow({
     width: 0,
     height: 0
   }));
-  const [status, setStatus] = useState("Blank native document");
+  const [status, setStatusState] = useState("Blank native document");
+  // Game build: the status row is hidden, so a refusal also goes to a short-lived notice in the game.
+  const [gameNotice, setGameNotice] = useState<EditorNotice | undefined>();
+  const gameNoticeIdRef = useRef(0);
+  const setStatus = useCallback((value: SetStateAction<string>) => {
+    setStatusState(value);
+    if (gameMode && typeof value === "string" && isEditorRefusal(value)) {
+      setGameNotice({ id: ++gameNoticeIdRef.current, message: value });
+    }
+  }, [gameMode]);
+  useEffect(() => {
+    if (!gameNotice) return;
+    const timer = setTimeout(() => setGameNotice(current => current === gameNotice ? undefined : current), EDITOR_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [gameNotice]);
   const tableDraftStatusRef = useRef<{ announced: string; original: string } | undefined>(undefined);
   // Keep import findings and the latest save findings independent for this tab.
   // Replacing the document drops both (resetDocumentHistory).
@@ -5060,11 +5079,16 @@ export function MainWindow({
     setPageStageInset(measurement.inset);
   }, [rulersVisible]);
 
-  /** Game build: delete everything on the active page as one undoable edit. */
-  const clearActiveGamePage = useCallback((undoLabel: string) => commitDocumentChange(current => {
-    const objectIds = activeMoleculePage(current)?.objects.map(object => object.id);
-    return objectIds?.length ? deleteSelectedDocumentObjects(current, objectIds) : current;
-  }, undoLabel, false, undefined, CHEMISTRY_EDIT), [commitDocumentChange]);
+  /** Game build: delete everything on the active page as one undoable edit. Pastes still being
+   *  prepared belonged to the drawing being cleared, so they are cancelled first. */
+  const clearActiveGamePage = useCallback((undoLabel: string) => {
+    gameClearGenerationRef.current++;
+    smilesListPasteAbortRef.current?.abort();
+    return commitDocumentChange(current => {
+      const objectIds = activeMoleculePage(current)?.objects.map(object => object.id);
+      return objectIds?.length ? deleteSelectedDocumentObjects(current, objectIds) : current;
+    }, undoLabel, false, undefined, CHEMISTRY_EDIT);
+  }, [commitDocumentChange]);
 
   const clearGameDrawing = useCallback(() => {
     disarmGameElement();
@@ -8434,12 +8458,18 @@ export function MainWindow({
   const renderPastedSmiles = useCallback(async (smilesText: string, signal: AbortSignal, anchor: ReturnType<typeof captureClipboardPasteAnchor>, pictureFallback = false): Promise<{
     outcome: "success" | "no-structure" | "terminal"; reason?: string; failed?: boolean
   }> => {
+    // Taken before the first await: a game clear while this paste is prepared makes it stale.
+    const clearGeneration = gameClearGenerationRef.current;
     const terminalResult = () => {
       if (quitInteractionRef.current) {
         setStatus("Paste canceled while quitting");
         return { outcome: "terminal" as const };
       }
       if (signal.aborted) return { outcome: "terminal" as const };
+      if (gameClearGenerationRef.current !== clearGeneration) {
+        setStatus("Paste canceled: the drawing was cleared");
+        return { outcome: "terminal" as const };
+      }
     };
     setStatus("Drawing the pasted SMILES…");
     // Atom maps have no native field yet: draw, verify and store the SMILES without them, so the
@@ -8447,7 +8477,7 @@ export function MainWindow({
     const { smiles: pasteSmiles, removed: removedAtomMaps } = stripSmilesAtomMaps(smilesText);
     try {
       await verifySmilesPasteInput(pasteSmiles, signal);
-      let terminal = pictureFallback ? terminalResult() : undefined;
+      let terminal = pictureFallback || gameClearGenerationRef.current !== clearGeneration ? terminalResult() : undefined;
       if (terminal) return terminal;
       const layoutDocument = documentRef.current;
       const point = anchor.point;
@@ -11805,9 +11835,18 @@ export function MainWindow({
     });
   }, [commitDocumentChangeWithPageFit, droppedImagePagePoint, imageDropRefusal, resetPasteUiState, setTabStatus]);
 
+  /** Game build: the game keeps one drawing on one hidden tab, so a dropped document is not opened. */
+  const refuseGameDocuments = useCallback(async (names: readonly string[]) => {
+    const listed = names.length === 1 ? names[0] : `${names.length} documents`;
+    const message = `Couldn't open ${listed}: Spectrum Match keeps one drawing, so it opens no documents.`;
+    setStatus(message);
+    return message;
+  }, [setStatus]);
+
   const dropNativePaths = useCallback((paths: readonly string[], client: DropClientPoint | undefined) =>
     runFileDrop(paths, client, { nameOf: nativePathBasename, imageSource: nativeDroppedImageSource,
-      openDocuments: openDroppedDocumentPaths }), [openDroppedDocumentPaths, runFileDrop]);
+      openDocuments: gameMode ? entries => refuseGameDocuments(entries.map(nativePathBasename)) : openDroppedDocumentPaths }),
+  [gameMode, openDroppedDocumentPaths, refuseGameDocuments, runFileDrop]);
   // The native drop listener below is registered once per mount and calls the latest handler, so a
   // re-created `dropNativePaths` (after a page-size change, say) never leaves a gap with no listener.
   const dropNativePathsRef = useRef(dropNativePaths);
@@ -11816,8 +11855,9 @@ export function MainWindow({
   const dropBrowserFiles = useCallback((files: readonly File[], client: DropClientPoint | undefined) =>
     runFileDrop(files, client, { nameOf: file => file.name, imageSource: browserDroppedImageSource,
       // The document path exactly as before the picture drop existed.
-      openDocuments: entries => openDocumentBatch(entries.map(file => ({ contents: () => readBrowserDocumentFile(file), displayName: file.name }))) }),
-  [openDocumentBatch, runFileDrop]);
+      openDocuments: gameMode ? entries => refuseGameDocuments(entries.map(file => file.name))
+        : entries => openDocumentBatch(entries.map(file => ({ contents: () => readBrowserDocumentFile(file), displayName: file.name }))) }),
+  [gameMode, openDocumentBatch, refuseGameDocuments, runFileDrop]);
 
   useEffect(() => {
     if (!isDesktopRuntime()) return undefined;
@@ -24457,7 +24497,7 @@ export function MainWindow({
       {gameMode && (
         <Suspense fallback={<LoadingCard stage="tools" />}>
           <GameLayout document={document} tabId={activeDocumentTabId} onDockReady={centreInitialPageView}
-            clearDrawing={clearGameDrawing} pane={gamePane} focusDrawing={focusDrawing} />
+            clearDrawing={clearGameDrawing} pane={gamePane} focusDrawing={focusDrawing} editorNotice={gameNotice} />
         </Suspense>
       )}
       {showAppMenuBar ? <MenuBar sections={appMenuSections} onInvoke={invoke} /> : null}

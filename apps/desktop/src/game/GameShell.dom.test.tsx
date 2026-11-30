@@ -7,12 +7,49 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChemDraftDocument } from "@chemdraft/chem-core";
 import { MainWindow } from "../MainWindow";
-import { createPhase4Document, insertNativeSingleBondMolecule } from "../documentWorkflow";
+import { createNativeSavePayload, createPhase4Document, insertNativeSingleBondMolecule } from "../documentWorkflow";
 import { MemoryStorage } from "../testSupport/memoryStorage";
 import { DOM_COMMAND_EVENT } from "../window-manager";
 
 vi.hoisted(() => vi.stubEnv("CHEMDRAFT_TOOLBAR_PROFILE", "molecule-drawing"));
 vi.mock("@scena/react-ruler", () => ({ default: () => null }));
+// A test can hold a SMILES paste in its first verification step until it releases the gate. The
+// depiction and identity checks run in workers this file does not provide, so while the gate is set
+// the depiction is a ready-made ethane and the checks pass.
+const pasteGate = vi.hoisted(() => ({ wait: undefined as Promise<void> | undefined, entered: 0 }));
+vi.mock("../smilesPasteIdentity", async original => {
+  const actual = await original<typeof import("../smilesPasteIdentity")>();
+  return {
+    ...actual,
+    verifySmilesPasteInput: async (...args: Parameters<typeof actual.verifySmilesPasteInput>) => {
+      if (!pasteGate.wait) return actual.verifySmilesPasteInput(...args);
+      pasteGate.entered++;
+      await pasteGate.wait;
+    },
+    verifySmilesPaste: async (...args: Parameters<typeof actual.verifySmilesPaste>) => {
+      if (!pasteGate.wait) return actual.verifySmilesPaste(...args);
+    }
+  };
+});
+const ETHANE_MOLFILE = vi.hoisted(() => [
+  "", "  test", "",
+  "  2  1  0  0  0  0  0  0  0  0999 V2000",
+  "    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0",
+  "    1.5000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0",
+  "  1  2  1  0  0  0  0",
+  "M  END"
+].join("\n"));
+vi.mock("../smilesListPaste", async original => {
+  const actual = await original<typeof import("../smilesListPaste")>();
+  return {
+    ...actual,
+    depictSmilesForPaste: async (...args: Parameters<typeof actual.depictSmilesForPaste>) => {
+      if (!pasteGate.wait) return actual.depictSmilesForPaste(...args);
+      const { pastedStructureDepictionFromMolfile } = await import("../documentWorkflow");
+      return { depiction: pastedStructureDepictionFromMolfile(ETHANE_MOLFILE), stereoCount: 0 };
+    }
+  };
+});
 
 const gameStyles = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "ui", "game.css"), "utf8");
 
@@ -67,6 +104,34 @@ async function mount(mode: "game" | "test", options: { initialDocument?: ChemDra
     <Suspense><MainWindow nativePalette={false} shortcutPlatform="macos" tourMode="suppress"
       initialDocument={options.initialDocument} initialActiveToolCommandId={options.tool} /></Suspense>
   ));
+  // The loading card is modal until the first puzzle opens, and opening it awaits an asynchronous
+  // decode whose length varies by machine. The controller saves progress as it opens the puzzle,
+  // so wait for that inside act; act then flushes the puzzle and the dismissed loading card.
+  if (mode === "game") await act(async () => {
+    await vi.waitFor(() => expect(savedStarterIndex()).toBeTypeOf("number"));
+  });
+}
+
+function savedStarterIndex(): number | undefined {
+  return (JSON.parse(localStorage.getItem("spectrumMatch.progress.v1") ?? "{}") as { starterIndex?: number }).starterIndex;
+}
+
+/**
+ * Click Next problem and wait inside one act scope until the controller has opened the new puzzle.
+ * Opening a starter awaits an asynchronous decode before it clears the page, so the click alone
+ * returns first; how long the decode takes varies by machine. The controller clears the drawing and
+ * saves the new progress in one synchronous step before publishing, so the saved starter index
+ * changing means the whole switch has run and act then flushes every update it made.
+ */
+async function clickNextProblem() {
+  const next = container.querySelector<HTMLButtonElement>(".sm-stepper [aria-label='Next problem']")!;
+  await vi.waitFor(() => expect(next.disabled).toBe(false));
+  const before = savedStarterIndex();
+  expect(before).toBeTypeOf("number");
+  await act(async () => {
+    next.click();
+    await vi.waitFor(() => expect(savedStarterIndex()).not.toBe(before));
+  });
 }
 
 const editorChrome = [
@@ -169,9 +234,7 @@ it("clears the page in one undoable step and restores the starting view on Next 
   canvas.scrollTop = 100;
   await act(async () => canvas.dispatchEvent(new Event("scroll")));
 
-  const next = container.querySelector<HTMLButtonElement>(".sm-stepper [aria-label='Next problem']")!;
-  await vi.waitFor(() => expect(next.disabled).toBe(false));
-  await act(async () => next.click());
+  await clickNextProblem();
   expect(objects()).toEqual([]);
   expect(scale()).toBe("1.2");
   expect(canvas.scrollLeft).toBe(190);
@@ -182,6 +245,30 @@ it("clears the page in one undoable step and restores the starting view on Next 
   expect(objects()).toEqual(before);
   await command("edit.redo");
   expect(objects()).toEqual([]);
+});
+
+it("shows the editor's refusals in a notice while its status row stays hidden", async () => {
+  await mount("game");
+  const notice = () => container.querySelector(".sm-pane .sm-workspace-hint .sm-editor-notice");
+  expect(notice()?.getAttribute("role")).toBe("status");
+  expect(notice()?.getAttribute("aria-live")).toBe("polite");
+  expect(notice()?.textContent).toBe("");
+  const command = (commandId: string) => act(async () => {
+    window.dispatchEvent(new CustomEvent(DOM_COMMAND_EVENT, { detail: { commandId } }));
+  });
+  // Ordinary narration (a tool's help text) stays out of the game.
+  await command("tool.select");
+  expect(notice()?.textContent).toBe("");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await command("edit.undo");
+    expect(notice()?.textContent).toBe("Nothing to undo");
+    expect(container.querySelector("[data-status-row]")).toBeNull();
+    await act(async () => { vi.advanceTimersByTime(5000); });
+    expect(notice()?.textContent).toBe("");
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("steps through level one in the stepper before reaching level two", async () => {
@@ -387,10 +474,52 @@ describe("element bar and Clear on the tool card", () => {
 
     await act(async () => elementButton("O").click());
     expect(pressed()).toEqual(["O"]);
-    const next = container.querySelector<HTMLButtonElement>(".sm-stepper [aria-label='Next problem']")!;
-    await vi.waitFor(() => expect(next.disabled).toBe(false));
-    await act(async () => next.click());
+    await clickNextProblem();
     expect(pressed()).toEqual([]);
+  });
+
+  it("refuses a dropped document instead of hiding the drawing behind a new tab", async () => {
+    await mountGame("tool.bond");
+    const before = molecules().map(molecule => molecule.id);
+    const contents = createNativeSavePayload(createPhase4Document("Dropped")).contents;
+    const bytes = new TextEncoder().encode(contents);
+    const event = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", {
+      value: { files: [{ name: "butanone.chemdraft", size: bytes.length, arrayBuffer: async () => bytes.buffer }] }
+    });
+    await act(async () => container.querySelector(".canvas-region")!.dispatchEvent(event));
+    expect(event.defaultPrevented).toBe(true);
+    expect(molecules().map(molecule => molecule.id)).toEqual(before);
+    expect(container.querySelector(".sm-editor-notice")?.textContent)
+      .toBe("Couldn't open butanone.chemdraft: Spectrum Match keeps one drawing, so it opens no documents.");
+  });
+
+  it("drops a SMILES paste still being prepared when Next problem clears the drawing", async () => {
+    await mountGame("tool.bond");
+    let release!: () => void;
+    pasteGate.wait = new Promise<void>(resolve => { release = resolve; });
+    pasteGate.entered = 0;
+    try {
+      const event = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", {
+        value: { types: ["text/plain"], getData: (type: string) => type === "text/plain" ? "CC" : "" }
+      });
+      await act(async () => window.dispatchEvent(event));
+      expect(event.defaultPrevented).toBe(true);
+      await vi.waitFor(() => expect(pasteGate.entered).toBe(1));
+
+      await clickNextProblem();
+      expect(molecules()).toEqual([]);
+      // Let the paste finish, with time for its depiction, verification and commit to run.
+      await act(async () => {
+        release();
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      });
+      expect(window.__CHEMDRAFT_AGENT__!.snapshot().document.pages[0].objects).toEqual([]);
+    } finally {
+      pasteGate.wait = undefined;
+      release();
+    }
   });
 
   it("clears the page in one undoable step without changing the puzzle", async () => {

@@ -35,7 +35,9 @@ self.addEventListener("message", async ({ data }: MessageEvent<WorkerRequest>) =
       });
       model = await warmPredictor(predictor);
       send({ kind: "modelState", state: "loaded" });
-    } catch {
+    } catch (error) {
+      // The model state carries no reason, so keep it in the console for whoever is debugging.
+      console.warn("NMR model failed to load", error);
       send({ kind: "modelState", state: "unavailable" });
     } finally {
       loading = false;

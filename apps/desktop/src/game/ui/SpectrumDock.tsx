@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { nucleusLabel, type Nucleus } from "@nmr-game/core";
+import { predictorForNucleus } from "@nmr-game/core/predictor";
 import { CANVAS_OCCLUDER_ATTRIBUTE } from "../../initialPageView";
 import { markGameDock } from "../gamePerformance";
 import type { GameSnapshot } from "../gameSnapshot";
@@ -231,6 +232,11 @@ export function SpectrumDock({ snapshot, onReady }: { snapshot: GameSnapshot; on
   }[snapshot.status];
   const label = nucleusLabel(nucleus);
   const targetKind = snapshot.puzzle?.kind;
+  // A code's target names the predictor that made it for this nucleus (model or lookup tables).
+  const targetPredictor = targetKind === "code" && snapshot.puzzle?.predictorId
+    ? predictorForNucleus(snapshot.puzzle.predictorId, nucleus) : undefined;
+  const targetSource = targetKind === "measured" ? "measured" :
+    targetPredictor ? `predicted with ${predictorName(targetPredictor, "live")}` : "predicted";
   const shownShift = shift !== null && shift <= axis.high && shift >= axis.low ? shift : null;
   const protonCount = prediction.reduce((count, peak) => count + (peak.nH ?? 0), 0);
   const choose = (value: Nucleus) => { setSelected(value); setShift(null); };
@@ -239,8 +245,7 @@ export function SpectrumDock({ snapshot, onReady }: { snapshot: GameSnapshot; on
     <header className="sm-dock-bar">
       <h2 className={collapsed ? undefined : "sm-sr-only"}>Spectrum</h2>
       {!collapsed && <div className="sm-captions">
-        <h3 className="sm-caption sm-target">Target {label} NMR{targetKind &&
-          <small> · {targetKind === "code" ? "predicted" : "measured"}</small>}</h3>
+        <h3 className="sm-caption sm-target">Target {label} NMR{targetKind && <small> · {targetSource}</small>}</h3>
         <h3 className="sm-caption sm-predicted">Predicted {label} NMR{provenance && <small> · {provenance}</small>}</h3>
       </div>}
       <div className="sm-dock-tools">

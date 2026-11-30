@@ -19,7 +19,8 @@ export function markGameEdit(): number | undefined {
   return edit;
 }
 
-export function markGamePrediction(edit: number | undefined, stage: "run" | "result"): void {
+/** `run` ends the debounce, `result` is the worker's reply, `publish` is just before the scored snapshot is published. */
+export function markGamePrediction(edit: number | undefined, stage: "run" | "result" | "publish"): void {
   if (edit !== undefined) performance.mark(`${prefix}:${edit}:${stage}`);
 }
 
@@ -35,11 +36,14 @@ export function markGameDock(prediction: GamePrediction): void {
   performance.mark(`${name}:dock`);
   const debounce = performance.measure(`${name}:debounce`, `${name}:edit`, `${name}:run`);
   const run = performance.measure(`${name}:prediction`, `${name}:run`, `${name}:result`);
-  const dock = performance.measure(`${name}:render`, `${name}:result`, `${name}:dock`);
+  // Scoring and the structure-hash check run between the worker's reply and publication.
+  const scoring = performance.measure(`${name}:scoring`, `${name}:result`, `${name}:publish`);
+  const dock = performance.measure(`${name}:render`, `${name}:publish`, `${name}:dock`);
   const total = performance.measure(`${name}:edit-to-dock`, `${name}:edit`, `${name}:dock`);
   if (import.meta.env.DEV) console.info(`[${prefix}] ${prediction.predictorId}`, {
     debounceMs: Math.round(debounce.duration),
     predictionMs: Math.round(run.duration),
+    scoringMs: Math.round(scoring.duration),
     renderMs: Math.round(dock.duration),
     totalMs: Math.round(total.duration)
   });

@@ -1,6 +1,14 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const trip = vi.hoisted(() => ({ runtimeConstructed: 0, ortImported: 0, fetched: [] as string[] }));
+const trip = vi.hoisted(() => {
+  const counters = { runtimeConstructed: 0, ortImported: 0, fetched: [] as string[] };
+  // Stub fetch before the predictor module is evaluated, so an import-time download is recorded too.
+  vi.stubGlobal("fetch", async (input: unknown) => {
+    counters.fetched.push(String(input));
+    throw new Error("fetch was called");
+  });
+  return counters;
+});
 
 vi.mock("onnxruntime-web/wasm", () => {
   trip.ortImported += 1;
@@ -23,6 +31,9 @@ vi.mock("@chemdraft/plugin-nmr-predictor/src/providers/gnn/runtime", async (impo
 import { GNN_MODEL_UNAVAILABLE_CODE, LOOKUP_BACKEND_ID, resetSharedPredictorForTests, sharedLookupPredictor, sharedPredictor, PREDICTION_OPTIONS } from "../application/predictor";
 import { isExchangeableResonance } from "../application/exchangeableProtons";
 
+// What evaluating the predictor module did, recorded before any test resets the counters.
+const atImport = { runtimeConstructed: trip.runtimeConstructed, ortImported: trip.ortImported, fetched: [...trip.fetched] };
+
 const request = { structure: { format: "smiles", value: "CCO" }, nuclei: ["1H", "13C"], options: PREDICTION_OPTIONS } as const;
 
 describe("the lookup and model runtimes", () => {
@@ -42,6 +53,7 @@ describe("the lookup and model runtimes", () => {
   });
 
   it("uses the HOSE tables without touching the model runtime", async () => {
+    expect(atImport).toEqual({ runtimeConstructed: 0, ortImported: 0, fetched: [] });
     const result = await (await sharedLookupPredictor()).predict(request);
     expect(result.backend.id).toBe(LOOKUP_BACKEND_ID);
     const shifts = result.resonances.filter(resonance => !isExchangeableResonance(resonance));

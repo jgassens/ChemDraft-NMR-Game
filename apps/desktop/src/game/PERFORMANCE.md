@@ -52,8 +52,10 @@ the predictor ID and a phase breakdown to the console.
 
 - `spectrum-match:worker-ready`, `spectrum-match:lookup-ready`, and `spectrum-match:model-ready`
   record startup milestones relative to navigation.
-- Each scored edit's `edit`, `run`, `result`, and `dock` marks cover the committed drawing change,
-  the end of the debounce, the worker response, and the updated dock. Keep the dock expanded.
+- Each scored edit's `edit`, `run`, `result`, `publish`, and `dock` marks cover the committed
+  drawing change, the end of the debounce, the worker response, the scored snapshot's publication
+  (after scoring and the structure-hash check), and the updated dock. The `scoring` measure runs
+  from `result` to `publish`, and `render` from `publish` to `dock`. Keep the dock expanded.
 - Use separate fresh sessions for lookup and model. For lookup, block just the model weights in
   browser developer tools and draw when the game opens. For the model, wait for the model-ready
   mark before drawing. Confirm the prediction label on the dock for each run.

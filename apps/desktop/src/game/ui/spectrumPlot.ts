@@ -31,11 +31,16 @@ export function laneLayout(height: number) {
   };
 }
 
+/** Half-widths kept on the axis beyond a peak's outermost line, where a Lorentzian is down to 10%. */
+const AXIS_LINE_PADDING = 3;
+
 export function ppmAxis(nucleus: Nucleus, peaks: readonly PlotPeak[]) {
   const step = nucleus === "1H" ? 1 : 10;
   const defaultHigh = nucleus === "1H" ? 12 : 220;
-  const high = Math.ceil(Math.max(defaultHigh, ...peaks.map(peak => peak.ppm)) / step) * step;
-  const low = Math.floor(Math.min(0, ...peaks.map(peak => peak.ppm)) / step) * step;
+  // The limits hold every drawn line, so a multiplet near an edge is never cut off by the axis.
+  const lines = peaks.flatMap(peak => multipletLines(peak, nucleus));
+  const high = Math.ceil(Math.max(defaultHigh, ...lines.map(line => line.ppm + AXIS_LINE_PADDING * line.halfWidth)) / step) * step;
+  const low = Math.floor(Math.min(0, ...lines.map(line => line.ppm - AXIS_LINE_PADDING * line.halfWidth)) / step) * step;
   const ticks = Array.from({ length: (high - low) / step + 1 }, (_, i) => high - i * step);
   /** Five divisions per labelled tick. */
   const minor = Array.from({ length: (high - low) / step * 5 + 1 }, (_, i) => ({
