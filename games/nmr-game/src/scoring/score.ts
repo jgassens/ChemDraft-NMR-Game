@@ -10,6 +10,13 @@
  *                         + 0.25 if both multiplicities are known, first-order and different
  *                         + 0.25 · |ΔnH| / max(nH)            (¹H only)
  *     times the mean weight of the two peaks. An unmatched peak costs its own weight.
+ *     Exchangeable ¹H peaks pair only with other exchangeable peaks. Their shift error has no
+ *     cost inside 1.5 ppm (2 ppm for COOH) and grows linearly beyond that band, capped at 1.
+ *     Only the shift outside the band and the proton-count difference cost points for the pair.
+ *     When the ¹H target has no exchangeable peaks (every code made before the game added them, and
+ *     measured lists that omit them), the prediction is scored as those targets were made: the
+ *     game's rule-estimated exchangeable peaks are left out of the assignment and the weights (listed
+ *     in `ignoredPredicted`), and a predictor-provided exchangeable peak is scored as an ordinary peak.
  *  4. Score = round(100 · (1 − total cost / total weight of the larger side)), clamped to 0–100.
  *  5. Several nuclei: mean of the per-nucleus scores weighted by the number of target peaks (a nucleus
  *     with no target peaks has weight 0). If every weight is 0, the score is 100 when nothing was
@@ -41,6 +48,15 @@ export const MAX_SCORED_PEAKS = 300;
 /** Tolerance comparisons allow for decimal rounding of the inputs. */
 const EPSILON = 1e-9;
 
+function exchangeableTolerance(nucleus: Nucleus, predicted: SpectrumPeak, target: SpectrumPeak): number | undefined {
+  if (nucleus !== "1H" || !predicted.exchangeable || !target.exchangeable) return undefined;
+  return target.exchangeableKind === "carboxylic-acid" || predicted.exchangeableKind === "carboxylic-acid" ? 2 : 1.5;
+}
+
+function exchangeabilityMismatch(nucleus: Nucleus, predicted: SpectrumPeak, target: SpectrumPeak): boolean {
+  return nucleus === "1H" && Boolean(predicted.exchangeable) !== Boolean(target.exchangeable);
+}
+
 export interface PeakPair {
   predictedIndex: number;
   targetIndex: number;
@@ -68,6 +84,11 @@ export interface NucleusScore {
   targetPeaks: number;
   /** A side had more than MAX_SCORED_PEAKS peaks, so no assignment was attempted. */
   tooManyPeaks?: boolean;
+  /**
+   * Predicted peaks left out of scoring entirely: the game's rule-estimated exchangeable ¹H peaks when
+   * the target has no exchangeable peaks. They are neither paired nor counted as unmatched.
+   */
+  ignoredPredicted?: number[];
 }
 
 export interface SpectraScore {
@@ -92,18 +113,32 @@ function normalizedMultiplicity(label: string | undefined): string | undefined {
 
 /** Unweighted cost of pairing a predicted and a target peak. */
 export function pairCost(nucleus: Nucleus, predicted: SpectrumPeak, target: SpectrumPeak, tolerance: number): number {
+  if (exchangeabilityMismatch(nucleus, predicted, target)) return 2; // Equivalent to leaving both unmatched.
   const delta = Math.abs(predicted.ppm - target.ppm);
-  let cost = Math.min(delta / tolerance, 1);
+  const exchangeTolerance = exchangeableTolerance(nucleus, predicted, target);
+  let cost = exchangeTolerance === undefined
+    ? Math.min(delta / tolerance, 1)
+    : Math.min(Math.max(0, delta - exchangeTolerance - EPSILON) / exchangeTolerance, 1);
   if (nucleus === "1H") {
     const a = normalizedMultiplicity(predicted.multiplicity);
     const b = normalizedMultiplicity(target.multiplicity);
-    if (a !== undefined && b !== undefined && a !== b) cost += MULTIPLICITY_MISMATCH_COST;
+    if (exchangeTolerance === undefined && a !== undefined && b !== undefined && a !== b) cost += MULTIPLICITY_MISMATCH_COST;
     if (predicted.nH !== undefined && target.nH !== undefined) {
       const largest = Math.max(predicted.nH, target.nH);
       if (largest > 0) cost += (PROTON_COUNT_MISMATCH_COST * Math.abs(predicted.nH - target.nH)) / largest;
     }
   }
   return cost;
+}
+
+/** The game added this peak from its exchangeable-proton table; the predictor itself did not predict it. */
+function isAddedExchangeableEstimate(peak: SpectrumPeak): boolean {
+  return Boolean(peak.exchangeable && peak.estimate);
+}
+
+function withoutExchangeability(peak: SpectrumPeak): SpectrumPeak {
+  const { exchangeable: _exchangeable, exchangeableKind: _kind, estimate: _estimate, note: _note, ...rest } = peak;
+  return rest;
 }
 
 export function scoreNucleus(
@@ -113,6 +148,20 @@ export function scoreNucleus(
   tolerance: number
 ): NucleusScore {
   if (!(tolerance > 0)) throw new Error("tolerance must be positive");
+  if (nucleus === "1H" && predicted.some(peak => peak.exchangeable) && !target.some(peak => peak.exchangeable)) {
+    // Score against a target without exchangeable peaks exactly as before the game added them. Indices
+    // in the result still refer to the caller's `predicted` order.
+    const kept: number[] = [];
+    const ignored: number[] = [];
+    predicted.forEach((peak, index) => (isAddedExchangeableEstimate(peak) ? ignored : kept).push(index));
+    const inner = scoreNucleus(nucleus, kept.map(index => withoutExchangeability(predicted[index])), target, tolerance);
+    return {
+      ...inner,
+      pairs: inner.pairs.map(pair => ({ ...pair, predictedIndex: kept[pair.predictedIndex] })),
+      unmatchedPredicted: inner.unmatchedPredicted.map(index => kept[index]),
+      ...(ignored.length > 0 ? { ignoredPredicted: ignored } : {})
+    };
+  }
   const n = predicted.length;
   const m = target.length;
   const wp = predicted.map((peak) => peakWeight(nucleus, peak));
@@ -148,7 +197,9 @@ export function scoreNucleus(
     const row = new Array<number>(size).fill(0);
     for (let j = 0; j < size; j += 1) {
       if (i < n && j < m) {
-        row[j] = pairCost(nucleus, predicted[i], target[j], tolerance) * ((wp[i] + wt[j]) / 2);
+        row[j] = exchangeabilityMismatch(nucleus, predicted[i], target[j])
+          ? big
+          : pairCost(nucleus, predicted[i], target[j], tolerance) * ((wp[i] + wt[j]) / 2);
       } else if (i < n && j >= m) {
         row[j] = j - m === i ? wp[i] : big; // predicted i left unmatched
       } else if (i >= n && j < m) {
@@ -170,12 +221,13 @@ export function scoreNucleus(
     if (j < m) {
       const cost = pairCost(nucleus, predicted[i], target[j], tolerance);
       const deltaPpm = predicted[i].ppm - target[j].ppm;
+      const matchTolerance = exchangeableTolerance(nucleus, predicted[i], target[j]) ?? tolerance;
       pairs.push({
         predictedIndex: i,
         targetIndex: j,
         deltaPpm,
         cost,
-        withinTolerance: Math.abs(deltaPpm) <= tolerance + EPSILON
+        withinTolerance: Math.abs(deltaPpm) <= matchTolerance + EPSILON
       });
       totalCost += cost * ((wp[i] + wt[j]) / 2);
     } else {

@@ -10,6 +10,7 @@ import { installSecondaryWindowEditHistory } from "./editHistoryRouting";
 import { installBrowserReloadGuard } from "./browserReloadGuard";
 import { acknowledgeFirstPaintOnce } from "./paletteFirstPaint";
 import { runShortcutDefaultMigration } from "./shortcutDefaultMigration";
+import { LoadingCard } from "./game/ui/GameDialog";
 
 // The document window mounts only after the one-time shortcut-default migration has resolved the
 // scheme and put it in the webview cache (or, where it must not persist, in memory for this launch),
@@ -61,7 +62,7 @@ export function App() {
     );
   }
 
-  return <Suspense fallback={null}><MainWindow /></Suspense>;
+  return <Suspense fallback={import.meta.env.MODE === "game" ? <LoadingCard stage="tools" /> : null}><MainWindow /></Suspense>;
 }
 
 /**

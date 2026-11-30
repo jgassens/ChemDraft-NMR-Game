@@ -9,6 +9,8 @@
     "tools/agent-skill",
     "tools/plugin-package",
     "vitest.config.ts",
-    "vitest.setup.ts"
+    "vitest.setup.ts",
+    "games/nmr-game/src",
+    "games/nmr-game/scripts"
   ]
 }

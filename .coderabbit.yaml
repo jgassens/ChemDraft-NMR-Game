@@ -1,11 +1,8 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
 #
-# CodeRabbit review settings for ChemDraft. Rules cite AGENTS.md section numbers.
-# Reviews every pull request, draft or not, whatever branch it targets
-# (main, release/*, feature branches). Draft PRs are reviewed too, since
-# they are often opened only to run CI. Every push gets an incremental review
-# (auto_pause_after_reviewed_commits: 0 disables auto-pause). Summaries: high-level only; no
-# changed-files table or sequence diagrams.
+# CodeRabbit review settings for ChemDraft-NMR-Game (Spectrum Match).
+# Reviews every pull request, draft or not, whatever branch it targets, and reviews each push
+# incrementally (auto_pause_after_reviewed_commits: 0 disables auto-pause).
 language: en-US
 
 tone_instructions: >-
@@ -32,42 +29,46 @@ reviews:
       - ".*"
   path_filters:
     - "!pnpm-lock.yaml"
+    - "!**/pnpm-lock.yaml"
+    - "!**/package-lock.json"
+    - "!**/Cargo.lock"
     - "!**/*.snap"
+    - "!games/nmr-game/src/puzzles/starter.json"
+    - "!**/*.onnx"
+    - "!**/*.wasm"
+    - "!**/*.bin"
+    - "!**/*.png"
+    - "!**/*.webp"
+    - "!**/*.woff"
+    - "!**/*.woff2"
+    - "!**/dist/**"
+    - "!**/build/**"
+    - "!**/target/**"
   path_instructions:
-    - path: "apps/desktop/src-tauri/**"
+    - path: "apps/desktop/src/game/**"
+      instructions: &game_rules |
+        Spectrum Match rules. Flag any violation:
+        - A puzzle code never contains a structure, SMILES, molfile or atom indices.
+        - Solved comes only from the structure hash, and never for a lossy drawing.
+        - Never fabricate a shift. A shift the predictor cannot produce stays missing.
+        - Rule estimates and lookup results stay labelled with their true source
+          (model, lookup or rule); lookup results shown while the model loads are labelled.
+        - The score is a game score, never a confidence or a probability.
+        - A measured-spectrum target never claims Solved.
+        - The model downloads automatically; a failed load leaves the lookup tables usable.
+        - Every localStorage or other storage access is wrapped in try/catch.
+    - path: "games/nmr-game/**"
+      instructions: *game_rules
+    - path: "wrangler.jsonc"
+      instructions: &deploy_rules |
+        Deploy config. The Worker is chemdraft-game on game.chemdraft.ai. It must never route to
+        chemdraft.ai or its subdomains other than game. Keep the Worker name. Keep the
+        Content-Security-Policy minimal: no new origins, no 'unsafe-eval', no 'unsafe-inline'
+        scripts. If the inline script in apps/desktop/index.html changes, its hash in _headers
+        must be updated.
+    - path: "apps/desktop/public/_headers"
+      instructions: *deploy_rules
+    - path: "**"
       instructions: |
-        AGENTS.md §1 (both platforms). Every #[cfg(target_os = ...)] needs its
-        other side, and clippy -D warnings runs on both. Linux-only work must
-        not change macOS or Windows behavior. Check menus (Windows: document
-        window only), focus, utility windows (focused(false), owned by the
-        document window), the app origin (tauri://localhost and
-        http://tauri.localhost), and that F5/Ctrl+R never reload the webview.
-    - path: "packages/{chem-core,layout-engine,analysis-core,rdkit-adapter,ocl-adapter,chemistry-adapter,document-workflow-core}/**"
-      instructions: |
-        AGENTS.md §7: chemistry is never silently changed; an operation that
-        cannot preserve chemical meaning must warn or fail. §9: molecule
-        rendering math lives only in packages/layout-engine, with no copies
-        elsewhere. §8: analysis and prediction claims carry method contracts.
-    - path: "packages/plugin-host/**"
-      instructions: &plugin_rules |
-        AGENTS.md §4: plugins declare least-privilege permissions and never
-        receive an undeclared capability. Never bypass the install gates
-        (checksum/CRC, manifest validation, apiVersion handshake, path
-        traversal). The update URL allowlist must list every release URL.
-    - path: "packages/plugin-api/**"
-      instructions: *plugin_rules
-    - path: "apps/desktop/src/plugins/**"
-      instructions: *plugin_rules
-    - path: "apps/desktop/src-tauri/src/installed_plugins.rs"
-      instructions: *plugin_rules
-    - path: "apps/desktop/src-tauri/capabilities/**"
-      instructions: *plugin_rules
-    - path: "README.md"
-      instructions: &public_text |
-        Public text (AGENTS.md): never name or compare to a commercial
-        competitor (file-format names such as CDXML are fine). Use American
-        spelling.
-    - path: "site/**"
-      instructions: *public_text
-    - path: "docs/releasing/**"
-      instructions: *public_text
+        This is a fork of the ChemDraft drawing editor. Outside the game paths above, review only
+        changed lines and focus on regressions to the drawing editor.

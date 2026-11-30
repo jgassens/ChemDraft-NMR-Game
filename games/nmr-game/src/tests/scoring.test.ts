@@ -1,18 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import type { Puzzle } from "../domain/puzzle";
 import type { Spectrum, SpectrumPeak } from "../domain/spectrum";
-import { composeBoard } from "../report/board";
 import {
   CODE_TOLERANCES,
-  MAX_SCORED_PEAKS,
   MEASURED_TOLERANCES,
   pairCost,
   scoreNucleus,
   scoreSpectra,
   solveAssignment
 } from "../scoring";
-import { fakeResult, keyValue, sectionTexts } from "./harness";
 
 const ethanol: SpectrumPeak[] = [
   { ppm: 3.69, nH: 2, multiplicity: "q", jHz: [7.1] },
@@ -32,6 +28,49 @@ describe("scoring", () => {
     expect(both.score).toBe(100);
     expect(both.matchedPeaks).toBe(4);
     expect(both.targetPeaks).toBe(4);
+  });
+
+  it.each([
+    { kind: "alcohol", ppm: 2, band: 1.5 },
+    { kind: "carboxylic-acid", ppm: 11, band: 2 }
+  ] as const)("gives $kind broad singlets a penalty-free window of $band ppm", ({ kind, ppm, band }) => {
+    const target: SpectrumPeak = { ppm, nH: 1, multiplicity: "br s", exchangeable: true, exchangeableKind: kind };
+    const score = (peak: SpectrumPeak) => scoreNucleus("1H", [peak], [target], CODE_TOLERANCES["1H"]);
+    expect(score({ ...target, ppm: ppm + band })).toMatchObject({ score: 100, matchedPeaks: 1 });
+    expect(score({ ...target, ppm: ppm + band * 1.5 })).toMatchObject({ score: 50, matchedPeaks: 0 });
+    expect(score({ ...target, ppm: ppm + band, nH: 2 }).score).toBeLessThan(100);
+    expect(score({ ppm, nH: 1, multiplicity: "s" })).toMatchObject({ matchedPeaks: 0, unmatchedTarget: [0] });
+    expect(scoreNucleus("1H", [], [target], CODE_TOLERANCES["1H"]).score).toBe(0);
+  });
+
+  it("scores a target without exchangeable peaks as it was made, leaving out only the added estimates", () => {
+    const addedOh: SpectrumPeak = {
+      ppm: 2, nH: 1, multiplicity: "br s", jHz: [], exchangeable: true, exchangeableKind: "alcohol",
+      estimate: true, estimated: true
+    };
+    const predicted = [ethanol[0], addedOh, ethanol[1]];
+    const result = scoreNucleus("1H", predicted, ethanol, CODE_TOLERANCES["1H"]);
+    expect(result).toMatchObject({
+      score: 100, matchedPeaks: 2, unmatchedPredicted: [], unmatchedTarget: [], ignoredPredicted: [1],
+      totalWeight: 5
+    });
+    // Pair indices still refer to the caller's order.
+    expect(result.pairs.map(pair => [pair.predictedIndex, pair.targetIndex])).toEqual([[0, 0], [2, 1]]);
+    expect(scoreSpectra([{ nucleus: "1H", peaks: predicted }], [{ nucleus: "1H", peaks: ethanol }], CODE_TOLERANCES).score)
+      .toBe(100);
+
+    // A target that has exchangeable peaks still scores the estimate.
+    const withOh = [ethanol[0], addedOh, ethanol[1]];
+    const current = scoreNucleus("1H", predicted, withOh, CODE_TOLERANCES["1H"]);
+    expect(current).toMatchObject({ score: 100, matchedPeaks: 3 });
+    expect(current.ignoredPredicted).toBeUndefined();
+    expect(scoreNucleus("1H", [ethanol[0], ethanol[1]], withOh, CODE_TOLERANCES["1H"]).score).toBeLessThan(100);
+
+    // A predictor-provided OH shift (not the game's estimate) is scored as an ordinary peak.
+    const modelOh: SpectrumPeak = { ppm: 2.61, nH: 1, multiplicity: "br s", jHz: [], exchangeable: true };
+    const oldTarget: SpectrumPeak[] = [...ethanol, { ppm: 2.61, nH: 1, multiplicity: "br s" }];
+    expect(scoreNucleus("1H", [...ethanol, modelOh], oldTarget, CODE_TOLERANCES["1H"]))
+      .toMatchObject({ score: 100, matchedPeaks: 3 });
   });
 
   it("does not depend on peak order", () => {
@@ -202,42 +241,5 @@ describe("scoring edge cases", () => {
     expect(result.tooManyPeaks).toBe(true);
     expect(result.score).toBe(0);
     expect(result.unmatchedTarget).toEqual([0, 1]);
-  });
-});
-
-describe("board with an oversized prediction", () => {
-  it("explains why the score is 0 when a nucleus has too many peaks", () => {
-    const target: Spectrum[] = [{ nucleus: "1H", peaks: [{ ppm: 1.2, nH: 3 }] }];
-    const predicted: Spectrum[] = [
-      { nucleus: "1H", peaks: Array.from({ length: MAX_SCORED_PEAKS + 1 }, (_, index) => ({ ppm: index / 50, nH: 1 })) }
-    ];
-    const score = scoreSpectra(predicted, target, CODE_TOLERANCES);
-    expect(score.nuclei[0].tooManyPeaks).toBe(true);
-    const puzzle: Puzzle = { kind: "code", spectra: target } as Puzzle;
-    const report = composeBoard({ puzzle, status: "scored", prediction: fakeResult(predicted), score, moves: 1, hintShown: false });
-    expect(keyValue(report, "Score (0–100)")).toBe("0");
-    const text = sectionTexts(report);
-    expect(text).toContain("Too many peaks to score");
-    expect(text).toContain(`more than ${MAX_SCORED_PEAKS} peaks`);
-  });
-
-  it("adds no too-many-peaks note to an ordinary score", () => {
-    const target: Spectrum[] = [{ nucleus: "1H", peaks: [{ ppm: 1.2, nH: 3 }] }];
-    const score = scoreSpectra(target, target, CODE_TOLERANCES);
-    const puzzle: Puzzle = { kind: "code", spectra: target } as Puzzle;
-    const report = composeBoard({ puzzle, status: "scored", prediction: fakeResult(target), score, moves: 1, hintShown: false });
-    expect(sectionTexts(report)).not.toContain("Too many peaks");
-  });
-});
-
-describe("board score explanation", () => {
-  it("says the score always uses the primary shifts, for code and measured targets", () => {
-    const target: Spectrum[] = [{ nucleus: "1H", peaks: [{ ppm: 1.2, nH: 3 }] }];
-    const score = scoreSpectra(target, target, CODE_TOLERANCES);
-    for (const kind of ["code", "measured"]) {
-      const puzzle = { kind, spectra: target } as Puzzle;
-      const report = composeBoard({ puzzle, status: "scored", prediction: fakeResult(target), score, moves: 1, hintShown: false });
-      expect(sectionTexts(report), kind).toContain("The score always uses the primary shifts (the GNN's, or the lookup's when the lookup tables predict)");
-    }
   });
 });

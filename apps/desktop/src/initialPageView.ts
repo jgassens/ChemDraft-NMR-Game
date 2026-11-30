@@ -29,7 +29,7 @@ export function initialViewportOptions(view: InitialPageView | undefined): Pick<
   return view ? { scale: view.scale } : {};
 }
 
-/** Marks in-window surfaces that dock over the canvas (the browser build's plugin panel). */
+/** Marks in-window surfaces docked over or below the canvas. */
 export const CANVAS_OCCLUDER_ATTRIBUTE = "data-canvas-occluder";
 
 /**
@@ -84,10 +84,13 @@ export interface InitialPageViewMeasurement {
   /** Room to reserve on each side of the page stage so CSS centring lands in `visible`. */
   inset: PageStageInset;
   occluderPresent: boolean;
+  /** Vertical span left by a bottom dock, including a dock that already resizes the canvas. */
+  aboveBottomDock?: { top: number; bottom: number };
 }
 
 interface ClientBox {
   getBoundingClientRect(): { left: number; top: number; width: number; height: number };
+  getAttribute?(name: string): string | null;
 }
 
 interface CanvasBox extends ClientBox {
@@ -112,16 +115,24 @@ export function measureInitialPageView(
     width: canvas.clientWidth - insetX,
     height: canvas.clientHeight - insetY
   };
-  const occluderRects = occluders.map(box => {
+  let dockTop: number | undefined;
+  const occluderRects = occluders.flatMap(box => {
     const r = box.getBoundingClientRect();
-    return { x: r.left, y: r.top, width: r.width, height: r.height };
+    if (box.getAttribute?.(CANVAS_OCCLUDER_ATTRIBUTE) === "bottom") {
+      if (r.height > 0 && r.width > 0 && r.top >= area.y && r.left < area.x + area.width && r.left + r.width > area.x) {
+        dockTop = Math.min(dockTop ?? area.y + area.height, r.top);
+      }
+      return [];
+    }
+    return [{ x: r.left, y: r.top, width: r.width, height: r.height }];
   });
   const visible = unoccludedHorizontalSpan(area, occluderRects);
   return {
     canvas: area,
     visible,
     inset: { left: visible.left - area.x, right: area.x + area.width - visible.right },
-    occluderPresent: visible.left > area.x || visible.right < area.x + area.width
+    occluderPresent: dockTop !== undefined || visible.left > area.x || visible.right < area.x + area.width,
+    aboveBottomDock: dockTop === undefined ? undefined : { top: area.y, bottom: dockTop }
   };
 }
 
@@ -131,20 +142,25 @@ export interface ScrollBox {
 }
 
 /**
- * The scroll offsets that put the page's left edge where `centredPageLeft` says (centred in the
- * visible span, or on its left edge when narrower). Vertically the canvas scrolls to its top, where
- * the page stage's top padding keeps the top of the page in view.
+ * Place the page's center in the game drawing area above the spectrum. With a side panel only,
+ * keep the existing horizontal fit and bring the canvas back to the top of the page.
  */
 export function initialPageScroll(
   canvas: ScrollBox,
-  page: { left: number; top: number; width: number },
+  page: { left: number; top: number; width: number; height?: number },
   measurement: InitialPageViewMeasurement
 ): { scrollLeft: number; scrollTop: number } {
+  const { visible, aboveBottomDock } = measurement;
+  const top = aboveBottomDock && page.height !== undefined
+    ? (aboveBottomDock.top + aboveBottomDock.bottom - page.height) / 2
+    : page.top + canvas.scrollTop;
   const next = scrollToPlacePage(
     { x: canvas.scrollLeft, y: canvas.scrollTop },
     { x: page.left, y: page.top },
-    // Target the page's top at its scroll-origin position, i.e. scroll the canvas back to the top.
-    { x: centredPageLeft(measurement.visible, page.width), y: page.top + canvas.scrollTop }
+    {
+      x: aboveBottomDock ? (visible.left + visible.right - page.width) / 2 : centredPageLeft(visible, page.width),
+      y: top
+    }
   );
   return { scrollLeft: Math.max(0, next.x), scrollTop: Math.max(0, next.y) };
 }

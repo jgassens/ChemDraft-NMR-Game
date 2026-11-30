@@ -11,6 +11,17 @@ export interface StructureSource {
   value: string;
 }
 
+/** Translate connection-table order to OpenChemLib order after it moves plain hydrogens. */
+export function mapMolfileAtomIds(source: StructureSource, ids: readonly (string | null)[]): (string | null)[] {
+  if (source.format === "smiles" || ids.length === 0) return [];
+  const { map } = OCL.Molecule.fromMolfileWithAtomMap(source.value);
+  const mapped: (string | null)[] = Array(ids.length).fill(null);
+  map.forEach((parsedIndex, fileIndex) => {
+    if (parsedIndex >= 0 && parsedIndex < mapped.length) mapped[parsedIndex] = ids[fileIndex] ?? null;
+  });
+  return mapped;
+}
+
 /** SHA-256(salt + canonical isomeric SMILES). */
 export function hashCanonicalSmiles(salt: string, canonicalIsomericSmiles: string): Promise<string> {
   return sha256Hex(salt + canonicalIsomericSmiles);

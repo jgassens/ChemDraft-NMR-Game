@@ -13,8 +13,8 @@
     "build:web": "vite build",
     "dev:web:plugins": "node ../../scripts/vite-with-web-plugins.mjs --host 127.0.0.1 --strictPort",
     "build:web:plugins": "node ../../scripts/vite-with-web-plugins.mjs build",
-    "dev:web:game": "node ../../scripts/vite-with-web-plugins.mjs --toolbar-profile=molecule-drawing --startup-command=plugin.nmrGame.play --startup-allow-permissions=model.load --host 127.0.0.1 --strictPort",
-    "build:web:game": "node ../../scripts/vite-with-web-plugins.mjs --toolbar-profile=molecule-drawing --startup-command=plugin.nmrGame.play --startup-allow-permissions=model.load build",
+    "dev:web:game": "vite --mode game --host 127.0.0.1 --strictPort",
+    "build:web:game": "vite build --mode game",
     "stage:web-plugins": "node ../../scripts/stage-web-plugins.mjs",
     "tauri": "node ../../scripts/desktop-tauri.mjs",
     "preview": "vite preview"
@@ -60,7 +60,8 @@
     "raphael": "^2.3.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "zod": "^3.25.76"
+    "zod": "^3.25.76",
+    "@nmr-game/core": "workspace:*"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.11.2",

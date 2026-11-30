@@ -7,6 +7,7 @@
  *          "13C": [[ppm(1dp), nC], ...] },                 peaks
  *     e?: { "1H": [index, ...], "13C": [...] },          rule-estimated peaks (indices into p; SM2 and later)
  *     a?: { "1H": [[index, ppm], ...], "13C": [...] },   comparison (alternative) shifts, sparse (SM3, SM4)
+ *     x?: [[index, kind?], ...],                           exchangeable ¹H peaks (optional SM4 extension)
  *     v: "gnn-0.4.0",                                      the predictor that made the peaks (SM4 only)
  *     f?: "C2H6O",                                         molecular formula hint (optional)
  *     s: "<salt>",                                         random salt
@@ -16,7 +17,8 @@
  *
  * In SM4 the alternatives are the HOSE lookup values beside the GNN shifts; in SM3 they were the
  * additive-increment estimates beside the HOSE shifts. Version 3 ("SM3.") is SM4 without `v`, version 2
- * ("SM2.") also without `a`, version 1 ("SM1.") also without `e`. All are still read; SM1-SM3 codes
+ * ("SM2.") also without `a`, version 1 ("SM1.") also without `e`. The optional `x` is SM4 only.
+ * All are still read; SM1-SM3 codes
  * decode as made by the predictor "hose-0.2.0" (the only one that wrote them), and SM1/SM2 targets carry
  * no alternative shifts (so no comparison dropdown). Every decoded code is validated (peak and coupling
  * caps, shift windows, counts, multiplicities, J values, predictor id) before it is stored or scored.
@@ -24,13 +26,15 @@
  * A code NEVER contains a structure, SMILES, molfile or atom indices: only peaks, the optional formula,
  * and salted one-way hashes. The checksum makes a hand-edited code fail with a specific message.
  */
-import { PluginPanelReportLimits } from "@chemdraft/plugin-api";
-
 import type { Puzzle, StructureHashes } from "../domain/puzzle";
 import {
+  BROAD_SINGLET,
+  EXCHANGEABLE_PROTON_KINDS,
+  EXCHANGEABLE_PROTON_NOTE,
   MAX_TARGET_PEAKS,
   multiplicityPartners,
   PLAUSIBLE_PPM_RANGE,
+  type ExchangeableProtonKind,
   type Nucleus,
   type Spectrum,
   type SpectrumPeak
@@ -48,8 +52,8 @@ const PREDICTOR_ID_PATTERN = /^[a-z][a-z0-9.-]{0,31}$/;
 
 /** Most peaks a code may carry per nucleus: the same cap as a measured peak list. */
 export const MAX_CODE_PEAKS = MAX_TARGET_PEAKS;
-/** Most coupling constants per peak: the SDK's per-peak limit for a linked figure. */
-export const MAX_CODE_COUPLINGS = PluginPanelReportLimits.couplingsPerPeak;
+/** The SM4 and legacy code formats allow up to 16 coupling constants per peak. */
+export const MAX_CODE_COUPLINGS = 16;
 /** Longest code (whitespace removed) that is decoded at all. */
 export const MAX_CODE_LENGTH = 64 * 1024;
 /** Largest nH / nC a code peak may state. */
@@ -60,12 +64,14 @@ const CODE_PATTERN = /^SM(\d+)\.(.*)$/s;
 
 type ProtonPeakTuple = [number, number, string, number[]];
 type CarbonPeakTuple = [number] | [number, number];
+type ExchangeableEntry = [number] | [number, ExchangeableProtonKind];
 
 interface CodePayload {
   n: Nucleus[];
   p: Partial<Record<Nucleus, (ProtonPeakTuple | CarbonPeakTuple)[]>>;
   e?: Partial<Record<Nucleus, number[]>>;
   a?: Partial<Record<Nucleus, [number, number][]>>;
+  x?: ExchangeableEntry[];
   v?: string;
   f?: string;
   s: string;
@@ -114,6 +120,15 @@ export function roundSpectrum(spectrum: Spectrum): Spectrum {
             }
           : { ppm: roundPpm("13C", peak.ppm), ...(peak.nC !== undefined ? { nC: peak.nC } : {}) };
       if (peak.estimated) rounded.estimated = true;
+      if (spectrum.nucleus === "1H" && peak.exchangeable) {
+        rounded.exchangeable = true;
+        if (peak.exchangeableKind) rounded.exchangeableKind = peak.exchangeableKind;
+        if (peak.estimate || peak.estimated) {
+          rounded.estimate = true;
+          rounded.estimated = true;
+        }
+        rounded.note = EXCHANGEABLE_PROTON_NOTE;
+      }
       if (peak.alternativePpm !== undefined) rounded.alternativePpm = roundPpm(spectrum.nucleus, peak.alternativePpm);
       return rounded;
     })
@@ -141,12 +156,19 @@ export async function encodePuzzleCode(input: PuzzleCodeInput): Promise<string> 
       peak.alternativePpm === undefined ? [] : [[index, peak.alternativePpm]]
     );
     if (alternatives.length > 0) (payload.a ??= {})[spectrum.nucleus] = alternatives;
+    if (spectrum.nucleus === "1H") {
+      const exchangeable = spectrum.peaks.flatMap((peak, index): ExchangeableEntry[] => {
+        if (!peak.exchangeable) return [];
+        return peak.exchangeableKind ? [[index, peak.exchangeableKind]] : [[index]];
+      });
+      if (exchangeable.length > 0) payload.x = exchangeable;
+    }
   }
   payload.v = input.predictor;
   if (input.formula) payload.f = input.formula;
   if (input.hashes.smiles) payload.h.s = input.hashes.smiles;
   if (input.hashes.ocl) payload.h.o = input.hashes.ocl;
-  // Never emit a code this plugin would refuse to read.
+  // Never emit a code this app would refuse to read.
   try {
     payloadToPuzzle(String(PUZZLE_CODE_VERSION), payload as unknown as Record<string, unknown>);
   } catch (error) {
@@ -209,9 +231,11 @@ export async function decodePuzzleCode(text: string): Promise<Puzzle> {
   }
   const version = match[1];
   if (!READABLE_VERSIONS.has(version)) {
-    throw new PuzzleCodeError(
-      `This puzzle code is version ${version}, but this plugin reads version 1, 2, 3 and 4 codes. Update the Spectrum Match plugin.`
-    );
+    // Codes are only ever made by Spectrum Match itself, so a higher version came from a newer release
+    // of this web app; reloading the page fetches it. A lower or zero version was never issued.
+    throw new PuzzleCodeError(Number(version) > 4
+      ? `This code was made by a newer version of Spectrum Match (code version ${version}); reload the page to update.`
+      : `This puzzle code is version ${version}, which Spectrum Match never made. Check that the code was copied in full.`);
   }
   if (match[2].length === 0) throw damaged(`nothing follows SM${version}.`);
   if (compact.length > MAX_CODE_LENGTH) {
@@ -253,6 +277,7 @@ function protonPeak(row: unknown[], position: string): SpectrumPeak {
   if (j.length > MAX_CODE_COUPLINGS) {
     throw invalid(`${position} has ${j.length} coupling constants; at most ${MAX_CODE_COUPLINGS} are allowed`);
   }
+  if (multiplicity === BROAD_SINGLET && j.length > 0) throw invalid(`${position} is a broad singlet with couplings`);
   if (!j.every((value) => isFiniteNumber(value) && value > 0)) {
     throw invalid(`${position} has a coupling constant that is not a positive number of Hz`);
   }
@@ -304,6 +329,22 @@ function alternativeShifts(raw: unknown, nucleus: Nucleus, peakCount: number): M
   return result;
 }
 
+function exchangeableKinds(raw: unknown, peakCount: number): Map<number, ExchangeableProtonKind | undefined> {
+  const result = new Map<number, ExchangeableProtonKind | undefined>();
+  if (raw === undefined) return result;
+  if (!Array.isArray(raw) || raw.length > peakCount) throw damaged("malformed exchangeable proton list");
+  for (const entry of raw) {
+    if (!Array.isArray(entry) || entry.length < 1 || entry.length > 2) throw damaged("malformed exchangeable proton list");
+    const [index, kind] = entry;
+    if (!Number.isInteger(index) || index < 0 || index >= peakCount || result.has(index) ||
+        (entry.length === 2 && !EXCHANGEABLE_PROTON_KINDS.includes(kind))) {
+      throw damaged("malformed exchangeable proton list");
+    }
+    result.set(index, kind);
+  }
+  return result;
+}
+
 /** Validate a checksum-verified payload (and, from encodePuzzleCode, a payload about to be emitted). */
 function payloadToPuzzle(version: string, payload: Record<string, unknown>): Puzzle {
   const nuclei = payload.n;
@@ -325,6 +366,9 @@ function payloadToPuzzle(version: string, payload: Record<string, unknown>): Puz
     alternativeMap = payload.a as Record<string, unknown>;
     if (Object.keys(alternativeMap).some((key) => !nuclei.includes(key))) throw damaged("malformed alternative list");
   }
+  if (version === "4" && payload.x !== undefined && !nuclei.includes("1H")) {
+    throw damaged("exchangeable protons require a 1H spectrum");
+  }
   const spectra: Spectrum[] = (nuclei as Nucleus[]).map((nucleus) => {
     const rows = peakMap[nucleus];
     if (!Array.isArray(rows) || rows.length === 0) throw damaged(`no ${nucleus} peaks`);
@@ -334,6 +378,7 @@ function payloadToPuzzle(version: string, payload: Record<string, unknown>): Puz
     const [low, high] = PLAUSIBLE_PPM_RANGE[nucleus];
     const estimated = estimatedIndices(estimateMap[nucleus], nucleus, rows.length);
     const alternatives = alternativeShifts(alternativeMap[nucleus], nucleus, rows.length);
+    const exchangeable = exchangeableKinds(nucleus === "1H" && version === "4" ? payload.x : undefined, rows.length);
     return {
       nucleus,
       peaks: rows.map((row, index): SpectrumPeak => {
@@ -345,6 +390,14 @@ function payloadToPuzzle(version: string, payload: Record<string, unknown>): Puz
         }
         const peak = nucleus === "1H" ? protonPeak(row, position) : carbonPeak(row, position);
         if (estimated.has(index)) peak.estimated = true;
+        if (exchangeable.has(index)) {
+          if (peak.multiplicity !== BROAD_SINGLET) throw invalid(`${position} is exchangeable and must be a broad singlet`);
+          peak.exchangeable = true;
+          const kind = exchangeable.get(index);
+          if (kind) peak.exchangeableKind = kind;
+          if (peak.estimated) peak.estimate = true;
+          peak.note = EXCHANGEABLE_PROTON_NOTE;
+        }
         const alternative = alternatives.get(index);
         if (alternative !== undefined) peak.alternativePpm = alternative;
         return peak;

@@ -9,6 +9,7 @@ import { labelFromEnv } from "../../scripts/worktree-identity.mjs";
 import { workerChunksGuard, workerRuntimeChunks } from "../../tools/worker-chunks/workerChunks";
 import { isTauriBuildEnv, webPluginsVitePlugins } from "../../scripts/web-plugins/vitePlugin";
 import { buildAboutProvenance } from "./src/about/buildProvenance";
+import { gameNotices, gamePredictorAssets } from "./gameVite";
 import { toolbarProfileForBuild } from "./src/toolbars/toolbarProfileName";
 import { webStartupAllowPermissionsForBuild, webStartupCommandForBuild } from "./src/plugins/webStartupCommandName";
 
@@ -20,19 +21,6 @@ import {
 } from "./src/plugins/installedPluginAssetPath";
 
 const { components, licenseTexts } = buildAboutProvenance();
-// Build-time toolbar defaults (`dev:web:game` / `build:web:game`); unset is the standard toolbars.
-// Parsed here so an unknown name fails the build instead of shipping the standard toolbars silently,
-// and refused inside a Tauri build so the desktop app never ships a profile.
-const toolbarProfile = toolbarProfileForBuild(process.env.CHEMDRAFT_TOOLBAR_PROFILE, isTauriBuildEnv(process.env));
-// Build-time startup command (`dev:web:game` / `build:web:game`): a preloaded plugin's command the browser
-// build runs once its plugins have loaded. Unset is no startup command; refused inside a Tauri build.
-const webStartupCommand = webStartupCommandForBuild(process.env.CHEMDRAFT_WEB_STARTUP_COMMAND, isTauriBuildEnv(process.env));
-// The dangerous permissions that startup command may still run with (the game build: model.load only).
-// Anything outside the allowlist fails the build; refused inside a Tauri build.
-const webStartupAllowPermissions = webStartupAllowPermissionsForBuild(
-  process.env.CHEMDRAFT_WEB_STARTUP_ALLOW_PERMISSIONS,
-  isTauriBuildEnv(process.env)
-);
 
 // fileURLToPath (not URL.pathname) so a checkout path containing spaces — e.g. a git worktree at
 // ".../chemdraw-structure inspector" — decodes to a real filesystem path instead of a "%20" one
@@ -165,9 +153,9 @@ function serveInstalledPluginsInDev(): Plugin {
   };
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   // Explicit diagnostic build only; ordinary app inputs/output remain Vite's defaults.
-  ...(process.env.CHEMDRAFT_WKPROFILE === "1" ? {
+  ...(mode !== "game" && process.env.CHEMDRAFT_WKPROFILE === "1" ? {
     build: {
       outDir: "dist/wkprofile",
       rollupOptions: {
@@ -182,7 +170,13 @@ export default defineConfig({
   // MainWindow.tsx, and much faster transforms in both dev HMR and production builds.
   // `webPluginsVitePlugins()` is empty unless CHEMDRAFT_WEB_PLUGINS_DIR is set (browser build only;
   // it throws inside a Tauri build): it serves `/web-plugins/` in dev and copies it into `dist/` on build.
-  plugins: [react(), serveInstalledPluginsInDev(), ...webPluginsVitePlugins()],
+  plugins: [
+    react(),
+    ...(mode === "game"
+      ? [gameNotices(), gamePredictorAssets()]
+      : [serveInstalledPluginsInDev(), ...webPluginsVitePlugins()])
+  ],
+  optimizeDeps: mode === "game" ? { exclude: ["@nmr-game/core", "@chemdraft/plugin-nmr-predictor"] } : undefined,
   // ES-module workers are required now that a plugin's *execution* runs in a per-plugin Web Worker
   // (ADR-0029, M34): such workers may spawn a nested worker or use dynamic import() (mass analysis
   // does the latter for OpenChemLib), and both force code-splitting *inside* the worker bundle —
@@ -199,14 +193,18 @@ export default defineConfig({
         onlyExplicitManualChunks: true
       }
     },
-    plugins: () => [workerChunksGuard()]
+    plugins: () => [...(mode === "game" ? [gamePredictorAssets()] : []), workerChunksGuard()]
   },
   define: {
     __ABOUT_PROVENANCE__: JSON.stringify({ components, licenseTexts }),
     "import.meta.env.CHEMDRAFT_WKPROFILE": JSON.stringify(process.env.CHEMDRAFT_WKPROFILE === "1" ? "1" : ""),
-    "import.meta.env.CHEMDRAFT_TOOLBAR_PROFILE": JSON.stringify(toolbarProfile ?? ""),
-    "import.meta.env.CHEMDRAFT_WEB_STARTUP_COMMAND": JSON.stringify(webStartupCommand ?? ""),
-    "import.meta.env.CHEMDRAFT_WEB_STARTUP_ALLOW_PERMISSIONS": JSON.stringify(webStartupAllowPermissions.join(",")),
+    "import.meta.env.CHEMDRAFT_TOOLBAR_PROFILE": JSON.stringify(toolbarProfileForBuild(
+      mode === "game" ? "molecule-drawing" : process.env.CHEMDRAFT_TOOLBAR_PROFILE, isTauriBuildEnv(process.env)
+    ) ?? ""),
+    "import.meta.env.CHEMDRAFT_WEB_STARTUP_COMMAND": JSON.stringify(mode === "game" ? "" :
+      webStartupCommandForBuild(process.env.CHEMDRAFT_WEB_STARTUP_COMMAND, isTauriBuildEnv(process.env)) ?? ""),
+    "import.meta.env.CHEMDRAFT_WEB_STARTUP_ALLOW_PERMISSIONS": JSON.stringify(mode === "game" ? "" :
+      webStartupAllowPermissionsForBuild(process.env.CHEMDRAFT_WEB_STARTUP_ALLOW_PERMISSIONS, isTauriBuildEnv(process.env)).join(",")),
     __BUILD_STAMP__: JSON.stringify(buildStamp()),
     __WORKTREE_LABEL__: JSON.stringify(worktreeLabel())
   },
@@ -253,4 +251,4 @@ export default defineConfig({
       ]
     }
   }
-});
+}));

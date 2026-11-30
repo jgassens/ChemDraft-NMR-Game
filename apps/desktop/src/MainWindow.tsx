@@ -128,6 +128,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent,
   type RefObject,
+  type SetStateAction,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode
 } from "react";
@@ -936,6 +937,10 @@ import {
   type ToolbarPaletteGroupModel
 } from "./toolsets";
 import { MenuBar } from "./MenuBar";
+import { EDITOR_NOTICE_MS, isEditorRefusal, type EditorNotice } from "./game/gameNotice";
+import { isHiddenGameCommand, suppressHiddenGameShortcut } from "./game/gameShortcuts";
+import { LoadingCard } from "./game/ui/GameDialog";
+import { GameElementBar, gameElementName, type GameElement } from "./game/ui/GameElementBar";
 import { buildAppMenuModel, structureSearchMenuItems, PLUGIN_MANAGER_COMMAND_ID, PLUGIN_UPDATES_COMMAND_ID } from "./appMenu";
 import { registerVibeCodeStarter, VIBE_CODE_SAVE_COMMAND_ID } from "./commands/vibeCodeStarter";
 import {
@@ -975,7 +980,7 @@ import {
   type PageStageInset
 } from "./initialPageView";
 import { PLUGIN_DIAGNOSTICS_COMMAND_ID } from "./plugins/pluginMenuModel";
-import { buildPluginSelectionSnapshot, computeObjectFingerprint } from "./plugins/selectionSnapshot";
+import { activeMoleculePage, buildPluginSelectionSnapshot, computeObjectFingerprint } from "./plugins/selectionSnapshot";
 import type { OpenPluginPanel } from "./plugins/types";
 import { liveRerunCommandId, liveRerunCommandIds, pluginCommandQueue, pluginPanelOutOfDate, useLivePanelRerun, withSetMember } from "./plugins/livePanelRerun";
 import { buildMainWindowNativeMenuItems, syncPluginNativeMenuItems } from "./plugins/nativePluginMenu";
@@ -2032,6 +2037,7 @@ function clearTableDraftRecoveryWarnings(report: OpenWarningsReport | undefined)
   return warnings.length ? { ...report, warnings } : undefined;
 }
 const VibeCodeGuideForm = lazy(() => import("./dialogs/VibeCodeGuideForm").then(module => ({ default: module.VibeCodeGuideForm })));
+const GameLayout = lazy(() => import("./game/ui/GameLayout").then(module => ({ default: module.GameLayout })));
 const StructureTemplatePicker = lazy(() => import("./dialogs/StructureTemplatePicker").then(module => ({ default: module.StructureTemplatePicker })));
 /** Starts in the background for the document webview under the existing probe gate. */
 export function startMainWindowPerfProbe(): void {
@@ -2164,6 +2170,8 @@ function eyedropperSameTargetStatusLabel(target: GraphicStylePaintTarget): strin
 // distance (zoom-independent), shared by the page and object selection handlers.
 const DOUBLE_PRESS_MS = 400;
 const DOUBLE_PRESS_SCREEN_PX = 6;
+/** Game build: how far (screen px) a press on an atom may move and still count as an element click. */
+const GAME_ELEMENT_CLICK_SLOP_PX = 4;
 
 export interface SelectionPressSample {
   time: number;
@@ -2279,7 +2287,7 @@ export interface MainWindowProps {
   shortcutPlatform?: ShortcutPlatform;
   tourMode?: TourMode;
   /** Browser build: a preloaded plugin's command to run once its plugins have loaded. Defaults to the
-   *  build's `CHEMDRAFT_WEB_STARTUP_COMMAND` (unset everywhere but the game build); see webStartupCommand.ts. */
+   *  build's `CHEMDRAFT_WEB_STARTUP_COMMAND`; see webStartupCommand.ts. */
   webStartupCommand?: string;
   /**
    * Floating native palette windows instead of in-window palettes. Defaults to on only in the desktop
@@ -2351,6 +2359,44 @@ export function MainWindow({
   webStartupCommand = webStartupCommandId,
   nativePalette = shouldDefaultToNativePalettes()
 }: MainWindowProps) {
+  const gameMode = import.meta.env.MODE === "game";
+  const [gamePane, setGamePane] = useState<HTMLElement | null>(null);
+  // Game build: the element armed on the element bar (none by default), and a press on an atom whose
+  // element differs from it. While armed, a plain click (no drag) on that atom with a bond or selection
+  // tool changes it to this element; unarmed, every click does what ChemDraft normally does.
+  const [gameElement, setGameElement] = useState<GameElement | null>(null);
+  const gameElementRef = useRef<GameElement | null>(null);
+  const gameElementClickRef = useRef<{ pointerId: number; objectId: string; atomId: string; clientX: number; clientY: number } | null>(null);
+  useEffect(() => {
+    if (!gameMode) return;
+    // Capture on window runs before the canvas handlers, so a recorded press never outlives its gesture.
+    const forgetPress = () => { gameElementClickRef.current = null; };
+    globalThis.addEventListener("pointerdown", forgetPress, true);
+    return () => globalThis.removeEventListener("pointerdown", forgetPress, true);
+  }, [gameMode]);
+  /** Game build: stop applying an armed element; clicks go back to ordinary ChemDraft behaviour. */
+  const disarmGameElement = useCallback(() => {
+    if (!gameElementRef.current) return;
+    gameElementRef.current = null;
+    gameElementClickRef.current = null;
+    setGameElement(null);
+  }, []);
+  useEffect(() => {
+    if (!gameMode) return;
+    // Escape stops the armed element and nothing else: the tool stays as it was. A dialog, menu or
+    // text field that has the key keeps its own Escape as well.
+    const disarmOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !gameElementRef.current) return;
+      disarmGameElement();
+      const target = event.target instanceof Element ? event.target : null;
+      if (isBlockedByModalDialog(event.target) || isEditableTarget(event.target) ||
+        target?.closest("dialog, [role='menu'], [role='listbox']")) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    globalThis.addEventListener("keydown", disarmOnEscape, true);
+    return () => globalThis.removeEventListener("keydown", disarmOnEscape, true);
+  }, [disarmGameElement, gameMode]);
   useEffect(() => installBrowserReloadGuard(shortcutPlatform), [shortcutPlatform]);
   useEffect(() => installNativeFlyoutKeyboard(shortcutPlatform), [shortcutPlatform]);
   useEffect(() => installMainWindowPalettePendingKeys(), []);
@@ -2364,6 +2410,7 @@ export function MainWindow({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const moleculeTemplateInputRef = useRef<HTMLInputElement>(null);
   const canvasRegionRef = useRef<HTMLElement | null>(null);
+  const focusDrawing = useCallback(() => canvasRegionRef.current?.focus({ preventScroll: true }), []);
   const canvasFocusCompositionRef = useRef({ active: false, recentKey: false });
   useEffect(() => {
     // Observe composition anywhere, including editors that stop event propagation.
@@ -2850,6 +2897,9 @@ export function MainWindow({
   const dispatchTemplateRef = useRef<(tabId: string, id: string) => Promise<void>>(async () => {});
   const activeDocumentTabIdRef = useRef("initial");
   const smilesListPasteAbortRef = useRef<AbortController | undefined>(undefined);
+  // Game build: counts the clears of the drawing (Clear, Next problem). A SMILES paste still being
+  // prepared when one happens belongs to the cleared drawing, so it is dropped rather than inserted.
+  const gameClearGenerationRef = useRef(0);
   useEffect(() => () => smilesListPasteAbortRef.current?.abort(), []);
   // Refs carry synchronous command snapshots; activation and strip membership are React state.
   const browserFileKeysRef = useRef(new Map<string, string>());
@@ -3009,7 +3059,7 @@ export function MainWindow({
   const insertTableFromDialogRef = useRef<(tabId: string, options: InsertTableOptions) => Promise<void>>(async () => {});
   const insertTableCommandRef = useRef<(dimensions: TableInsertDimensions, tabId?: string, preset?: "three-line" | "grid") => void>(() => {});
 
-  const [activeToolState, setActiveToolState] = useState(() => createActiveToolState(initialActiveToolCommandId));
+  const [activeToolState, setActiveToolState] = useState(() => createActiveToolState(initialActiveToolCommandId ?? (gameMode ? "tool.bond" : undefined)));
   const compoundLayoutSettings = useCompoundLayoutSettings();
   const compoundLayoutsEnabled = compoundLayoutSettings.enabled;
   const structureSearchEnabled = useStructureSearchEnabled();
@@ -3090,8 +3140,10 @@ export function MainWindow({
   const [webPalettePositions, setWebPalettePositions] = useState<Record<string, PalettePosition>>(() =>
     createDefaultToolsetPositions(desktopToolsetRegistry)
   );
-  const [rulersVisible, setRulersVisible] = useState(initialRulersVisible);
-  const [crosshairsVisible, setCrosshairsVisible] = useState(initialCrosshairsVisible);
+  const [showRulers, setRulersVisible] = useState(initialRulersVisible);
+  const [showCrosshairs, setCrosshairsVisible] = useState(initialCrosshairsVisible);
+  const rulersVisible = !gameMode && showRulers;
+  const crosshairsVisible = !gameMode && showCrosshairs;
   const [hoveredNativeAtom, setHoveredNativeAtom] = useState<HoveredNativeAtom | undefined>();
   // Live mirror for the hover hotkeys ('1'/'2'): when the growth arrow is on screen they commit
   // exactly what it previews, so keydown handlers need the current value without re-subscribing.
@@ -3214,6 +3266,9 @@ export function MainWindow({
   const initialPageViewProgressRef = useRef(createInitialPageViewProgress());
   // Where the initial view last put the canvas scroll, so its own scroll event is not taken for the user's.
   const initialPageViewScrollRef = useRef({ left: 0, top: 0 });
+  // Bumped when a new puzzle resets the game's view, so a zoom's pending anchoring frame from before
+  // the reset cannot move the restored scroll position (see zoomCanvasAtClientPoint).
+  const viewResetGenerationRef = useRef(0);
   const pendingInitialPageViewRef = useRef<InitialPageViewMeasurement | undefined>(undefined);
   const [rulerFrame, setRulerFrame] = useState<RulerFrame>(() => ({
     horizontalScrollPx: 0,
@@ -3221,7 +3276,21 @@ export function MainWindow({
     width: 0,
     height: 0
   }));
-  const [status, setStatus] = useState("Blank native document");
+  const [status, setStatusState] = useState("Blank native document");
+  // Game build: the status row is hidden, so a refusal also goes to a short-lived notice in the game.
+  const [gameNotice, setGameNotice] = useState<EditorNotice | undefined>();
+  const gameNoticeIdRef = useRef(0);
+  const setStatus = useCallback((value: SetStateAction<string>) => {
+    setStatusState(value);
+    if (gameMode && typeof value === "string" && isEditorRefusal(value)) {
+      setGameNotice({ id: ++gameNoticeIdRef.current, message: value });
+    }
+  }, [gameMode]);
+  useEffect(() => {
+    if (!gameNotice) return;
+    const timer = setTimeout(() => setGameNotice(current => current === gameNotice ? undefined : current), EDITOR_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [gameNotice]);
   const tableDraftStatusRef = useRef<{ announced: string; original: string } | undefined>(undefined);
   // Keep import findings and the latest save findings independent for this tab.
   // Replacing the document drops both (resetDocumentHistory).
@@ -4960,6 +5029,7 @@ export function MainWindow({
     const pageRect = page.getBoundingClientRect();
     const focalPagePoint = clientToPage(clientPoint, { pageRect, scale: currentScale });
     const documentIdentity = documentIdentityRef.current;
+    const viewResetGeneration = viewResetGenerationRef.current;
 
     setViewport((current) => {
       const next = setViewportScale(current, nextScale);
@@ -4970,7 +5040,8 @@ export function MainWindow({
     window.requestAnimationFrame(() => {
       const nextCanvas = canvasRegionRef.current;
       const nextPage = pageRef.current;
-      if (!nextCanvas || !nextPage || documentIdentityRef.current !== documentIdentity) {
+      if (!nextCanvas || !nextPage || documentIdentityRef.current !== documentIdentity
+        || viewResetGenerationRef.current !== viewResetGeneration) {
         return;
       }
 
@@ -4991,12 +5062,20 @@ export function MainWindow({
   /**
    * The game build's initial view: the page centred in the part of the canvas no docked panel
    * covers, at the build's starting zoom (set in the viewport's initial state). Runs at first layout
-   * and once more when a panel first docks over the canvas, never after the user zooms or scrolls.
+   * and once more when a panel first docks over the canvas. A new puzzle explicitly resets it.
    */
-  const centreInitialPageView = useCallback(() => {
-    const progress = initialPageViewProgressRef.current;
+  const centreInitialPageView = useCallback((reset = false) => {
     const canvas = canvasRegionRef.current;
-    if (!buildInitialPageView || !canvas || progress.settled) return;
+    if (!buildInitialPageView || !canvas) return;
+    if (reset) {
+      viewResetGenerationRef.current++;
+      initialPageViewProgressRef.current = createInitialPageViewProgress();
+      const next = setViewportScale(viewportRef.current, buildInitialPageView.scale);
+      viewportRef.current = next;
+      setViewport(next);
+    }
+    const progress = initialPageViewProgressRef.current;
+    if (progress.settled) return;
     const occluders = Array.from(globalThis.document.querySelectorAll(`[${CANVAS_OCCLUDER_ATTRIBUTE}]`));
     const measurement = measureInitialPageView(canvas, occluders, rulersVisible ? RULER_THICKNESS : 0);
     if (!shouldCentreInitialPageView(progress, measurement.occluderPresent)) return;
@@ -5005,6 +5084,61 @@ export function MainWindow({
     pendingInitialPageViewRef.current = measurement;
     setPageStageInset(measurement.inset);
   }, [rulersVisible]);
+
+  /** Game build: delete everything on the active page as one undoable edit. Pastes still being
+   *  prepared belonged to the drawing being cleared, so they are cancelled first. */
+  const clearActiveGamePage = useCallback((undoLabel: string) => {
+    gameClearGenerationRef.current++;
+    smilesListPasteAbortRef.current?.abort();
+    return commitDocumentChange(current => {
+      const objectIds = activeMoleculePage(current)?.objects.map(object => object.id);
+      return objectIds?.length ? deleteSelectedDocumentObjects(current, objectIds) : current;
+    }, undoLabel, false, undefined, CHEMISTRY_EDIT);
+  }, [commitDocumentChange]);
+
+  const clearGameDrawing = useCallback(() => {
+    disarmGameElement();
+    clearActiveGamePage("New puzzle");
+    centreInitialPageView(true);
+    return documentRef.current;
+  }, [centreInitialPageView, clearActiveGamePage, disarmGameElement]);
+
+  /** The tool card's Clear button: the new-puzzle clear, without moving the view or the puzzle. */
+  const clearGamePage = useCallback(() => {
+    disarmGameElement();
+    const cleared = clearActiveGamePage("Clear");
+    if (cleared) {
+      setSelectedNativeMoleculePart(undefined);
+      assignHoveredNativeDeleteTarget(undefined);
+      setHoveredNativeAtom(undefined);
+      setFreeformNativeBond(undefined);
+    }
+    setStatus(cleared ? "Cleared the drawing" : "Nothing to clear");
+  }, [assignHoveredNativeDeleteTarget, clearActiveGamePage, disarmGameElement, setSelectedNativeMoleculePart]);
+
+  /** The element bar: arm the element a clicked atom becomes, or disarm it when it is already armed.
+   *  A tool that cannot take a click on an atom (eraser, text, …) gives way to the bond tool so the
+   *  next click applies the element. */
+  const chooseGameElement = useCallback((element: GameElement) => {
+    if (gameElementRef.current === element) {
+      disarmGameElement();
+      setStatus("Stopped changing atoms");
+      return;
+    }
+    gameElementRef.current = element;
+    gameElementClickRef.current = null;
+    setGameElement(element);
+    if (!nativeBondStyleForToolCommand(activeToolState.activeCommandId) && activeToolState.activeKind !== "selection") {
+      void invokeCommandRef.current("tool.bond");
+    }
+    setStatus(`Click atoms to make them ${gameElementName(element).toLowerCase()}`);
+  }, [activeToolState.activeCommandId, activeToolState.activeKind, disarmGameElement]);
+
+  /** The game's tool card: choosing a ChemDraft tool there disarms the element bar. */
+  const invokeFromGameToolCard = useCallback((commandId: string, options?: CommandInvokeOptions) => {
+    if (commandId.startsWith("tool.")) disarmGameElement();
+    return invokeCommandRef.current(commandId, options);
+  }, [disarmGameElement]);
 
   useLayoutEffect(() => {
     const measurement = pendingInitialPageViewRef.current;
@@ -5039,7 +5173,6 @@ export function MainWindow({
       const expected = initialPageViewScrollRef.current;
       if (canvas.scrollLeft !== expected.left || canvas.scrollTop !== expected.top) {
         settleInitialPageView(initialPageViewProgressRef.current);
-        canvas.removeEventListener("scroll", onScroll);
       }
     };
     canvas.addEventListener("scroll", onScroll, { passive: true });
@@ -5546,6 +5679,39 @@ export function MainWindow({
         : `Set hovered bond display to ${bondStyle}`);
   }, [assignHoveredNativeDeleteTarget, commitDocumentChange, selectedNativeMoleculePart]);
 
+  /**
+   * The one element mutator behind both the `atom.setHoveredElement.*` hotkey commands and the game's
+   * element bar: a single labelled CHEMISTRY_EDIT commit. The game passes `substituent: false`, so an
+   * element that would be attached as a new substituent atom (Cl over a chain carbon with two bonds) is
+   * refused instead and nothing but the clicked atom can change.
+   */
+  const setNativeAtomElement = useCallback((
+    target: NativeMoleculeDeleteTarget,
+    element: NativeHotkeyElement,
+    options: { noun: string; substituent: boolean; undoLabel?: string }
+  ): boolean => {
+    const currentDocument = documentRef.current;
+    const result = commitNativeAtomLabelTarget(currentDocument, target, element);
+    const nextDocument = result.document;
+    if (nextDocument === currentDocument) {
+      setStatus(`Cannot set ${options.noun} to ${element}`);
+      return false;
+    }
+
+    const split = result.target.kind === "atom" && target.kind === "atom" && result.target.atomId !== target.atomId;
+    if (split && !options.substituent) {
+      setStatus(`${element} takes one bond and this atom already has more: choose an end atom`);
+      return false;
+    }
+    commitDocumentChange(nextDocument, split ? `Add ${element} substituent` : options.undoLabel, false, undefined, CHEMISTRY_EDIT);
+    setActiveTextEditObjectId(undefined);
+    setActiveAtomLabelEdit(undefined);
+    setHoveredNativeAtom(undefined);
+    setFreeformNativeBond(undefined);
+    setStatus(result.message ?? `Set ${options.noun} to ${element}`);
+    return true;
+  }, [commitDocumentChange]);
+
   const setHoveredNativeAtomElement = useCallback((element: NativeHotkeyElement) => {
     const target = hoveredNativeDeleteTargetRef.current
       ?? nativeDeleteTargetFromSelectionPart(documentRef.current, selectedNativeMoleculePart);
@@ -5553,23 +5719,26 @@ export function MainWindow({
       setStatus(`No hovered atom for ${element}`);
       return;
     }
+    setNativeAtomElement(target, element, { noun: "hovered atom", substituent: true });
+  }, [selectedNativeMoleculePart, setNativeAtomElement]);
 
-    const currentDocument = documentRef.current;
-    const result = commitNativeAtomLabelTarget(currentDocument, target, element);
-    const nextDocument = result.document;
-    if (nextDocument === currentDocument) {
-      setStatus(`Cannot set hovered atom to ${element}`);
-      return;
-    }
-
-    const split = result.target.kind === "atom" && result.target.atomId !== target.atomId;
-    commitDocumentChange(nextDocument, split ? `Add ${element} substituent` : undefined, false, undefined, CHEMISTRY_EDIT);
-    setActiveTextEditObjectId(undefined);
-    setActiveAtomLabelEdit(undefined);
-    setHoveredNativeAtom(undefined);
-    setFreeformNativeBond(undefined);
-    setStatus(result.message ?? `Set hovered atom to ${element}`);
-  }, [commitDocumentChange, selectedNativeMoleculePart]);
+  /**
+   * Game build: finish a press recorded on an atom whose element differs from the element bar's. A
+   * release within a few pixels of the press is a click and sets that atom's element (or reports why
+   * not); the caller then skips its own click action. Any other release returns false.
+   */
+  const takeGameElementClick = useCallback((event: ObjectPointerEvent): boolean => {
+    const click = gameElementClickRef.current;
+    if (!click || click.pointerId !== event.pointerId) return false;
+    gameElementClickRef.current = null;
+    if (Math.hypot(event.clientX - click.clientX, event.clientY - click.clientY) > GAME_ELEMENT_CLICK_SLOP_PX) return false;
+    event.stopPropagation();
+    const element = gameElementRef.current;
+    if (!element) return false;
+    setNativeAtomElement({ kind: "atom", objectId: click.objectId, atomId: click.atomId, distanceToPointer: 0 }, element,
+      { noun: "atom", substituent: false, undoLabel: `Change atom to ${gameElementName(element)}` });
+    return true;
+  }, [setNativeAtomElement]);
 
   const setHoveredNativeAtomLabel = useCallback((label: string) => {
     const target = hoveredNativeDeleteTargetRef.current
@@ -8295,12 +8464,18 @@ export function MainWindow({
   const renderPastedSmiles = useCallback(async (smilesText: string, signal: AbortSignal, anchor: ReturnType<typeof captureClipboardPasteAnchor>, pictureFallback = false): Promise<{
     outcome: "success" | "no-structure" | "terminal"; reason?: string; failed?: boolean
   }> => {
+    // Taken before the first await: a game clear while this paste is prepared makes it stale.
+    const clearGeneration = gameClearGenerationRef.current;
     const terminalResult = () => {
       if (quitInteractionRef.current) {
         setStatus("Paste canceled while quitting");
         return { outcome: "terminal" as const };
       }
       if (signal.aborted) return { outcome: "terminal" as const };
+      if (gameClearGenerationRef.current !== clearGeneration) {
+        setStatus("Paste canceled: the drawing was cleared");
+        return { outcome: "terminal" as const };
+      }
     };
     setStatus("Drawing the pasted SMILES…");
     // Atom maps have no native field yet: draw, verify and store the SMILES without them, so the
@@ -8308,7 +8483,7 @@ export function MainWindow({
     const { smiles: pasteSmiles, removed: removedAtomMaps } = stripSmilesAtomMaps(smilesText);
     try {
       await verifySmilesPasteInput(pasteSmiles, signal);
-      let terminal = pictureFallback ? terminalResult() : undefined;
+      let terminal = pictureFallback || gameClearGenerationRef.current !== clearGeneration ? terminalResult() : undefined;
       if (terminal) return terminal;
       const layoutDocument = documentRef.current;
       const point = anchor.point;
@@ -11666,9 +11841,18 @@ export function MainWindow({
     });
   }, [commitDocumentChangeWithPageFit, droppedImagePagePoint, imageDropRefusal, resetPasteUiState, setTabStatus]);
 
+  /** Game build: the game keeps one drawing on one hidden tab, so a dropped document is not opened. */
+  const refuseGameDocuments = useCallback(async (names: readonly string[]) => {
+    const listed = names.length === 1 ? names[0] : `${names.length} documents`;
+    const message = `Couldn't open ${listed}: Spectrum Match keeps one drawing, so it opens no documents.`;
+    setStatus(message);
+    return message;
+  }, [setStatus]);
+
   const dropNativePaths = useCallback((paths: readonly string[], client: DropClientPoint | undefined) =>
     runFileDrop(paths, client, { nameOf: nativePathBasename, imageSource: nativeDroppedImageSource,
-      openDocuments: openDroppedDocumentPaths }), [openDroppedDocumentPaths, runFileDrop]);
+      openDocuments: gameMode ? entries => refuseGameDocuments(entries.map(nativePathBasename)) : openDroppedDocumentPaths }),
+  [gameMode, openDroppedDocumentPaths, refuseGameDocuments, runFileDrop]);
   // The native drop listener below is registered once per mount and calls the latest handler, so a
   // re-created `dropNativePaths` (after a page-size change, say) never leaves a gap with no listener.
   const dropNativePathsRef = useRef(dropNativePaths);
@@ -11677,8 +11861,9 @@ export function MainWindow({
   const dropBrowserFiles = useCallback((files: readonly File[], client: DropClientPoint | undefined) =>
     runFileDrop(files, client, { nameOf: file => file.name, imageSource: browserDroppedImageSource,
       // The document path exactly as before the picture drop existed.
-      openDocuments: entries => openDocumentBatch(entries.map(file => ({ contents: () => readBrowserDocumentFile(file), displayName: file.name }))) }),
-  [openDocumentBatch, runFileDrop]);
+      openDocuments: gameMode ? entries => refuseGameDocuments(entries.map(file => file.name))
+        : entries => openDocumentBatch(entries.map(file => ({ contents: () => readBrowserDocumentFile(file), displayName: file.name }))) }),
+  [gameMode, openDocumentBatch, refuseGameDocuments, runFileDrop]);
 
   useEffect(() => {
     if (!isDesktopRuntime()) return undefined;
@@ -12994,7 +13179,7 @@ export function MainWindow({
     shortcutOverrides: shortcutSettings.overrides,
     platform: shortcutPlatform,
     plugins: () => tourPluginCommandsRef.current,
-    mode: tourModeForStartupCommand(tourMode, webStartupCommand),
+    mode: gameMode ? "suppress" : tourModeForStartupCommand(tourMode, webStartupCommand),
     setStatus
   });
   deferTourRef.current = tour.deferred;
@@ -15087,7 +15272,15 @@ export function MainWindow({
     []
   );
 
+  useEffect(() => {
+    if (!gameMode) return;
+    const onKey = (event: KeyboardEvent) => suppressHiddenGameShortcut(event, shortcutRegistry);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [gameMode, shortcutRegistry]);
+
   const invokeUnmeasured = useCallback(async (commandId: string, options?: CommandInvokeOptions) => {
+    if (gameMode && (isHiddenGameCommand(commandId) || pluginCommandExists(commandId))) return;
     if (!isSelectionNudgeCommand(commandId)) arrowNudgeBurstRef.current = undefined;
     if (commandId === "arrow.conditions" && !isDesktopRuntime()) { arrowCommandTargetRef.current = undefined; return; }
     const featureDisabled = compoundLayoutCommandDisabledReason(commandId, compoundLayoutSettingsRef.current);
@@ -15329,6 +15522,7 @@ export function MainWindow({
     clearAnalyzerNoticeFor,
     setPluginCommandFailed,
     exportMoleculeInspectorTemplate,
+    gameMode,
     importMoleculeInspectorTemplate,
     invokePluginCommand,
     pluginCommandExists,
@@ -17903,11 +18097,11 @@ export function MainWindow({
     if (drag.dragging) {
       applyFreeformBondDocumentAtPoint(selectedDocument, drag.objectId, drag.atomId, drag.latestPoint,
         drag.freeformUnlocked || drag.connectsForeignAtom, drag.bondStyle, drag.altKey, drag.bondOrder, drag.bondStereo);
-    } else {
+    } else if (!takeGameElementClick(event)) {
       applySingleBondDocumentAtPoint(selectedDocument, point, drag.bondStyle, drag.bondOrder, drag.bondStereo);
     }
     clearNativeBondDrag(event);
-  }, [applyFreeformBondDocumentAtPoint, applySingleBondDocumentAtPoint, clearNativeBondDrag, pagePointFromPointerEvent]);
+  }, [applyFreeformBondDocumentAtPoint, applySingleBondDocumentAtPoint, clearNativeBondDrag, pagePointFromPointerEvent, takeGameElementClick]);
 
   const clearNativeBondEditDrag = useCallback((event: ObjectPointerEvent) => {
     const drag = nativeBondEditDragRef.current;
@@ -20598,6 +20792,8 @@ export function MainWindow({
         const moveStatus = objectDrag.dropStatus ?? (changed ? "Moved selected object" : "Object did not move");
         setStatus(objectDragSaveStatusRef.current?.drag === objectDrag ? `${objectDragSaveStatusRef.current.status}; ${moveStatus}` : moveStatus);
         objectDragSaveStatusRef.current = undefined;
+      } else if (takeGameElementClick(event)) {
+        // Game build: the click changed the atom's element.
       } else if (objectDrag.bondTarget) {
         cycleNativeBondOrder(objectDrag.bondTarget);
       } else {
@@ -20616,6 +20812,8 @@ export function MainWindow({
       const point = pagePointFromPointerEvent(event) ?? nativePartDrag.latestPoint;
       if (nativePartDrag.dragging) {
         commitNativePartDrag(nativePartDrag, point);
+      } else {
+        takeGameElementClick(event);
       }
       clearNativePartDrag(event);
       return;
@@ -20791,7 +20989,8 @@ export function MainWindow({
     commitDocumentHistoryFrom,
     pageRulerUnit,
     pagePointFromPointerEvent,
-    replacePresentDocument
+    replacePresentDocument,
+    takeGameElementClick
   ]);
 
   const handlePagePointerCancel = useCallback((event: ObjectPointerEvent) => {
@@ -21049,6 +21248,16 @@ export function MainWindow({
       ? nativeMoleculeRingSelectionFromPointerTarget(object, event.target, point)
       : undefined;
     const selectionShiftActive = event.shiftKey || event.getModifierState("Shift") || shiftKeyPressedRef.current;
+    // Game build: remember a plain press on an atom whose element differs from the element bar's; the
+    // release decides whether it was a click (takeGameElementClick) or the start of a drag.
+    const gameClickAtom = gameMode && object?.type === "molecule" && nativeMoleculeHit?.kind === "atom"
+      ? object.atoms.find(atom => atom.id === nativeMoleculeHit.atomId)
+      : undefined;
+    gameElementClickRef.current = gameClickAtom && gameElementRef.current && gameClickAtom.element !== gameElementRef.current &&
+      (activeNativeBondToolStyle || activeToolState.activeKind === "selection") &&
+      !selectionShiftActive && !event.altKey && !event.metaKey && !event.ctrlKey && event.detail < 2
+      ? { pointerId: event.pointerId, objectId, atomId: gameClickAtom.id, clientX: event.clientX, clientY: event.clientY }
+      : null;
 
     if (activeToolState.activeCommandId === "tool.art.measure" && point) {
       startTapeMeasureDrag(event, point);
@@ -21856,6 +22065,7 @@ export function MainWindow({
       // click: Alt/Option can still aim it toward open room. The release decides click vs drag.
       const dragAtomId = preview?.atomId ?? nativeBondDragSourceAtomId(object, point);
       if (!dragAtomId) {
+        if (takeGameElementClick(event)) return;
         applySingleBondDocumentAtPoint(selectDocumentObject(document, objectId), point, activeNativeBondDisplayStyle, activeNativeBondOrder, activeNativeBondStereo);
         return;
       }
@@ -21923,6 +22133,8 @@ export function MainWindow({
     setFreeformNativeBond(undefined);
     setNativeDoubleBondSidePreview(undefined);
   }, [
+    gameMode,
+    takeGameElementClick,
     directElectronMarkEditing,
     activeToolState.activeCommandId,
     activeToolState.activeKind,
@@ -23476,6 +23688,8 @@ export function MainWindow({
       const point = pagePointFromPointerEvent(event) ?? nativePartDrag.latestPoint;
       if (nativePartDrag.dragging) {
         commitNativePartDrag(nativePartDrag, point);
+      } else {
+        takeGameElementClick(event);
       }
       clearNativePartDrag(event);
       return;
@@ -23582,6 +23796,8 @@ export function MainWindow({
         const moveStatus = objectDrag.dropStatus ?? (changed ? "Moved selected object" : "Object did not move");
         setStatus(objectDragSaveStatusRef.current?.drag === objectDrag ? `${objectDragSaveStatusRef.current.status}; ${moveStatus}` : moveStatus);
         objectDragSaveStatusRef.current = undefined;
+      } else if (takeGameElementClick(event)) {
+        // Game build: the click changed the atom's element.
       } else if (objectDrag.bondTarget) {
         cycleNativeBondOrder(objectDrag.bondTarget);
       } else {
@@ -23596,11 +23812,14 @@ export function MainWindow({
 
     const drag = nativeBondDragRef.current;
     if (!drag || drag.pointerId !== event.pointerId || drag.objectId !== objectId) {
+      // Game build: a selection-tool click that only selected the atom.
+      takeGameElementClick(event);
       return;
     }
 
     finishNativeBondDrag(event);
   }, [
+    takeGameElementClick,
     directElectronMarkEditing,
     finishNativePlacementDrag,
     finishNativeBondDrag,
@@ -23996,7 +24215,7 @@ export function MainWindow({
 
   // The browser build has no native OS menu, so it renders the shared app-menu model in-viewport.
   // On the Tauri desktop build the native menu owns this, so the in-window bar stays hidden.
-  const showAppMenuBar = !isDesktopRuntime();
+  const showAppMenuBar = !gameMode && !isDesktopRuntime();
   const appMenuSections = useMemo(
     () =>
       buildAppMenuModel({
@@ -24254,7 +24473,8 @@ export function MainWindow({
       className={[
         "app-shell",
         effectiveNativePalette ? "native-shell" : "web-shell",
-        showAppMenuBar ? "has-app-menu-bar" : ""
+        showAppMenuBar ? "has-app-menu-bar" : "",
+        gameMode ? "game-shell" : ""
       ].filter(Boolean).join(" ")}
       aria-label="ChemDraft desktop workspace"
       data-active-tool={activeToolState.activeCommandId}
@@ -24280,6 +24500,12 @@ export function MainWindow({
         onChange={handleMoleculeTemplateFile}
       />
 
+      {gameMode && (
+        <Suspense fallback={<LoadingCard stage="tools" />}>
+          <GameLayout document={document} tabId={activeDocumentTabId} onDockReady={centreInitialPageView}
+            clearDrawing={clearGameDrawing} pane={gamePane} focusDrawing={focusDrawing} editorNotice={gameNotice} />
+        </Suspense>
+      )}
       {showAppMenuBar ? <MenuBar sections={appMenuSections} onInvoke={invoke} /> : null}
 
       {pluginManagerOpen ? (
@@ -24374,13 +24600,14 @@ export function MainWindow({
 
 
 
-      {!effectiveNativePalette
+      {!effectiveNativePalette && (!gameMode || gamePane)
         ? visibleFloatingToolsets.map((toolset) => {
             const position = webPalettePositions[toolset.id] ?? defaultToolsetPosition(toolset.id, toolsetRegistry);
             const customizingThis = customizeMainToolbarActive && toolset.id === DEFAULT_TOOLSET_ID;
             const paletteGroups = getToolsetPaletteGroups(toolset.id, toolsetRegistry, shellCommandsById, compoundLayoutsEnabled, compoundLayoutSettings);
             // Render from a given set of groups — the controller passes an optimistic overlay while a
             // drop settles so the palette doesn't flash the old layout during the broadcast round-trip.
+            const paletteInvoke = gameMode && toolset.id === DEFAULT_TOOLSET_ID ? invokeFromGameToolCard : invoke;
             const renderPalette = (renderGroups: readonly ToolbarPaletteGroupModel[]) => (
               <ToolPalette
                 itemGroups={renderGroups.map((group) => group.items)}
@@ -24391,7 +24618,7 @@ export function MainWindow({
                 mode="floating"
                 orientation={toolset.gridLayout?.orientation ?? "vertical"}
                 title={toolset.title}
-                onInvoke={invoke}
+                onInvoke={paletteInvoke}
                 customize={customizingThis ? { groupIds: renderGroups.map((group) => group.id) } : undefined}
                 widgetState={{
                   commandSpecs: shellCommandSpecs,
@@ -24415,18 +24642,19 @@ export function MainWindow({
                   onMoleculeInspectorCancel: cancelMoleculeInspectorPreview,
                   onMolecularInspectorCopy: copyAnalysisText,
                   onMolecularInspectorChangeInterpretation: recomputeAnalysisFor,
-                  onInvoke: invoke
+                  onInvoke: paletteInvoke
                 }}
               />
             );
-            return (
+            const fixedGameToolbar = gameMode && toolset.id === DEFAULT_TOOLSET_ID;
+            const palette = (
               <WebFloatingPaletteSection
                 toolsetId={toolset.id}
                 title={toolset.title}
                 key={toolset.id}
                 naturalWidth={webFloatingPaletteWidth(toolset, paletteGroups.map(group => group.items))}
                 position={position}
-                onPointerDown={(event) => startWebPaletteDrag(toolset.id, event)}
+                onPointerDown={(event) => { if (!fixedGameToolbar) startWebPaletteDrag(toolset.id, event); }}
                 onPointerMove={moveWebPalette}
                 onPointerUp={stopWebPaletteDrag}
                 onPointerCancel={stopWebPaletteDrag}
@@ -24469,8 +24697,13 @@ export function MainWindow({
                 ) : (
                   renderPalette(paletteGroups)
                 )}
+                {fixedGameToolbar && !customizingThis && (
+                  <GameElementBar element={gameElement} onElement={chooseGameElement} onClear={clearGamePage}
+                    canClear={(activeMoleculePage(document)?.objects.length ?? 0) > 0} />
+                )}
               </WebFloatingPaletteSection>
             );
+            return fixedGameToolbar && gamePane ? createPortal(palette, gamePane, toolset.id) : palette;
           })
         : null}
 
@@ -24526,8 +24759,8 @@ export function MainWindow({
           </section>
         </div>
       ) : null}
-      <section className="workspace workspace-with-tabs">
-        <div className="document-tab-strip">
+      <section ref={gameMode ? setGamePane : undefined} className={gameMode ? "workspace sm-pane" : "workspace workspace-with-tabs"}>
+        {!gameMode && <div className="document-tab-strip">
           <DocumentTabList ref={documentTabListRef} activeId={activeDocumentTabId} order={documentTabOrder}
             activeTitle={activeDocumentTabTitle}>
             {documentTabs.map((tab) => {
@@ -24548,7 +24781,7 @@ export function MainWindow({
           </DocumentTabList>
           <button type="button" className="document-tab-new" aria-label="New tab" title="New tab"
             onClick={() => void invoke("document.new")}><span aria-hidden="true">+</span></button>
-        </div>
+        </div>}
         <div className="document-viewport">
         <section
           ref={canvasRegionRef}
@@ -25204,7 +25437,7 @@ export function MainWindow({
             Positioned apart, a long status or a branch build's long stamp ran one into the other.
             With rulers on it starts past the vertical ruler (the same RULER_THICKNESS the ruler is drawn at),
             which it used to cover. */}
-        <div ref={statusRowRef} className="status-row" data-status-row
+        {!gameMode && <div ref={statusRowRef} className="status-row" data-status-row
           style={rulersVisible ? { paddingLeft: RULER_THICKNESS } : undefined}>
           <div className="status-row-main">
             <span data-status-message role="status" aria-live="polite" className="status-message"
@@ -25242,7 +25475,7 @@ export function MainWindow({
           <div className="build-stamp" data-build-stamp title={`Build ${CURRENT_BUILD_STAMP} · ${__BUILD_STAMP__}`}>
             Build {CURRENT_BUILD_STAMP} · {__BUILD_STAMP__}
           </div>
-        </div>
+        </div>}
         {useHtmlFileWarnings && openWarningsListShown && openWarnings ? (
           <FileWarningsList
             reports={warningReports}

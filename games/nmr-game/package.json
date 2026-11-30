@@ -1,5 +1,5 @@
 {
-  "name": "@chemdraft/plugin-nmr-game",
+  "name": "@nmr-game/core",
   "version": "0.1.0",
   "type": "module",
   "license": "MIT",
@@ -17,26 +17,16 @@
   ],
   "description": "Spectrum Match: a ChemDraft NMR teaching game. Draw the molecule whose predicted spectrum matches a target spectrum.",
   "scripts": {
-    "package": "tsx tools/plugin-package/package.ts -- . --name nmr-game",
-    "test": "vitest run",
-    "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
-    "generate:starters": "tsx scripts/generate-starter-puzzles.ts"
+    "generate:starters": "node --import tsx scripts/generate-starter-puzzles.ts"
   },
   "dependencies": {
-    "@chemdraft/plugin-api": "file:./vendor/chemdraft-plugin-api-0.1.29.tgz",
-    "@chemdraft/plugin-nmr-predictor": "github:jgassens/ChemDraft-NMR-Plugin#v0.4.0",
-    "openchemlib": "9.24.0"
+    "@chemdraft/plugin-nmr-predictor": "https://codeload.github.com/jgassens/ChemDraft-NMR-Plugin/tar.gz/5738d5f7f17df6a9793240d1fe72256ef39ae878",
+    "openchemlib": "9.24.0",
+    "onnxruntime-web": "1.22.0"
   },
-  "devDependencies": {
-    "@chemdraft/plugin-host": "file:./vendor/chemdraft-plugin-host-0.1.29.tgz",
-    "@types/node": "^24.19.4",
-    "tsx": "^4.23.1",
-    "typescript": "^5.8.3",
-    "vite": "^7.0.0",
-    "vitest": "^3.2.4"
-  },
-  "overrides": {
-    "@chemdraft/plugin-api": "$@chemdraft/plugin-api",
-    "openchemlib": "9.24.0"
+  "private": true,
+  "exports": {
+    ".": "./src/index.ts",
+    "./predictor": "./src/application/predictor.ts"
   }
 }

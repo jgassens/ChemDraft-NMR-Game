@@ -17,6 +17,8 @@
     "jsx": "react-jsx",
     "baseUrl": ".",
     "paths": {
+      "@chemdraft/plugin-nmr-predictor/src/providers/gnn/GnnShiftPredictor": ["games/nmr-game/types/gnnShiftPredictor.d.ts"],
+      "@chemdraft/plugin-nmr-predictor/src/providers/gnn/runtime": ["games/nmr-game/types/gnnRuntime.d.ts"],
       "@chemdraft/analysis-core": ["packages/analysis-core/src/index.ts"],
       "@chemdraft/chem-core": ["packages/chem-core/src/index.ts"],
       "@chemdraft/editor-shell": ["packages/editor-shell/src/index.ts"],

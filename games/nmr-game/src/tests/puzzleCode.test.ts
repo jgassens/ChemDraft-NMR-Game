@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { Spectrum } from "../domain/spectrum";
+import { EXCHANGEABLE_PROTON_NOTE, type Spectrum } from "../domain/spectrum";
 import { decodePuzzleCode, encodePuzzleCode, PuzzleCodeError, roundSpectrum } from "../puzzles/code";
 import { base64UrlDecode, base64UrlEncode, sha256Hex } from "../puzzles/encoding";
 import { hashCanonicalSmiles, hashOclIdCode, matchesHashes, oclIdCode } from "../puzzles/identity";
@@ -107,7 +107,11 @@ describe("puzzle codes", () => {
     await expectRejected("SM1.", /nothing follows SM1/);
     await expectRejected("SM1.***", /characters that are not part of a code/);
     await expectRejected("hello", /not a Spectrum Match puzzle code/);
-    await expectRejected(`SM5.${code.slice(4)}`, /version 5.*Update the Spectrum Match plugin/);
+    await expectRejected(`SM5.${code.slice(4)}`, /newer version of Spectrum Match \(code version 5\); reload the page to update\./);
+    await expectRejected(`SM0.${code.slice(4)}`, /version 0, which Spectrum Match never made/);
+    for (const old of [`SM5.${code.slice(4)}`, `SM0.${code.slice(4)}`]) {
+      await expect(decodePuzzleCode(old)).rejects.not.toThrow(/plugin/i);
+    }
   });
 
   it("rejects a well-formed payload with invalid contents even when its checksum is right", async () => {
@@ -247,13 +251,49 @@ describe("estimated peaks in codes", () => {
     await expectRejected(code, /malformed 1H estimate list/);
   });
 
-  it("has no rule-estimated peaks in the GNN starter set (a GNN value is never a rule estimate)", async () => {
+  it("marks only the added exchangeable shifts as estimates in the GNN starter set", async () => {
     const flagged = await Promise.all(
       STARTER_PUZZLES.codes.map(async (code) =>
-        (await decodePuzzleCode(code)).spectra.some((spectrum) => spectrum.peaks.some((peak) => peak.estimated))
+        (await decodePuzzleCode(code)).spectra.flatMap(spectrum => spectrum.peaks.filter(peak => peak.estimated))
       )
     );
-    expect(flagged.some(Boolean)).toBe(false);
+    expect(flagged.flat().length).toBeGreaterThan(0);
+    for (const peak of flagged.flat()) {
+      expect(peak).toMatchObject({ exchangeable: true, estimate: true, multiplicity: "br s" });
+    }
+  });
+});
+
+describe("SM4 exchangeable protons", () => {
+  it("round-trips estimated and predicted broad singlets with their provenance", async () => {
+    const peaks = [
+      { ppm: 10.987, nH: 1, multiplicity: "br s", exchangeable: true, exchangeableKind: "carboxylic-acid", estimate: true },
+      { ppm: 7.1, nH: 2, multiplicity: "br s", exchangeable: true }
+    ] as const;
+    const code = await encodePuzzleCode({ predictor: GNN, spectra: [{ nucleus: "1H", peaks: [...peaks] }], salt: "x", hashes: {} });
+    expect((await decodePuzzleCode(code)).spectra[0].peaks).toEqual([
+      { ...peaks[0], ppm: 10.99, jHz: [], estimated: true, note: EXCHANGEABLE_PROTON_NOTE },
+      { ...peaks[1], jHz: [], note: EXCHANGEABLE_PROTON_NOTE }
+    ]);
+  });
+
+  it("decodes an older SM4 payload without exchangeable proton metadata", async () => {
+    const d = { n: ["1H"], p: { "1H": [[1.22, 3, "t", [7]]] }, s: "x", h: {}, v: GNN };
+    const puzzle = await decodePuzzleCode(await forgedCode(d, 4));
+    expect(puzzle.spectra[0].peaks).toEqual([{ ppm: 1.22, nH: 3, multiplicity: "t", jHz: [7] }]);
+  });
+
+  it.each([[[2]], [[0], [0]], [[0, "unrecognized"]], [[0, null]], { "1H": [0] }].map(x => ({ x })))(
+    "rejects malformed exchangeable indices or kinds %j",
+    async ({ x }) => {
+      const d = { n: ["1H"], p: { "1H": [[2, 1, "br s", []], [1.2, 3, "t", [7]]] }, x, s: "x", h: {}, v: GNN };
+      await expectRejected(await forgedCode(d, 4), /malformed exchangeable proton list/);
+    }
+  );
+
+  it("requires a broad singlet at each tagged index", async () => {
+    const d = { n: ["1H"], p: { "1H": [[1.2, 3, "t", [7]]] }, x: [[0]], s: "x", h: {}, v: GNN };
+    await expectRejected(await forgedCode(d, 4), /must be a broad singlet/);
   });
 });
 

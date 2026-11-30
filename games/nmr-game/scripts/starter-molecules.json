@@ -1,0 +1,42 @@
+{
+  "levels": [
+    { "level": 1, "levelName": "One or two signals" },
+    { "level": 2, "levelName": "Ethyl and isopropyl patterns" },
+    { "level": 3, "levelName": "Carbonyl compounds" },
+    { "level": 4, "levelName": "Aromatic rings" }
+  ],
+  "molecules": [
+    { "smiles": "CC(C)=O", "name": "Acetone", "level": 1 },
+    { "smiles": "CCO", "name": "Ethanol", "level": 2 },
+    { "smiles": "CC(C)O", "name": "2-Propanol", "level": 2 },
+    { "smiles": "CCOCC", "name": "Diethyl ether", "level": 2 },
+    { "smiles": "CCC(C)=O", "name": "2-Butanone", "level": 3 },
+    { "smiles": "CCOC(C)=O", "name": "Ethyl acetate", "level": 2 },
+    { "smiles": "CCC(=O)O", "name": "Propanoic acid", "level": 3 },
+    { "smiles": "Cc1ccccc1", "name": "Toluene", "level": 4 },
+    { "smiles": "ClCCCl", "name": "1,2-Dichloroethane", "level": 1 },
+    { "smiles": "COC", "name": "Dimethyl ether", "level": 1 },
+    { "smiles": "CC(C)(C)Cl", "name": "tert-Butyl chloride", "level": 1 },
+    { "smiles": "COC(C)=O", "name": "Methyl acetate", "level": 1 },
+    { "smiles": "ClCCl", "name": "Dichloromethane", "level": 1 },
+    { "smiles": "C1CCCCC1", "name": "Cyclohexane", "level": 1 },
+    { "smiles": "CC(C)(C)C", "name": "Neopentane", "level": 1 },
+    { "smiles": "CC(C)Br", "name": "2-Bromopropane", "level": 2 },
+    { "smiles": "CCCCl", "name": "1-Chloropropane", "level": 2 },
+    { "smiles": "CCCl", "name": "Chloroethane", "level": 2 },
+    { "smiles": "CCN", "name": "Ethylamine", "level": 2 },
+    { "smiles": "CCC(=O)OC", "name": "Methyl propanoate", "level": 3 },
+    { "smiles": "CCC(=O)OCC", "name": "Ethyl propanoate", "level": 3 },
+    { "smiles": "CC(C)C=O", "name": "Isobutyraldehyde", "level": 3 },
+    { "smiles": "CCC=O", "name": "Propanal", "level": 3 },
+    { "smiles": "CCC(=O)CC", "name": "3-Pentanone", "level": 3 },
+    { "smiles": "CC(N)=O", "name": "Acetamide", "level": 3 },
+    { "smiles": "CCc1ccccc1", "name": "Ethylbenzene", "level": 4 },
+    { "smiles": "COc1ccccc1", "name": "Anisole", "level": 4 },
+    { "smiles": "CC(=O)c1ccccc1", "name": "Acetophenone", "level": 4 },
+    { "smiles": "COc1ccc(C)cc1", "name": "4-Methylanisole", "level": 4 },
+    { "smiles": "Cc1ccc(C)cc1", "name": "p-Xylene", "level": 4 },
+    { "smiles": "c1ccccc1", "name": "Benzene", "level": 4 },
+    { "smiles": "COC(=O)c1ccccc1", "name": "Methyl benzoate", "level": 4 }
+  ]
+}

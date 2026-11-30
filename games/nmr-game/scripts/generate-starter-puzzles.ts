@@ -1,10 +1,10 @@
 /**
- * Generate src/puzzles/starter.json: the bundled starter puzzles, as puzzle codes only.
+ * Generate src/puzzles/starter.json: the bundled starter levels, metadata and puzzle codes.
  *
- *   npm run generate:starters
+ *   pnpm --filter @nmr-game/core generate:starters
  *
- * The answers (SMILES) live here, in a development script that is never bundled; the generated JSON
- * holds only puzzle codes, which carry peaks, a formula hint and salted hashes, never a structure.
+ * The answer SMILES live in starter-molecules.json, which is never bundled. Codes carry peaks, a
+ * formula hint and salted hashes. The answer names are stored outside the codes for the solve screen.
  * Generation is deterministic (fixed per-puzzle salts, no timestamps), so a test regenerates the set
  * with the real predictor and checks the committed JSON is current.
  */
@@ -29,23 +29,14 @@ import { sha256Hex } from "../src/puzzles/encoding";
 import { predictionToSpectra } from "../src/puzzles/fromPrediction";
 import { hashOclIdCode, oclIdCode } from "../src/puzzles/identity";
 import type { StarterPuzzleFile } from "../src/puzzles/starter";
+import source from "./starter-molecules.json";
 
-/** The starter answers, easiest first. Kept out of the shipped plugin. */
-export const STARTER_SMILES: readonly string[] = [
-  "CC(C)=O", // acetone
-  "CCO", // ethanol
-  "CC(C)O", // isopropanol
-  "CCOCC", // diethyl ether
-  "CCC(C)=O", // 2-butanone
-  "CCOC(C)=O", // ethyl acetate
-  "CCC(=O)O", // propanoic acid
-  "Cc1ccccc1" // toluene
-];
+export const STARTER_SMILES: readonly string[] = source.molecules.map(molecule => molecule.smiles);
 
 const NUCLEI: readonly Nucleus[] = ["1H", "13C"];
 export const STARTER_GENERATOR = "scripts/generate-starter-puzzles.ts";
 export const STARTER_PREDICTOR =
-  "@chemdraft/plugin-nmr-predictor v0.4.0 GnnShiftPredictor (GNN for 1H/13C, HOSE lookup fallback: median, HOSE spheres 4-1)";
+  "@chemdraft/plugin-nmr-predictor v0.4.0 GnnShiftPredictor (GNN for 1H/13C, HOSE lookup fallback: median, HOSE spheres 4-1) with labelled exchangeable proton estimates";
 
 /**
  * The game's GnnShiftPredictor in Node. Node's fetch cannot read file: URLs, so the model files are
@@ -78,22 +69,34 @@ async function starterSalt(index: number): Promise<string> {
 export async function generateStarterPuzzles(): Promise<StarterPuzzleFile> {
   const predictor = await createNodeGamePredictor();
   const codes: string[] = [];
-  for (const [index, smiles] of STARTER_SMILES.entries()) {
+  for (const [index, { smiles, name }] of source.molecules.entries()) {
     const result = await predictor.predict({
       structure: { format: "smiles", value: smiles },
       nuclei: NUCLEI,
       options: PREDICTION_OPTIONS
     });
     const spectra = predictionToSpectra(result, NUCLEI).filter((spectrum) => spectrum.peaks.length > 0);
-    // Every starter is stamped gnn-0.4.0, so every nucleus it stores must hold actual GNN resonances
-    // (not only "the model loaded": inference can fail, or the model can decline every atom).
-    assertGnnStarter(result, spectra.map((spectrum) => spectrum.nucleus), index);
+    // Require an actual GNN resonance for each nucleus, even if the game added a broad singlet.
+    try {
+      assertGnnStarter(result, NUCLEI, index);
+    } catch (error) {
+      throw new Error(`${name}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    }
+    for (const warning of result.warnings) {
+      if (warning.code === "NMR_GNN_DECLINED") console.warn(`${name}: ${warning.message}`);
+    }
     const salt = await starterSalt(index);
     const formula = OCL.Molecule.fromSmiles(smiles).getMolecularFormula().formula;
     const ocl = await hashOclIdCode(salt, oclIdCode({ format: "smiles", value: smiles }));
     codes.push(await encodePuzzleCode({ spectra, formula, salt, hashes: { ocl }, predictor: GNN_PREDICTOR_ID }));
   }
-  return { generator: STARTER_GENERATOR, predictor: STARTER_PREDICTOR, codes };
+  return {
+    generator: STARTER_GENERATOR,
+    predictor: STARTER_PREDICTOR,
+    codes,
+    levels: source.levels,
+    puzzles: source.molecules.map(({ level, name }) => ({ level, name }))
+  };
 }
 
 export const STARTER_JSON_PATH = fileURLToPath(new URL("../src/puzzles/starter.json", import.meta.url));

@@ -1,0 +1,18 @@
+// Spectrum Match game. Deployed by Cloudflare Workers Builds (see docs/DEPLOY.md):
+// pushes to main go to https://game.chemdraft.ai, other branches and pull requests get preview URLs.
+// Name, route and compatibility date match the Worker that was first deployed by hand; do not change
+// "name" or the Worker and its custom domain stop matching.
+{
+  "name": "chemdraft-game",
+  "compatibility_date": "2026-10-01",
+  "observability": { "enabled": true },
+  // Static assets only: there is no Worker script. The build output of `pnpm build:game`.
+  // The game has no path routes (it only reads query parameters), so no SPA fallback is configured:
+  // an unknown URL returns a real 404 instead of index.html.
+  "assets": { "directory": "./apps/desktop/dist" },
+  "routes": [{ "pattern": "game.chemdraft.ai", "custom_domain": true }],
+  // No chemdraft-game.<subdomain>.workers.dev URL, but branch and pull request builds still get
+  // https://<version>-chemdraft-game.<subdomain>.workers.dev preview URLs.
+  "workers_dev": false,
+  "preview_urls": true
+}
