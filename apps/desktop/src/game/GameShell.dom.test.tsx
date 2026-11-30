@@ -200,8 +200,17 @@ it("suppresses hidden game shortcuts and keeps canvas Undo and Redo active", asy
   expect(container.querySelector(".game-shell")?.getAttribute("data-can-undo")).toBe("true");
 });
 
-it("clears the page in one undoable step and restores the starting view on Next problem", async () => {
+/**
+ * With `lateFrames`, the animation frames that anchor a zoom are held until after Next problem, as
+ * on a slow machine where they fire late; without it they run whenever the environment fires them.
+ * Either way the view must end up where the new puzzle's starting view puts it.
+ */
+async function clearsAndRestoresStartingView(lateFrames: boolean) {
   await mount("game");
+  const heldFrames: FrameRequestCallback[] = [];
+  if (lateFrames) {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation(callback => heldFrames.push(callback));
+  }
   const page = container.querySelector<HTMLElement>(".page")!;
   const canvas = container.querySelector<HTMLElement>(".canvas-region")!;
   const dock = container.querySelector<HTMLElement>(".sm-dock")!;
@@ -235,6 +244,10 @@ it("clears the page in one undoable step and restores the starting view on Next 
   await act(async () => canvas.dispatchEvent(new Event("scroll")));
 
   await clickNextProblem();
+  if (lateFrames) {
+    expect(heldFrames.length).toBeGreaterThan(0);
+    await act(async () => { for (const frame of heldFrames.splice(0)) frame(0); });
+  }
   expect(objects()).toEqual([]);
   expect(scale()).toBe("1.2");
   expect(canvas.scrollLeft).toBe(190);
@@ -245,7 +258,13 @@ it("clears the page in one undoable step and restores the starting view on Next 
   expect(objects()).toEqual(before);
   await command("edit.redo");
   expect(objects()).toEqual([]);
-});
+}
+
+it("clears the page in one undoable step and restores the starting view on Next problem",
+  () => clearsAndRestoresStartingView(false));
+
+it("restores the starting view even when an earlier zoom's anchoring frame fires after Next problem",
+  () => clearsAndRestoresStartingView(true));
 
 it("shows the editor's refusals in a notice while its status row stays hidden", async () => {
   await mount("game");

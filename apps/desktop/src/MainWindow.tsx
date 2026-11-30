@@ -3266,6 +3266,9 @@ export function MainWindow({
   const initialPageViewProgressRef = useRef(createInitialPageViewProgress());
   // Where the initial view last put the canvas scroll, so its own scroll event is not taken for the user's.
   const initialPageViewScrollRef = useRef({ left: 0, top: 0 });
+  // Bumped when a new puzzle resets the game's view, so a zoom's pending anchoring frame from before
+  // the reset cannot move the restored scroll position (see zoomCanvasAtClientPoint).
+  const viewResetGenerationRef = useRef(0);
   const pendingInitialPageViewRef = useRef<InitialPageViewMeasurement | undefined>(undefined);
   const [rulerFrame, setRulerFrame] = useState<RulerFrame>(() => ({
     horizontalScrollPx: 0,
@@ -5026,6 +5029,7 @@ export function MainWindow({
     const pageRect = page.getBoundingClientRect();
     const focalPagePoint = clientToPage(clientPoint, { pageRect, scale: currentScale });
     const documentIdentity = documentIdentityRef.current;
+    const viewResetGeneration = viewResetGenerationRef.current;
 
     setViewport((current) => {
       const next = setViewportScale(current, nextScale);
@@ -5036,7 +5040,8 @@ export function MainWindow({
     window.requestAnimationFrame(() => {
       const nextCanvas = canvasRegionRef.current;
       const nextPage = pageRef.current;
-      if (!nextCanvas || !nextPage || documentIdentityRef.current !== documentIdentity) {
+      if (!nextCanvas || !nextPage || documentIdentityRef.current !== documentIdentity
+        || viewResetGenerationRef.current !== viewResetGeneration) {
         return;
       }
 
@@ -5063,6 +5068,7 @@ export function MainWindow({
     const canvas = canvasRegionRef.current;
     if (!buildInitialPageView || !canvas) return;
     if (reset) {
+      viewResetGenerationRef.current++;
       initialPageViewProgressRef.current = createInitialPageViewProgress();
       const next = setViewportScale(viewportRef.current, buildInitialPageView.scale);
       viewportRef.current = next;
