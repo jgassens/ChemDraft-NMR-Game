@@ -1,35 +1,26 @@
 /**
- * The fail-closed gates every ChemDraft plugin distribution must pass (ADR-0028 §4, ADR-0029 §5).
+ * The fail-closed gates every ChemDraft plugin distribution must pass, shared by both distribution
+ * tools (ADR-0028 §4, ADR-0029 §5):
  *
- * The plugin's built, installable package (`plugin:package` / npm run package) refuses to emit an
- * artifact unless the plugin (1) stays inside the SDK boundary, (2) has a committed, clean source tree
- * so its recorded provenance commit actually describes its contents, and (3) carries explicit license
- * terms.
+ *   - `plugin:extract` — the **source**-distribution zip (ADR-0028), for hosts that compose plugins
+ *     at build time;
+ *   - `plugin:package` — the **built**, installable package (ADR-0029/M35), the zip a user downloads.
+ *
+ * Both refuse to emit an artifact unless the plugin (1) stays inside the SDK boundary, (2) has a
+ * committed, clean source tree so its recorded provenance commit actually describes its contents, and
+ * (3) carries explicit license terms. These live here rather than in either tool so the two cannot
+ * drift into disagreeing about what a distributable plugin is.
  *
  * The gates are integrity/provenance checks, not a trust decision: ADR-0029 is deliberately permissive,
  * and nothing here adjudicates whether a plugin *should* be trusted.
- *
- * SPECTRUM MATCH ADAPTATION: copied from @chemdraft/plugin-nmr-predictor v0.2.0's packaging tooling, with
- * {@link readDataLicenses} added: the game bundles the predictor's nmrshiftdb2-derived database, and a
- * dataset is not covered by the code licence (host AGENTS.md 4.7), so its terms must be declared in
- * package.json `dataLicenses` and its notice file must ship. The host's `assertBundledDataLicensed`
- * finds data files in the plugin tree; here the data arrives through a dependency, so the package tool
- * checks the BUILT output instead (see tools/plugin-package/package.ts).
- *
- * STANDALONE ADAPTATION (ADR-0031): extracted from the ChemDraft monorepo's `tools/plugin-extract`.
- * The only behavioural change from the monorepo copy is {@link sdkVersionFrom}: in the monorepo it read
- * `PluginApiVersion` out of `packages/plugin-api/src/index.ts`; here it reads it from the installed,
- * vendored `@chemdraft/plugin-api` package instead, because there is no monorepo source tree to read.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// The SDK version this distribution records as its host requirement comes from the installed SDK.
-import { PluginApiVersion } from "@chemdraft/plugin-api";
-
-import { checkPluginBoundary, PLUGIN_SDK_PACKAGE } from "./checkBoundary";
+import { checkPluginBoundary, PLUGIN_SDK_PACKAGE, toPortablePath } from "./checkBoundary";
 
 /** Repository root, resolved from this file's location (`tools/plugin-extract/`). */
 export const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
@@ -45,7 +36,6 @@ export class PluginGateError extends Error {
 export interface PluginPackageJson {
   name: string;
   version: string;
-  license?: string;
   dependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;
@@ -66,7 +56,7 @@ export function canonicalPath(path: string): string {
     missingSegments.unshift(basename(existing));
     existing = parent;
   }
-  return join(realpathSync(existing), ...missingSegments);
+  return join(realpathSync.native(existing), ...missingSegments);
 }
 
 /**
@@ -84,6 +74,38 @@ export function assertPluginBoundary(pluginRoot: string, error: (message: string
 }
 
 /**
+ * Refuse links and other non-regular filesystem objects in the committed distribution snapshot. The
+ * live checkout's `node_modules` is deliberately added only after this gate for package dependency
+ * resolution; it is never copied wholesale. A committed link could make `zip` dereference a local
+ * secret, so there is no safe distributable interpretation of it.
+ */
+export function assertRegularDistributionTree(
+  pluginRoot: string,
+  error: (message: string) => PluginGateError
+): void {
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (dir === pluginRoot && entry.name === ".git") {
+        continue;
+      }
+      const full = join(dir, entry.name);
+      const pluginRelative = toPortablePath(relative(pluginRoot, full));
+      const stat = lstatSync(full);
+      if (stat.isSymbolicLink()) {
+        throw error(`plugin contains a symbolic link, which cannot be distributed safely: ${pluginRelative}`);
+      }
+      if (stat.isDirectory()) {
+        walk(full);
+      } else if (!stat.isFile()) {
+        throw error(`plugin contains a non-regular filesystem entry, which cannot be distributed safely: ${pluginRelative}`);
+      }
+    }
+  };
+
+  walk(pluginRoot);
+}
+
+/**
  * Gate 2 — provenance. The plugin must live in Git with a clean tree, so the commit recorded in the
  * artifact genuinely identifies the source that produced it. A dirty tree would attach a commit that
  * does not describe the shipped bytes, which is worse than no provenance at all.
@@ -91,22 +113,94 @@ export function assertPluginBoundary(pluginRoot: string, error: (message: string
 export function readPluginGitState(
   pluginRoot: string,
   error: (message: string) => PluginGateError
-): { sourceCommit: string; repository: string } {
+): { sourceCommit: string; repository: string; pathspec: string } {
   let repository: string;
   let sourceCommit: string;
+  // `.native` throughout these tools: the JS realpath keeps Windows 8.3 short names
+  // (`C:\Users\JGASS~1\…`, typical of %TEMP%) while git reports the long form, and `relative()`
+  // between the two escaped the repository and produced a pathspec of `../../…`.
   try {
-    repository = realpathSync(run("git", ["rev-parse", "--show-toplevel"], pluginRoot));
+    repository = realpathSync.native(run("git", ["rev-parse", "--show-toplevel"], pluginRoot));
     sourceCommit = run("git", ["rev-parse", "HEAD"], pluginRoot);
   } catch {
     throw error("plugin must belong to a Git repository so source provenance can be recorded");
   }
 
-  const pathspec = relative(repository, realpathSync(pluginRoot)) || ".";
+  const pathspec = toPortablePath(relative(repository, realpathSync.native(pluginRoot))) || ".";
   const status = run("git", ["status", "--porcelain=v1", "--untracked-files=all", "--", pathspec], repository);
   if (status) {
     throw error(`plugin has uncommitted or untracked files; commit or clean them before distributing:\n${status}`);
   }
-  return { sourceCommit, repository };
+
+  return { sourceCommit, repository, pathspec };
+}
+
+export interface PluginSourceSnapshot {
+  /** Plugin root containing only bytes materialized from `sourceCommit`. */
+  pluginRoot: string;
+  /** Remove the private temporary archive and checkout. Safe to call more than once. */
+  dispose(): void;
+}
+
+/**
+ * Materialize exactly the committed plugin tree, excluding every ignored file by construction.
+ *
+ * Distribution must not recursively copy the live checkout after recording `sourceCommit`: ignored
+ * files are invisible to Git's clean-tree status and could otherwise leak secrets or silently change a
+ * Vite bundle. `git archive` gives both tools the committed bytes themselves. The package tool may add
+ * a temporary `node_modules` link afterward solely for dependency resolution; that tree is never
+ * copied wholesale into either artifact.
+ */
+export function createPluginSourceSnapshot(
+  state: { sourceCommit: string; repository: string; pathspec: string },
+  error: (message: string) => PluginGateError
+): PluginSourceSnapshot {
+  const temporaryRoot = mkdtempSync(join(tmpdir(), "chemdraft-plugin-source-"));
+  const archivePath = join(temporaryRoot, "source.tar");
+  const archivePrefix = "committed/";
+  try {
+    execFileSync(
+      "git",
+      [
+        "archive",
+        "--format=tar",
+        `--prefix=${archivePrefix}`,
+        `--output=${archivePath}`,
+        state.sourceCommit,
+        "--",
+        state.pathspec
+      ],
+      { cwd: state.repository, stdio: ["ignore", "ignore", "pipe"] }
+    );
+    // Relative archive name, run from its directory: GNU tar (Git for Windows puts one ahead of
+    // System32's bsdtar on PATH) reads `C:\…\source.tar` as file `\…\source.tar` on remote host `C`.
+    execFileSync("tar", ["-xf", basename(archivePath)], {
+      cwd: temporaryRoot,
+      stdio: ["ignore", "ignore", "pipe"]
+    });
+
+    const archivedPluginRoot = join(
+      temporaryRoot,
+      archivePrefix,
+      state.pathspec === "." ? "" : state.pathspec
+    );
+    if (!existsSync(archivedPluginRoot)) {
+      throw error("the recorded commit contains no plugin files at the requested path");
+    }
+    // A sparse checkout may omit a committed link from the live tree that was inspected above; the
+    // commit snapshot is the final authority, so vet the materialized distribution tree as well.
+    assertRegularDistributionTree(archivedPluginRoot, error);
+    return {
+      pluginRoot: realpathSync.native(archivedPluginRoot),
+      dispose: () => rmSync(temporaryRoot, { recursive: true, force: true })
+    };
+  } catch (cause: unknown) {
+    rmSync(temporaryRoot, { recursive: true, force: true });
+    if (cause instanceof PluginGateError) throw cause;
+    throw error(
+      `could not materialize the plugin's committed source tree: ${cause instanceof Error ? cause.message : String(cause)}`
+    );
+  }
 }
 
 /** Gate 3 — explicit terms. Never build a distributable whose recipient cannot know what they may do
@@ -118,12 +212,139 @@ export function findLicense(pluginRoot: string, error: (message: string) => Plug
   throw error("plugin has no LICENSE or LICENSE.md; refusing to create a distributable archive without explicit terms");
 }
 
-/** The SDK version a distribution records as its peer/host requirement.
+/**
+ * Directories and extensions that mean "this package ships a dataset".
  *
- *  Standalone: taken from the installed `@chemdraft/plugin-api` (see the module header). `_repoRoot` and
- *  `_error` are kept in the signature so this stays a drop-in for the monorepo copy. */
-export function sdkVersionFrom(_repoRoot: string, _error: (message: string) => PluginGateError): string {
-  return PluginApiVersion;
+ * Deliberately narrow. A gate that fired on `.json` would fire on every config in every plugin and be
+ * switched off within a week; one that fires on nothing is decoration. These are the shapes a bundled
+ * corpus actually takes. A plugin shipping data some other way is still required to declare it — the
+ * rule is AGENTS.md §8c — this only catches the common case mechanically.
+ */
+// "database" was missing while "db" was present — the most natural spelling of the very thing this
+// gate exists to catch. Also "fixtures" and "labels", which are what a chemistry plugin actually calls
+// a shipped corpus.
+const DATA_DIRECTORY_NAMES = new Set([
+  "data",
+  "datasets",
+  "database",
+  "databases",
+  "db",
+  "corpus",
+  "corpora",
+  "fixtures",
+  "labels"
+]);
+const DATA_FILE_EXTENSIONS = new Set([".csv", ".tsv", ".sqlite", ".sqlite3", ".db", ".parquet", ".arrow"]);
+/** Source that happens to live under a data directory. Not a shipped dataset. */
+const CODE_FILE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".map", ".md"]);
+
+/** One dataset a plugin ships under terms other than its code licence. */
+export interface PluginDataLicense {
+  /** What the dataset is, e.g. "nmrshiftdb2-derived 13C shift corpus". */
+  name: string;
+  /** Its terms, e.g. "nmrshiftdb2 Database License (ODbL-derived)". Free text on purpose: real data
+   *  licences frequently have no SPDX identifier, and demanding one would invite a wrong one. */
+  license: string;
+  /** Where the full terms live — a path inside the package, or a URL. */
+  noticeFile?: string;
+}
+
+/** Shipped files that look like a bundled dataset, relative to the plugin root. */
+export function findBundledDataPaths(pluginRoot: string): string[] {
+  const out: string[] = [];
+  const walk = (dir: string, insideDataDir: boolean): void => {
+    let entries: string[];
+    try {
+      entries = readdirSync(dir).sort();
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry === "node_modules" || entry === "dist" || entry === ".git") continue;
+      const full = join(dir, entry);
+      // `lstatSync`, so a symlink is inspected rather than followed. `statSync` followed them: a
+      // BROKEN symlink crashed the gate with a raw ENOENT instead of a licence verdict, and a
+      // symlinked directory could recurse without bound or walk clean outside the plugin root. A
+      // symlink is never itself a data file, so skipping is both safe and the honest reading —
+      // `assertRegularDistributionTree` is what rejects them, and it should stay the one that does.
+      const stats = lstatSync(full);
+      if (stats.isSymbolicLink()) continue;
+      if (stats.isDirectory()) {
+        walk(full, insideDataDir || DATA_DIRECTORY_NAMES.has(entry.toLowerCase()));
+      } else if (
+        // Inside a data directory, only files that look like data. `src/data/parser.ts` is source
+        // that happens to live under `data/`, and flagging it taught readers to ignore the gate.
+        (insideDataDir && !CODE_FILE_EXTENSIONS.has(extname(entry).toLowerCase())) ||
+        DATA_FILE_EXTENSIONS.has(extname(entry).toLowerCase())
+      ) {
+        out.push(toPortablePath(relative(pluginRoot, full)));
+      }
+    }
+  };
+  walk(pluginRoot, false);
+  return out;
+}
+
+/**
+ * Gate 4 — a bundled dataset may not hide under the code licence (AGENTS.md §8c).
+ *
+ * The nmrshiftdb2 case is why this exists: a plugin whose code is MIT can ship a database carrying
+ * share-alike and attribution obligations the MIT grant does not reach, and a package labelled only
+ * "MIT" then tells its recipient something false. The gate is mechanical and therefore modest — it
+ * cannot judge whether declared terms are *correct*, only that data is not shipped in silence.
+ */
+export function assertBundledDataLicensed(
+  pluginRoot: string,
+  error: (message: string) => PluginGateError
+): void {
+  const dataPaths = findBundledDataPaths(pluginRoot);
+  if (dataPaths.length === 0) return;
+
+  let declared: PluginDataLicense[] = [];
+  try {
+    const manifest = JSON.parse(readFileSync(join(pluginRoot, "package.json"), "utf8")) as {
+      dataLicenses?: PluginDataLicense[];
+    };
+    declared = manifest.dataLicenses ?? [];
+  } catch {
+    declared = [];
+  }
+
+  if (declared.length === 0) {
+    const sample = dataPaths.slice(0, 5).join(", ");
+    const more = dataPaths.length > 5 ? `, and ${dataPaths.length - 5} more` : "";
+    throw error(
+      `plugin bundles data (${sample}${more}) but package.json declares no "dataLicenses". A dataset is ` +
+        'not covered by the code licence; declare each one as { name, license } (AGENTS.md §8c).'
+    );
+  }
+
+  const incomplete = declared.filter((entry) => !entry?.name?.trim() || !entry?.license?.trim());
+  if (incomplete.length > 0) {
+    throw error(`every "dataLicenses" entry needs a non-empty name and license; ${incomplete.length} does not.`);
+  }
+
+  // A declared `noticeFile` that is not in the package is an attribution promise the distribution
+  // cannot keep — the manifest says "the terms are in this file" and the file ships nowhere. Checked
+  // here because this gate is the only thing that reads the field at all.
+  const missingNotices = declared
+    .map((entry) => entry?.noticeFile?.trim())
+    .filter((path): path is string => Boolean(path))
+    .filter((path) => !existsSync(join(pluginRoot, path)));
+  if (missingNotices.length > 0) {
+    throw error(
+      `"dataLicenses" names a noticeFile that is not in the package: ${missingNotices.join(", ")}. ` +
+        "The attribution it promises would not reach anyone the plugin is distributed to."
+    );
+  }
+}
+
+/** The SDK version a distribution records as its peer/host requirement. */
+export function sdkVersionFrom(repoRoot: string, error: (message: string) => PluginGateError): string {
+  const source = readFileSync(join(repoRoot, "packages/plugin-api/src/index.ts"), "utf8");
+  const match = source.match(/PluginApiVersion\s*=\s*"([^"]+)"/);
+  if (!match) throw error("could not read PluginApiVersion from plugin-api");
+  return match[1];
 }
 
 /** The plugin's `package.json`, with the identity fields both tools put into filenames validated. */
@@ -145,40 +366,4 @@ export function distributionName(pluginRoot: string, error: (message: string) =>
     throw error("plugin directory name must be filename-safe");
   }
   return name;
-}
-
-/** One dataset a plugin ships under terms other than its code licence (host gates.ts shape). */
-export interface PluginDataLicense {
-  /** What the dataset is. */
-  name: string;
-  /** Its terms, free text (real data licences often have no SPDX id). */
-  license: string;
-  /** Where the full terms live, as a path inside the plugin (shipped in the package). */
-  noticeFile?: string;
-}
-
-/**
- * Gate 4 — declared data terms. Every `dataLicenses` entry needs a name and a licence, and a declared
- * notice file must exist in the plugin so it can ship in the package.
- */
-export function readDataLicenses(
-  pluginRoot: string,
-  error: (message: string) => PluginGateError
-): PluginDataLicense[] {
-  const pkg = JSON.parse(readFileSync(join(pluginRoot, "package.json"), "utf8")) as {
-    dataLicenses?: PluginDataLicense[];
-  };
-  const declared = pkg.dataLicenses ?? [];
-  const incomplete = declared.filter((entry) => !entry?.name?.trim() || !entry?.license?.trim());
-  if (incomplete.length > 0) {
-    throw error(`every "dataLicenses" entry needs a non-empty name and license; ${incomplete.length} does not.`);
-  }
-  const missing = declared
-    .map((entry) => entry.noticeFile?.trim())
-    .filter((path): path is string => Boolean(path))
-    .filter((path) => !existsSync(join(pluginRoot, path)) || !statSync(join(pluginRoot, path)).isFile());
-  if (missing.length > 0) {
-    throw error(`"dataLicenses" names a noticeFile that is not in the plugin: ${missing.join(", ")}.`);
-  }
-  return declared;
 }

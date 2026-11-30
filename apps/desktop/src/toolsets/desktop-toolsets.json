@@ -1,0 +1,5322 @@
+{
+  "toolsets": [
+    {
+      "id": "core.main",
+      "title": "Main Toolbar",
+      "source": "core",
+      "defaultVisible": true,
+      "defaultMode": "floating",
+      "preferredWindowSize": {
+        "width": 1138,
+        "height": 128,
+        "minWidth": 860,
+        "minHeight": 124
+      },
+      "category": "core",
+      "gridLayout": {
+        "orientation": "horizontal",
+        "rows": 2,
+        "cellWidth": 24,
+        "cellHeight": 24
+      },
+      "groups": [
+        {
+          "id": "core.main.items",
+          "items": [
+            {
+              "id": "widget.core.documentZoom",
+              "kind": "control",
+              "label": "Document Zoom",
+              "primary": {
+                "type": "control",
+                "controlId": "widget.core.documentZoom"
+              },
+              "submenu": null,
+              "layout": {
+                "colSpan": 4,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.select",
+              "title": "Selection Tool",
+              "icon": "select",
+              "assetName": "Art_Select",
+              "shortcutDisplay": "V",
+              "category": "selection",
+              "id": "tool.select",
+              "kind": "button",
+              "label": "Selection Tool",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.select"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Selection Tool",
+                "shortcut": "V"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.lasso",
+              "title": "Lasso Selection",
+              "icon": "lasso",
+              "assetName": "Custom_Lasso",
+              "shortcutDisplay": "L",
+              "category": "selection",
+              "id": "tool.lasso",
+              "kind": "button",
+              "label": "Lasso Selection",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.lasso"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Lasso Selection",
+                "shortcut": "L"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.eraser",
+              "title": "Eraser Tool",
+              "icon": "select",
+              "assetName": "Art_Eraser",
+              "category": "selection",
+              "id": "tool.eraser",
+              "kind": "button",
+              "label": "Eraser Tool",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.eraser"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Eraser Tool",
+                "shortcut": "E"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.text",
+              "title": "Text Tool",
+              "icon": "text",
+              "assetName": "Art_Text",
+              "shortcutDisplay": "T",
+              "category": "annotation",
+              "id": "tool.text",
+              "kind": "button",
+              "label": "Text Tool",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.text"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Text Tool",
+                "shortcut": "T"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "id": "core.main.divider.1",
+              "kind": "separator",
+              "label": "Divider",
+              "primary": {
+                "type": "none"
+              },
+              "layout": {
+                "rowSpan": 2
+              }
+            },
+            {
+              "commandId": "tool.bond",
+              "title": "Single Bond",
+              "icon": "bond",
+              "assetName": "Custom_Bond",
+              "shortcutDisplay": "M",
+              "category": "structure",
+              "id": "tool.bond",
+              "kind": "button",
+              "label": "Single Bond",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.bond"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Bond tools",
+                "columns": 3,
+                "items": [
+                  {
+                    "commandId": "tool.bond",
+                    "label": "Single Bond",
+                    "icon": "bond",
+                    "assetName": "Custom_Bond",
+                    "tooltip": {
+                      "title": "Single Bond",
+                      "shortcut": "M"
+                    }
+                  },
+                  {
+                    "commandId": "tool.wedgeBond",
+                    "label": "Solid Wedge Bond",
+                    "icon": "bond",
+                    "assetName": "Custom_Bond_Wedge"
+                  },
+                  {
+                    "commandId": "tool.hashedBond",
+                    "label": "Hashed Wedge Bond",
+                    "icon": "bond",
+                    "assetName": "Custom_Bond_Hashed"
+                  },
+                  {
+                    "commandId": "tool.dashedBond",
+                    "label": "Dashed Bond",
+                    "icon": "bond",
+                    "assetName": "Custom_Bond_Dashed"
+                  },
+                  {
+                    "commandId": "tool.boldBond",
+                    "label": "Bold Bond",
+                    "icon": "bond",
+                    "assetName": "Custom_Bond_Bold"
+                  },
+                  {
+                    "commandId": "tool.wavyBond",
+                    "label": "Wavy bond",
+                    "icon": "wavyBond"
+                  }
+                ],
+                "id": "bond-tools"
+              },
+              "tooltip": {
+                "title": "Single Bond",
+                "shortcut": "M",
+                "description": "Draw a bond. Long-press for bond variants."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.wedgeBond",
+              "title": "Solid Wedge Bond",
+              "icon": "bond",
+              "assetName": "Custom_Bond_Wedge",
+              "category": "structure",
+              "id": "tool.wedgeBond",
+              "kind": "button",
+              "label": "Solid Wedge Bond",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.wedgeBond"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Solid Wedge Bond",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.hashedBond",
+              "title": "Hashed Wedge Bond",
+              "icon": "bond",
+              "assetName": "Custom_Bond_Hashed",
+              "category": "structure",
+              "id": "tool.hashedBond",
+              "kind": "button",
+              "label": "Hashed Wedge Bond",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.hashedBond"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Hashed Wedge Bond",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.dashedBond",
+              "title": "Dashed Bond",
+              "icon": "bond",
+              "assetName": "Custom_Bond_Dashed",
+              "category": "structure",
+              "id": "tool.dashedBond",
+              "kind": "button",
+              "label": "Dashed Bond",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.dashedBond"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Dashed Bond",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.boldBond",
+              "title": "Bold Bond",
+              "icon": "bond",
+              "assetName": "Custom_Bond_Bold",
+              "category": "structure",
+              "id": "tool.boldBond",
+              "kind": "button",
+              "label": "Bold Bond",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.boldBond"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Bold Bond",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.benzene",
+              "title": "Benzene Template",
+              "icon": "ring",
+              "assetName": "Custom_Benzene",
+              "category": "structure",
+              "id": "tool.benzene",
+              "kind": "button",
+              "label": "Ring templates",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.benzene"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Ring templates",
+                "columns": 3,
+                "id": "ring-templates",
+                "items": [
+                  {
+                    "commandId": "tool.benzene",
+                    "label": "Benzene",
+                    "icon": "ring",
+                    "assetName": "Custom_Benzene"
+                  },
+                  {
+                    "commandId": "tool.cyclopropane",
+                    "label": "Cyclopropane (3-membered)",
+                    "icon": "ring3"
+                  },
+                  {
+                    "commandId": "tool.cyclobutane",
+                    "label": "Cyclobutane (4-membered)",
+                    "icon": "ring4"
+                  },
+                  {
+                    "commandId": "tool.cyclopentane",
+                    "label": "Cyclopentane (5-membered)",
+                    "icon": "ring",
+                    "assetName": "Custom_Cyclopentane"
+                  },
+                  {
+                    "commandId": "tool.cyclohexane",
+                    "label": "Cyclohexane (6-membered)",
+                    "icon": "ring",
+                    "assetName": "Custom_Cyclohexane"
+                  },
+                  {
+                    "commandId": "tool.cycloheptane",
+                    "label": "Cycloheptane (7-membered)",
+                    "icon": "ring7"
+                  },
+                  {
+                    "commandId": "tool.cyclooctane",
+                    "label": "Cyclooctane (8-membered)",
+                    "icon": "ring8"
+                  },
+                  {
+                    "commandId": "tool.chairCyclohexaneA",
+                    "label": "Chair Cyclohexane A",
+                    "icon": "ring",
+                    "assetName": "Custom_Chair1"
+                  },
+                  {
+                    "commandId": "tool.chairCyclohexaneB",
+                    "label": "Chair Cyclohexane B",
+                    "icon": "ring",
+                    "assetName": "Custom_Chair2"
+                  }
+                ]
+              },
+              "tooltip": {
+                "title": "Benzene Template",
+                "shortcut": null,
+                "description": "Draw benzene. Long-press or press Arrow Down for 3–8-membered rings and chair cyclohexanes."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.doubleBond",
+              "title": "Double Bond",
+              "icon": "doubleBond",
+              "assetName": "Custom_Bond_Double",
+              "category": "structure",
+              "id": "tool.doubleBond",
+              "kind": "button",
+              "label": "Double Bond",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.doubleBond"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "id": "multiple-bond-tools",
+                "title": "Multiple bond tools",
+                "columns": 3,
+                "items": [
+                  {
+                    "commandId": "tool.doubleBond",
+                    "label": "Double Bond",
+                    "icon": "doubleBond",
+                    "assetName": "Custom_Bond_Double"
+                  },
+                  {
+                    "commandId": "tool.tripleBond",
+                    "label": "Triple Bond",
+                    "icon": "tripleBond",
+                    "assetName": "Custom_Bond_Triple"
+                  },
+                  {
+                    "commandId": "tool.doubleBond:either",
+                    "label": "E/Z-unspecified Double Bond",
+                    "icon": "eitherDoubleBond"
+                  }
+                ]
+              },
+              "tooltip": {
+                "title": "Double Bond",
+                "shortcut": null,
+                "description": "Draw a double bond or click a bond to set its order."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "id": "core.main.divider.2",
+              "kind": "separator",
+              "label": "Divider",
+              "primary": {
+                "type": "none"
+              },
+              "layout": {
+                "rowSpan": 2
+              }
+            },
+            {
+              "commandId": "tool.art.reactionArrow",
+              "title": "Reaction Arrow",
+              "icon": "export",
+              "assetName": "Custom_Arrow",
+              "category": "arrows",
+              "id": "tool.art.reactionArrow",
+              "kind": "button",
+              "label": "Reaction Arrow",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.reactionArrow"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Arrow tools",
+                "columns": 4,
+                "items": [
+                  {
+                    "commandId": "tool.art.reactionArrow",
+                    "label": "Reaction Arrow",
+                    "icon": "export",
+                    "assetName": "Custom_Arrow"
+                  },
+                  {
+                    "commandId": "tool.art.reactionArrowBold",
+                    "label": "Reaction Arrow (Large Head)",
+                    "icon": "export",
+                    "assetName": "Custom_Arrow_Bold"
+                  },
+                  {
+                    "commandId": "tool.art.reactionArrowDashed",
+                    "label": "Dashed Reaction Arrow",
+                    "icon": "export",
+                    "assetName": "Custom_Arrow_Dashed"
+                  },
+                  {
+                    "commandId": "tool.art.resonanceArrow",
+                    "label": "Resonance Arrow",
+                    "icon": "export",
+                    "assetName": "Custom_Arrow_Resonance"
+                  },
+                  {
+                    "commandId": "tool.art.equilibriumArrow",
+                    "label": "Equilibrium Arrow",
+                    "icon": "export",
+                    "assetName": "Custom_Arrow_Equilibrium"
+                  },
+                  {
+                    "commandId": "tool.art.retroArrow",
+                    "label": "Retrosynthesis Arrow",
+                    "icon": "export",
+                    "assetName": "Custom_Arrow_Retro"
+                  },
+                  {
+                    "commandId": "tool.art.noReactionArrow",
+                    "label": "No-Reaction Arrow",
+                    "icon": "export",
+                    "assetName": "Custom_Arrow_No_Reaction"
+                  }
+                ],
+                "id": "arrow-tools"
+              },
+              "tooltip": {
+                "title": "Reaction Arrow",
+                "shortcut": null,
+                "description": "Draw an arrow. Long-press for arrow variants."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.art.resonanceArrow",
+              "title": "Resonance Arrow",
+              "icon": "export",
+              "assetName": "Custom_Arrow_Resonance",
+              "category": "arrows",
+              "id": "tool.art.resonanceArrow",
+              "kind": "button",
+              "label": "Resonance Arrow",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.resonanceArrow"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Resonance Arrow",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.art.equilibriumArrow",
+              "title": "Equilibrium Arrow",
+              "icon": "export",
+              "assetName": "Custom_Arrow_Equilibrium",
+              "category": "arrows",
+              "id": "tool.art.equilibriumArrow",
+              "kind": "button",
+              "label": "Equilibrium Arrow",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.equilibriumArrow"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Equilibrium Arrow",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.art.retroArrow",
+              "title": "Retrosynthesis Arrow",
+              "icon": "export",
+              "assetName": "Custom_Arrow_Retro",
+              "category": "arrows",
+              "id": "tool.art.retroArrow",
+              "kind": "button",
+              "label": "Retrosynthesis Arrow",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.retroArrow"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Retrosynthesis Arrow",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "id": "core.main.divider.3",
+              "kind": "separator",
+              "label": "Divider",
+              "primary": {
+                "type": "none"
+              },
+              "layout": {
+                "rowSpan": 2
+              }
+            },
+            {
+              "commandId": "tool.bracket",
+              "title": "Curly Bracket Tool",
+              "icon": "bracket",
+              "assetName": "Custom_Bracket",
+              "category": "annotation",
+              "id": "tool.bracket",
+              "kind": "button",
+              "label": "Curly Bracket Tool",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.bracket"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Curly Bracket Tool",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.squareBracket",
+              "title": "Square Bracket Tool",
+              "icon": "bracket",
+              "assetName": "Custom_Square_Bracket",
+              "category": "annotation",
+              "id": "tool.squareBracket",
+              "kind": "button",
+              "label": "Square Bracket Tool",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.squareBracket"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Square Bracket Tool",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.roundBracket",
+              "title": "Round Bracket Tool",
+              "icon": "roundBracket",
+              "category": "annotation",
+              "id": "tool.roundBracket",
+              "kind": "button",
+              "label": "Round Bracket Tool",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.roundBracket"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Round Bracket Tool",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.dagger",
+              "title": "Dagger Symbol Tool",
+              "icon": "charge",
+              "assetName": "Custom_Dagger",
+              "category": "annotation",
+              "id": "tool.dagger",
+              "kind": "button",
+              "label": "Dagger Symbol Tool",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.dagger"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Dagger Symbol Tool",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.charge",
+              "title": "Charge and Electron Tools",
+              "icon": "charge",
+              "assetName": "Custom_CircleMinus",
+              "category": "annotation",
+              "id": "tool.charge",
+              "kind": "button",
+              "label": "Charge and Electron Tools",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.charge"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Charge and electron tools",
+                "columns": 4,
+                "items": [
+                  {
+                    "commandId": "tool.plus",
+                    "label": "Positive Charge (circled)",
+                    "icon": "charge",
+                    "assetName": "Custom_CirclePlus",
+                    "tooltip": {
+                      "title": "Positive Charge Tool",
+                      "shortcut": "+"
+                    }
+                  },
+                  {
+                    "commandId": "tool.minus",
+                    "label": "Negative Charge (circled)",
+                    "icon": "charge",
+                    "assetName": "Custom_CircleMinus",
+                    "tooltip": {
+                      "title": "Negative Charge Tool",
+                      "shortcut": "-"
+                    }
+                  },
+                  {
+                    "commandId": "tool.plusPlain",
+                    "label": "Positive Charge (plain)",
+                    "icon": "charge",
+                    "assetName": "Custom_Plus"
+                  },
+                  {
+                    "commandId": "tool.minusPlain",
+                    "label": "Negative Charge (plain)",
+                    "icon": "charge",
+                    "assetName": "Custom_Minus"
+                  },
+                  {
+                    "commandId": "tool.radicalCation",
+                    "label": "Radical Cation",
+                    "icon": "charge",
+                    "assetName": "Custom_RadicalCation"
+                  },
+                  {
+                    "commandId": "tool.radicalAnion",
+                    "label": "Radical Anion",
+                    "icon": "charge",
+                    "assetName": "Custom_RadicalAnion"
+                  },
+                  {
+                    "commandId": "tool.radical",
+                    "label": "Radical",
+                    "icon": "charge",
+                    "assetName": "Custom_RadicalDot"
+                  },
+                  {
+                    "commandId": "tool.lonePair",
+                    "label": "Lone Pair",
+                    "icon": "charge",
+                    "assetName": "Custom_LonePair"
+                  },
+                  {
+                    "commandId": "tool.mechanismArrow",
+                    "label": "Electron Pair Push Arrow",
+                    "icon": "charge",
+                    "assetName": "Custom_MechanismArrow"
+                  },
+                  {
+                    "commandId": "tool.mechanismFishhook",
+                    "label": "Radical Push Arrow",
+                    "icon": "charge",
+                    "assetName": "Custom_MechanismFishhook"
+                  }
+                ]
+              },
+              "tooltip": {
+                "title": "Charge and Electron Tools"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.symbol",
+              "title": "Symbol Tool Group",
+              "icon": "text",
+              "category": "annotation",
+              "id": "tool.symbol",
+              "kind": "button",
+              "label": "Symbol Tool Group",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.symbol"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Symbol tools",
+                "columns": 3,
+                "items": [
+                  {
+                    "commandId": "tool.symbol.degree",
+                    "label": "Degree Symbol",
+                    "icon": "text"
+                  },
+                  {
+                    "commandId": "tool.symbol.plusMinus",
+                    "label": "Plus-Minus Symbol",
+                    "icon": "text"
+                  },
+                  {
+                    "commandId": "tool.symbol.angstrom",
+                    "label": "Angstrom Symbol",
+                    "icon": "text"
+                  },
+                  {
+                    "commandId": "tool.symbol.delta",
+                    "label": "Delta Symbol",
+                    "icon": "text"
+                  },
+                  {
+                    "commandId": "tool.symbol.centerDot",
+                    "label": "Center Dot Symbol",
+                    "icon": "text"
+                  },
+                  {
+                    "commandId": "tool.symbol.prime",
+                    "label": "Prime Symbol",
+                    "icon": "text"
+                  }
+                ],
+                "id": "symbol-tools"
+              },
+              "tooltip": {
+                "title": "Symbol Tool Group",
+                "shortcut": null,
+                "description": "Stamp a ° symbol. Long-press for other symbols."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.art.rect",
+              "title": "Shape Tool",
+              "icon": "bracket",
+              "assetName": "Art_Shapes",
+              "category": "annotation",
+              "id": "tool.art.rect",
+              "kind": "button",
+              "label": "Shape Tool",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.rect"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Shape Tool",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "id": "core.main.divider.4",
+              "kind": "separator",
+              "label": "Divider",
+              "primary": {
+                "type": "none"
+              },
+              "layout": {
+                "rowSpan": 2
+              }
+            },
+            {
+              "commandId": "tool.lobe",
+              "title": "Orbital Lobe Tool",
+              "icon": "atom",
+              "assetName": "Custom_Lobe",
+              "category": "orbitals",
+              "id": "tool.lobe",
+              "kind": "button",
+              "label": "Orbital Lobe Tool",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.lobe"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Orbital Lobe Tool",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.shadedLobe",
+              "title": "Shaded Orbital Lobe Tool",
+              "icon": "atom",
+              "assetName": "Custom_Lobe_Shaded",
+              "category": "orbitals",
+              "id": "tool.shadedLobe",
+              "kind": "button",
+              "label": "Shaded Orbital Lobe Tool",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.shadedLobe"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Shaded Orbital Lobe Tool",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.pOrbital",
+              "title": "p Orbital Tool",
+              "icon": "atom",
+              "assetName": "Custom_p_Orbital",
+              "category": "orbitals",
+              "id": "tool.pOrbital",
+              "kind": "button",
+              "label": "p Orbital Tool",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.pOrbital"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "p Orbital Tool",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.sOrbital",
+              "title": "s Orbital Tool",
+              "icon": "atom",
+              "assetName": "Custom_s_Orbital",
+              "category": "orbitals",
+              "id": "tool.sOrbital",
+              "kind": "button",
+              "label": "s Orbital Tool",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.sOrbital"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "s Orbital Tool",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "style.formulaText",
+              "title": "Formula Text Style",
+              "icon": "style",
+              "assetName": "Custom_FormulaStyle",
+              "category": "style",
+              "id": "style.formulaText",
+              "kind": "button",
+              "label": "Formula Text Style",
+              "primary": {
+                "type": "command",
+                "commandId": "style.formulaText"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Formula Text Style",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "id": "core.main.divider.5",
+              "kind": "separator",
+              "label": "Divider",
+              "primary": {
+                "type": "none"
+              },
+              "layout": {
+                "rowSpan": 2
+              }
+            },
+            {
+              "commandId": "layout.arrange.circle",
+              "title": "Arrange Selection",
+              "disabledReason": "Select at least two objects or groups",
+              "icon": "arrange",
+              "category": "layout",
+              "id": "layout.arrange.circle",
+              "kind": "button",
+              "label": "Arrange Selection",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.arrange.circle"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Arrange Selection",
+                "columns": 1,
+                "items": [
+                  {
+                    "commandId": "layout.arrange.circle",
+                    "label": "Circle",
+                    "icon": "arrange",
+                    "tooltip": {
+                      "title": "Arrange in a Circle",
+                      "shortcut": null
+                    }
+                  },
+                  {
+                    "commandId": "layout.arrange.oval",
+                    "label": "Oval",
+                    "icon": "arrangeOval",
+                    "tooltip": {
+                      "title": "Arrange in an Oval",
+                      "shortcut": null
+                    }
+                  },
+                  {
+                    "commandId": "layout.arrange.grid.left",
+                    "label": "Grid — Left",
+                    "icon": "arrangeGridLeft",
+                    "tooltip": {
+                      "title": "Arrange in a Grid (Left)",
+                      "shortcut": null
+                    }
+                  },
+                  {
+                    "commandId": "layout.arrange.grid",
+                    "label": "Grid — Centered",
+                    "icon": "arrangeGridCenter",
+                    "tooltip": {
+                      "title": "Arrange in a Grid (Centered)",
+                      "shortcut": null
+                    }
+                  },
+                  {
+                    "commandId": "layout.arrange.grid.right",
+                    "label": "Grid — Right",
+                    "icon": "arrangeGridRight",
+                    "tooltip": {
+                      "title": "Arrange in a Grid (Right)",
+                      "shortcut": null
+                    }
+                  },
+                  {
+                    "commandId": "layout.arrange.row",
+                    "label": "Row",
+                    "icon": "arrangeRow",
+                    "tooltip": {
+                      "title": "Arrange in a Row",
+                      "shortcut": null
+                    }
+                  },
+                  {
+                    "commandId": "layout.arrange.column",
+                    "label": "Column",
+                    "icon": "arrangeColumn",
+                    "tooltip": {
+                      "title": "Arrange in a Column",
+                      "shortcut": null
+                    }
+                  },
+                  {
+                    "commandId": "layout.adjustArrangementSpacing",
+                    "label": "Adjust spacing…",
+                    "icon": "align",
+                    "tooltip": {
+                      "title": "Adjust arrangement spacing",
+                      "shortcut": null
+                    }
+                  }
+                ]
+              },
+              "tooltip": {
+                "title": "Arrange Selection",
+                "shortcut": null,
+                "description": "Click for a circle. Long-press or press Arrow Down for oval, left/centered/right grid, row and column."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.alignLeft",
+              "title": "Align Left",
+              "icon": "align",
+              "assetName": "Custom_Left",
+              "shortcutDisplay": "Option+Shift+Cmd+L",
+              "disabledReason": "Requires two or more selected objects",
+              "category": "layout",
+              "id": "layout.alignLeft",
+              "kind": "button",
+              "label": "Align Left",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.alignLeft"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Align",
+                "columns": 3,
+                "items": [
+                  {
+                    "commandId": "layout.alignLeft",
+                    "label": "Align Left",
+                    "icon": "align",
+                    "assetName": "Custom_Left",
+                    "tooltip": {
+                      "title": "Align Left",
+                      "shortcut": "Option+Shift+Cmd+L"
+                    }
+                  },
+                  {
+                    "commandId": "layout.alignCenter",
+                    "label": "Align Center",
+                    "icon": "align",
+                    "assetName": "Custom_Center",
+                    "tooltip": {
+                      "title": "Align Center",
+                      "shortcut": "Option+Shift+Cmd+C"
+                    }
+                  },
+                  {
+                    "commandId": "layout.alignRight",
+                    "label": "Align Right",
+                    "icon": "align",
+                    "assetName": "Custom_Right",
+                    "tooltip": {
+                      "title": "Align Right",
+                      "shortcut": "Option+Shift+Cmd+R"
+                    }
+                  },
+                  {
+                    "commandId": "layout.alignTop",
+                    "label": "Align Top",
+                    "icon": "align",
+                    "assetName": "Custom_Top",
+                    "tooltip": {
+                      "title": "Align Top",
+                      "shortcut": "Option+Shift+Cmd+T"
+                    }
+                  },
+                  {
+                    "commandId": "layout.alignMiddle",
+                    "label": "Align Middle",
+                    "icon": "align",
+                    "assetName": "Custom_Middle",
+                    "tooltip": {
+                      "title": "Align Middle",
+                      "shortcut": "Option+Shift+Cmd+M"
+                    }
+                  },
+                  {
+                    "commandId": "layout.alignBottom",
+                    "label": "Align Bottom",
+                    "icon": "align",
+                    "assetName": "Custom_Bottom",
+                    "tooltip": {
+                      "title": "Align Bottom",
+                      "shortcut": "Option+Shift+Cmd+B"
+                    }
+                  }
+                ],
+                "id": "align"
+              },
+              "tooltip": {
+                "title": "Align Left",
+                "shortcut": "Option+Shift+Cmd+L",
+                "description": "Align selected objects. Long-press for alignment choices."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.alignCenter",
+              "title": "Align Center",
+              "icon": "align",
+              "assetName": "Custom_Center",
+              "shortcutDisplay": "Option+Shift+Cmd+C",
+              "disabledReason": "Requires two or more selected objects",
+              "category": "layout",
+              "id": "layout.alignCenter",
+              "kind": "button",
+              "label": "Align Center",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.alignCenter"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Align Center",
+                "shortcut": "Option+Shift+Cmd+C"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.alignRight",
+              "title": "Align Right",
+              "icon": "align",
+              "assetName": "Custom_Right",
+              "shortcutDisplay": "Option+Shift+Cmd+R",
+              "disabledReason": "Requires two or more selected objects",
+              "category": "layout",
+              "id": "layout.alignRight",
+              "kind": "button",
+              "label": "Align Right",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.alignRight"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Align Right",
+                "shortcut": "Option+Shift+Cmd+R"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.alignTop",
+              "title": "Align Top",
+              "icon": "align",
+              "assetName": "Custom_Top",
+              "shortcutDisplay": "Option+Shift+Cmd+T",
+              "disabledReason": "Requires two or more selected objects",
+              "category": "layout",
+              "id": "layout.alignTop",
+              "kind": "button",
+              "label": "Align Top",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.alignTop"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Align Top",
+                "shortcut": "Option+Shift+Cmd+T"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.alignMiddle",
+              "title": "Align Middle",
+              "icon": "align",
+              "assetName": "Custom_Middle",
+              "shortcutDisplay": "Option+Shift+Cmd+M",
+              "disabledReason": "Requires two or more selected objects",
+              "category": "layout",
+              "id": "layout.alignMiddle",
+              "kind": "button",
+              "label": "Align Middle",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.alignMiddle"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Align Middle",
+                "shortcut": "Option+Shift+Cmd+M"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.alignBottom",
+              "title": "Align Bottom",
+              "icon": "align",
+              "assetName": "Custom_Bottom",
+              "shortcutDisplay": "Option+Shift+Cmd+B",
+              "disabledReason": "Requires two or more selected objects",
+              "category": "layout",
+              "id": "layout.alignBottom",
+              "kind": "button",
+              "label": "Align Bottom",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.alignBottom"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Align Bottom",
+                "shortcut": "Option+Shift+Cmd+B"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.distributeHorizontal",
+              "title": "Distribute Horizontally",
+              "icon": "align",
+              "assetName": "Custom_Horizontal",
+              "shortcutDisplay": "Option+Shift+Cmd+H",
+              "disabledReason": "Requires two or more selected objects",
+              "category": "layout",
+              "id": "layout.distributeHorizontal",
+              "kind": "button",
+              "label": "Distribute Horizontally",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.distributeHorizontal"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Distribute Horizontally",
+                "shortcut": "Option+Shift+Cmd+H",
+                "description": "Distribute selected objects. Long-press for distribute directions."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.distributeVertical",
+              "title": "Distribute Vertically",
+              "icon": "align",
+              "assetName": "Custom_Vertical",
+              "shortcutDisplay": "Option+Shift+Cmd+V",
+              "disabledReason": "Requires two or more selected objects",
+              "category": "layout",
+              "id": "layout.distributeVertical",
+              "kind": "button",
+              "label": "Distribute Vertically",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.distributeVertical"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Distribute Vertically",
+                "shortcut": "Option+Shift+Cmd+V"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.flipHorizontal",
+              "title": "Flip Horizontally",
+              "icon": "align",
+              "assetName": "Custom_Flip_Horizontal",
+              "category": "layout",
+              "id": "layout.flipHorizontal",
+              "kind": "button",
+              "label": "Flip Horizontally",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.flipHorizontal"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Transform",
+                "columns": 2,
+                "items": [
+                  {
+                    "commandId": "layout.flipHorizontal",
+                    "label": "Flip Horizontally",
+                    "icon": "align",
+                    "assetName": "Custom_Flip_Horizontal"
+                  },
+                  {
+                    "commandId": "layout.flipVertical",
+                    "label": "Flip Vertically",
+                    "icon": "align",
+                    "assetName": "Custom_Flip_Vertical"
+                  },
+                  {
+                    "commandId": "layout.rotate90",
+                    "label": "Rotate 90° Clockwise",
+                    "icon": "align",
+                    "assetName": "Custom_Rotation"
+                  },
+                  {
+                    "commandId": "layout.duplicate",
+                    "label": "Duplicate",
+                    "icon": "group",
+                    "assetName": "Art_Bring_Forward"
+                  }
+                ],
+                "id": "transform"
+              },
+              "tooltip": {
+                "title": "Flip Horizontally",
+                "shortcut": null,
+                "description": "Transform selected objects. Long-press for flip and rotate commands."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.flipVertical",
+              "title": "Flip Vertically",
+              "icon": "align",
+              "assetName": "Custom_Flip_Vertical",
+              "category": "layout",
+              "id": "layout.flipVertical",
+              "kind": "button",
+              "label": "Flip Vertically",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.flipVertical"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Flip Vertically",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.rotate90",
+              "title": "Rotate 90° Clockwise",
+              "icon": "align",
+              "assetName": "Custom_Rotation",
+              "category": "layout",
+              "id": "layout.rotate90",
+              "kind": "button",
+              "label": "Rotate 90° Clockwise",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.rotate90"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Rotate 90° Clockwise",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.duplicate",
+              "title": "Duplicate",
+              "icon": "group",
+              "assetName": "Art_Bring_Forward",
+              "category": "layout",
+              "id": "layout.duplicate",
+              "kind": "button",
+              "label": "Duplicate",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.duplicate"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Duplicate",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.group",
+              "title": "Group",
+              "icon": "group",
+              "assetName": "Custom_Group",
+              "shortcutDisplay": "Cmd+G",
+              "category": "layout",
+              "id": "layout.group",
+              "kind": "button",
+              "label": "Group",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.group"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Group",
+                "columns": 2,
+                "items": [
+                  {
+                    "commandId": "layout.group",
+                    "label": "Group",
+                    "icon": "group",
+                    "assetName": "Custom_Group",
+                    "tooltip": {
+                      "title": "Group",
+                      "shortcut": "Cmd+G"
+                    }
+                  },
+                  {
+                    "commandId": "layout.ungroup",
+                    "label": "Ungroup",
+                    "icon": "group",
+                    "assetName": "Custom_Ungroup",
+                    "tooltip": {
+                      "title": "Ungroup",
+                      "shortcut": "Shift+Cmd+G"
+                    }
+                  }
+                ],
+                "id": "group"
+              },
+              "tooltip": {
+                "title": "Group",
+                "shortcut": "Cmd+G",
+                "description": "Group selected objects. Long-press for group commands."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.ungroup",
+              "title": "Ungroup",
+              "icon": "group",
+              "assetName": "Custom_Ungroup",
+              "shortcutDisplay": "Shift+Cmd+G",
+              "category": "layout",
+              "id": "layout.ungroup",
+              "kind": "button",
+              "label": "Ungroup",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.ungroup"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Ungroup",
+                "shortcut": "Shift+Cmd+G"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.bringToFront",
+              "title": "Bring to Front",
+              "icon": "group",
+              "assetName": "Art_Bring_To_Front",
+              "shortcutDisplay": "Shift+Cmd+]",
+              "category": "layout",
+              "id": "layout.bringToFront",
+              "kind": "button",
+              "label": "Bring to Front",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.bringToFront"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Layer order",
+                "columns": 2,
+                "items": [
+                  {
+                    "commandId": "layout.bringToFront",
+                    "label": "Bring to Front",
+                    "icon": "group",
+                    "assetName": "Art_Bring_To_Front",
+                    "tooltip": {
+                      "title": "Bring to Front",
+                      "shortcut": "Shift+Cmd+]"
+                    }
+                  },
+                  {
+                    "commandId": "layout.bringForward",
+                    "label": "Bring Forward",
+                    "icon": "group",
+                    "assetName": "Art_Bring_Forward",
+                    "tooltip": {
+                      "title": "Bring Forward",
+                      "shortcut": "Cmd+]"
+                    }
+                  },
+                  {
+                    "commandId": "layout.sendBackward",
+                    "label": "Send Backward",
+                    "icon": "group",
+                    "assetName": "Art_Send_Backward",
+                    "tooltip": {
+                      "title": "Send Backward",
+                      "shortcut": "Cmd+["
+                    }
+                  },
+                  {
+                    "commandId": "layout.sendToBack",
+                    "label": "Send to Back",
+                    "icon": "group",
+                    "assetName": "Art_Send_To_Back",
+                    "tooltip": {
+                      "title": "Send to Back",
+                      "shortcut": "Shift+Cmd+["
+                    }
+                  }
+                ],
+                "id": "layer"
+              },
+              "tooltip": {
+                "title": "Bring to Front",
+                "shortcut": "Shift+Cmd+]",
+                "description": "Change layer order. Long-press for layer commands."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.bringForward",
+              "title": "Bring Forward",
+              "icon": "group",
+              "assetName": "Art_Bring_Forward",
+              "shortcutDisplay": "Cmd+]",
+              "category": "layout",
+              "id": "layout.bringForward",
+              "kind": "button",
+              "label": "Bring Forward",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.bringForward"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Bring Forward",
+                "shortcut": "Cmd+]"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.sendBackward",
+              "title": "Send Backward",
+              "icon": "group",
+              "assetName": "Art_Send_Backward",
+              "shortcutDisplay": "Cmd+[",
+              "category": "layout",
+              "id": "layout.sendBackward",
+              "kind": "button",
+              "label": "Send Backward",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.sendBackward"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Send Backward",
+                "shortcut": "Cmd+["
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.sendToBack",
+              "title": "Send to Back",
+              "icon": "group",
+              "assetName": "Art_Send_To_Back",
+              "shortcutDisplay": "Shift+Cmd+[",
+              "category": "layout",
+              "id": "layout.sendToBack",
+              "kind": "button",
+              "label": "Send to Back",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.sendToBack"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Send to Back",
+                "shortcut": "Shift+Cmd+["
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "id": "core.main.divider.6",
+              "kind": "separator",
+              "label": "Divider",
+              "primary": {
+                "type": "none"
+              },
+              "layout": {
+                "rowSpan": 2
+              }
+            },
+            {
+              "commandId": "style.color",
+              "title": "Color Controls",
+              "icon": "style",
+              "assetName": "Custom_Colors",
+              "category": "style",
+              "id": "style.color",
+              "kind": "button",
+              "label": "Color Controls",
+              "primary": {
+                "type": "command",
+                "commandId": "style.color"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Color Controls",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.settings",
+              "title": "Object Settings",
+              "icon": "inspector",
+              "assetName": "Custom_Settings",
+              "category": "selection",
+              "id": "tool.settings",
+              "kind": "button",
+              "label": "Object Settings",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.settings"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Object Settings",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "structure.cleanup2d",
+              "title": "Clean up Structure 2D",
+              "icon": "style",
+              "assetName": "Custom_Structure_Cleanup",
+              "shortcutDisplay": "Shift+Cmd+K",
+              "category": "structure",
+              "id": "structure.cleanup2d",
+              "kind": "button",
+              "label": "Clean up Structure 2D",
+              "primary": {
+                "type": "command",
+                "commandId": "structure.cleanup2d"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Clean up Structure 2D",
+                "shortcut": "Shift+Cmd+K"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "structure.spin3d",
+              "title": "Spin 3D",
+              "icon": "style",
+              "assetName": "Custom_Spin_3D",
+              "category": "structure",
+              "id": "structure.spin3d",
+              "kind": "button",
+              "label": "Spin 3D",
+              "primary": {
+                "type": "command",
+                "commandId": "structure.spin3d"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Spin 3D",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "structure.openInteractive3d",
+              "title": "Interactive 3D Workspace",
+              "icon": "palette",
+              "category": "structure",
+              "id": "structure.openInteractive3d",
+              "kind": "button",
+              "label": "Interactive 3D Workspace",
+              "primary": {
+                "type": "command",
+                "commandId": "structure.openInteractive3d"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Interactive 3D Workspace",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "structure.cleanup3d",
+              "title": "3D Cleanup",
+              "icon": "style",
+              "assetName": "Custom_Structure_Cleanup_3D",
+              "category": "structure",
+              "id": "structure.cleanup3d",
+              "kind": "button",
+              "label": "3D Cleanup",
+              "primary": {
+                "type": "command",
+                "commandId": "structure.cleanup3d"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "3D Cleanup",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "id": "widget.core.mainStyleControls",
+              "kind": "control",
+              "label": "Text style controls",
+              "primary": {
+                "type": "control",
+                "controlId": "widget.core.mainStyleControls"
+              },
+              "submenu": null,
+              "layout": {
+                "colSpan": 11,
+                "rowSpan": 2
+              }
+            },
+            {
+              "id": "core.main.divider.7",
+              "kind": "separator",
+              "label": "Divider",
+              "primary": {
+                "type": "none"
+              },
+              "layout": {
+                "rowSpan": 2
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "core.structure",
+      "title": "Structure Toolbar",
+      "source": "core",
+      "defaultVisible": false,
+      "defaultMode": "floating",
+      "preferredWindowSize": {
+        "width": 104,
+        "height": 198,
+        "minWidth": 104,
+        "minHeight": 132
+      },
+      "category": "core",
+      "groups": [
+        {
+          "id": "core.structure.tools",
+          "items": [
+            {
+              "commandId": "tool.bond",
+              "title": "Single Bond",
+              "icon": "bond",
+              "assetName": "Custom_Bond",
+              "shortcutDisplay": "M",
+              "category": "structure",
+              "id": "tool.bond",
+              "kind": "button",
+              "label": "Single Bond",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.bond"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Bond tools",
+                "columns": 3,
+                "items": [
+                  {
+                    "commandId": "tool.bond",
+                    "label": "Single Bond",
+                    "icon": "bond",
+                    "assetName": "Custom_Bond",
+                    "tooltip": {
+                      "title": "Single Bond",
+                      "shortcut": "M"
+                    }
+                  },
+                  {
+                    "commandId": "tool.wedgeBond",
+                    "label": "Solid Wedge Bond",
+                    "icon": "bond",
+                    "assetName": "Custom_Bond_Wedge"
+                  },
+                  {
+                    "commandId": "tool.hashedBond",
+                    "label": "Hashed Wedge Bond",
+                    "icon": "bond",
+                    "assetName": "Custom_Bond_Hashed"
+                  },
+                  {
+                    "commandId": "tool.dashedBond",
+                    "label": "Dashed Bond",
+                    "icon": "bond",
+                    "assetName": "Custom_Bond_Dashed"
+                  },
+                  {
+                    "commandId": "tool.boldBond",
+                    "label": "Bold Bond",
+                    "icon": "bond",
+                    "assetName": "Custom_Bond_Bold"
+                  },
+                  {
+                    "commandId": "tool.wavyBond",
+                    "label": "Wavy bond",
+                    "icon": "wavyBond"
+                  }
+                ],
+                "id": "bond-tools"
+              },
+              "tooltip": {
+                "title": "Single Bond",
+                "shortcut": "M",
+                "description": "Draw a bond. Long-press for bond variants."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "structure.cleanup2d",
+              "title": "Clean up Structure 2D",
+              "icon": "style",
+              "assetName": "Custom_Structure_Cleanup",
+              "shortcutDisplay": "Shift+Cmd+K",
+              "category": "structure",
+              "id": "structure.cleanup2d",
+              "kind": "button",
+              "label": "Clean up Structure 2D",
+              "primary": {
+                "type": "command",
+                "commandId": "structure.cleanup2d"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Clean up Structure 2D",
+                "shortcut": "Shift+Cmd+K"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "structure.spin3d",
+              "title": "Spin 3D",
+              "icon": "style",
+              "assetName": "Custom_Spin_3D",
+              "category": "structure",
+              "id": "structure.spin3d",
+              "kind": "button",
+              "label": "Spin 3D",
+              "primary": {
+                "type": "command",
+                "commandId": "structure.spin3d"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Spin 3D",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "structure.openInteractive3d",
+              "title": "Interactive 3D Workspace",
+              "icon": "palette",
+              "category": "structure",
+              "id": "structure.openInteractive3d",
+              "kind": "button",
+              "label": "Interactive 3D Workspace",
+              "primary": {
+                "type": "command",
+                "commandId": "structure.openInteractive3d"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Interactive 3D Workspace",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "structure.cleanup3d",
+              "title": "3D Cleanup",
+              "icon": "style",
+              "assetName": "Custom_Structure_Cleanup_3D",
+              "category": "structure",
+              "id": "structure.cleanup3d",
+              "kind": "button",
+              "label": "3D Cleanup",
+              "primary": {
+                "type": "command",
+                "commandId": "structure.cleanup3d"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "3D Cleanup",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.wedgeBond",
+              "title": "Solid Wedge Bond",
+              "icon": "bond",
+              "assetName": "Custom_Bond_Wedge",
+              "category": "structure",
+              "id": "tool.wedgeBond",
+              "kind": "button",
+              "label": "Solid Wedge Bond",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.wedgeBond"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Solid Wedge Bond",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.hashedBond",
+              "title": "Hashed Wedge Bond",
+              "icon": "bond",
+              "assetName": "Custom_Bond_Hashed",
+              "category": "structure",
+              "id": "tool.hashedBond",
+              "kind": "button",
+              "label": "Hashed Wedge Bond",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.hashedBond"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Hashed Wedge Bond",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.dashedBond",
+              "title": "Dashed Bond",
+              "icon": "bond",
+              "assetName": "Custom_Bond_Dashed",
+              "category": "structure",
+              "id": "tool.dashedBond",
+              "kind": "button",
+              "label": "Dashed Bond",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.dashedBond"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Dashed Bond",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.boldBond",
+              "title": "Bold Bond",
+              "icon": "bond",
+              "assetName": "Custom_Bond_Bold",
+              "category": "structure",
+              "id": "tool.boldBond",
+              "kind": "button",
+              "label": "Bold Bond",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.boldBond"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Bold Bond",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.chain",
+              "title": "Chain Tool",
+              "icon": "chain",
+              "assetName": "Custom_Draw_Line",
+              "shortcutDisplay": "C",
+              "category": "structure",
+              "id": "tool.chain",
+              "kind": "button",
+              "label": "Chain Tool",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.chain"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Chain tools",
+                "columns": 2,
+                "items": [
+                  {
+                    "commandId": "tool.chain",
+                    "label": "Chain",
+                    "icon": "chain",
+                    "assetName": "Custom_Draw_Line",
+                    "tooltip": {
+                      "title": "Chain Tool",
+                      "shortcut": "C",
+                      "description": "Zig-zag chain along a straight drag; drag length sets the carbon count."
+                    }
+                  },
+                  {
+                    "commandId": "tool.chainFlexible",
+                    "label": "Flexible Chain",
+                    "icon": "chainFlexible",
+                    "tooltip": {
+                      "title": "Flexible Chain Tool",
+                      "description": "Chain that bends to follow the pointer path as you drag."
+                    }
+                  }
+                ],
+                "id": "chain-tools"
+              },
+              "tooltip": {
+                "title": "Chain Tool",
+                "shortcut": "C",
+                "description": "Draw a carbon chain. Long-press for chain variants."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.benzene",
+              "title": "Benzene Template",
+              "icon": "ring",
+              "assetName": "Custom_Benzene",
+              "category": "structure",
+              "id": "tool.benzene",
+              "kind": "button",
+              "label": "Ring templates",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.benzene"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Ring templates",
+                "columns": 3,
+                "id": "ring-templates",
+                "items": [
+                  {
+                    "commandId": "tool.benzene",
+                    "label": "Benzene",
+                    "icon": "ring",
+                    "assetName": "Custom_Benzene"
+                  },
+                  {
+                    "commandId": "tool.cyclopropane",
+                    "label": "Cyclopropane (3-membered)",
+                    "icon": "ring3"
+                  },
+                  {
+                    "commandId": "tool.cyclobutane",
+                    "label": "Cyclobutane (4-membered)",
+                    "icon": "ring4"
+                  },
+                  {
+                    "commandId": "tool.cyclopentane",
+                    "label": "Cyclopentane (5-membered)",
+                    "icon": "ring",
+                    "assetName": "Custom_Cyclopentane"
+                  },
+                  {
+                    "commandId": "tool.cyclohexane",
+                    "label": "Cyclohexane (6-membered)",
+                    "icon": "ring",
+                    "assetName": "Custom_Cyclohexane"
+                  },
+                  {
+                    "commandId": "tool.cycloheptane",
+                    "label": "Cycloheptane (7-membered)",
+                    "icon": "ring7"
+                  },
+                  {
+                    "commandId": "tool.cyclooctane",
+                    "label": "Cyclooctane (8-membered)",
+                    "icon": "ring8"
+                  },
+                  {
+                    "commandId": "tool.chairCyclohexaneA",
+                    "label": "Chair Cyclohexane A",
+                    "icon": "ring",
+                    "assetName": "Custom_Chair1"
+                  },
+                  {
+                    "commandId": "tool.chairCyclohexaneB",
+                    "label": "Chair Cyclohexane B",
+                    "icon": "ring",
+                    "assetName": "Custom_Chair2"
+                  }
+                ]
+              },
+              "tooltip": {
+                "title": "Benzene Template",
+                "shortcut": null,
+                "description": "Draw benzene. Long-press or press Arrow Down for 3–8-membered rings and chair cyclohexanes."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "core.arrows",
+      "title": "Arrows Toolbar",
+      "source": "core",
+      "defaultVisible": false,
+      "defaultMode": "floating",
+      "preferredWindowSize": {
+        "width": 104,
+        "height": 116,
+        "minWidth": 104,
+        "minHeight": 98
+      },
+      "category": "core",
+      "groups": [
+        {
+          "id": "core.arrows.tools",
+          "items": [
+            {
+              "commandId": "tool.art.reactionArrow",
+              "title": "Reaction Arrow",
+              "icon": "export",
+              "assetName": "Custom_Arrow",
+              "category": "arrows",
+              "id": "tool.art.reactionArrow",
+              "kind": "button",
+              "label": "Reaction Arrow",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.reactionArrow"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Arrow tools",
+                "columns": 4,
+                "items": [
+                  {
+                    "commandId": "tool.art.reactionArrow",
+                    "label": "Reaction Arrow",
+                    "icon": "export",
+                    "assetName": "Custom_Arrow"
+                  },
+                  {
+                    "commandId": "tool.art.reactionArrowBold",
+                    "label": "Reaction Arrow (Large Head)",
+                    "icon": "export",
+                    "assetName": "Custom_Arrow_Bold"
+                  },
+                  {
+                    "commandId": "tool.art.reactionArrowDashed",
+                    "label": "Dashed Reaction Arrow",
+                    "icon": "export",
+                    "assetName": "Custom_Arrow_Dashed"
+                  },
+                  {
+                    "commandId": "tool.art.resonanceArrow",
+                    "label": "Resonance Arrow",
+                    "icon": "export",
+                    "assetName": "Custom_Arrow_Resonance"
+                  },
+                  {
+                    "commandId": "tool.art.equilibriumArrow",
+                    "label": "Equilibrium Arrow",
+                    "icon": "export",
+                    "assetName": "Custom_Arrow_Equilibrium"
+                  },
+                  {
+                    "commandId": "tool.art.retroArrow",
+                    "label": "Retrosynthesis Arrow",
+                    "icon": "export",
+                    "assetName": "Custom_Arrow_Retro"
+                  },
+                  {
+                    "commandId": "tool.art.noReactionArrow",
+                    "label": "No-Reaction Arrow",
+                    "icon": "export",
+                    "assetName": "Custom_Arrow_No_Reaction"
+                  }
+                ],
+                "id": "arrow-tools"
+              },
+              "tooltip": {
+                "title": "Reaction Arrow",
+                "shortcut": null,
+                "description": "Draw an arrow. Long-press for arrow variants."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.art.resonanceArrow",
+              "title": "Resonance Arrow",
+              "icon": "export",
+              "assetName": "Custom_Arrow_Resonance",
+              "category": "arrows",
+              "id": "tool.art.resonanceArrow",
+              "kind": "button",
+              "label": "Resonance Arrow",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.resonanceArrow"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Resonance Arrow",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.art.equilibriumArrow",
+              "title": "Equilibrium Arrow",
+              "icon": "export",
+              "assetName": "Custom_Arrow_Equilibrium",
+              "category": "arrows",
+              "id": "tool.art.equilibriumArrow",
+              "kind": "button",
+              "label": "Equilibrium Arrow",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.equilibriumArrow"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Equilibrium Arrow",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.art.retroArrow",
+              "title": "Retrosynthesis Arrow",
+              "icon": "export",
+              "assetName": "Custom_Arrow_Retro",
+              "category": "arrows",
+              "id": "tool.art.retroArrow",
+              "kind": "button",
+              "label": "Retrosynthesis Arrow",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.retroArrow"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Retrosynthesis Arrow",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "core.annotations",
+      "title": "Annotation Toolbar",
+      "source": "core",
+      "defaultVisible": false,
+      "defaultMode": "floating",
+      "preferredWindowSize": {
+        "width": 104,
+        "height": 170,
+        "minWidth": 104,
+        "minHeight": 124
+      },
+      "category": "core",
+      "groups": [
+        {
+          "id": "core.annotations.tools",
+          "items": [
+            {
+              "commandId": "tool.text",
+              "title": "Text Tool",
+              "icon": "text",
+              "assetName": "Art_Text",
+              "shortcutDisplay": "T",
+              "category": "annotation",
+              "id": "tool.text",
+              "kind": "button",
+              "label": "Text Tool",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.text"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Text Tool",
+                "shortcut": "T"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.bracket",
+              "title": "Curly Bracket Tool",
+              "icon": "bracket",
+              "assetName": "Custom_Bracket",
+              "category": "annotation",
+              "id": "tool.bracket",
+              "kind": "button",
+              "label": "Curly Bracket Tool",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.bracket"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Curly Bracket Tool",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.squareBracket",
+              "title": "Square Bracket Tool",
+              "icon": "bracket",
+              "assetName": "Custom_Square_Bracket",
+              "category": "annotation",
+              "id": "tool.squareBracket",
+              "kind": "button",
+              "label": "Square Bracket Tool",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.squareBracket"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Square Bracket Tool",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.roundBracket",
+              "title": "Round Bracket Tool",
+              "icon": "roundBracket",
+              "category": "annotation",
+              "id": "tool.roundBracket",
+              "kind": "button",
+              "label": "Round Bracket Tool",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.roundBracket"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Round Bracket Tool",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.dagger",
+              "title": "Dagger Symbol Tool",
+              "icon": "charge",
+              "assetName": "Custom_Dagger",
+              "category": "annotation",
+              "id": "tool.dagger",
+              "kind": "button",
+              "label": "Dagger Symbol Tool",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.dagger"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Dagger Symbol Tool",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.charge",
+              "title": "Charge and Electron Tools",
+              "icon": "charge",
+              "assetName": "Custom_CircleMinus",
+              "category": "annotation",
+              "id": "tool.charge",
+              "kind": "button",
+              "label": "Charge and Electron Tools",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.charge"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Charge and electron tools",
+                "columns": 4,
+                "items": [
+                  {
+                    "commandId": "tool.plus",
+                    "label": "Positive Charge (circled)",
+                    "icon": "charge",
+                    "assetName": "Custom_CirclePlus",
+                    "tooltip": {
+                      "title": "Positive Charge Tool",
+                      "shortcut": "+"
+                    }
+                  },
+                  {
+                    "commandId": "tool.minus",
+                    "label": "Negative Charge (circled)",
+                    "icon": "charge",
+                    "assetName": "Custom_CircleMinus",
+                    "tooltip": {
+                      "title": "Negative Charge Tool",
+                      "shortcut": "-"
+                    }
+                  },
+                  {
+                    "commandId": "tool.plusPlain",
+                    "label": "Positive Charge (plain)",
+                    "icon": "charge",
+                    "assetName": "Custom_Plus"
+                  },
+                  {
+                    "commandId": "tool.minusPlain",
+                    "label": "Negative Charge (plain)",
+                    "icon": "charge",
+                    "assetName": "Custom_Minus"
+                  },
+                  {
+                    "commandId": "tool.radicalCation",
+                    "label": "Radical Cation",
+                    "icon": "charge",
+                    "assetName": "Custom_RadicalCation"
+                  },
+                  {
+                    "commandId": "tool.radicalAnion",
+                    "label": "Radical Anion",
+                    "icon": "charge",
+                    "assetName": "Custom_RadicalAnion"
+                  },
+                  {
+                    "commandId": "tool.radical",
+                    "label": "Radical",
+                    "icon": "charge",
+                    "assetName": "Custom_RadicalDot"
+                  },
+                  {
+                    "commandId": "tool.lonePair",
+                    "label": "Lone Pair",
+                    "icon": "charge",
+                    "assetName": "Custom_LonePair"
+                  },
+                  {
+                    "commandId": "tool.mechanismArrow",
+                    "label": "Electron Pair Push Arrow",
+                    "icon": "charge",
+                    "assetName": "Custom_MechanismArrow"
+                  },
+                  {
+                    "commandId": "tool.mechanismFishhook",
+                    "label": "Radical Push Arrow",
+                    "icon": "charge",
+                    "assetName": "Custom_MechanismFishhook"
+                  }
+                ]
+              },
+              "tooltip": {
+                "title": "Charge and Electron Tools"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.symbol",
+              "title": "Symbol Tool Group",
+              "icon": "text",
+              "category": "annotation",
+              "id": "tool.symbol",
+              "kind": "button",
+              "label": "Symbol Tool Group",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.symbol"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Symbol tools",
+                "columns": 3,
+                "items": [
+                  {
+                    "commandId": "tool.symbol.degree",
+                    "label": "Degree Symbol",
+                    "icon": "text"
+                  },
+                  {
+                    "commandId": "tool.symbol.plusMinus",
+                    "label": "Plus-Minus Symbol",
+                    "icon": "text"
+                  },
+                  {
+                    "commandId": "tool.symbol.angstrom",
+                    "label": "Angstrom Symbol",
+                    "icon": "text"
+                  },
+                  {
+                    "commandId": "tool.symbol.delta",
+                    "label": "Delta Symbol",
+                    "icon": "text"
+                  },
+                  {
+                    "commandId": "tool.symbol.centerDot",
+                    "label": "Center Dot Symbol",
+                    "icon": "text"
+                  },
+                  {
+                    "commandId": "tool.symbol.prime",
+                    "label": "Prime Symbol",
+                    "icon": "text"
+                  }
+                ],
+                "id": "symbol-tools"
+              },
+              "tooltip": {
+                "title": "Symbol Tool Group",
+                "shortcut": null,
+                "description": "Stamp a ° symbol. Long-press for other symbols."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.art.rect",
+              "title": "Shape Tool",
+              "icon": "bracket",
+              "assetName": "Art_Shapes",
+              "category": "annotation",
+              "id": "tool.art.rect",
+              "kind": "button",
+              "label": "Shape Tool",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.rect"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Shape Tool",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "core.art",
+      "title": "Art Toolbar",
+      "source": "core",
+      "defaultVisible": true,
+      "defaultMode": "floating",
+      "preferredWindowSize": {
+        "width": 420,
+        "height": 190,
+        "minWidth": 760,
+        "minHeight": 170
+      },
+      "category": "core",
+      "gridLayout": {
+        "orientation": "horizontal",
+        "rows": 2,
+        "cellWidth": 24,
+        "cellHeight": 24
+      },
+      "groups": [
+        {
+          "id": "core.art.selection",
+          "items": [
+            {
+              "commandId": "tool.select",
+              "title": "Select",
+              "icon": "select",
+              "assetName": "Art_Select",
+              "shortcutDisplay": "V",
+              "category": "selection",
+              "id": "tool.select",
+              "kind": "button",
+              "label": "Select",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.select"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Select",
+                "shortcut": "V"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.eraser",
+              "title": "Eraser",
+              "icon": "select",
+              "assetName": "Art_Eraser",
+              "category": "selection",
+              "id": "tool.eraser",
+              "kind": "button",
+              "label": "Eraser",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.eraser"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Eraser",
+                "shortcut": "E"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.lasso",
+              "title": "Lasso",
+              "icon": "lasso",
+              "assetName": "Custom_Lasso",
+              "shortcutDisplay": "L",
+              "category": "selection",
+              "id": "tool.lasso",
+              "kind": "button",
+              "label": "Lasso",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.lasso"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Lasso",
+                "shortcut": "L"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.text",
+              "title": "Text",
+              "icon": "text",
+              "assetName": "Art_Text",
+              "shortcutDisplay": "T",
+              "category": "annotation",
+              "id": "tool.text",
+              "kind": "button",
+              "label": "Text",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.text"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Text",
+                "shortcut": "T"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "core.art.shapes",
+          "items": [
+            {
+              "commandId": "tool.art.rect",
+              "title": "Rectangle",
+              "icon": "bracket",
+              "assetName": "Art_Shapes",
+              "category": "art",
+              "id": "tool.art.rect",
+              "kind": "button",
+              "label": "Shapes",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.rect"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Shapes",
+                "columns": 2,
+                "items": [
+                  {
+                    "commandId": "tool.art.rect",
+                    "label": "Rectangle",
+                    "icon": "bracket",
+                    "assetName": "Art_Rectangle"
+                  },
+                  {
+                    "commandId": "tool.art.roundedRect",
+                    "label": "Rounded Rectangle",
+                    "icon": "bracket",
+                    "assetName": "Art_Rounded_Rectangle"
+                  },
+                  {
+                    "commandId": "tool.art.circle",
+                    "label": "Circle",
+                    "icon": "bracket",
+                    "assetName": "Art_Circle"
+                  },
+                  {
+                    "commandId": "tool.art.ellipse",
+                    "label": "Ellipse",
+                    "icon": "bracket",
+                    "assetName": "Art_Ellipse"
+                  }
+                ],
+                "id": "shapes"
+              },
+              "tooltip": {
+                "title": "Shapes",
+                "shortcut": null,
+                "description": "Draw a shape. Long-press for shape choices."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.art.roundedRect",
+              "title": "Rounded Rectangle",
+              "icon": "bracket",
+              "assetName": "Art_Rounded_Rectangle",
+              "category": "art",
+              "id": "tool.art.roundedRect",
+              "kind": "button",
+              "label": "Rounded Rectangle",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.roundedRect"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Rounded Rectangle",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.art.circle",
+              "title": "Circle",
+              "icon": "bracket",
+              "assetName": "Art_Circle",
+              "category": "art",
+              "id": "tool.art.circle",
+              "kind": "button",
+              "label": "Circle",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.circle"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Circle",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.art.ellipse",
+              "title": "Ellipse",
+              "icon": "bracket",
+              "assetName": "Art_Ellipse",
+              "category": "art",
+              "id": "tool.art.ellipse",
+              "kind": "button",
+              "label": "Ellipse",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.ellipse"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Ellipse",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "core.art.paths",
+          "items": [
+            {
+              "commandId": "tool.art.line",
+              "title": "Line",
+              "icon": "bond",
+              "assetName": "Art_Line",
+              "category": "art",
+              "id": "tool.art.line",
+              "kind": "button",
+              "label": "Line",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.line"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Line",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.art.lineWavy",
+              "title": "Wavy Line",
+              "icon": "mechanism",
+              "assetName": "Art_Wavy_Line",
+              "category": "art",
+              "id": "tool.art.lineWavy",
+              "kind": "button",
+              "label": "Wavy Line",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.lineWavy"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Wavy Line",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.art.pen",
+              "title": "Pen",
+              "icon": "mechanism",
+              "assetName": "Art_Pen",
+              "category": "art",
+              "id": "tool.art.pen",
+              "kind": "button",
+              "label": "Pen",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.pen"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Pen",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.art.polyline",
+              "title": "Polyline",
+              "icon": "bond",
+              "assetName": "Art_Polyline",
+              "category": "art",
+              "id": "tool.art.polyline",
+              "kind": "button",
+              "label": "Polyline",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.polyline"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Polyline",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.art.scissors",
+              "title": "Scissors",
+              "icon": "select",
+              "assetName": "Art_Scissors",
+              "category": "art",
+              "id": "tool.art.scissors",
+              "kind": "button",
+              "label": "Scissors",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.scissors"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Scissors",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.art.measure",
+              "title": "Tape Measure",
+              "icon": "align",
+              "assetName": "Art_Tape_Measure",
+              "category": "art",
+              "id": "tool.art.measure",
+              "kind": "button",
+              "label": "Tape Measure",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.measure"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Tape Measure",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.art.arrow",
+              "title": "Arrow",
+              "icon": "export",
+              "assetName": "Art_Arrow",
+              "category": "art",
+              "id": "tool.art.arrow",
+              "kind": "button",
+              "label": "Arrow",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.arrow"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Arrow",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.art.arc270",
+              "title": "Circular Arc",
+              "icon": "export",
+              "assetName": "Art_Arc_Circular",
+              "category": "art",
+              "id": "tool.art.arc270",
+              "kind": "button",
+              "label": "Circular Arc",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.arc270"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Circular Arc",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.art.arc180",
+              "title": "Half Arc",
+              "icon": "export",
+              "assetName": "Art_Arc_Half",
+              "category": "art",
+              "id": "tool.art.arc180",
+              "kind": "button",
+              "label": "Half Arc",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.arc180"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Half Arc",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.art.arc90",
+              "title": "Quarter Arc",
+              "icon": "export",
+              "assetName": "Art_Arc_Quarter",
+              "category": "art",
+              "id": "tool.art.arc90",
+              "kind": "button",
+              "label": "Quarter Arc",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.arc90"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Quarter Arc",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.art.eyedropper",
+              "title": "Eyedropper",
+              "icon": "style",
+              "assetName": "Art_Eyedropper",
+              "category": "art",
+              "id": "tool.art.eyedropper",
+              "kind": "button",
+              "label": "Eyedropper",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.eyedropper"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Eyedropper",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "core.art.freehand",
+          "title": "Freehand",
+          "items": [
+            {
+              "commandId": "tool.art.pencil",
+              "title": "Pencil",
+              "icon": "mechanism",
+              "assetName": "Art_Pencil",
+              "category": "art",
+              "id": "tool.art.pencil",
+              "kind": "button",
+              "label": "Pencil",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.pencil"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Pencil",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.art.brush",
+              "title": "Brush",
+              "icon": "style",
+              "assetName": "Art_Brush",
+              "category": "art",
+              "id": "tool.art.brush",
+              "kind": "button",
+              "label": "Brush",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.art.brush"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Brush",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "core.art.arrange",
+          "items": [
+            {
+              "commandId": "layout.arrange.circle",
+              "title": "Arrange Selection",
+              "disabledReason": "Select at least two objects or groups",
+              "icon": "arrange",
+              "category": "layout",
+              "id": "layout.arrange.circle",
+              "kind": "button",
+              "label": "Arrange Selection",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.arrange.circle"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Arrange Selection",
+                "columns": 1,
+                "items": [
+                  {
+                    "commandId": "layout.arrange.circle",
+                    "label": "Circle",
+                    "icon": "arrange",
+                    "tooltip": {
+                      "title": "Arrange in a Circle",
+                      "shortcut": null
+                    }
+                  },
+                  {
+                    "commandId": "layout.arrange.oval",
+                    "label": "Oval",
+                    "icon": "arrangeOval",
+                    "tooltip": {
+                      "title": "Arrange in an Oval",
+                      "shortcut": null
+                    }
+                  },
+                  {
+                    "commandId": "layout.arrange.grid.left",
+                    "label": "Grid — Left",
+                    "icon": "arrangeGridLeft",
+                    "tooltip": {
+                      "title": "Arrange in a Grid (Left)",
+                      "shortcut": null
+                    }
+                  },
+                  {
+                    "commandId": "layout.arrange.grid",
+                    "label": "Grid — Centered",
+                    "icon": "arrangeGridCenter",
+                    "tooltip": {
+                      "title": "Arrange in a Grid (Centered)",
+                      "shortcut": null
+                    }
+                  },
+                  {
+                    "commandId": "layout.arrange.grid.right",
+                    "label": "Grid — Right",
+                    "icon": "arrangeGridRight",
+                    "tooltip": {
+                      "title": "Arrange in a Grid (Right)",
+                      "shortcut": null
+                    }
+                  },
+                  {
+                    "commandId": "layout.arrange.row",
+                    "label": "Row",
+                    "icon": "arrangeRow",
+                    "tooltip": {
+                      "title": "Arrange in a Row",
+                      "shortcut": null
+                    }
+                  },
+                  {
+                    "commandId": "layout.arrange.column",
+                    "label": "Column",
+                    "icon": "arrangeColumn",
+                    "tooltip": {
+                      "title": "Arrange in a Column",
+                      "shortcut": null
+                    }
+                  },
+                  {
+                    "commandId": "layout.adjustArrangementSpacing",
+                    "label": "Adjust spacing…",
+                    "icon": "align",
+                    "tooltip": {
+                      "title": "Adjust arrangement spacing",
+                      "shortcut": null
+                    }
+                  }
+                ]
+              },
+              "tooltip": {
+                "title": "Arrange Selection",
+                "shortcut": null,
+                "description": "Click for a circle. Long-press or press Arrow Down for oval, left/centered/right grid, row and column."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.alignLeft",
+              "title": "Align Left",
+              "icon": "align",
+              "assetName": "Custom_Left",
+              "shortcutDisplay": "Option+Shift+Cmd+L",
+              "category": "layout",
+              "id": "layout.alignLeft",
+              "kind": "button",
+              "label": "Align Left",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.alignLeft"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Align",
+                "columns": 3,
+                "items": [
+                  {
+                    "commandId": "layout.alignLeft",
+                    "label": "Align Left",
+                    "icon": "align",
+                    "assetName": "Custom_Left",
+                    "tooltip": {
+                      "title": "Align Left",
+                      "shortcut": "Option+Shift+Cmd+L"
+                    }
+                  },
+                  {
+                    "commandId": "layout.alignCenter",
+                    "label": "Align Center",
+                    "icon": "align",
+                    "assetName": "Custom_Center",
+                    "tooltip": {
+                      "title": "Align Center",
+                      "shortcut": "Option+Shift+Cmd+C"
+                    }
+                  },
+                  {
+                    "commandId": "layout.alignRight",
+                    "label": "Align Right",
+                    "icon": "align",
+                    "assetName": "Custom_Right",
+                    "tooltip": {
+                      "title": "Align Right",
+                      "shortcut": "Option+Shift+Cmd+R"
+                    }
+                  },
+                  {
+                    "commandId": "layout.alignTop",
+                    "label": "Align Top",
+                    "icon": "align",
+                    "assetName": "Custom_Top",
+                    "tooltip": {
+                      "title": "Align Top",
+                      "shortcut": "Option+Shift+Cmd+T"
+                    }
+                  },
+                  {
+                    "commandId": "layout.alignMiddle",
+                    "label": "Align Middle",
+                    "icon": "align",
+                    "assetName": "Custom_Middle",
+                    "tooltip": {
+                      "title": "Align Middle",
+                      "shortcut": "Option+Shift+Cmd+M"
+                    }
+                  },
+                  {
+                    "commandId": "layout.alignBottom",
+                    "label": "Align Bottom",
+                    "icon": "align",
+                    "assetName": "Custom_Bottom",
+                    "tooltip": {
+                      "title": "Align Bottom",
+                      "shortcut": "Option+Shift+Cmd+B"
+                    }
+                  }
+                ],
+                "id": "align"
+              },
+              "tooltip": {
+                "title": "Align Left",
+                "shortcut": "Option+Shift+Cmd+L",
+                "description": "Align selected objects. Long-press for alignment choices."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.alignCenter",
+              "title": "Align Center",
+              "icon": "align",
+              "assetName": "Custom_Center",
+              "shortcutDisplay": "Option+Shift+Cmd+C",
+              "category": "layout",
+              "id": "layout.alignCenter",
+              "kind": "button",
+              "label": "Align Center",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.alignCenter"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Align Center",
+                "shortcut": "Option+Shift+Cmd+C"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.alignRight",
+              "title": "Align Right",
+              "icon": "align",
+              "assetName": "Custom_Right",
+              "shortcutDisplay": "Option+Shift+Cmd+R",
+              "category": "layout",
+              "id": "layout.alignRight",
+              "kind": "button",
+              "label": "Align Right",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.alignRight"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Align Right",
+                "shortcut": "Option+Shift+Cmd+R"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.alignTop",
+              "title": "Align Top",
+              "icon": "align",
+              "assetName": "Custom_Top",
+              "shortcutDisplay": "Option+Shift+Cmd+T",
+              "category": "layout",
+              "id": "layout.alignTop",
+              "kind": "button",
+              "label": "Align Top",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.alignTop"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Align Top",
+                "shortcut": "Option+Shift+Cmd+T"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.alignMiddle",
+              "title": "Align Middle",
+              "icon": "align",
+              "assetName": "Custom_Middle",
+              "shortcutDisplay": "Option+Shift+Cmd+M",
+              "category": "layout",
+              "id": "layout.alignMiddle",
+              "kind": "button",
+              "label": "Align Middle",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.alignMiddle"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Align Middle",
+                "shortcut": "Option+Shift+Cmd+M"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.alignBottom",
+              "title": "Align Bottom",
+              "icon": "align",
+              "assetName": "Custom_Bottom",
+              "shortcutDisplay": "Option+Shift+Cmd+B",
+              "category": "layout",
+              "id": "layout.alignBottom",
+              "kind": "button",
+              "label": "Align Bottom",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.alignBottom"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Align Bottom",
+                "shortcut": "Option+Shift+Cmd+B"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.distributeHorizontal",
+              "title": "Distribute Horizontally",
+              "icon": "align",
+              "assetName": "Custom_Horizontal",
+              "shortcutDisplay": "Option+Shift+Cmd+H",
+              "category": "layout",
+              "id": "layout.distributeHorizontal",
+              "kind": "button",
+              "label": "Distribute Horizontally",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.distributeHorizontal"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Distribute Horizontally",
+                "shortcut": "Option+Shift+Cmd+H",
+                "description": "Distribute selected objects. Long-press for distribute directions."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.distributeVertical",
+              "title": "Distribute Vertically",
+              "icon": "align",
+              "assetName": "Custom_Vertical",
+              "shortcutDisplay": "Option+Shift+Cmd+V",
+              "category": "layout",
+              "id": "layout.distributeVertical",
+              "kind": "button",
+              "label": "Distribute Vertically",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.distributeVertical"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Distribute Vertically",
+                "shortcut": "Option+Shift+Cmd+V"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.bringToFront",
+              "title": "Bring to Front",
+              "icon": "group",
+              "assetName": "Art_Bring_To_Front",
+              "shortcutDisplay": "Shift+Cmd+]",
+              "category": "layout",
+              "id": "layout.bringToFront",
+              "kind": "button",
+              "label": "Bring to Front",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.bringToFront"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Layer order",
+                "columns": 2,
+                "items": [
+                  {
+                    "commandId": "layout.bringToFront",
+                    "label": "Bring to Front",
+                    "icon": "group",
+                    "assetName": "Art_Bring_To_Front",
+                    "tooltip": {
+                      "title": "Bring to Front",
+                      "shortcut": "Shift+Cmd+]"
+                    }
+                  },
+                  {
+                    "commandId": "layout.bringForward",
+                    "label": "Bring Forward",
+                    "icon": "group",
+                    "assetName": "Art_Bring_Forward",
+                    "tooltip": {
+                      "title": "Bring Forward",
+                      "shortcut": "Cmd+]"
+                    }
+                  },
+                  {
+                    "commandId": "layout.sendBackward",
+                    "label": "Send Backward",
+                    "icon": "group",
+                    "assetName": "Art_Send_Backward",
+                    "tooltip": {
+                      "title": "Send Backward",
+                      "shortcut": "Cmd+["
+                    }
+                  },
+                  {
+                    "commandId": "layout.sendToBack",
+                    "label": "Send to Back",
+                    "icon": "group",
+                    "assetName": "Art_Send_To_Back",
+                    "tooltip": {
+                      "title": "Send to Back",
+                      "shortcut": "Shift+Cmd+["
+                    }
+                  }
+                ],
+                "id": "layer"
+              },
+              "tooltip": {
+                "title": "Bring to Front",
+                "shortcut": "Shift+Cmd+]",
+                "description": "Change layer order. Long-press for layer commands."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.bringForward",
+              "title": "Bring Forward",
+              "icon": "group",
+              "assetName": "Art_Bring_Forward",
+              "shortcutDisplay": "Cmd+]",
+              "category": "layout",
+              "id": "layout.bringForward",
+              "kind": "button",
+              "label": "Bring Forward",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.bringForward"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Bring Forward",
+                "shortcut": "Cmd+]"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.sendBackward",
+              "title": "Send Backward",
+              "icon": "group",
+              "assetName": "Art_Send_Backward",
+              "shortcutDisplay": "Cmd+[",
+              "category": "layout",
+              "id": "layout.sendBackward",
+              "kind": "button",
+              "label": "Send Backward",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.sendBackward"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Send Backward",
+                "shortcut": "Cmd+["
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.sendToBack",
+              "title": "Send to Back",
+              "icon": "group",
+              "assetName": "Art_Send_To_Back",
+              "shortcutDisplay": "Shift+Cmd+[",
+              "category": "layout",
+              "id": "layout.sendToBack",
+              "kind": "button",
+              "label": "Send to Back",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.sendToBack"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Send to Back",
+                "shortcut": "Shift+Cmd+["
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.flipHorizontal",
+              "title": "Flip Horizontally",
+              "icon": "align",
+              "assetName": "Custom_Flip_Horizontal",
+              "category": "layout",
+              "id": "layout.flipHorizontal",
+              "kind": "button",
+              "label": "Flip Horizontally",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.flipHorizontal"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Transform",
+                "columns": 2,
+                "items": [
+                  {
+                    "commandId": "layout.flipHorizontal",
+                    "label": "Flip Horizontally",
+                    "icon": "align",
+                    "assetName": "Custom_Flip_Horizontal"
+                  },
+                  {
+                    "commandId": "layout.flipVertical",
+                    "label": "Flip Vertically",
+                    "icon": "align",
+                    "assetName": "Custom_Flip_Vertical"
+                  },
+                  {
+                    "commandId": "layout.rotate90",
+                    "label": "Rotate 90° Clockwise",
+                    "icon": "align",
+                    "assetName": "Custom_Rotation"
+                  },
+                  {
+                    "commandId": "layout.duplicate",
+                    "label": "Duplicate",
+                    "icon": "group",
+                    "assetName": "Art_Bring_Forward"
+                  }
+                ],
+                "id": "transform"
+              },
+              "tooltip": {
+                "title": "Flip Horizontally",
+                "shortcut": null,
+                "description": "Transform selected objects. Long-press for flip and rotate commands."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.flipVertical",
+              "title": "Flip Vertically",
+              "icon": "align",
+              "assetName": "Custom_Flip_Vertical",
+              "category": "layout",
+              "id": "layout.flipVertical",
+              "kind": "button",
+              "label": "Flip Vertically",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.flipVertical"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Flip Vertically",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.rotate90",
+              "title": "Rotate 90° Clockwise",
+              "icon": "align",
+              "assetName": "Custom_Rotation",
+              "category": "layout",
+              "id": "layout.rotate90",
+              "kind": "button",
+              "label": "Rotate 90° Clockwise",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.rotate90"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Rotate 90° Clockwise",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.duplicate",
+              "title": "Duplicate",
+              "icon": "group",
+              "assetName": "Art_Bring_Forward",
+              "category": "layout",
+              "id": "layout.duplicate",
+              "kind": "button",
+              "label": "Duplicate",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.duplicate"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Duplicate",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.group",
+              "title": "Group",
+              "icon": "group",
+              "assetName": "Custom_Group",
+              "shortcutDisplay": "Cmd+G",
+              "category": "layout",
+              "id": "layout.group",
+              "kind": "button",
+              "label": "Group",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.group"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Group",
+                "columns": 2,
+                "items": [
+                  {
+                    "commandId": "layout.group",
+                    "label": "Group",
+                    "icon": "group",
+                    "assetName": "Custom_Group",
+                    "tooltip": {
+                      "title": "Group",
+                      "shortcut": "Cmd+G"
+                    }
+                  },
+                  {
+                    "commandId": "layout.ungroup",
+                    "label": "Ungroup",
+                    "icon": "group",
+                    "assetName": "Custom_Ungroup",
+                    "tooltip": {
+                      "title": "Ungroup",
+                      "shortcut": "Shift+Cmd+G"
+                    }
+                  }
+                ],
+                "id": "group"
+              },
+              "tooltip": {
+                "title": "Group",
+                "shortcut": "Cmd+G",
+                "description": "Group selected objects. Long-press for group commands."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.ungroup",
+              "title": "Ungroup",
+              "icon": "group",
+              "assetName": "Custom_Ungroup",
+              "shortcutDisplay": "Shift+Cmd+G",
+              "category": "layout",
+              "id": "layout.ungroup",
+              "kind": "button",
+              "label": "Ungroup",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.ungroup"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Ungroup",
+                "shortcut": "Shift+Cmd+G"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "core.art.boolean",
+          "title": "Boolean",
+          "items": [
+            {
+              "commandId": "art.boolean.union",
+              "title": "Union",
+              "icon": "group",
+              "category": "art",
+              "id": "art.boolean.union",
+              "kind": "button",
+              "label": "Union",
+              "primary": {
+                "type": "command",
+                "commandId": "art.boolean.union"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Union",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "art.boolean.subtract",
+              "title": "Subtract",
+              "icon": "group",
+              "category": "art",
+              "id": "art.boolean.subtract",
+              "kind": "button",
+              "label": "Subtract",
+              "primary": {
+                "type": "command",
+                "commandId": "art.boolean.subtract"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Subtract",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "art.boolean.intersect",
+              "title": "Intersect",
+              "icon": "group",
+              "category": "art",
+              "id": "art.boolean.intersect",
+              "kind": "button",
+              "label": "Intersect",
+              "primary": {
+                "type": "command",
+                "commandId": "art.boolean.intersect"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Intersect",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "art.boolean.split",
+              "title": "Split",
+              "icon": "group",
+              "category": "art",
+              "id": "art.boolean.split",
+              "kind": "button",
+              "label": "Split",
+              "primary": {
+                "type": "command",
+                "commandId": "art.boolean.split"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Split",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "id": "widget.core.artStyleControls",
+              "kind": "control",
+              "label": "Art style controls",
+              "primary": {
+                "type": "control",
+                "controlId": "widget.core.artStyleControls"
+              },
+              "submenu": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "core.orbitals",
+      "title": "Orbitals Toolbar",
+      "source": "core",
+      "defaultVisible": false,
+      "defaultMode": "floating",
+      "preferredWindowSize": {
+        "width": 104,
+        "height": 88,
+        "minWidth": 104,
+        "minHeight": 78
+      },
+      "category": "core",
+      "groups": [
+        {
+          "id": "core.orbitals.tools",
+          "items": [
+            {
+              "commandId": "tool.lobe",
+              "title": "Orbital Lobe Tool",
+              "icon": "atom",
+              "assetName": "Custom_Lobe",
+              "category": "orbitals",
+              "id": "tool.lobe",
+              "kind": "button",
+              "label": "Orbital Lobe Tool",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.lobe"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Orbital Lobe Tool",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.shadedLobe",
+              "title": "Shaded Orbital Lobe Tool",
+              "icon": "atom",
+              "assetName": "Custom_Lobe_Shaded",
+              "category": "orbitals",
+              "id": "tool.shadedLobe",
+              "kind": "button",
+              "label": "Shaded Orbital Lobe Tool",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.shadedLobe"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Shaded Orbital Lobe Tool",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.pOrbital",
+              "title": "p Orbital Tool",
+              "icon": "atom",
+              "assetName": "Custom_p_Orbital",
+              "category": "orbitals",
+              "id": "tool.pOrbital",
+              "kind": "button",
+              "label": "p Orbital Tool",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.pOrbital"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "p Orbital Tool",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.sOrbital",
+              "title": "s Orbital Tool",
+              "icon": "atom",
+              "assetName": "Custom_s_Orbital",
+              "category": "orbitals",
+              "id": "tool.sOrbital",
+              "kind": "button",
+              "label": "s Orbital Tool",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.sOrbital"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "s Orbital Tool",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "core.layout",
+      "title": "Layout Toolbar",
+      "source": "core",
+      "defaultVisible": false,
+      "defaultMode": "floating",
+      "preferredWindowSize": {
+        "width": 104,
+        "height": 224,
+        "minWidth": 104,
+        "minHeight": 148
+      },
+      "category": "core",
+      "groups": [
+        {
+          "id": "core.layout.tools",
+          "items": [
+            {
+              "commandId": "layout.arrange.circle",
+              "title": "Arrange Selection",
+              "disabledReason": "Select at least two objects or groups",
+              "icon": "arrange",
+              "category": "layout",
+              "id": "layout.arrange.circle",
+              "kind": "button",
+              "label": "Arrange Selection",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.arrange.circle"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Arrange Selection",
+                "columns": 1,
+                "items": [
+                  {
+                    "commandId": "layout.arrange.circle",
+                    "label": "Circle",
+                    "icon": "arrange",
+                    "tooltip": {
+                      "title": "Arrange in a Circle",
+                      "shortcut": null
+                    }
+                  },
+                  {
+                    "commandId": "layout.arrange.oval",
+                    "label": "Oval",
+                    "icon": "arrangeOval",
+                    "tooltip": {
+                      "title": "Arrange in an Oval",
+                      "shortcut": null
+                    }
+                  },
+                  {
+                    "commandId": "layout.arrange.grid.left",
+                    "label": "Grid — Left",
+                    "icon": "arrangeGridLeft",
+                    "tooltip": {
+                      "title": "Arrange in a Grid (Left)",
+                      "shortcut": null
+                    }
+                  },
+                  {
+                    "commandId": "layout.arrange.grid",
+                    "label": "Grid — Centered",
+                    "icon": "arrangeGridCenter",
+                    "tooltip": {
+                      "title": "Arrange in a Grid (Centered)",
+                      "shortcut": null
+                    }
+                  },
+                  {
+                    "commandId": "layout.arrange.grid.right",
+                    "label": "Grid — Right",
+                    "icon": "arrangeGridRight",
+                    "tooltip": {
+                      "title": "Arrange in a Grid (Right)",
+                      "shortcut": null
+                    }
+                  },
+                  {
+                    "commandId": "layout.arrange.row",
+                    "label": "Row",
+                    "icon": "arrangeRow",
+                    "tooltip": {
+                      "title": "Arrange in a Row",
+                      "shortcut": null
+                    }
+                  },
+                  {
+                    "commandId": "layout.arrange.column",
+                    "label": "Column",
+                    "icon": "arrangeColumn",
+                    "tooltip": {
+                      "title": "Arrange in a Column",
+                      "shortcut": null
+                    }
+                  },
+                  {
+                    "commandId": "layout.adjustArrangementSpacing",
+                    "label": "Adjust spacing…",
+                    "icon": "align",
+                    "tooltip": {
+                      "title": "Adjust arrangement spacing",
+                      "shortcut": null
+                    }
+                  }
+                ]
+              },
+              "tooltip": {
+                "title": "Arrange Selection",
+                "shortcut": null,
+                "description": "Click for a circle. Long-press or press Arrow Down for oval, left/centered/right grid, row and column."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.alignLeft",
+              "title": "Align Left",
+              "icon": "align",
+              "assetName": "Custom_Left",
+              "shortcutDisplay": "Option+Shift+Cmd+L",
+              "disabledReason": "Requires two or more selected objects",
+              "category": "layout",
+              "id": "layout.alignLeft",
+              "kind": "button",
+              "label": "Align Left",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.alignLeft"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Align",
+                "columns": 3,
+                "items": [
+                  {
+                    "commandId": "layout.alignLeft",
+                    "label": "Align Left",
+                    "icon": "align",
+                    "assetName": "Custom_Left",
+                    "tooltip": {
+                      "title": "Align Left",
+                      "shortcut": "Option+Shift+Cmd+L"
+                    }
+                  },
+                  {
+                    "commandId": "layout.alignCenter",
+                    "label": "Align Center",
+                    "icon": "align",
+                    "assetName": "Custom_Center",
+                    "tooltip": {
+                      "title": "Align Center",
+                      "shortcut": "Option+Shift+Cmd+C"
+                    }
+                  },
+                  {
+                    "commandId": "layout.alignRight",
+                    "label": "Align Right",
+                    "icon": "align",
+                    "assetName": "Custom_Right",
+                    "tooltip": {
+                      "title": "Align Right",
+                      "shortcut": "Option+Shift+Cmd+R"
+                    }
+                  },
+                  {
+                    "commandId": "layout.alignTop",
+                    "label": "Align Top",
+                    "icon": "align",
+                    "assetName": "Custom_Top",
+                    "tooltip": {
+                      "title": "Align Top",
+                      "shortcut": "Option+Shift+Cmd+T"
+                    }
+                  },
+                  {
+                    "commandId": "layout.alignMiddle",
+                    "label": "Align Middle",
+                    "icon": "align",
+                    "assetName": "Custom_Middle",
+                    "tooltip": {
+                      "title": "Align Middle",
+                      "shortcut": "Option+Shift+Cmd+M"
+                    }
+                  },
+                  {
+                    "commandId": "layout.alignBottom",
+                    "label": "Align Bottom",
+                    "icon": "align",
+                    "assetName": "Custom_Bottom",
+                    "tooltip": {
+                      "title": "Align Bottom",
+                      "shortcut": "Option+Shift+Cmd+B"
+                    }
+                  }
+                ],
+                "id": "align"
+              },
+              "tooltip": {
+                "title": "Align Left",
+                "shortcut": "Option+Shift+Cmd+L",
+                "description": "Align selected objects. Long-press for alignment choices."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.alignCenter",
+              "title": "Align Center",
+              "icon": "align",
+              "assetName": "Custom_Center",
+              "shortcutDisplay": "Option+Shift+Cmd+C",
+              "disabledReason": "Requires two or more selected objects",
+              "category": "layout",
+              "id": "layout.alignCenter",
+              "kind": "button",
+              "label": "Align Center",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.alignCenter"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Align Center",
+                "shortcut": "Option+Shift+Cmd+C"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.alignRight",
+              "title": "Align Right",
+              "icon": "align",
+              "assetName": "Custom_Right",
+              "shortcutDisplay": "Option+Shift+Cmd+R",
+              "disabledReason": "Requires two or more selected objects",
+              "category": "layout",
+              "id": "layout.alignRight",
+              "kind": "button",
+              "label": "Align Right",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.alignRight"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Align Right",
+                "shortcut": "Option+Shift+Cmd+R"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.alignTop",
+              "title": "Align Top",
+              "icon": "align",
+              "assetName": "Custom_Top",
+              "shortcutDisplay": "Option+Shift+Cmd+T",
+              "disabledReason": "Requires two or more selected objects",
+              "category": "layout",
+              "id": "layout.alignTop",
+              "kind": "button",
+              "label": "Align Top",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.alignTop"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Align Top",
+                "shortcut": "Option+Shift+Cmd+T"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.alignMiddle",
+              "title": "Align Middle",
+              "icon": "align",
+              "assetName": "Custom_Middle",
+              "shortcutDisplay": "Option+Shift+Cmd+M",
+              "disabledReason": "Requires two or more selected objects",
+              "category": "layout",
+              "id": "layout.alignMiddle",
+              "kind": "button",
+              "label": "Align Middle",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.alignMiddle"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Align Middle",
+                "shortcut": "Option+Shift+Cmd+M"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.alignBottom",
+              "title": "Align Bottom",
+              "icon": "align",
+              "assetName": "Custom_Bottom",
+              "shortcutDisplay": "Option+Shift+Cmd+B",
+              "disabledReason": "Requires two or more selected objects",
+              "category": "layout",
+              "id": "layout.alignBottom",
+              "kind": "button",
+              "label": "Align Bottom",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.alignBottom"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Align Bottom",
+                "shortcut": "Option+Shift+Cmd+B"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.distributeHorizontal",
+              "title": "Distribute Horizontally",
+              "icon": "align",
+              "assetName": "Custom_Horizontal",
+              "shortcutDisplay": "Option+Shift+Cmd+H",
+              "disabledReason": "Requires two or more selected objects",
+              "category": "layout",
+              "id": "layout.distributeHorizontal",
+              "kind": "button",
+              "label": "Distribute Horizontally",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.distributeHorizontal"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Distribute Horizontally",
+                "shortcut": "Option+Shift+Cmd+H",
+                "description": "Distribute selected objects. Long-press for distribute directions."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.distributeVertical",
+              "title": "Distribute Vertically",
+              "icon": "align",
+              "assetName": "Custom_Vertical",
+              "shortcutDisplay": "Option+Shift+Cmd+V",
+              "disabledReason": "Requires two or more selected objects",
+              "category": "layout",
+              "id": "layout.distributeVertical",
+              "kind": "button",
+              "label": "Distribute Vertically",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.distributeVertical"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Distribute Vertically",
+                "shortcut": "Option+Shift+Cmd+V"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.flipHorizontal",
+              "title": "Flip Horizontally",
+              "icon": "align",
+              "assetName": "Custom_Flip_Horizontal",
+              "category": "layout",
+              "id": "layout.flipHorizontal",
+              "kind": "button",
+              "label": "Flip Horizontally",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.flipHorizontal"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Transform",
+                "columns": 2,
+                "items": [
+                  {
+                    "commandId": "layout.flipHorizontal",
+                    "label": "Flip Horizontally",
+                    "icon": "align",
+                    "assetName": "Custom_Flip_Horizontal"
+                  },
+                  {
+                    "commandId": "layout.flipVertical",
+                    "label": "Flip Vertically",
+                    "icon": "align",
+                    "assetName": "Custom_Flip_Vertical"
+                  },
+                  {
+                    "commandId": "layout.rotate90",
+                    "label": "Rotate 90° Clockwise",
+                    "icon": "align",
+                    "assetName": "Custom_Rotation"
+                  },
+                  {
+                    "commandId": "layout.duplicate",
+                    "label": "Duplicate",
+                    "icon": "group",
+                    "assetName": "Art_Bring_Forward"
+                  }
+                ],
+                "id": "transform"
+              },
+              "tooltip": {
+                "title": "Flip Horizontally",
+                "shortcut": null,
+                "description": "Transform selected objects. Long-press for flip and rotate commands."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.flipVertical",
+              "title": "Flip Vertically",
+              "icon": "align",
+              "assetName": "Custom_Flip_Vertical",
+              "category": "layout",
+              "id": "layout.flipVertical",
+              "kind": "button",
+              "label": "Flip Vertically",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.flipVertical"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Flip Vertically",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.rotate90",
+              "title": "Rotate 90° Clockwise",
+              "icon": "align",
+              "assetName": "Custom_Rotation",
+              "category": "layout",
+              "id": "layout.rotate90",
+              "kind": "button",
+              "label": "Rotate 90° Clockwise",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.rotate90"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Rotate 90° Clockwise",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.duplicate",
+              "title": "Duplicate",
+              "icon": "group",
+              "assetName": "Art_Bring_Forward",
+              "category": "layout",
+              "id": "layout.duplicate",
+              "kind": "button",
+              "label": "Duplicate",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.duplicate"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Duplicate",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.group",
+              "title": "Group",
+              "icon": "group",
+              "assetName": "Custom_Group",
+              "shortcutDisplay": "Cmd+G",
+              "category": "layout",
+              "id": "layout.group",
+              "kind": "button",
+              "label": "Group",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.group"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Group",
+                "columns": 2,
+                "items": [
+                  {
+                    "commandId": "layout.group",
+                    "label": "Group",
+                    "icon": "group",
+                    "assetName": "Custom_Group",
+                    "tooltip": {
+                      "title": "Group",
+                      "shortcut": "Cmd+G"
+                    }
+                  },
+                  {
+                    "commandId": "layout.ungroup",
+                    "label": "Ungroup",
+                    "icon": "group",
+                    "assetName": "Custom_Ungroup",
+                    "tooltip": {
+                      "title": "Ungroup",
+                      "shortcut": "Shift+Cmd+G"
+                    }
+                  }
+                ],
+                "id": "group"
+              },
+              "tooltip": {
+                "title": "Group",
+                "shortcut": "Cmd+G",
+                "description": "Group selected objects. Long-press for group commands."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.ungroup",
+              "title": "Ungroup",
+              "icon": "group",
+              "assetName": "Custom_Ungroup",
+              "shortcutDisplay": "Shift+Cmd+G",
+              "category": "layout",
+              "id": "layout.ungroup",
+              "kind": "button",
+              "label": "Ungroup",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.ungroup"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Ungroup",
+                "shortcut": "Shift+Cmd+G"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.bringToFront",
+              "title": "Bring to Front",
+              "icon": "group",
+              "assetName": "Art_Bring_To_Front",
+              "shortcutDisplay": "Shift+Cmd+]",
+              "category": "layout",
+              "id": "layout.bringToFront",
+              "kind": "button",
+              "label": "Bring to Front",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.bringToFront"
+              },
+              "submenu": {
+                "type": "command-grid",
+                "title": "Layer order",
+                "columns": 2,
+                "items": [
+                  {
+                    "commandId": "layout.bringToFront",
+                    "label": "Bring to Front",
+                    "icon": "group",
+                    "assetName": "Art_Bring_To_Front",
+                    "tooltip": {
+                      "title": "Bring to Front",
+                      "shortcut": "Shift+Cmd+]"
+                    }
+                  },
+                  {
+                    "commandId": "layout.bringForward",
+                    "label": "Bring Forward",
+                    "icon": "group",
+                    "assetName": "Art_Bring_Forward",
+                    "tooltip": {
+                      "title": "Bring Forward",
+                      "shortcut": "Cmd+]"
+                    }
+                  },
+                  {
+                    "commandId": "layout.sendBackward",
+                    "label": "Send Backward",
+                    "icon": "group",
+                    "assetName": "Art_Send_Backward",
+                    "tooltip": {
+                      "title": "Send Backward",
+                      "shortcut": "Cmd+["
+                    }
+                  },
+                  {
+                    "commandId": "layout.sendToBack",
+                    "label": "Send to Back",
+                    "icon": "group",
+                    "assetName": "Art_Send_To_Back",
+                    "tooltip": {
+                      "title": "Send to Back",
+                      "shortcut": "Shift+Cmd+["
+                    }
+                  }
+                ],
+                "id": "layer"
+              },
+              "tooltip": {
+                "title": "Bring to Front",
+                "shortcut": "Shift+Cmd+]",
+                "description": "Change layer order. Long-press for layer commands."
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.bringForward",
+              "title": "Bring Forward",
+              "icon": "group",
+              "assetName": "Art_Bring_Forward",
+              "shortcutDisplay": "Cmd+]",
+              "category": "layout",
+              "id": "layout.bringForward",
+              "kind": "button",
+              "label": "Bring Forward",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.bringForward"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Bring Forward",
+                "shortcut": "Cmd+]"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.sendBackward",
+              "title": "Send Backward",
+              "icon": "group",
+              "assetName": "Art_Send_Backward",
+              "shortcutDisplay": "Cmd+[",
+              "category": "layout",
+              "id": "layout.sendBackward",
+              "kind": "button",
+              "label": "Send Backward",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.sendBackward"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Send Backward",
+                "shortcut": "Cmd+["
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "layout.sendToBack",
+              "title": "Send to Back",
+              "icon": "group",
+              "assetName": "Art_Send_To_Back",
+              "shortcutDisplay": "Shift+Cmd+[",
+              "category": "layout",
+              "id": "layout.sendToBack",
+              "kind": "button",
+              "label": "Send to Back",
+              "primary": {
+                "type": "command",
+                "commandId": "layout.sendToBack"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Send to Back",
+                "shortcut": "Shift+Cmd+["
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "core.style",
+      "title": "Style Toolbar",
+      "source": "core",
+      "defaultVisible": false,
+      "defaultMode": "floating",
+      "preferredWindowSize": {
+        "width": 104,
+        "height": 116,
+        "minWidth": 104,
+        "minHeight": 88
+      },
+      "category": "core",
+      "groups": [
+        {
+          "id": "core.style.tools",
+          "items": [
+            {
+              "commandId": "style.formulaText",
+              "title": "Formula Text Style",
+              "icon": "style",
+              "assetName": "Custom_FormulaStyle",
+              "category": "style",
+              "id": "style.formulaText",
+              "kind": "button",
+              "label": "Formula Text Style",
+              "primary": {
+                "type": "command",
+                "commandId": "style.formulaText"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Formula Text Style",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "style.color",
+              "title": "Color Controls",
+              "icon": "style",
+              "assetName": "Custom_Colors",
+              "category": "style",
+              "id": "style.color",
+              "kind": "button",
+              "label": "Color Controls",
+              "primary": {
+                "type": "command",
+                "commandId": "style.color"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Color Controls",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "commandId": "tool.settings",
+              "title": "Object Settings",
+              "icon": "inspector",
+              "assetName": "Custom_Settings",
+              "category": "selection",
+              "id": "tool.settings",
+              "kind": "button",
+              "label": "Object Settings",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.settings"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Object Settings",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "core.text",
+      "title": "Text Toolbar",
+      "source": "core",
+      "defaultVisible": false,
+      "defaultMode": "floating",
+      "preferredWindowSize": {
+        "width": 590,
+        "height": 112,
+        "minWidth": 520,
+        "minHeight": 104
+      },
+      "category": "core",
+      "gridLayout": {
+        "orientation": "horizontal",
+        "rows": 2,
+        "cellWidth": 24,
+        "cellHeight": 24
+      },
+      "groups": [
+        {
+          "id": "core.text.tool",
+          "items": [
+            {
+              "commandId": "tool.text",
+              "title": "Text Tool",
+              "icon": "text",
+              "assetName": "Art_Text",
+              "shortcutDisplay": "T",
+              "category": "annotation",
+              "id": "tool.text",
+              "kind": "button",
+              "label": "Text Tool",
+              "primary": {
+                "type": "command",
+                "commandId": "tool.text"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Text Tool",
+                "shortcut": "T"
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "id": "widget.core.textStyleControls",
+              "kind": "control",
+              "label": "Text style controls",
+              "primary": {
+                "type": "control",
+                "controlId": "widget.core.textStyleControls"
+              },
+              "submenu": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "core.ringInspector",
+      "title": "Rings",
+      "source": "core",
+      "defaultVisible": false,
+      "defaultMode": "floating",
+      "preferredWindowSize": {
+        "width": 360,
+        "height": 300,
+        "minWidth": 320,
+        "minHeight": 240
+      },
+      "category": "core",
+      "gridLayout": {
+        "orientation": "horizontal",
+        "rows": 1,
+        "cellWidth": 24,
+        "cellHeight": 24
+      },
+      "groups": [
+        {
+          "id": "core.ringInspector.toggle",
+          "items": [
+            {
+              "commandId": "view.toggleRingInspector",
+              "title": "Rings",
+              "icon": "inspector",
+              "category": "view",
+              "id": "view.toggleRingInspector",
+              "kind": "button",
+              "label": "Rings",
+              "primary": {
+                "type": "command",
+                "commandId": "view.toggleRingInspector"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Rings",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "id": "widget.core.ringInspector",
+              "kind": "control",
+              "label": "Ring inspector",
+              "primary": {
+                "type": "control",
+                "controlId": "widget.core.ringInspector"
+              },
+              "submenu": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "core.drawnStructureSettings",
+      "title": "Drawn Structure Settings",
+      "source": "core",
+      "defaultVisible": false,
+      "defaultMode": "floating",
+      "preferredWindowSize": {
+        "width": 520,
+        "height": 520,
+        "minWidth": 500,
+        "minHeight": 340
+      },
+      "category": "core",
+      "gridLayout": {
+        "orientation": "horizontal",
+        "rows": 1,
+        "cellWidth": 24,
+        "cellHeight": 24
+      },
+      "groups": [
+        {
+          "id": "core.drawnStructureSettings.toggle",
+          "items": [
+            {
+              "commandId": "view.toggleDrawnStructureSettings",
+              "title": "Drawn Structure Settings",
+              "icon": "inspector",
+              "category": "view",
+              "id": "view.toggleDrawnStructureSettings",
+              "kind": "button",
+              "label": "Drawn Structure Settings",
+              "primary": {
+                "type": "command",
+                "commandId": "view.toggleDrawnStructureSettings"
+              },
+              "submenu": null,
+              "tooltip": {
+                "title": "Drawn Structure Settings",
+                "shortcut": null
+              },
+              "layout": {
+                "colSpan": 1,
+                "rowSpan": 1
+              }
+            },
+            {
+              "id": "widget.core.drawnStructureSettings",
+              "kind": "control",
+              "label": "Drawn Structure Settings",
+              "primary": {
+                "type": "control",
+                "controlId": "widget.core.drawnStructureSettings"
+              },
+              "submenu": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "core.molecularInspector",
+      "title": "Molecular Inspector",
+      "source": "core",
+      "defaultVisible": false,
+      "defaultMode": "floating",
+      "preferredWindowSize": {
+        "width": 820,
+        "height": 560,
+        "minWidth": 620,
+        "minHeight": 380
+      },
+      "category": "core",
+      "gridLayout": {
+        "orientation": "horizontal",
+        "rows": 1,
+        "cellWidth": 24,
+        "cellHeight": 24
+      },
+      "groups": [
+        {
+          "id": "core.molecularInspector.contents",
+          "items": [
+            {
+              "id": "widget.core.molecularInspector",
+              "kind": "control",
+              "label": "Molecular Inspector",
+              "primary": {
+                "type": "control",
+                "controlId": "widget.core.molecularInspector"
+              },
+              "submenu": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

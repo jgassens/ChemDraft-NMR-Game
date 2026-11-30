@@ -1,0 +1,106 @@
+# @chemdraft/plugin-host
+
+Owns plugin manifest handling, command registration, permission enforcement, plugin storage scoping, and lifecycle behavior.
+
+API 0.1.19 rejects oversized or non-finite panel reports through the existing `showReport` schema
+validation failure path, before forwarding any content to the panel. See the SDK's
+`PluginPanelReportLimits` and `docs/plugin-architecture/AUTHORING.md` for the complete limits.
+
+This package validates trusted manifests, registers command-backed plugin contributions, enforces declared permissions, scopes plugin storage, queues proposed document patches for review, and applies `document.write` patches directly through the embedding host, only from the owning plugin's active command invocation. Recognition results require proposal review. Image acquisition is similarly limited to an `image.read` plugin's active command and enforces the 25 MB / 8192-pixel host limits before bytes reach plugin code.
+
+API 0.1.17 adds optional `MoleculeBond.stereo: "either"` for E/Z-unspecified double bonds.
+Preserve it when copying bonds; it is valid only on double bonds.
+
+API 0.1.15 exposes optional `chemistry.embed3d`, `chemistry.minimize3d`, and `chemistry.flatten3d`
+only to an active command from a plugin that declares `chemistry.compute`. The host runs them in its
+in-process RDKit WASM worker, validates component and timeout limits, signs each model's atoms and
+bonds so plugins may alter coordinates but not the chemical graph, and cancels work when the command
+ends. Flattening returns objects rather than mutating the document; a plugin must use its separately
+gated `document.write` patch capability to insert them. The host refuses interfragment minimization
+for a single component and refuses flattening when stereochemistry would not survive.
+
+API 0.1.6 also gates local structure recognition on `image.read`, `ml.inference`, `model.load`, and
+`native.execute`, and accepts only bytes the host handed to that same command invocation.
+
+API 0.1.8 gates `tools` on both `assistant.run` and `native.execute`, including a permission check
+on every method call. Manifests declaring `assistant.run` without `native.execute` are refused.
+
+Registration is transactional across the shared command registry: all command ids are preflighted,
+partial registration is rolled back, and uninstall removes only commands still owned by that plugin.
+
+API 0.1.10 accepts `invokeCommand(commandId, { input })` for panel controls. The host validates and
+snapshots the input, requires the invoked plugin to declare its `panelId`, and delivers it as
+`context.input` only for that invocation. Reports may bind prompt, select, and action controls only
+to commands declared and registered by the reporting plugin.
+
+Direct writes enforce an invocation's initial selection plus its accepted insertions. Write-scope
+preflight and desktop application share `rebasePluginPatch`, including object references and independent
+bracket pair ids. Every write is applied to an atomic draft and refused if core validation changes
+any authored field outside that scope, naming the first offending object. Preflight's only excluded derived
+object field is `molecule.chemistry.warnings` entries with code `chemistry.bracket_multiplier`,
+which validation regenerates from the enclosing brackets. Other cached chemistry and warnings remain
+protected, as do bracket pair/repeat metadata, membership references, and molecular graphs.
+Repeated object ids match by reference identity first, then by remaining occurrence order.
+Removal checks also inspect
+the core's atomic draft before removal, without normalizing
+partly inserted groups between operations. Embedding hosts rerun `assertPluginPatchWriteScope` against
+their commit-time document using the callback's host-only `writeScopeObjectIds`, then rebase and apply.
+Before recording history, embedders must also call `assertPluginDocumentWriteScope` with that baseline,
+the authored patch, and the **final** document after all normalization and page placement. This check
+protects every object field (including derived warnings), rejects unrequested derived additions, and
+grants insertion scope only to rebased patch ids absent from the baseline. Run it inside the final
+history preparation callback so a subsequent normalization cannot bypass it; a refusal records no undo.
+When the user approves host-owned page fitting, first apply that exact resize and uniform page
+translation to the baseline as well. The desktop's `commitWithPageFit` supplies this transform to its
+commit callback; it never replans from the baseline or exempts other object position changes.
+Both checks also protect page data. Page `id`, `width`, `height`, `margin`, `layout`, and
+`compatibility` must match the baseline exactly; page additions, removals, and reordering are refused.
+`objects` retain their object-scope checks. A `crossings` record may change only when both referenced
+objects are in scope (selected at command start or inserted by that command). Protected crossing
+records retain every field, occurrence, and relative order (duplicate pairs use the first override). This also
+refuses implicit crossing removal when a selected molecule loses a bond shared with an unselected
+molecule's crossing. Other page fields, including future additions, default to exact comparison.
+Flat `batch` patches (1–256 operations) are checked as a whole before application. `invokeCommand(commandId,
+{ writeSelection })` lets an embedding host pass a selection snapshot captured at Send; otherwise
+the host snapshots only `getActiveDocument().selection.objectIds` at invocation start, without
+calling the plugin-visible selection provider. `writePatchOps` flattens a validated batch.
+
+The embedding `applyDocumentPatch` callback also receives an optional host-only `signal`, stable
+across writes in one command and aborted when that command ends or unregisters. The desktop uses
+its identity to ask about page enlargement once per user action, and its cancellation to reject
+late writes while a native page question is open. This is not a plugin-visible capability or a
+change to `@chemdraft/plugin-api`.
+
+Canvas overlays are registered only with `ui.canvas`, owned command references, and an overlay id
+unique across registered plugins. `listCanvasOverlays()` returns `{ pluginId, overlay }` entries.
+An embedding host can supply `overlays.setStatus(pluginId, overlayId, text)`; the capability
+re-checks permission, ownership, and the 120-character limit before forwarding each call. Without
+a sink the capability rejects with a specific error. Overlay input is accepted only for an overlay
+contributed by the invoked command's plugin, including invocation through the shared registry.
+
+API 0.1.11 adds the optional embedding sink `overlays.setTranscript(pluginId, overlayId, entries)`.
+The host snapshots and validates entries (50 maximum, 4,000 characters each, 64 KiB UTF-8 JSON total),
+checks ownership and `ui.canvas` on each call, and rejects specifically if no transcript sink exists.
+
+API 0.1.14 adds `restoreDraft?: string` to that prompt argument, validates it against the owned
+overlay prompt's `maxLength`, and snapshots it before forwarding. Embedding hosts restore once per
+call into an empty draft only; restoration never submits or overwrites a draft typed meanwhile.
+
+API 0.1.13 forwards a validated, snapshotted optional fourth argument `prompt: { disabled?: boolean }`
+to the `overlays.setContent` embedding sink. Hosts replace the prompt's disabled flag on every call;
+an omitted prompt or disabled flag means false. Permission and ownership checks remain unchanged.
+
+API 0.1.12 adds optional `overlays.setContent(pluginId, overlayId, sections)` and
+`overlays.open(pluginId, overlayId, focus)` embedding sinks. Content passes directly through the same parameterised bounded detached JSON snapshot as panel reports before schema
+parsing, without invoking plugin getters or iterators or retaining nested payload references.
+Content is bounded to 20 existing
+text/keyValue/actions/image sections and 64 KiB UTF-8 JSON; ids must be unique alongside the overlay's
+prompt/select, and commands obey the same ownership rules as panel reports. Both methods recheck
+`ui.canvas` and ownership. `open` additionally requires a live command invocation from that plugin;
+focus defaults to false. Embedding hosts resolve action metadata from their current content store.
+
+
+API 0.1.21 forwards `chemistry.properties` through the permission-checked `computeProperties`
+embedding callback, validates its response, and supports `onAssistantToolCall` registrations.
+The assistant controller owns session validation and lifetime; `invokeAssistantTool` supplies a
+declared-only capability context for the callback and invalidates it when the call is cancelled.

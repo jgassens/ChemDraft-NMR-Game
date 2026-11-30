@@ -1,0 +1,26 @@
+{
+  "name": "@chemdraft/document-workflow-core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@chemdraft/analysis-core": "workspace:*",
+    "@chemdraft/chem-core": "workspace:*",
+    "@chemdraft/clipboard-adapter": "workspace:*",
+    "@chemdraft/export-engine": "workspace:*",
+    "@chemdraft/layout-engine": "workspace:*",
+    "@chemdraft/rdkit-adapter": "workspace:*",
+    "@chemdraft/template-library": "workspace:*",
+    "zod": "^3.25.76"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./testing": {
+      "types": "./src/testing.ts",
+      "default": "./src/testing.ts"
+    }
+  }
+}

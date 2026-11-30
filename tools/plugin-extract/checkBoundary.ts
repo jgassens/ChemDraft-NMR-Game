@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import ts from "typescript";
 
@@ -11,23 +11,6 @@ import ts from "typescript";
  * plugin to ChemDraft internals and breaks standalone extraction (M33/M34).
  */
 export const PLUGIN_SDK_PACKAGE = "@chemdraft/plugin-api";
-
-/**
- * SPECTRUM MATCH ADAPTATION: the one other `@chemdraft/*` package this plugin's runtime may import is
- * the NMR predictor plugin, consumed as an ordinary npm dependency pinned to its v0.2.0 tag (it is a
- * standalone, MIT-licensed plugin repository, not a ChemDraft core package). Its subpaths are allowed
- * because the package has no exports map; the game imports `src/providers/ocl/OclHosePredictor` and
- * type-only contracts from it.
- */
-export const ALLOWED_PREDICTOR_PACKAGE = "@chemdraft/plugin-nmr-predictor";
-
-function isAllowedChemDraftImport(specifier: string, sdkPackage: string): boolean {
-  return (
-    specifier === sdkPackage ||
-    specifier === ALLOWED_PREDICTOR_PACKAGE ||
-    specifier.startsWith(`${ALLOWED_PREDICTOR_PACKAGE}/`)
-  );
-}
 export const DYNAMIC_MODULE_SPECIFIER = "<dynamic module specifier>";
 
 export interface BoundaryViolation {
@@ -35,6 +18,17 @@ export interface BoundaryViolation {
   file: string;
   /** The disallowed module specifier. */
   specifier: string;
+}
+
+/** Every JavaScript/TypeScript source extension Vite accepts without an additional language plugin. */
+export const RUNTIME_SOURCE_EXTENSIONS = new Set([".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"]);
+
+export function isRuntimeSourcePath(path: string): boolean {
+  return RUNTIME_SOURCE_EXTENSIONS.has(extname(path).toLowerCase());
+}
+
+export function isRuntimeTestSourcePath(path: string): boolean {
+  return /\.test\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path);
 }
 
 function stringLiteralText(node: ts.Node | undefined): string | undefined {
@@ -47,12 +41,19 @@ function stringLiteralText(node: ts.Node | undefined): string | undefined {
  * static import, re-export, `require()`, or dynamic `import()` is.
  */
 export function listModuleSpecifiers(sourceText: string, fileName = "plugin.ts"): string[] {
+  const extension = extname(fileName).toLowerCase();
+  let scriptKind = ts.ScriptKind.TS;
+  if (extension === ".tsx") scriptKind = ts.ScriptKind.TSX;
+  else if (extension === ".jsx") scriptKind = ts.ScriptKind.JSX;
+  else if (extension === ".js" || extension === ".mjs" || extension === ".cjs") {
+    scriptKind = ts.ScriptKind.JS;
+  }
   const sourceFile = ts.createSourceFile(
     fileName,
     sourceText,
     ts.ScriptTarget.Latest,
     true,
-    fileName.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+    scriptKind
   );
   const specifiers: string[] = [];
 
@@ -81,8 +82,8 @@ export function listModuleSpecifiers(sourceText: string, fileName = "plugin.ts")
   return specifiers;
 }
 
-/** Runtime source files of a plugin: every `.ts`/`.tsx` under `src/` except tests. Tests are excluded
- * because they never ship in the extraction and may legitimately use the host to drive the plugin. */
+/** Runtime JS/TS source files under `src/`, except tests. Tests are excluded because they never ship
+ * in the extraction and may legitimately use the host to drive the plugin. */
 export function listRuntimeSourceFiles(pluginRoot: string): string[] {
   const out: string[] = [];
   const walk = (dir: string): void => {
@@ -91,7 +92,7 @@ export function listRuntimeSourceFiles(pluginRoot: string): string[] {
       const full = join(dir, entry);
       if (statSync(full).isDirectory()) {
         walk(full);
-      } else if (/\.tsx?$/.test(entry) && !/\.test\.tsx?$/.test(entry)) {
+      } else if (isRuntimeSourcePath(entry) && !isRuntimeTestSourcePath(entry)) {
         out.push(full);
       }
     }
@@ -100,13 +101,21 @@ export function listRuntimeSourceFiles(pluginRoot: string): string[] {
   return out;
 }
 
-function escapesPluginRoot(file: string, pluginRoot: string, specifier: string): boolean {
+/**
+ * A plugin-relative path in the portable form manifests, reports and archives use: `/`-separated on
+ * every platform. `path.relative` answers with the host separator, which on Windows is a backslash.
+ */
+export function toPortablePath(path: string): string {
+  return sep === "/" ? path : path.split(sep).join("/");
+}
+
+function escapesPluginSource(file: string, pluginRoot: string, specifier: string): boolean {
   if (isAbsolute(specifier) || specifier.startsWith("file:")) return true;
   if (!specifier.startsWith(".")) return false;
 
   const target = resolve(dirname(file), specifier);
-  const fromRoot = relative(resolve(pluginRoot), target);
-  return fromRoot === ".." || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot);
+  const fromSource = relative(resolve(pluginRoot, "src"), target);
+  return fromSource === ".." || fromSource.startsWith(`..${sep}`) || isAbsolute(fromSource);
 }
 
 /**
@@ -114,9 +123,8 @@ function escapesPluginRoot(file: string, pluginRoot: string, specifier: string):
  *
  * Allowed:
  * - exactly `@chemdraft/plugin-api`;
- * - `@chemdraft/plugin-nmr-predictor` and its subpaths (Spectrum Match adaptation, see above);
  * - ordinary npm packages;
- * - relative imports that stay inside the plugin package.
+ * - relative imports that stay inside the plugin's shipped `src/` tree.
  *
  * Rejected:
  * - every other `@chemdraft/*` package, including subpaths;
@@ -128,14 +136,13 @@ export function checkPluginBoundary(pluginRoot: string, sdkPackage: string = PLU
   for (const file of listRuntimeSourceFiles(pluginRoot)) {
     const sourceText = readFileSync(file, "utf8");
     for (const specifier of listModuleSpecifiers(sourceText, file)) {
-      const isDisallowedChemDraftImport =
-        specifier.startsWith("@chemdraft/") && !isAllowedChemDraftImport(specifier, sdkPackage);
+      const isDisallowedChemDraftImport = specifier.startsWith("@chemdraft/") && specifier !== sdkPackage;
       if (
         specifier === DYNAMIC_MODULE_SPECIFIER ||
         isDisallowedChemDraftImport ||
-        escapesPluginRoot(file, pluginRoot, specifier)
+        escapesPluginSource(file, pluginRoot, specifier)
       ) {
-        violations.push({ file: relative(pluginRoot, file), specifier });
+        violations.push({ file: toPortablePath(relative(pluginRoot, file)), specifier });
       }
     }
   }

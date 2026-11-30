@@ -1,9 +1,13 @@
 /**
- * Build the Spectrum Match plugin (org.chemdraft.nmr.game) into its **installable package** — the zip a host downloads
- * and installs (ADR-0029 §5, M35).
+ * Build a ChemDraft plugin into its **installable package** — the zip a user downloads and the app
+ * installs (ADR-0029 §5, M35).
  *
- *   npm run package                 # packages this repo (plugin dir = repo root) as nmr-game
- *   tsx tools/plugin-package/package.ts -- <plugin-dir> [--out dir] [--entry file] [--name base]
+ *   pnpm plugin:package -- <plugin-dir> [--out dist/plugin-packages] [--entry src/workerEntry.ts]
+ *
+ * This is the *built* distribution. It stands alongside `plugin:extract` (ADR-0028), which remains the
+ * **source** distribution for hosts that compose plugins at build time; ADR-0029 reverses ADR-0028 §3
+ * only for the installer path. Both tools share the same fail-closed gates (see `../plugin-extract/gates`):
+ * SDK boundary clean, Git tree clean, `LICENSE` present.
  *
  * What comes out:
  *
@@ -11,63 +15,48 @@
  *   ├── manifest.json            id/name/version/apiVersion/permissions/contributions + built entry
  *   │                            filename + provenance — everything a host needs, no monorepo required
  *   ├── entry.js                 the built ES-module worker entry; calls runPluginWorker()
- *   ├── *.js / *.json            every chunk, asset and nested-worker file the plugin needs (incl. the
- *   │                            OCL worker + its resources JSON), ALL FLAT, CO-LOCATED — no `assets/`
- *   │                            subdirectory, so a file both bundles reference (e.g. OpenChemLib's
- *   │                            resources JSON) is emitted once and shared, not duplicated
+ *   ├── assets/…, *.js, *.json   whatever chunks/assets the plugin needs, CO-LOCATED
  *   └── LICENSE                  verbatim from the plugin
  *   + <name>-<version>.zip.sha256  integrity only — never a trust gate (ADR-0029 §4)
  *
  * Two build settings are load-bearing rather than stylistic:
  *
- *  - **`worker.format: "es"`** — the default `iife` cannot code-split a worker bundle, and this plugin
- *    forces splitting (it spawns a nested OpenChemLib worker). This mirrors the desktop app's build.
- *    `worker.rollupOptions.output` mirrors the main build's flat `[name]-[hash]` naming, because the
- *    worker is bundled as its own separate Rollup pass and otherwise falls back to Vite's default
- *    `assets/[name]-[hash][extname]` worker layout — which re-emits any file the main bundle already
- *    emitted (identical content, different path) as a second, byte-identical copy.
- *  - **`base: "./"`** — the decisive one for a *relocatable* package. With a relative base every emitted
- *    reference (e.g. `new URL("nmrWorker-*.js", import.meta.url)`) resolves against the *importing
- *    module's own URL*, so the package works from whatever directory a host stages it into, provided its
- *    files stay co-located and are served from a real (non-blob) URL. See reports/0030.
- *
- * SPECTRUM MATCH ADAPTATION: copied from @chemdraft/plugin-nmr-predictor v0.2.0's
- * tools/plugin-package. Added: the data-licence gate. The game bundles the predictor's
- * nmrshiftdb2-derived database (ODbL-derived terms, not MIT), so when the built output contains it,
- * package.json must declare it under `dataLicenses`; every declared notice file, THIRD_PARTY_NOTICES.md
- * and a `data-licenses.json` copy of the declarations ship inside the zip.
- *
- * STANDALONE ADAPTATION (ADR-0031): extracted from the ChemDraft monorepo's `tools/plugin-package`.
- * Changes from the monorepo copy, all confined to resolving what used to be workspace-internal:
- *   1. the SDK contracts are imported from the installed, vendored `@chemdraft/plugin-api` package
- *      (was `../../packages/plugin-api/src/index`);
- *   2. Vite is resolved from this repo's own `node_modules` (was `apps/desktop/package.json`);
- *   3. a `--name` override lets the release keep the `nmr-predictor` basename even though the repo
- *      directory is `chemdraft-nmr-plugin`.
- * The fail-closed gates (SDK boundary clean, Git tree clean, LICENSE present) are unchanged.
+ *  - **`worker.format: "es"`** — the default `iife` cannot code-split a worker bundle, and these plugins
+ *    force splitting (the NMR plugin spawns a nested OpenChemLib worker; mass analysis uses dynamic
+ *    `import()`). This mirrors `apps/desktop/vite.config.ts` (an M34 finding).
+ *  - **`base: "./"`** — the decisive one for a *relocatable* package. Under the app's own build
+ *    (`base: "/"`) Vite emits absolute references like `new Worker(new URL("/assets/nmrWorker-*.js",
+ *    import.meta.url))`, which would resolve against the origin root and miss a package installed
+ *    anywhere else. With a relative base every reference becomes
+ *    `new URL("assets/nmrWorker-*.js", import.meta.url)` — resolved against the *importing module's own
+ *    URL* — so the package works from whatever directory a host stages it into, provided its files stay
+ *    co-located and are served from a real (non-blob) URL. See reports/0030 for the evidence.
  */
-import { execFileSync } from "node:child_process";
+import { writeZip } from "../plugin-extract/zip";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
-// From the installed, vendored SDK package (ADR-0031) rather than monorepo source.
+// By path, not by package specifier: `tools/` is repo tooling rather than a workspace package, so it has
+// no node_modules of its own to resolve `@chemdraft/plugin-api` through. The sibling extractor already
+// reaches into this same file by path to read `PluginApiVersion`.
 import {
   createPackagedPluginManifestDocument,
   PACKAGED_PLUGIN_MANIFEST_FILE,
   PluginManifestSchema,
   type PluginManifest
-} from "@chemdraft/plugin-api";
-import { ALLOWED_PREDICTOR_PACKAGE, PLUGIN_SDK_PACKAGE } from "../plugin-extract/checkBoundary";
+} from "../../packages/plugin-api/src/index";
+import { isRuntimeSourcePath, PLUGIN_SDK_PACKAGE, toPortablePath } from "../plugin-extract/checkBoundary";
 import {
   assertPluginBoundary,
   canonicalPath,
+  createPluginSourceSnapshot,
   distributionName,
+  assertBundledDataLicensed,
   findLicense,
   PluginGateError,
-  readDataLicenses,
   readPluginGitState,
   readPluginPackageJson,
   repositoryRoot,
@@ -78,14 +67,8 @@ import {
 export const DEFAULT_WORKER_ENTRY = join("src", "workerEntry.ts");
 /** Filename of the built worker entry inside the package; recorded as the manifest's `entry`. */
 export const PACKAGE_ENTRY_FILENAME = "entry.js";
-/** Default output directory. */
+/** Default output directory — deliberately distinct from `plugin:extract`'s `dist/plugins`. */
 export const DEFAULT_OUT_DIR = join("dist", "plugin-packages");
-/** A marker every build carrying the predictor's bundled database contains (its provenance record). */
-export const NMRSHIFTDB2_DATA_MARKER = "nmrshiftdb2 Database License";
-/** Third-party notices shipped beside LICENSE when present. */
-export const THIRD_PARTY_NOTICES_FILE = "THIRD_PARTY_NOTICES.md";
-/** Machine-readable copy of package.json `dataLicenses` inside the package. */
-export const DATA_LICENSES_FILE = "data-licenses.json";
 
 export class PluginPackagingError extends PluginGateError {
   constructor(message: string) {
@@ -102,8 +85,6 @@ export interface PackagePluginOptions {
   repoRoot?: string;
   /** Worker entry override. Defaults to the plugin's own `src/workerEntry.ts`. */
   entry?: string;
-  /** Distribution base name override. Defaults to the plugin directory's basename. */
-  name?: string;
 }
 
 export interface PackagedFile {
@@ -131,19 +112,13 @@ export interface PackagePluginResult {
 }
 
 /**
- * The slice of Vite this tool drives, typed structurally. The unsafe boundary is contained in
- * {@link loadVite} and nothing untyped escapes it.
+ * The slice of Vite this tool drives. Vite is not a dependency of the workspace root, so it is resolved
+ * from `apps/desktop` (which owns the app's build) and typed structurally here — the unsafe boundary is
+ * contained in {@link loadVite} and nothing untyped escapes it.
  */
 interface ViteModule {
   version: string;
   build: (config: ViteInlineConfig) => Promise<unknown>;
-}
-
-interface ViteOutputFileNames {
-  format: "es";
-  entryFileNames: string;
-  chunkFileNames: string;
-  assetFileNames: string;
 }
 
 interface ViteInlineConfig {
@@ -151,10 +126,7 @@ interface ViteInlineConfig {
   root: string;
   base: string;
   logLevel: "silent" | "error" | "warn" | "info";
-  // `rollupOptions.output` here names the nested OpenChemLib worker bundle's own files, so both
-  // bundles emit identical output under the same flat `[name]-[hash]` scheme and de-duplicate
-  // byte-for-byte (see this file's header, "layout").
-  worker: { format: "es"; rollupOptions: { output: ViteOutputFileNames } };
+  worker: { format: "es" };
   build: {
     outDir: string;
     emptyOutDir: boolean;
@@ -165,38 +137,47 @@ interface ViteInlineConfig {
     chunkSizeWarningLimit: number;
     rollupOptions: {
       input: string;
-      output: ViteOutputFileNames;
+      output: {
+        format: "es";
+        entryFileNames: string;
+        chunkFileNames: string;
+        assetFileNames: string;
+      };
     };
   };
 }
 
 async function loadVite(repoRoot: string): Promise<ViteModule> {
-  // Standalone: Vite is a devDependency of this repo, resolved from its own package.json.
-  const requireFromRepo = createRequire(join(repoRoot, "package.json"));
+  const requireFromDesktop = createRequire(join(repoRoot, "apps/desktop/package.json"));
   let vitePath: string;
   try {
-    vitePath = requireFromRepo.resolve("vite");
+    vitePath = requireFromDesktop.resolve("vite");
   } catch {
     throw new PluginPackagingError(
-      "could not resolve vite; run `npm install` in the repo root before packaging the plugin"
+      "could not resolve vite from apps/desktop; run `pnpm install` before packaging a plugin"
     );
   }
   return (await import(pathToFileURL(vitePath).href)) as ViteModule;
 }
 
-/** The worker entry to bundle: an explicit `--entry`, else the plugin's own `src/workerEntry.ts`. */
-function resolveWorkerEntry(pluginRoot: string, repoRoot: string, entry: string | undefined): string {
-  if (entry) {
-    const candidate = resolve(entry);
-    const relativeToPlugin = resolve(pluginRoot, entry);
-    for (const path of [candidate, relativeToPlugin, resolve(repoRoot, entry)]) {
-      if (existsSync(path)) return realpathSync(path);
+/** The worker entry to bundle: an explicit plugin-relative path, else `src/workerEntry.ts`. */
+function resolveWorkerEntry(pluginRoot: string, entry: string | undefined): string {
+  const requested = entry ?? DEFAULT_WORKER_ENTRY;
+  const candidate = isAbsolute(requested) ? resolve(requested) : resolve(pluginRoot, requested);
+  if (!existsSync(candidate)) {
+    if (entry) throw new PluginPackagingError(`worker entry "${entry}" does not exist`);
+  } else {
+    const realEntry = realpathSync.native(candidate);
+    if (!contains(join(pluginRoot, "src"), realEntry)) {
+      throw new PluginPackagingError("worker entry must be a file inside the plugin's src directory");
     }
-    throw new PluginPackagingError(`worker entry "${entry}" does not exist`);
+    if (!isRuntimeSourcePath(realEntry)) {
+      throw new PluginPackagingError(
+        "worker entry must use a supported JavaScript or TypeScript extension (.js, .jsx, .mjs, .cjs, .ts, .tsx, .mts, or .cts)"
+      );
+    }
+    return realEntry;
   }
-
-  const conventional = join(pluginRoot, DEFAULT_WORKER_ENTRY);
-  if (existsSync(conventional)) return realpathSync(conventional);
 
   throw new PluginPackagingError(
     `plugin has no ${DEFAULT_WORKER_ENTRY}, so there is nothing to run in a worker.\n` +
@@ -251,17 +232,18 @@ function contains(outer: string, inner: string): boolean {
  * so a staging directory that *contained* the plugin would delete the source being packaged; and a
  * staging directory *inside* the plugin would spray build output into the plugin's own tree — which the
  * clean-tree gate would then (rightly) refuse on the next run.
- *
- * Standalone: the plugin dir IS the repo root, and the default output (`dist/plugin-packages`) sits
- * inside it. That is fine and expected — `dist/` is git-ignored, so it never dirties the tree; the
- * checks below only forbid staging that would delete the source or land the *archive itself* in a
- * tracked location.
  */
 function assertSafePackagePaths(pluginRoot: string, staging: string, zipPath: string): void {
   const resolvedPlugin = resolve(pluginRoot);
   const resolvedStaging = resolve(staging);
   if (contains(resolvedStaging, resolvedPlugin)) {
     throw new PluginPackagingError("output staging directory must not be the plugin directory or one of its parents");
+  }
+  if (contains(resolvedPlugin, resolvedStaging)) {
+    throw new PluginPackagingError("output directory must not be inside the plugin directory");
+  }
+  if (contains(resolvedPlugin, resolve(zipPath))) {
+    throw new PluginPackagingError("output archive path must not be inside the plugin directory");
   }
 }
 
@@ -282,25 +264,69 @@ function collectFiles(dir: string, prefix = ""): PackagedFile[] {
 
 export async function packagePlugin(options: PackagePluginOptions): Promise<PackagePluginResult> {
   const repoRoot = resolve(options.repoRoot ?? repositoryRoot);
-  const pluginRoot = realpathSync(resolve(options.pluginRoot));
+  const sourcePluginRoot = realpathSync.native(resolve(options.pluginRoot));
   const outDir = canonicalPath(options.outDir ?? join(repoRoot, DEFAULT_OUT_DIR));
 
+  // Resolve only the plugin-relative name here. The committed snapshot below is where existence,
+  // extension, symlink, and SDK-boundary checks become authoritative.
+  const requestedEntry = options.entry ?? DEFAULT_WORKER_ENTRY;
+  const sourceEntry = isAbsolute(requestedEntry)
+    ? resolve(requestedEntry)
+    : resolve(sourcePluginRoot, requestedEntry);
+  if (!contains(join(sourcePluginRoot, "src"), sourceEntry)) {
+    throw new PluginPackagingError("worker entry must be a file inside the plugin's src directory");
+  }
+  const entryRelativeToPlugin = toPortablePath(relative(sourcePluginRoot, sourceEntry));
+
+  const gitState = readPluginGitState(sourcePluginRoot, gateError);
+  const snapshot = createPluginSourceSnapshot(gitState, gateError);
+  try {
+    // Dependencies are intentionally the one live, ignored input: package managers install
+    // node_modules as a symlink forest, and Vite bundles only dependencies reached by committed
+    // source. The directory itself is never copied to staging or the zip.
+    const liveDependencies = join(sourcePluginRoot, "node_modules");
+    const snapshotDependencies = join(snapshot.pluginRoot, "node_modules");
+    if (existsSync(liveDependencies) && !existsSync(snapshotDependencies)) {
+      // "junction": no Developer Mode/admin needed on Windows; ignored elsewhere (see committedCopy).
+      symlinkSync(realpathSync.native(liveDependencies), snapshotDependencies, "junction");
+    }
+    return await packageCommittedPlugin(
+      snapshot.pluginRoot,
+      sourcePluginRoot,
+      repoRoot,
+      outDir,
+      gitState.sourceCommit,
+      options.entry === undefined ? undefined : entryRelativeToPlugin
+    );
+  } finally {
+    snapshot.dispose();
+  }
+}
+
+async function packageCommittedPlugin(
+  pluginRoot: string,
+  sourcePluginRoot: string,
+  repoRoot: string,
+  outDir: string,
+  sourceCommit: string,
+  entryRelativeToPlugin: string | undefined
+): Promise<PackagePluginResult> {
   // --- Fail-closed gates, identical to plugin:extract's (ADR-0028 §4) -----------------------------
   assertPluginBoundary(pluginRoot, gateError);
   const licenseFile = findLicense(pluginRoot, gateError);
-  const { sourceCommit } = readPluginGitState(pluginRoot, gateError);
+  // Gate 4: a bundled dataset carries its own terms; the code licence does not reach it (§8c).
+  assertBundledDataLicensed(pluginRoot, gateError);
   const pkg = readPluginPackageJson(pluginRoot, gateError);
-  const name = options.name ?? distributionName(pluginRoot, gateError);
+  const name = distributionName(sourcePluginRoot, gateError);
   const sdkVersion = sdkVersionFrom(repoRoot, gateError);
-  const dataLicenses = readDataLicenses(pluginRoot, gateError);
 
-  const workerEntry = resolveWorkerEntry(pluginRoot, repoRoot, options.entry);
+  const workerEntry = resolveWorkerEntry(pluginRoot, entryRelativeToPlugin);
   const manifest = await discoverManifest(pluginRoot);
 
   const staging = join(outDir, `${name}-${pkg.version}`);
   const zipPath = join(outDir, `${name}-${pkg.version}.zip`);
   const checksumPath = `${zipPath}.sha256`;
-  assertSafePackagePaths(pluginRoot, staging, zipPath);
+  assertSafePackagePaths(sourcePluginRoot, staging, zipPath);
 
   rmSync(staging, { recursive: true, force: true });
   mkdirSync(staging, { recursive: true });
@@ -313,22 +339,8 @@ export async function packagePlugin(options: PackagePluginOptions): Promise<Pack
     // package is relocatable. See this file's header.
     base: "./",
     logLevel: "silent",
-    // ES-module workers: the default iife cannot code-split a worker bundle (M34). The worker
-    // bundle emits its own files next to itself (each `new URL(..., import.meta.url)` resolves
-    // relative to the importing module), so without this it uses Vite's default `assets/...`
-    // worker naming and re-emits anything the main bundle already emitted (e.g. the OpenChemLib
-    // resources JSON) as a byte-identical second copy under a different path.
-    worker: {
-      format: "es",
-      rollupOptions: {
-        output: {
-          format: "es",
-          entryFileNames: "[name]-[hash].js",
-          chunkFileNames: "[name]-[hash].js",
-          assetFileNames: "[name]-[hash][extname]"
-        }
-      }
-    },
+    // ES-module workers: the default iife cannot code-split a worker bundle (M34).
+    worker: { format: "es" },
     build: {
       outDir: staging,
       emptyOutDir: true,
@@ -369,36 +381,12 @@ export async function packagePlugin(options: PackagePluginOptions): Promise<Pack
   writeFileSync(join(staging, PACKAGED_PLUGIN_MANIFEST_FILE), `${JSON.stringify(manifestDocument, null, 2)}\n`);
   cpSync(join(pluginRoot, licenseFile), join(staging, licenseFile));
 
-  // Gate 4 (data): a build that carries the nmrshiftdb2-derived database must say so, separately from
-  // the code licence, and ship the notice that carries its terms and attribution.
-  const carriesNmrshiftdb2 = collectFiles(staging).some(
-    (file) => file.path.endsWith(".js") && readFileSync(join(staging, file.path), "utf8").includes(NMRSHIFTDB2_DATA_MARKER)
-  );
-  if (carriesNmrshiftdb2 && dataLicenses.length === 0) {
-    throw new PluginPackagingError(
-      'the build bundles the nmrshiftdb2-derived NMR database but package.json declares no "dataLicenses"; ' +
-        "a dataset is not covered by the code licence."
-    );
-  }
-  for (const entry of dataLicenses) {
-    if (!entry.noticeFile) continue;
-    const target = join(staging, entry.noticeFile);
-    mkdirSync(join(target, ".."), { recursive: true });
-    cpSync(join(pluginRoot, entry.noticeFile), target);
-  }
-  if (dataLicenses.length > 0) {
-    writeFileSync(join(staging, DATA_LICENSES_FILE), `${JSON.stringify({ license: pkg.license, dataLicenses }, null, 2)}\n`);
-  }
-  if (existsSync(join(pluginRoot, THIRD_PARTY_NOTICES_FILE))) {
-    cpSync(join(pluginRoot, THIRD_PARTY_NOTICES_FILE), join(staging, THIRD_PARTY_NOTICES_FILE));
-  }
-
   mkdirSync(outDir, { recursive: true });
   rmSync(zipPath, { force: true });
   rmSync(checksumPath, { force: true });
   // Flat archive (no wrapping directory): a host unpacks it straight into the plugin's staged directory,
   // where the co-location that makes relative asset URLs resolve is exactly what must be preserved.
-  execFileSync("zip", ["-X", "-r", "-q", zipPath, ...readdirSync(staging).sort()], { cwd: staging });
+  writeZip(zipPath, staging, readdirSync(staging));
 
   const zipBytes = statSync(zipPath).size;
   const sha256 = createHash("sha256").update(readFileSync(zipPath)).digest("hex");
@@ -437,13 +425,12 @@ export function parseCliArgs(args: string[]): PackagePluginOptions {
 
   const outDir = takeFlag("--out");
   const entry = takeFlag("--entry");
-  const name = takeFlag("--name");
   if (remaining.length !== 1) {
     throw new PluginPackagingError(
-      "usage: tsx tools/plugin-package/package.ts -- <plugin-dir> [--out dir] [--entry file] [--name base]"
+      "usage: pnpm plugin:package -- <plugin-dir> [--out dist/plugin-packages] [--entry src/workerEntry.ts]"
     );
   }
-  return { pluginRoot: remaining[0], outDir, entry, name };
+  return { pluginRoot: remaining[0], outDir, entry };
 }
 
 function formatBytes(bytes: number): string {
@@ -454,7 +441,7 @@ async function runCli(): Promise<void> {
   try {
     const result = await packagePlugin(parseCliArgs(process.argv.slice(2)));
     console.log(`packaged ${result.packageName}@${result.version} (${result.pluginId})`);
-    console.log(`  boundary : clean (only ${PLUGIN_SDK_PACKAGE}, ${ALLOWED_PREDICTOR_PACKAGE} and npm packages)`);
+    console.log(`  boundary : clean (only ${PLUGIN_SDK_PACKAGE})`);
     console.log(`  source   : ${result.sourceCommit} (clean)`);
     console.log(`  sdk      : ${result.sdkVersion}`);
     console.log(`  entry    : ${result.entryFile}`);

@@ -1,0 +1,21 @@
+{
+  "name": "@chemdraft/layout-engine",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@chemdraft/art-engine": "workspace:*",
+    "@chemdraft/chem-core": "workspace:*",
+    "@chemdraft/template-library": "workspace:*"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./testing": {
+      "types": "./src/testing.ts",
+      "default": "./src/testing.ts"
+    }
+  }
+}

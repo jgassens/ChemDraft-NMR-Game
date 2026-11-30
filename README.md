@@ -1,174 +1,224 @@
-# ChemDraft Spectrum Match
+<p align="center">
+  <img src="site/assets/chemdraft-icon.png" width="96" alt="ChemDraft icon">
+</p>
 
-A ChemDraft teaching plugin: match an unlabeled NMR spectrum by drawing the molecule.
+<h1 align="center">ChemDraft</h1>
 
-A teacher gives students a target spectrum, either as a **puzzle code** made in ChemDraft or as a
-**measured peak list**. The student draws a molecule. The Spectrum Match panel shows the target
-spectrum above the **predicted** spectrum of the drawing, which updates as bonds are placed, with a
-game score. The goal is to get as close to the target as possible.
+<p align="center">
+  <b>A free, open-source chemical drawing app for macOS and Windows.</b>
+</p>
 
-Plugin id `org.chemdraft.nmr.game`, plugin API `^0.1.28`.
+<p align="center">
+  <a href="https://github.com/jgassens/ChemDraft/releases/latest">Download</a> ·
+  <a href="https://chemdraft.ai">Website</a> ·
+  <a href="#plugins">Plugins</a> ·
+  <a href="#use-chemdraft-from-scripts-and-ai-assistants">Agents</a> ·
+  <a href="https://github.com/jgassens/ChemDraft/issues">Report a problem</a>
+</p>
 
-## Install
+<p align="center">
+  <img src="site/assets/workspace-reaction-scheme.webp" width="760" alt="A Suzuki coupling drawn in ChemDraft">
+</p>
 
-1. Download `nmr-game-<version>.zip` (and, if offered, its `.zip.sha256`). Do not unzip it.
-2. In ChemDraft choose **Plugins → Add or Remove Plugins…**, then **Add plugin from package…**, and
-   pick the zip. Keep the `.sha256` beside it: ChemDraft checks it automatically.
-3. Review the permissions and choose **Install**.
+ChemDraft is a desktop app for drawing molecules and reactions, checking them, and putting them into
+papers, slides, exams and figures. It opens and saves CDXML and CDX, keeps your documents as ordinary
+files on your own computer, and needs no account. New chemistry goes into plugins, so the core app
+stays small. This README describes ChemDraft 1.2.2.
 
-The plugin asks for:
+## Download
 
-| Permission | Why |
-| --- | --- |
-| `document.read` | read the molecule drawn on the page |
-| `selection.read` | read the selected molecule when a teacher makes a puzzle |
-| `chemistry.compute` | canonicalise structures (to recognise the answer) and compute the formula hint |
-| `ui.menu`, `ui.panel` | the Analyze menu items and the game panel |
-| `plugin.storage` | remember the current puzzle and the move count |
+Every release ships three builds from the same commit and version number:
 
-It never changes your drawing (it does not request `document.write`).
+| Platform | Package | Notes |
+|---|---|---|
+| macOS, Apple silicon | `.dmg` | Signed and notarized by Apple. Updates are offered inside the app. |
+| macOS, Intel | `.dmg` | macOS 11 or later. Signed and notarized. Updates inside the app. |
+| Windows x64 | setup `.exe` installer | Installs for the current user. Not code-signed yet, so SmartScreen may warn once: choose "More info", then "Run anyway". Updates inside the app. |
 
-## Students: playing
+Get them from the [latest release](https://github.com/jgassens/ChemDraft/releases/latest), or from
+[chemdraft.ai](https://chemdraft.ai), which links to the same files. Older builds and notes are on the
+[releases page](https://github.com/jgassens/ChemDraft/releases).
 
-- **Analyze → Spectrum Match: Play** opens the game. With no puzzle loaded it starts the first of eight
-  built-in starter puzzles; **Next puzzle** moves through them.
-- Draw **one** molecule on the page. The panel predicts its spectrum as you draw and compares it with
-  the target, peak by peak. With nothing drawn it says *Start drawing*; with more than one molecule on
-  the page it asks you to keep one.
-- To change an atom's element, hover over it and type its symbol (O, N, S, Cl, Br...).
-- Where a spectrum has increment estimates (predicted spectra and new puzzle codes), a dropdown switches
-  between the HOSE shifts, the additive-increment shifts, or both. The score always uses the HOSE shifts.
-- Hover a predicted peak to highlight its atoms. The target has no structure, so its peaks link to
-  nothing.
-- Paste a code or a peak list from your teacher into the **New target** box and press **Load**.
-- **Give up** tells you what the game can reveal. For a puzzle code that is only the molecular formula
-  (when the code has one): the answer itself is not in the code, by design. For a measured spectrum
-  there is no answer to reveal at all.
-- For a puzzle code, drawing the exact answer shows **Solved** with the number of moves. A move is a
-  play in which your drawing was scored.
+For managed or shared Windows machines, the all-users installer installs to `C:\Program Files\ChemDraft` and requires administrator rights for installation and every update. It uses a separate `latest-allusers.json` update feed; installing it alongside the per-user installer gives you two copies. For silent deployment from an elevated prompt, run `ChemDraft_<version>_x64-allusers-setup.exe /S`. The offline all-users installer, `ChemDraft_<version>_x64-allusers-offline-setup.exe`, carries the WebView2 runtime for machines that cannot download it; it has no update feed of its own. Release installers are built only by the GitHub-hosted Windows release workflow. See the [Windows release guide](docs/releasing/windows-updates.md).
 
-## Teachers: making a puzzle
+**Linux (beta).** Linux is a community-tested beta. Each Linux build is named after the release it
+comes from, plus β: ChemDraft 1.2.3β is the Linux beta of 1.2.3, attached to the same release as
+`ChemDraft_1.2.3-beta_amd64.deb` and `ChemDraft_1.2.3-beta_amd64.AppImage`. It offers a `.deb`
+(Ubuntu 22.04+, Linux Mint 21+, Debian 12+ and relatives) and an x86-64 AppImage
+(glibc 2.35 or later). How it differs from the macOS and Windows builds:
 
-1. Draw the answer molecule and select it (exactly one molecule).
-2. Choose **Analyze → Spectrum Match: Make Puzzle from Selection**.
-3. Copy the whole **Puzzle code** from the panel and give it to your students.
+- macOS and Windows releases never wait for Linux, so the Linux beta may lag behind.
+- There is no built-in updater on Linux yet; download new versions by hand.
+- It leaves beta once it passes testing on real desktops (GNOME, KDE and Cinnamon, on X11 and
+  Wayland) and has its own update system. See the [roadmap](ROADMAP.md#linux) and
+  [docs/releasing/linux.md](docs/releasing/linux.md).
 
-A code looks like `SM3.eyJk…`. It holds:
+## What ChemDraft does
 
-- the predicted ¹H peaks (shift to 0.01 ppm, number of protons, multiplicity, J values) and ¹³C peaks
-  (shift to 0.1 ppm);
-- the molecular formula, as an optional hint (when the host can compute it);
-- a random salt and a salted SHA-256 hash of the answer's canonical structure, so the game can say
-  *Solved* without knowing the answer;
-- a checksum: a code edited by hand is rejected with a message saying so.
+**Draw**
 
-It **never** contains the structure, a SMILES string, a molfile or atom numbers. A determined student
-could still guess small molecules and test them against the hash, as they could by drawing them.
+- Molecules, reactions and mechanisms: bonds, rings, wedges, wavy bonds for unknown stereochemistry,
+  atom labels and abbreviations, charges, radicals and lone pairs, brackets and repeat units.
+- Reaction arrows with formatted conditions, mechanism arrows, text, shapes, editable tables,
+  pictures and structure templates.
+- Paste a SMILES string or a molfile and get an editable structure.
+- Drawing style presets: ChemDraft Synthetic, Document style, ACS 1996-style, RSC journal-style
+  and a hand-drawn Sketch style. See the
+  [preset values and sources](packages/chem-core/README.md#native-drawing-presets).
+- New to the app? **Help ▸ Take the Tour**.
 
-## Teachers: pasting a measured peak list
+**Check**
 
-Paste one peak per line into the **New target** box:
+- The Molecular Inspector computes about sixty properties offline with RDKit, including formula,
+  average and exact mass, InChI and InChIKey, logP and TPSA, plus estimated pKa.
+- Isotope patterns and common adduct m/z values for mass spectrometry.
+- Search a selected structure in PubChem or Reaxys through your browser, with consent on first use
+  for each site. Turn it off under Preferences ▸ Online structure search.
 
+**See it in 3D**
+
+- **Spin 3D** builds a 3D conformer with RDKit, lets you turn it with the mouse, and lays the view
+  you choose back onto the page. It warns or refuses when flattening would change stereochemistry.
+- **Interactive 3D Workspace** (Structure menu) is experimental. It is backed by a bundled native
+  engine running Avogadro's UFF force field.
+
+**Files and sharing**
+
+- Open and save ChemDraft documents, CDXML and binary CDX.
+- Export SVG, PDF, PNG, JPEG, TIFF, GIF, BMP, CDXML, CDX, SDF and SMILES. To get a molfile, use **Edit ▸ Copy As ▸ MOL Text**.
+- Copy tables into Word, Excel or PowerPoint as real tables. There is no Office add-in in 1.2.2.
+
+**About CDXML and CDX compatibility.** We claim only what our test fixtures cover. Atoms, bonds,
+coordinates, charges, isotopes, radicals, wedges, E/Z geometry, superatoms, basic R-groups, text,
+simple arrows, plus signs, basic brackets and styles are supported. More advanced chemistry
+(R-group logic, S-groups, polymers, atom lists, mapping, some arrow types) works only where fixtures
+exist. Complex graphics, embedded images, unusual fonts and proprietary style state are preserved or
+approximated at best. When something can't be represented, ChemDraft keeps it or warns you; it does
+not drop it silently. Each release's notes list the current known limitations.
+
+## Plugins
+
+Plugins add capabilities without growing the core app. Install the official ones from
+**Plugins ▸ Add or Remove Plugins…**. Each lives in its own repository, declares what it is allowed
+to touch, and updates only from its own GitHub releases, checked against a SHA-256 checksum.
+
+- **Name to Structure (OPSIN).** Type a systematic name and insert its structure. If OPSIN doesn't
+  recognize a name, an offline dictionary of common names, trade names and CAS registry numbers is
+  tried.
+- **Name from Structure (Orthonym).** Names the selected structure. Every name shown was read back
+  by OPSIN as exactly the drawn structure. Installing it downloads a local naming engine (about
+  100 MB).
+- **NMR Shift Predictor.** ¹H and ¹³C shift estimates from an OpenChemLib-native HOSE-fragment
+  lookup over statistics derived from NMRShiftDB2 assignments. ¹H multiplicities and coupling
+  constants are first-order estimates and are labeled as such. An environment with no match gets
+  no invented shift, and partial results carry warnings. The predictor's database carries
+  NMRShiftDB2's ODbL-derived terms, which are separate from the plugin's code license.
+- **Structure from Image (MolScribe). Experimental.** Recognizes a drawn structure from an image or
+  screenshot. It works best on clean, computer-drawn structures; hand-drawn, sketch-style or
+  color-filled drawings and images with grid lines are often misread. You review every result
+  before it is inserted. Installing it downloads a local recognition engine (about 2.5 GB), and
+  recognition runs on your computer.
+
+**AI assistant.** ChemDraft 1.2.2 contains the host side of an in-app assistant: a plugin can run a
+local Claude Code or Codex session that reads your document and places results on the page through
+ChemDraft's own tools, with one undo step per request. The assistant plugin itself is developed and
+distributed separately; it is not part of this open-source repository and is not in the built-in
+plugin list.
+
+**Vibe code your own plugin.** **Plugins ▸ Vibe Code Your Own Plugin…** saves a starter brief you
+hand to a coding assistant. It explains the plugin interface and walks the assistant through
+building, packaging and testing. Install the result with **Plugins ▸ Add or Remove Plugins… ▸ Add
+plugin from package…**, and only install plugins you trust. The full guide is
+[docs/plugin-architecture/AUTHORING.md](docs/plugin-architecture/AUTHORING.md), and
+[`examples/plugins/mass-fragment-demo`](examples/plugins/mass-fragment-demo) is a complete working
+example.
+
+## Use ChemDraft from scripts and AI assistants
+
+These three surfaces run from a copy of the source code, not from the downloaded app. They need
+Git, Node 24 and pnpm 10.12.1 on macOS or Windows, plus a JDK for name-to-structure. They all call
+the same document code as the desktop app, so a drawing made by an assistant matches the one on the
+canvas. Setup for each is in [skills/chemdraft/references/setup.md](skills/chemdraft/references/setup.md).
+
+**Headless CLI** ([packages/chemdraft-cli](packages/chemdraft-cli/README.md)). Render, build
+documents, draw grids and reactions, analyze, convert names, check stereochemistry, predict NMR and
+export, without opening a window. Results are JSON Lines on stdout. Always use `pnpm -s` so stdout
+stays clean:
+
+```sh
+pnpm -s chemdraft render --smiles 'CCO' --out ethanol.svg
 ```
-# ethyl acetate, CDCl3, 400 MHz       ← '#' starts a comment; blank lines are ignored
-4.12, q, 2, 7.1                       ← ppm, multiplicity, nH, then optional J in Hz
-2.05, s, 3
-1.26, t, 3, 7.1
+
+**MCP server** ([packages/chemdraft-mcp](packages/chemdraft-mcp/README.md)). A local stdio MCP
+server that exposes the same operations as typed tools to Claude Code, Claude Desktop and other MCP
+clients. To register it with Claude Code:
+
+```sh
+claude mcp add chemdraft -- pnpm -s --dir "<checkout>" chemdraft-mcp
 ```
 
-- Multiplicities: `s d t q quint sext sept m dd dt td`. A singlet or `m` takes no J; `d`, `t`, `q`,
-  `quint`, `sext`, `sept` take at most one; `dd`, `dt`, `td` at most two.
-- For a ¹³C list, make the first line `13C`, then one shift per line, optionally with a carbon count:
+**Agent Skill** ([skills/chemdraft](skills/chemdraft/SKILL.md)). One skill folder in the open Agent
+Skills format. It teaches an assistant to use ChemDraft's tools instead of drawing molecules by
+hand or quoting chemistry numbers from memory. On macOS, link it into Claude Code:
 
-```
-13C
-171.1
-60.4
-21.0, 1
-14.2
+```sh
+mkdir -p "$HOME/.claude/skills"
+ln -s "<checkout>/skills/chemdraft" "$HOME/.claude/skills/chemdraft"
 ```
 
-Every error names its line and the problem, for example `Line 3: "w" is not a multiplicity; use one
-of s d t q quint sext sept m dd dt td.`
+## Building from source
 
-Leave out OH, NH and COOH protons: the predictor does not predict exchangeable protons, so such a peak
-can never be matched.
+You need Git, Node 24, pnpm 10.12.1 and Rust (the toolchain is pinned in
+[rust-toolchain.toml](rust-toolchain.toml)), plus a JDK to build the bundled OPSIN runtime. Then:
 
-## What the score means, and its limits
-
-The score (0–100) is a **game score**: how closely the predicted spectrum of the drawn molecule matches
-the target peak list. It is **not** a confidence and **not** a probability that a structure is right.
-
-How it is computed:
-
-1. Each peak is weighted: by its number of protons for ¹H, 1 for ¹³C.
-2. Predicted and target peaks are paired one-to-one by the assignment that costs least overall.
-3. A pair costs its shift error divided by the tolerance (at most 1), plus 0.25 if the multiplicities
-   differ (an `m` is never penalised), plus 0.25 × the proton-count difference over the larger count
-   (¹H). A peak left unpaired costs 1. Costs are weighted.
-4. Score = 100 × (1 − total cost ÷ total weight of the larger spectrum), between 0 and 100.
-5. With ¹H and ¹³C, the nucleus scores are averaged, weighted by their number of target peaks.
-
-| Target | ¹H tolerance | ¹³C tolerance |
-| --- | --- | --- |
-| Puzzle code | 0.05 ppm | 1.0 ppm |
-| Measured spectrum | 0.3 ppm | 5 ppm |
-
-**Peaks matched (k of n)** counts target peaks paired with a predicted peak within tolerance.
-
-Limits to keep in mind:
-
-- Every predicted spectrum comes from an approximate predictor (HOSE-code lookup in statistics
-  compiled from nmrshiftdb2, with labelled rule estimates where the database has no match). Peaks shown
-  muted are rule estimates; warnings from the predictor (for example an environment with no database
-  match) are shown as text, and no shift is invented for an environment the predictor cannot handle.
-- Against a **puzzle code** both spectra come from the same predictor, so the answer scores 100 and is
-  marked *Solved*. A different molecule with a very similar predicted spectrum can also score high.
-- Against a **measured spectrum** the score is closeness to a measured spectrum. Because the predictor
-  is approximate, even the right molecule rarely scores 100, and the game never says *Solved*.
-- ¹H multiplicities and J values are first-order estimates. Peak heights are numbers of nuclei, not
-  integrals.
-
-## Licences
-
-- **Code:** MIT (see `LICENSE`).
-- **Prediction data:** the plugin bundles the NMR predictor
-  [`@chemdraft/plugin-nmr-predictor`](https://github.com/jgassens/ChemDraft-NMR-Plugin) v0.2.0 and its
-  database of shift statistics compiled from **nmrshiftdb2**. That database is **not** MIT: it is a
-  derivative database under the **nmrshiftdb2 Database License** (ODbL-derived: share-alike and
-  attribution), © nmrshiftdb2 contributors. Its notice is `NMRSHIFTDB2_LICENSE.md`, shipped in
-  the package. It is declared separately in `package.json` under `dataLicenses`.
-- See `THIRD_PARTY_NOTICES.md` for every dependency.
-
-## Developers
-
-```bash
-npm install          # vendored SDK tarballs + the predictor from GitHub (tag v0.2.0)
-npm test             # vitest; SKIP_SLOW_TESTS=1 skips the real-predictor tests (a few seconds)
-npm run typecheck
-npm run generate:starters   # regenerate src/puzzles/starter.json with the real predictor
-npm run package      # → dist/plugin-packages/nmr-game-<version>.zip and .zip.sha256
+```sh
+pnpm install
+node scripts/build-opsin-runtime.mjs   # once per machine; never copy it between platforms
 ```
 
-- **SDK:** `@chemdraft/plugin-api` and `@chemdraft/plugin-host` 0.1.28 are vendored as tarballs in
-  `vendor/` (see `vendor/README.md`).
-- **Predictor:** `"@chemdraft/plugin-nmr-predictor": "github:jgassens/ChemDraft-NMR-Plugin#v0.2.0"`.
-  The game imports `OclHosePredictor` from its source
-  (`@chemdraft/plugin-nmr-predictor/src/providers/ocl/OclHosePredictor`) and keeps one instance per
-  worker. No predictor source is copied into this repository. The `overrides` entry makes the
-  predictor use this repository's plugin-api 0.1.28 rather than its own vendored 0.1.0.
-- `npm run package` refuses a dirty or uncommitted tree: commit first. `dist/` is git-ignored.
-- `tsconfig.typecheck.json` points `tsc` (only) at `types/oclHosePredictor.d.ts`, because one line of
-  the predictor's TypeScript source does not pass this repository's strict settings.
+- **macOS:** `./run-app` builds and launches the packaged app (Apple silicon);
+  `./run-app -t x86_64-apple-darwin` builds the Intel app; `./run-app --dev` runs with hot reload.
+- **Windows:** `pnpm dev`, or `pnpm --filter @chemdraft/desktop build --bundles nsis` for an
+  installer.
 
-Layout:
+Builds from a branch other than `main` run as a separate app, "ChemDraft (dev)", so they never
+replace an installed ChemDraft.
+Before sending a change, run the same checks as CI:
 
+```sh
+pnpm lint
+pnpm vitest run
+node --test "scripts/*.test.mjs" "tools/release/*.test.mjs"
+pnpm build
+git diff --check
+cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check
+cargo clippy --all-targets --manifest-path apps/desktop/src-tauri/Cargo.toml -- -D warnings
+cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 ```
-src/manifest.ts, register.ts, workerEntry.ts, index.ts   plugin wiring
-src/application/   commands: play, makePuzzle, loadPuzzle, nextPuzzle, giveUp; predictor singleton; storage
-src/scoring/       pure scoring (optimal one-to-one assignment)
-src/puzzles/       puzzle codes, peak-list parser, structure hashes, starter set (codes only)
-src/report/        the panel report (target and predicted linked figures, score, actions, prompt)
-scripts/           starter-set generator (holds the starter answers; never bundled)
-tools/             packaging tool and its gates (adapted from the predictor's v0.2.0 tooling)
-```
+
+[AGENTS.md](AGENTS.md) has the full development rules, platform notes and verification guidance.
+Release builds are documented in [docs/releasing/](docs/releasing/three-builds.md).
+
+## Contributing
+
+Bug reports, feature requests and pull requests are all welcome.
+
+- In the app, **Help ▸ Report a Bug…** starts a report for you. Or open a
+  [GitHub issue](https://github.com/jgassens/ChemDraft/issues) with the app version, your operating
+  system and the steps that reproduce the problem.
+- Code changes go in through pull requests. Every change has to work on macOS Apple silicon, macOS
+  Intel and Windows, and CI must pass on all of its hosts before it merges. Read
+  [AGENTS.md](AGENTS.md) first; it applies to human contributors and AI coding assistants alike.
+- Upcoming work is on the [roadmap](ROADMAP.md).
+
+If ChemDraft helps your work, you can [support its development](https://buymeacoffee.com/gassensmith).
+
+## License
+
+- The ChemDraft core is licensed under [Apache-2.0](LICENSE).
+- The plugin SDK packages ([`@chemdraft/plugin-api`](packages/plugin-api) and
+  [`@chemdraft/plugin-host`](packages/plugin-host)) and the example plugins in
+  [`examples/plugins`](examples/plugins) are MIT.
+- [NOTICE](NOTICE) ships with every distribution and lists attribution and third-party notices.
+- Official plugins live in their own repositories under their own licenses. Code and data licenses
+  are separate: the NMR predictor's database carries NMRShiftDB2's ODbL-derived terms.

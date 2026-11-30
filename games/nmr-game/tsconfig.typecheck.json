@@ -1,0 +1,21 @@
+{
+  "//": "tsc only: maps the predictor's GnnShiftPredictor and GNN runtime to type-only declarations (see types/*.d.ts). Runtime tools (vite, tsx, vitest) read tsconfig.json, which has no paths.",
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@chemdraft/plugin-nmr-predictor/src/providers/gnn/GnnShiftPredictor": [
+        "types/gnnShiftPredictor.d.ts"
+      ],
+      "@chemdraft/plugin-nmr-predictor/src/providers/gnn/runtime": [
+        "types/gnnRuntime.d.ts"
+      ]
+    }
+  },
+  "include": [
+    "src",
+    "scripts",
+    "tools",
+    "types"
+  ]
+}

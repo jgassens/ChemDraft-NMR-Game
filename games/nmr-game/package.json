@@ -1,0 +1,42 @@
+{
+  "name": "@chemdraft/plugin-nmr-game",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "dataLicenses": [
+    {
+      "name": "NMRShiftDB2-derived HOSE shift statistics (compiled by ChemDraft), bundled from @chemdraft/plugin-nmr-predictor 0.4.0",
+      "license": "nmrshiftdb2 Database License (ODbL-derived; share-alike, attribution)",
+      "noticeFile": "NMRSHIFTDB2_LICENSE.md"
+    },
+    {
+      "name": "NMRShiftDB2-derived GNN shift model weights (1H, 13C) and training-domain counts (fitted by ChemDraft), bundled from @chemdraft/plugin-nmr-predictor 0.4.0",
+      "license": "nmrshiftdb2 Database License (ODbL-derived; share-alike, attribution)",
+      "noticeFile": "NMRSHIFTDB2_LICENSE.md"
+    }
+  ],
+  "description": "Spectrum Match: a ChemDraft NMR teaching game. Draw the molecule whose predicted spectrum matches a target spectrum.",
+  "scripts": {
+    "package": "tsx tools/plugin-package/package.ts -- . --name nmr-game",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
+    "generate:starters": "tsx scripts/generate-starter-puzzles.ts"
+  },
+  "dependencies": {
+    "@chemdraft/plugin-api": "file:./vendor/chemdraft-plugin-api-0.1.29.tgz",
+    "@chemdraft/plugin-nmr-predictor": "github:jgassens/ChemDraft-NMR-Plugin#v0.4.0",
+    "openchemlib": "9.24.0"
+  },
+  "devDependencies": {
+    "@chemdraft/plugin-host": "file:./vendor/chemdraft-plugin-host-0.1.29.tgz",
+    "@types/node": "^24.19.4",
+    "tsx": "^4.23.1",
+    "typescript": "^5.8.3",
+    "vite": "^7.0.0",
+    "vitest": "^3.2.4"
+  },
+  "overrides": {
+    "@chemdraft/plugin-api": "$@chemdraft/plugin-api",
+    "openchemlib": "9.24.0"
+  }
+}

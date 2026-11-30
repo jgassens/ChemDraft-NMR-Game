@@ -1,36 +1,47 @@
 {
-  "name": "@chemdraft/plugin-nmr-game",
-  "version": "0.1.0",
+  "name": "chemdraft-workspace",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
   "type": "module",
-  "license": "MIT",
-  "dataLicenses": [
-    {
-      "name": "NMRShiftDB2 compiled HOSE-shift statistics (ChemDraft-derived), bundled from @chemdraft/plugin-nmr-predictor 0.2.0",
-      "license": "nmrshiftdb2 Database License (ODbL-derived; share-alike, attribution)",
-      "noticeFile": "NMRSHIFTDB2_LICENSE.md"
-    }
-  ],
-  "description": "Spectrum Match: a ChemDraft NMR teaching game. Draw the molecule whose predicted spectrum matches a target spectrum.",
+  "packageManager": "pnpm@10.12.1",
   "scripts": {
-    "package": "tsx tools/plugin-package/package.ts -- . --name nmr-game",
+    "dev": "pnpm --filter @chemdraft/desktop dev",
+    "dev:web": "pnpm --filter @chemdraft/desktop dev:web",
+    "build": "pnpm lint && pnpm --filter @chemdraft/desktop build",
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "chemdraft": "tsx packages/chemdraft-cli/src/cli.ts",
+    "cdx-compat": "node --import tsx tools/cdx-compat-harness/cli.ts",
+    "chemdraft-mcp": "tsx packages/chemdraft-mcp/src/server.ts",
+    "render": "tsx packages/chemdraft-cli/src/cli.ts render",
+    "plugin:extract": "tsx tools/plugin-extract/extract.ts",
+    "plugin:package": "tsx tools/plugin-package/package.ts",
+    "running-build": "node scripts/running-build.mjs",
+    "audit:engine3d-sidecar": "node scripts/audit-avogadro3d-sidecar.mjs",
+    "smoke:engine3d-real-structure": "node scripts/smoke-engine3d-real-structure.mjs",
+    "smoke:engine3d-hold-steady": "node scripts/smoke-engine3d-hold-steady.mjs",
+    "smoke:engine3d-anneal-energy": "node scripts/smoke-engine3d-anneal-energy.mjs",
+    "smoke:windows-menu-churn": "node scripts/smoke-windows-menu-churn.mjs",
+    "release:windows-manifest": "tsx tools/release/windows-update-manifest.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
-    "generate:starters": "tsx scripts/generate-starter-puzzles.ts"
-  },
-  "dependencies": {
-    "@chemdraft/plugin-api": "file:./vendor/chemdraft-plugin-api-0.1.28.tgz",
-    "@chemdraft/plugin-nmr-predictor": "github:jgassens/ChemDraft-NMR-Plugin#v0.2.0",
-    "openchemlib": "^9.22.1"
+    "templates:layouts": "node tools/template-layouts/build.mjs",
+    "templates:check-images": "node tools/template-layouts/render-check.mjs",
+    "test:ocsr-real": "node packages/fixtures/ocsr/run-real-engine-check.mjs",
+    "build:sdk": "node scripts/build-sdk.mjs plugin-api && node scripts/build-sdk.mjs plugin-host",
+    "smoke:sdk-identity": "node tools/sdk-smoke/identity-two-write.mjs"
   },
   "devDependencies": {
-    "@chemdraft/plugin-host": "file:./vendor/chemdraft-plugin-host-0.1.28.tgz",
-    "@types/node": "^24.19.4",
+    "@modelcontextprotocol/sdk": "^1.30.1",
+    "@resvg/resvg-js": "^2.6.2",
+    "@types/jsdom": "28.0.3",
+    "@types/node": "^26.1.1",
+    "esbuild": "^0.27.7",
+    "fflate": "^0.8.3",
+    "jsdom": "^29.1.1",
+    "rollup": "^4.62.2",
+    "rollup-plugin-dts": "^6.4.1",
     "tsx": "^4.23.1",
     "typescript": "^5.8.3",
-    "vite": "^7.0.0",
     "vitest": "^3.2.4"
-  },
-  "overrides": {
-    "@chemdraft/plugin-api": "$@chemdraft/plugin-api"
   }
 }
