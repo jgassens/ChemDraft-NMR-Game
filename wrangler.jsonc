@@ -12,7 +12,11 @@
   "assets": { "directory": "./apps/desktop/dist" },
   "routes": [{ "pattern": "game.chemdraft.ai", "custom_domain": true }],
   // No chemdraft-game.<subdomain>.workers.dev URL, but branch and pull request builds still get
-  // https://<version>-chemdraft-game.<subdomain>.workers.dev preview URLs.
+  // https://<preview-name>-chemdraft-game.<subdomain>.workers.dev preview URLs.
   "workers_dev": false,
-  "preview_urls": true
+  "preview_urls": true,
+  // Settings for Worker Previews (`wrangler preview`, the Builds preview command). Wrangler refuses to
+  // create a Preview without this block; empty is enough for a static-assets Worker, and a Preview
+  // falls back to the top-level observability setting.
+  "previews": {}
 }
