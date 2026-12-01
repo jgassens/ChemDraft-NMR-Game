@@ -88,7 +88,16 @@ const DISCLOSURE_UNAVAILABLE_CODE = "NMR_DISCLOSURE_ANALYSIS_UNAVAILABLE";
 /** A split resonance also carries the predictor's unrounded shift for the pair (the mean of the two). */
 export interface DiastereotopicSplitResonance extends NmrResonance {
   diastereotopicMeanPpm?: number;
+  /** What produced that mean (the predictor's own provenance); the split halves' own shift is a rule estimate. */
+  diastereotopicMeanProvenance?: Pick<NmrResonance, "source" | "method" | "evidence">;
 }
+
+/** The estimator behind a split half's shift: the predicted mean ± gap / 2, not a model output. */
+export const DIASTEREOTOPIC_SPLIT_ESTIMATOR = {
+  id: "spectrum-match.diastereotopic-split",
+  version: "1",
+  method: "Rule-of-thumb diastereotopic CH2 split around the predicted mean"
+} as const;
 
 export function diastereotopicMeanPpm(resonance: NmrResonance): number | undefined {
   const mean = (resonance as DiastereotopicSplitResonance).diastereotopicMeanPpm;
@@ -384,6 +393,7 @@ export function withDiastereotopicSplit(
   let changed = false;
   const resonances = result.resonances.flatMap((resonance): NmrResonance[] => {
     const split = splitSites(resonance);
+    const { method: meanMethod, ...unlabelled } = resonance;
     // The predictor's H–D couplings are kept as predicted; every H–H coupling is rebuilt.
     const deuterium = (resonance.multiplet?.couplings ?? []).filter(coupling => coupling.partnerNucleus !== undefined);
     const covered = new Set(resonance.atomRefs.map(ref => ref.sourceAtomIndex));
@@ -397,7 +407,12 @@ export function withDiastereotopicSplit(
         toAtomIndex: site.atom
       };
       return ([0, 1] as const).map((half): DiastereotopicSplitResonance => ({
-        ...resonance,
+        ...unlabelled,
+        // The shift is mean ± gap / 2 by a rule of thumb, so it is labelled as a rule estimate (as the
+        // exchangeable-proton estimates are); the predicted mean's own provenance is kept alongside.
+        source: "rule-estimate",
+        evidence: { method: "rule-estimated", estimator: DIASTEREOTOPIC_SPLIT_ESTIMATOR },
+        diastereotopicMeanProvenance: { source: resonance.source, method: meanMethod, evidence: resonance.evidence },
         id: `${resonance.id}-${half === 0 ? "a" : "b"}`,
         // Rounded to 1e-6 ppm only to drop floating-point noise (1.3199999… → 1.32).
         deltaPpm: Math.round((resonance.deltaPpm + ((half === 0 ? 1 : -1) * site.gapPpm) / 2) * 1e6) / 1e6,
