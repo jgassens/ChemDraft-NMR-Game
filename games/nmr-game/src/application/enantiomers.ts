@@ -7,7 +7,8 @@
  *
  * - The general case: of the drawing and its whole-molecule mirror image (every configuration inverted,
  *   ring cis/trans and other relative configuration kept, E/Z unchanged; see puzzles/stereo.ts), the one
- *   with the smaller OpenChemLib ID code is predicted.
+ *   with the smaller OpenChemLib ID code is predicted. When OpenChemLib does not read the reflected drawing
+ *   as the exact mirror image (a degenerate drawing), the drawing is predicted as it is.
  * - A molecule whose only stereo element of any kind is one stereocentre (no other stereocentre, no ring
  *   relative configuration, no stereo double bond or axis, drawn or not) is predicted with that
  *   configuration left unspecified. Its two enantiomers and the plain drawing are then one racemate with
@@ -16,12 +17,23 @@
  *
  * Both edits change the text only (SMILES `@` marks, molfile x coordinates, wedge and parity fields), which
  * keeps the atom order, and so every atom index, exactly as drawn. The edited structure is checked with
- * OpenChemLib; on any doubt the original structure is used.
+ * OpenChemLib; on any doubt the original structure is used. A molfile's line endings (CRLF or CR) are made
+ * LF once, on input.
+ *
+ * A puzzle code made with these rules stores a hash of the answer's prediction input, and a drawing solves
+ * it only when its own prediction input is the same structure (see puzzles/identity.ts), so a drawing is
+ * never accepted with a different input from the answer's.
  */
 import * as OCL from "openchemlib";
 
 import type { StructureSource } from "../puzzles/identity";
 import { heavyIdCode, mirrorMolecule, parseStructure, stereoElementCount, stereoSurvey } from "../puzzles/stereo";
+
+/** A molfile with every line ending LF (the column-exact edits below split on "\n"). */
+function withLfLineEndings(structure: StructureSource): StructureSource {
+  if (structure.format === "smiles" || !structure.value.includes("\r")) return structure;
+  return { ...structure, value: structure.value.replace(/\r\n?/g, "\n") };
+}
 
 /** V2000: blank the bond stereo (wedge) field and the atom parity field, column-exact. */
 function stripV2000(text: string): string | undefined {
@@ -131,8 +143,10 @@ function racemate(structure: StructureSource, molecule: OCL.Molecule, centre: nu
 
 /** The drawing's mirror image as text, when its ID code is the smaller of the pair. */
 function smallerOfMirrorPair(structure: StructureSource, molecule: OCL.Molecule): StructureSource | undefined {
+  const reflected = mirrorMolecule(molecule);
+  if (!reflected) return undefined;
   const own = heavyIdCode(molecule);
-  const mirror = heavyIdCode(mirrorMolecule(molecule));
+  const mirror = heavyIdCode(reflected);
   if (mirror >= own) return undefined;
   const mirrored = mirrorText(structure);
   if (!mirrored) return undefined;
@@ -145,7 +159,8 @@ function smallerOfMirrorPair(structure: StructureSource, molecule: OCL.Molecule)
  * its only stereo element is one stereocentre with a configuration drawn, the same structure with that
  * configuration left unspecified. The atom order is always the drawn one.
  */
-export function enantiomerNeutralStructure(structure: StructureSource): StructureSource {
+export function enantiomerNeutralStructure(drawn: StructureSource): StructureSource {
+  const structure = withLfLineEndings(drawn);
   try {
     const molecule = parseStructure(structure);
     const survey = stereoSurvey(molecule);

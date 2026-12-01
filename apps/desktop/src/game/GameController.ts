@@ -1,9 +1,9 @@
 import type { ChemDraftDocument } from "@chemdraft/chem-core";
 import {
-  CODE_TOLERANCES, MEASURED_TOLERANCES, decodePuzzleCode, encodePuzzleCode,
-  getStarterPuzzle, hashCanonicalSmiles, hashOclIdCode, hashRacemicIdCode, looksLikePuzzleCode, matchesHashes, NUCLEI,
-  nucleusLabel, oclIdCode, oclMirrorIdCode, parsePeakList, predictionToSpectra, randomSalt, roundSpectrum,
-  racemicAnswerIdCode, scoredWithDiastereotopicSplit, scoreSpectra, STARTER_PUZZLES, starterLabel, type Nucleus, type Puzzle
+  CODE_TOLERANCES, MEASURED_TOLERANCES, decodePuzzleCode, encodePuzzleCode, GAME_RULES_VERSION,
+  getStarterPuzzle, hashPredictionInput, looksLikePuzzleCode, loneStereocentreStereoFreeIdCode, matchesHashes, NUCLEI,
+  nucleusLabel, oclIdCode, parsePeakList, predictionInputIdCode, predictionToSpectra, randomSalt, roundSpectrum,
+  scoredWithLegacyPipeline, scoreSpectra, STARTER_PUZZLES, starterLabel, type Nucleus, type Puzzle
 } from "@nmr-game/core";
 import { predictorIdOf, restrictPredictorId } from "@nmr-game/core/predictor";
 import { documentContentChanged } from "../documentContentChanged";
@@ -106,19 +106,19 @@ function legacyIdentity(drawing: GameDrawing): string | undefined {
   }
 }
 
-/** The drawing's mirror image: enantiomers have identical spectra, so either one matches an answer. */
-function mirrorIdentity(drawing: GameDrawing): string | undefined {
+/** The structure the predictor is given for the drawing (current-rules codes match on it); see identity.ts. */
+function inputIdentity(drawing: GameDrawing): string | undefined {
   try {
-    return oclMirrorIdCode(drawing.structure);
+    return predictionInputIdCode(drawing.structure);
   } catch {
     return undefined;
   }
 }
 
-/** An answer drawn as a racemate (undrawn configuration naming one enantiomer pair); see racemicAnswerIdCode. */
-function racemicIdentity(drawing: GameDrawing): string | undefined {
+/** For a code's b6bb150 racemic hash: the drawing's constitution, if its only stereo element is one stereocentre. */
+function loneStereocentreIdentity(drawing: GameDrawing): string | undefined {
   try {
-    return racemicAnswerIdCode(drawing.structure);
+    return loneStereocentreStereoFreeIdCode(drawing.structure);
   } catch {
     return undefined;
   }
@@ -307,18 +307,14 @@ export class GameController {
       const spectra = predictionToSpectra(predicted.result, NUCLEI).filter(spectrum => spectrum.peaks.length);
       if (!spectra.length) throw new Error("The predictor found no ¹H or ¹³C peaks for this drawing.");
       const inspected = await this.readIdentity(drawing, signal);
-      const idCode = legacyIdentity(drawing);
-      const racemicId = racemicIdentity(drawing);
+      // The answer is the structure the predictor was given: a drawing solves the code exactly when its own
+      // prediction input is the same, so it always gets the answer's spectrum.
+      const inputId = inputIdentity(drawing);
+      if (inputId === undefined) throw new Error("The drawing's structure could not be identified.");
       const salt = randomSalt();
-      const canonical = inspected?.canonicalIsomericSmiles;
-      if (canonical === undefined && idCode === undefined) throw new Error("The drawing's structure could not be identified.");
-      const hashes = {
-        smiles: canonical === undefined ? undefined : await hashCanonicalSmiles(salt, canonical),
-        ocl: idCode === undefined ? undefined : await hashOclIdCode(salt, idCode),
-        racemic: racemicId === undefined ? undefined : await hashRacemicIdCode(salt, racemicId)
-      };
+      const hashes = { predictionInput: await hashPredictionInput(salt, inputId) };
       const code = await encodePuzzleCode({
-        spectra, salt, hashes, formula: inspected?.formula,
+        spectra, salt, hashes, formula: inspected?.formula, rules: GAME_RULES_VERSION,
         predictor: predictorIdOf(predicted.result, spectra.map(spectrum => spectrum.nucleus))
       });
       signal.throwIfAborted();
@@ -502,9 +498,9 @@ export class GameController {
     }
   };
 
-  private predict(drawing: GameDrawing, nuclei: readonly Nucleus[], signal: AbortSignal, diastereotopicSplit = true) {
+  private predict(drawing: GameDrawing, nuclei: readonly Nucleus[], signal: AbortSignal, legacyPipeline = false) {
     return this.getWorker().predict({
-      structure: drawing.structure, nuclei, atomIds: drawing.atomIds, ...(diastereotopicSplit ? {} : { diastereotopicSplit })
+      structure: drawing.structure, nuclei, atomIds: drawing.atomIds, ...(legacyPipeline ? { legacyPipeline } : {})
     }, signal);
   }
 
@@ -530,7 +526,7 @@ export class GameController {
         return;
       }
       const nuclei = puzzle.spectra.map(spectrum => spectrum.nucleus);
-      const workerResult = await this.predict(drawing, nuclei, signal, scoredWithDiastereotopicSplit(puzzle));
+      const workerResult = await this.predict(drawing, nuclei, signal, scoredWithLegacyPipeline(puzzle));
       signal.throwIfAborted();
       markGamePrediction(edit, "result");
       const prediction = predictionSnapshot(drawing, workerResult, nuclei);
@@ -540,12 +536,16 @@ export class GameController {
       let solved = false;
       // A lossy drawing is scored as drawn but never checked against the answer.
       if (isCode && puzzle.salt && puzzle.hashes && !lossy) {
-        const inspected = puzzle.hashes.smiles ? await this.readIdentity(drawing, signal) : undefined;
-        solved = await matchesHashes(puzzle.salt, puzzle.hashes, {
-          canonicalIsomericSmiles: inspected?.canonicalIsomericSmiles,
-          oclIdCode: puzzle.hashes.ocl || puzzle.hashes.racemic ? legacyIdentity(drawing) : undefined,
-          oclMirrorIdCode: puzzle.hashes.ocl || puzzle.hashes.racemic ? mirrorIdentity(drawing) : undefined
-        });
+        const { hashes } = puzzle;
+        const current = hashes.predictionInput !== undefined;
+        const inspected = !current && hashes.smiles ? await this.readIdentity(drawing, signal) : undefined;
+        solved = await matchesHashes(puzzle.salt, hashes, current
+          ? { predictionInputIdCode: inputIdentity(drawing) }
+          : {
+              canonicalIsomericSmiles: inspected?.canonicalIsomericSmiles,
+              oclIdCode: hashes.ocl ? legacyIdentity(drawing) : undefined,
+              loneStereocentreStereoFreeIdCode: hashes.racemic ? loneStereocentreIdentity(drawing) : undefined
+            });
       }
       signal.throwIfAborted();
       let changed = false;

@@ -15,6 +15,9 @@ export type ExchangeableProtonKind = (typeof EXCHANGEABLE_PROTON_KINDS)[number];
 export const DIASTEREOTOPIC_SPLIT_NOTE =
   "diastereotopic CH2: the split between its two H is a rule-of-thumb estimate; the predictor gives one shift per carbon";
 
+/** Shown once when the game did not analyse a molecule's CH2 pairs for a split (see diastereotopicSplit.ts). */
+export const DIASTEREOTOPIC_SPLIT_SKIPPED_NOTE = "diastereotopic split not estimated for this molecule";
+
 /** One peak (resonance) of a spectrum. */
 export interface SpectrumPeak {
   /** Chemical shift in ppm. */

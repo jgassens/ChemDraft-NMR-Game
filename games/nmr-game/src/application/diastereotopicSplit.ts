@@ -10,14 +10,18 @@
  *   OpenChemLib's `getDiastereotopicAtomIDs()` gives them different stereo-aware canonical IDs; enantiotopic
  *   pairs (ethanol's CH2) share an ID and are left alone. Two kinds of site are split: an sp3 CH2, and a
  *   terminal =CH2 whose partner carbon carries two different groups (propene, but not 2-methylpropene).
- *   Explicit [1H] is ordinary hydrogen here; a CH2 carrying D or T is not split.
+ *   Explicit [1H] is ordinary hydrogen here (its mass label is cleared, the atom and its wedge kept); a CH2
+ *   carrying D or T is not split.
  * - Undrawn configuration is handled explicitly, never by OpenChemLib's own arbitrary (atom-order dependent)
  *   choice: a CH2 is split only when its hydrogens are diastereotopic in every stereoisomer the drawing
  *   allows (each undrawn stereocentre or ring relative configuration filled both ways). An undrawn lone
  *   stereocentre (racemic 2-butanol) gives its CH2 diastereotopic H either way, so it splits; unspecified
- *   2,4-pentanediol is meso (C3 H diastereotopic) or dl (C3 H homotopic), so its C3 CH2 stays one peak. A
- *   component with an undrawn E/Z bond or more than MAX_ENUMERATED_STEREO_ATOMS undrawn stereo atoms is not
- *   split.
+ *   2,4-pentanediol is meso (C3 H diastereotopic) or dl (C3 H homotopic), so its C3 CH2 stays one peak.
+ *   Atoms in a V3000 enhanced stereo AND/OR group count as undrawn.
+ * - The game's own analysis is bounded: it runs only for a molecule of at most MAX_ANALYSED_HEAVY_ATOMS heavy
+ *   atoms and at most 2^MAX_ENUMERATED_STEREO_ATOMS = 8 stereoisomers. A component it cannot analyse (too
+ *   large, too many undrawn stereo atoms, an undrawn E/Z bond) is not split, and the result says so once
+ *   (DIASTEREOTOPIC_SPLIT_SKIPPED_NOTE). Anything uncertain can only suppress a split, never add one.
  * - Where the component has no undrawn configuration and no isotope label, the pinned predictor has
  *   already computed the same component-local hydrogen IDs (its NMR_POTENTIALLY_DIASTEREOTOPIC_HYDROGENS
  *   disclosure lists those CH2 carbons), and the game reuses that list instead of repeating the
@@ -36,7 +40,7 @@ import * as OCL from "openchemlib";
 import type { NmrCoupling, NmrPredictionResult, NmrResonance } from "@chemdraft/plugin-nmr-predictor/src/domain/contracts";
 import { reportedProtonCouplingHz } from "@chemdraft/plugin-nmr-predictor/src/providers/ocl/coupling";
 
-import { DIASTEREOTOPIC_SPLIT_NOTE } from "../domain/spectrum";
+import { DIASTEREOTOPIC_SPLIT_NOTE, DIASTEREOTOPIC_SPLIT_SKIPPED_NOTE } from "../domain/spectrum";
 import type { StructureSource } from "../puzzles/identity";
 import { parseStructure, stereoisomerFills, stereoSurvey } from "../puzzles/stereo";
 
@@ -76,6 +80,9 @@ export const SPLIT_J_HZ = {
 /** Resonance flag on every split peak; the second flag names the kind of site. */
 export const DIASTEREOTOPIC_SPLIT_FLAG = "diastereotopic-split";
 export const DIASTEREOTOPIC_SPLIT_WARNING_CODE = "NMR_GAME_DIASTEREOTOPIC_SPLIT";
+export const DIASTEREOTOPIC_SPLIT_SKIPPED_CODE = "NMR_GAME_DIASTEREOTOPIC_SPLIT_SKIPPED";
+/** Largest molecule (heavy atoms) whose CH2 pairs the game analyses itself; the game's puzzles are smaller. */
+export const MAX_ANALYSED_HEAVY_ATOMS = 30;
 /** The pinned predictor's disclosure of CH2 sites with distinct component-local hydrogen IDs. */
 export const PREDICTOR_DIASTEREOTOPIC_WARNING_CODE = "NMR_POTENTIALLY_DIASTEREOTOPIC_HYDROGENS";
 const DISCLOSURE_UNAVAILABLE_CODE = "NMR_DISCLOSURE_ANALYSIS_UNAVAILABLE";
@@ -188,8 +195,9 @@ export function predictorDiastereotopicSites(result: NmrPredictionResult): Reado
 function componentDiastereotopic(molecule: OCL.Molecule, componentOf: readonly number[], component: number, atoms: readonly number[]): Set<number> | undefined {
   const copy = molecule.getCompactCopy();
   for (let atom = 0; atom < molecule.getAllAtoms(); atom++) {
-    // Other components go, and so does every explicit [1H]: its carbon gets it back as an ordinary H.
-    if (componentOf[atom] !== component || isProtium(molecule, atom)) copy.markAtomForDeletion(atom);
+    // Other components go. An explicit [1H] stays, with any wedge drawn to it, as an ordinary H.
+    if (componentOf[atom] !== component) copy.markAtomForDeletion(atom);
+    else if (isProtium(molecule, atom)) copy.setAtomMass(atom, 0);
   }
   const map = (copy.deleteMarkedAtomsAndBonds() as number[] | null) ?? Array.from({ length: molecule.getAllAtoms() }, (_, atom) => atom);
   copy.ensureHelperArrays(OCL.Molecule.cHelperNeighbours);
@@ -225,6 +233,8 @@ function componentDiastereotopic(molecule: OCL.Molecule, componentOf: readonly n
 interface Analysis {
   molecule: OCL.Molecule;
   sites: Map<number, SplitSite>;
+  /** Some CH2 candidates were not analysed (see MAX_ANALYSED_HEAVY_ATOMS), so they are not split. */
+  skipped: boolean;
 }
 
 function analyse(structure: StructureSource, predictorSites?: ReadonlySet<number>): Analysis {
@@ -250,7 +260,7 @@ function analyse(structure: StructureSource, predictorSites?: ReadonlySet<number
       }
     }
   }
-  if (candidates.length === 0) return { molecule, sites };
+  if (candidates.length === 0) return { molecule, sites, skipped: false };
 
   const componentOf = componentNumbers(molecule);
   const survey = stereoSurvey(molecule);
@@ -264,12 +274,16 @@ function analyse(structure: StructureSource, predictorSites?: ReadonlySet<number
   const byComponent = new Map<number, number[]>();
   for (const { atom } of candidates) byComponent.set(componentOf[atom], [...(byComponent.get(componentOf[atom]) ?? []), atom]);
   const diastereotopic = new Set<number>();
+  let skipped = false;
   for (const [component, atoms] of byComponent) {
     if (predictorSites && !inexact.has(component)) {
       for (const atom of atoms) if (predictorSites.has(atom)) diastereotopic.add(atom);
       continue;
     }
-    for (const atom of componentDiastereotopic(molecule, componentOf, component, atoms) ?? []) diastereotopic.add(atom);
+    // Cost grows with the molecule and the number of stereoisomers (seconds at 50 heavy atoms): on doubt, no split.
+    const analysed = heavy <= MAX_ANALYSED_HEAVY_ATOMS ? componentDiastereotopic(molecule, componentOf, component, atoms) : undefined;
+    if (!analysed) skipped = true;
+    for (const atom of analysed ?? []) diastereotopic.add(atom);
   }
 
   for (const candidate of candidates) {
@@ -277,7 +291,7 @@ function analyse(structure: StructureSource, predictorSites?: ReadonlySet<number
     const gapPpm = candidate.kind === "alkene" ? SPLIT_GAP_PPM.terminalAlkene : sp3Gap(molecule, candidate.atom, stereocentres);
     sites.set(candidate.atom, { ...candidate, gapPpm });
   }
-  return { molecule, sites };
+  return { molecule, sites, skipped };
 }
 
 /**
@@ -387,7 +401,11 @@ export function withDiastereotopicSplit(
     return result;
   }
   const { molecule, sites } = analysis;
-  if (sites.size === 0) return result;
+  const skippedWarning: NmrPredictionWarning[] = analysis.skipped
+    ? [{ code: DIASTEREOTOPIC_SPLIT_SKIPPED_CODE, severity: "info", message: DIASTEREOTOPIC_SPLIT_SKIPPED_NOTE }]
+    : [];
+  const unchanged = { ...result, warnings: [...result.warnings, ...skippedWarning] };
+  if (sites.size === 0) return analysis.skipped ? unchanged : result;
 
   const splitSites = (resonance: NmrResonance): SplitSite[] | undefined => {
     if (resonance.nucleus !== "1H" || resonance.atomRefs.length === 0 || resonance.flags.includes("exchangeable-proton")) {
@@ -407,7 +425,7 @@ export function withDiastereotopicSplit(
   for (const resonance of result.resonances) {
     for (const site of splitSites(resonance) ?? []) splitAtoms.set(site.atom, site);
   }
-  if (splitAtoms.size === 0) return result;
+  if (splitAtoms.size === 0) return analysis.skipped ? unchanged : result;
   const isVinylPair = (alkene: number, partner: number) => {
     const site = splitAtoms.get(alkene);
     return site?.kind === "alkene" && site.partner === partner && protonCountOf(molecule, partner) === 1;
@@ -474,14 +492,15 @@ export function withDiastereotopicSplit(
     }
     return [resonance];
   });
-  if (!changed) return result;
+  if (!changed) return analysis.skipped ? unchanged : result;
   const split = new Set(splitAtoms.keys());
   return {
     ...result,
     resonances,
     warnings: [
       ...result.warnings.flatMap(warning => withoutSplitSites(warning, split)),
-      { code: DIASTEREOTOPIC_SPLIT_WARNING_CODE, severity: "info", message: DIASTEREOTOPIC_SPLIT_NOTE }
+      { code: DIASTEREOTOPIC_SPLIT_WARNING_CODE, severity: "info", message: DIASTEREOTOPIC_SPLIT_NOTE },
+      ...skippedWarning
     ]
   };
 }

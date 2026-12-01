@@ -11,17 +11,22 @@
  *     t?: [index, ...],                                    ¹H peaks of a rule-of-thumb diastereotopic CH2
  *                                                          split (optional SM4 extension; also listed in e)
  *     v: "gnn-0.4.0",                                      the predictor that made the peaks (SM4 only)
+ *     g?: 1,                                               the game's rules version (optional SM4 extension;
+ *                                                          GAME_RULES_VERSION): scored with the split and the
+ *                                                          enantiomer-neutral input, answer in h.p
  *     f?: "C2H6O",                                         molecular formula hint (optional)
  *     s: "<salt>",                                         random salt
  *     h: { s?: sha256(salt + canonical isomeric SMILES), o?: sha256(salt + "ocl:" + OCL ID code),
- *          r?: sha256(salt + "ocl-racemate:" + OCL ID code of one enantiomer) }   racemic answers only (SM4)
+ *          r?: sha256(salt + "ocl-racemic:" + stereo-free OCL ID code)   b6bb150 racemic answers only (SM4),
+ *          p?: sha256(salt + "ocl-input:" + OCL ID code of the prediction input) }   exactly the codes with g
  *   }
  *   checksum = first 16 hex digits of SHA-256("SM4|" + JSON.stringify(payload)).
  *
  * In SM4 the alternatives are the HOSE lookup values beside the GNN shifts; in SM3 they were the
  * additive-increment estimates beside the HOSE shifts. Version 3 ("SM3.") is SM4 without `v`, version 2
- * ("SM2.") also without `a`, version 1 ("SM1.") also without `e`. The optional `x`, `t` and `h.r` are SM4
- * only; a code without them encodes exactly as before they existed, and an older reader ignores them.
+ * ("SM2.") also without `a`, version 1 ("SM1.") also without `e`. The optional `x`, `t`, `g`, `h.r` and `h.p`
+ * are SM4 only; a code without them encodes exactly as before they existed. A code without `g` is scored
+ * exactly as before the split existed (see scoredWithLegacyPipeline), whatever peaks it carries.
  * All are still read; SM1-SM3 codes
  * decode as made by the predictor "hose-0.2.0" (the only one that wrote them), and SM1/SM2 targets carry
  * no alternative shifts (so no comparison dropdown). Every decoded code is validated (peak and coupling
@@ -30,7 +35,7 @@
  * A code NEVER contains a structure, SMILES, molfile or atom indices: only peaks, the optional formula,
  * and salted one-way hashes. The checksum makes a hand-edited code fail with a specific message.
  */
-import type { Puzzle, StructureHashes } from "../domain/puzzle";
+import { GAME_RULES_VERSION, type Puzzle, type StructureHashes } from "../domain/puzzle";
 import {
   BROAD_SINGLET,
   DIASTEREOTOPIC_SPLIT_NOTE,
@@ -79,9 +84,10 @@ interface CodePayload {
   x?: ExchangeableEntry[];
   t?: number[];
   v?: string;
+  g?: number;
   f?: string;
   s: string;
-  h: { s?: string; o?: string; r?: string };
+  h: { s?: string; o?: string; r?: string; p?: string };
 }
 
 export class PuzzleCodeError extends Error {
@@ -101,6 +107,8 @@ export interface PuzzleCodeInput {
   formula?: string;
   salt: string;
   hashes: StructureHashes;
+  /** GAME_RULES_VERSION for a code made with the current rules; left out only to reproduce older codes. */
+  rules?: typeof GAME_RULES_VERSION;
 }
 
 export function roundPpm(nucleus: Nucleus, ppm: number): number {
@@ -194,10 +202,12 @@ export async function encodePuzzleCode(input: PuzzleCodeInput): Promise<string> 
     }
   }
   payload.v = input.predictor;
+  if (input.rules !== undefined) payload.g = input.rules;
   if (input.formula) payload.f = input.formula;
   if (input.hashes.smiles) payload.h.s = input.hashes.smiles;
   if (input.hashes.ocl) payload.h.o = input.hashes.ocl;
   if (input.hashes.racemic) payload.h.r = input.hashes.racemic;
+  if (input.hashes.predictionInput) payload.h.p = input.hashes.predictionInput;
   // Never emit a code this app would refuse to read.
   try {
     payloadToPuzzle(String(PUZZLE_CODE_VERSION), payload as unknown as Record<string, unknown>);
@@ -217,13 +227,12 @@ export async function encodePuzzleCode(input: PuzzleCodeInput): Promise<string> 
 }
 
 /**
- * Whether a target is scored against the prediction with the diastereotopic CH2 split. A code is scored in
- * the mode it was made with: one with split peaks (the SM4 `t` list) with the split; any other code (made
- * before the split existed, or for a molecule with nothing to split) without it, so a correct drawing still
- * scores 100 against an old code. A measured spectrum is real, so it is compared with the split prediction.
+ * Whether a target is scored with the pipeline every code without the rules marker (`g`) was made with:
+ * the drawing predicted as drawn, no diastereotopic split, no enantiomer-neutral input. Only the explicit
+ * marker selects the current rules; a measured spectrum is real, so it is compared with the current ones.
  */
-export function scoredWithDiastereotopicSplit(puzzle: Pick<Puzzle, "kind" | "spectra">): boolean {
-  return puzzle.kind !== "code" || puzzle.spectra.some(spectrum => spectrum.peaks.some(peak => peak.diastereotopic));
+export function scoredWithLegacyPipeline(puzzle: Pick<Puzzle, "kind" | "rules">): boolean {
+  return puzzle.kind === "code" && puzzle.rules !== GAME_RULES_VERSION;
 }
 
 /** Whether a pasted text looks like a puzzle code (of any version) rather than a peak list. */
@@ -485,11 +494,24 @@ function payloadToPuzzle(version: string, payload: Record<string, unknown>): Puz
     if (!isHex(rawHashes.r)) throw damaged("malformed answer hash");
     hashes.racemic = rawHashes.r;
   }
+  let rules: typeof GAME_RULES_VERSION | undefined;
+  if (version === "4" && payload.g !== undefined) {
+    if (payload.g !== GAME_RULES_VERSION) {
+      throw invalid(`it uses game rules version ${String(payload.g).slice(0, 8)}, which this version of Spectrum Match does not know; reload the page to update`);
+    }
+    rules = GAME_RULES_VERSION;
+  }
+  // The rules marker and the prediction-input hash come together: one never decides the other's meaning.
+  if (version === "4" && (rawHashes.p !== undefined || rules !== undefined)) {
+    if (rules === undefined || !isHex(rawHashes.p)) throw damaged("malformed answer hash");
+    if (hashes.smiles || hashes.ocl || hashes.racemic) throw damaged("malformed answer hash");
+    hashes.predictionInput = rawHashes.p;
+  }
   let predictor = LEGACY_CODE_PREDICTOR;
   if (version === "4") {
     if (typeof payload.v !== "string" || !PREDICTOR_ID_PATTERN.test(payload.v)) throw damaged("malformed predictor id");
     predictor = payload.v;
   }
   const formula = typeof payload.f === "string" && payload.f.length > 0 ? payload.f : undefined;
-  return { kind: "code", spectra, ...(formula ? { formula } : {}), salt, hashes, predictor };
+  return { kind: "code", spectra, ...(formula ? { formula } : {}), salt, hashes, predictor, ...(rules ? { rules } : {}) };
 }

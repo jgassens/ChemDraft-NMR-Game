@@ -8,10 +8,10 @@ export type PredictionRequest = {
   nuclei: readonly Nucleus[];
   atomIds: readonly (string | null)[];
   /**
-   * False to predict without the rule-of-thumb diastereotopic CH2 split, for scoring against a puzzle code
-   * made before the split existed. Absent means split.
+   * True to predict with the legacy pipeline (drawing as drawn, no diastereotopic split), for scoring
+   * against a puzzle code without the rules marker (scoredWithLegacyPipeline). Absent means current rules.
    */
-  diastereotopicSplit?: boolean;
+  legacyPipeline?: boolean;
 };
 
 export type WorkerRequest =

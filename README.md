@@ -34,9 +34,11 @@ The starter bank has five levels of eight puzzles, in difficulty order:
 4. Aromatic rings
 5. Stereocentres and diastereotopic CH2
 
-Enantiomers have identical spectra, so a puzzle is solved by its answer or the answer's mirror image. The
-level 5 answers are racemic: drawing them without wedges, or as either enantiomer, solves them. A
-different diastereomer never does.
+Enantiomers have identical spectra, so the game predicts a molecule and its mirror image identically, and
+a new puzzle code is solved by any drawing the predictor sees as the same structure as the answer: the
+answer itself, its mirror image, or, for a molecule whose only stereo element is one stereocentre (the
+level 5 answers), either enantiomer or no wedges. A different diastereomer never solves it. Codes made
+before this rule existed (levels 1–4 among them) are scored and solved exactly as they always were.
 
 Teachers can make a puzzle code from a drawing (Teacher menu), or paste a measured peak list. A puzzle
 code never contains the structure, a SMILES string, a molfile or atom numbers: it holds the predicted

@@ -2,11 +2,12 @@
  * Stereo helpers shared by the answer identity (puzzles/identity.ts), the prediction input
  * (application/enantiomers.ts) and the diastereotopic split (application/diastereotopicSplit.ts).
  *
- * Enantiomers have identical NMR spectra in an achiral solvent, so the game treats a molecule and its
- * mirror image as one answer and predicts them identically. The mirror image here is a true reflection of
- * the whole molecule: every x coordinate is negated. That inverts every configuration OpenChemLib reads
- * from the drawing (stereocentres, ring cis/trans relative configuration, allenes, axial biaryls) all at
- * once, so relative configuration is kept, and it leaves E/Z double bonds unchanged, as a reflection does.
+ * Enantiomers have identical NMR spectra in an achiral solvent, so the game predicts a molecule and its
+ * mirror image identically. The mirror image here is a reflection of the whole drawing: every x coordinate
+ * is negated, which should invert every configuration OpenChemLib reads from it and leave E/Z double bonds
+ * unchanged. OpenChemLib re-reads the reflected drawing, and a degenerate drawing (wedges on collinear
+ * bonds) can come back with only some centres inverted, so every mirror is checked element by element and
+ * discarded on any doubt (see mirrorMolecule).
  */
 import * as OCL from "openchemlib";
 
@@ -20,7 +21,8 @@ export function parseStructure(source: StructureSource): OCL.Molecule {
  * Every stereo element OpenChemLib perceives in a molecule (heavy atoms and bonds only), split into
  * those with a configuration and those left unknown. Atom elements include ring relative configuration
  * (OpenChemLib's pseudo parities, e.g. cis/trans 1,4-disubstituted cyclohexane), which
- * `isAtomStereoCenter` does not report. Bond elements are E/Z double bonds and stereo axes.
+ * `isAtomStereoCenter` does not report. Bond elements are E/Z double bonds and stereo axes. An atom in a
+ * V3000 enhanced stereo AND or OR group may have either configuration, so it counts as unknown.
  */
 export interface StereoSurvey {
   specifiedAtoms: number[];
@@ -34,8 +36,9 @@ export function stereoSurvey(molecule: OCL.Molecule): StereoSurvey {
   const survey: StereoSurvey = { specifiedAtoms: [], unknownAtoms: [], specifiedBonds: [], unknownBonds: [] };
   for (let atom = 0; atom < molecule.getAtoms(); atom++) {
     const parity = molecule.getAtomParity(atom);
-    if (parity === OCL.Molecule.cAtomParity1 || parity === OCL.Molecule.cAtomParity2) survey.specifiedAtoms.push(atom);
-    else if (parity === OCL.Molecule.cAtomParityUnknown) survey.unknownAtoms.push(atom);
+    if (parity === OCL.Molecule.cAtomParityNone) continue;
+    const configured = (parity === OCL.Molecule.cAtomParity1 || parity === OCL.Molecule.cAtomParity2) && !inStereoGroup(molecule, atom);
+    (configured ? survey.specifiedAtoms : survey.unknownAtoms).push(atom);
   }
   for (let bond = 0; bond < molecule.getBonds(); bond++) {
     const parity = molecule.getBondParity(bond);
@@ -45,19 +48,39 @@ export function stereoSurvey(molecule: OCL.Molecule): StereoSurvey {
   return survey;
 }
 
+/** The atom belongs to an enhanced stereo AND or OR group (its configuration may vary). */
+export function inStereoGroup(molecule: OCL.Molecule, atom: number): boolean {
+  return molecule.getAtomESRType(atom) !== OCL.Molecule.cESRTypeAbs;
+}
+
 export function stereoElementCount(survey: StereoSurvey): number {
   return survey.specifiedAtoms.length + survey.unknownAtoms.length + survey.specifiedBonds.length + survey.unknownBonds.length;
 }
 
 /**
- * A copy of the molecule reflected through the yz plane (every x coordinate negated). OpenChemLib reads
- * configuration from the coordinates and wedges, so this is the whole-molecule mirror image.
+ * A copy of the molecule reflected through the yz plane (every x coordinate negated), or undefined when
+ * OpenChemLib does not read it as the exact mirror image: every configured stereo atom (stereocentre or
+ * ring relative configuration) inverted, every configured double bond unchanged, the unknown elements the
+ * same. A configured stereo axis (it would invert) or any enhanced stereo group also gives undefined.
  */
-export function mirrorMolecule(molecule: OCL.Molecule): OCL.Molecule {
+export function mirrorMolecule(molecule: OCL.Molecule): OCL.Molecule | undefined {
   const mirror = molecule.getCompactCopy();
   for (let atom = 0; atom < mirror.getAllAtoms(); atom++) mirror.setAtomX(atom, -mirror.getAtomX(atom));
   mirror.invalidateHelperArrays(OCL.Molecule.cHelperAll);
-  return mirror;
+  const before = stereoSurvey(molecule);
+  const after = stereoSurvey(mirror);
+  const same = (first: readonly number[], second: readonly number[]) =>
+    first.length === second.length && first.every((value, index) => value === second[index]);
+  if (!same(before.specifiedAtoms, after.specifiedAtoms) || !same(before.unknownAtoms, after.unknownAtoms) ||
+      !same(before.specifiedBonds, after.specifiedBonds) || !same(before.unknownBonds, after.unknownBonds)) return undefined;
+  for (let atom = 0; atom < molecule.getAtoms(); atom++) if (inStereoGroup(molecule, atom) || inStereoGroup(mirror, atom)) return undefined;
+  const inverted = before.specifiedAtoms.every(atom => {
+    const parity = molecule.getAtomParity(atom);
+    return mirror.getAtomParity(atom) === (parity === OCL.Molecule.cAtomParity1 ? OCL.Molecule.cAtomParity2 : OCL.Molecule.cAtomParity1);
+  });
+  const doubleBondsKept = before.specifiedBonds.every(bond =>
+    molecule.getBondOrder(bond) === 2 && !molecule.isBINAPChiralityBond(bond) && mirror.getBondParity(bond) === molecule.getBondParity(bond));
+  return inverted && doubleBondsKept ? mirror : undefined;
 }
 
 /** OpenChemLib's ID code with explicit hydrogens folded into their heavy atoms (the game's identity). */
@@ -75,7 +98,10 @@ export function heavyIdCode(molecule: OCL.Molecule): string {
 export function withAtomParities(molecule: OCL.Molecule, atoms: readonly number[], parities: readonly number[]): OCL.Molecule | undefined {
   const filled = molecule.getCompactCopy();
   filled.ensureHelperArrays(OCL.Molecule.cHelperParities);
-  atoms.forEach((atom, index) => filled.setAtomParity(atom, parities[index], filled.isAtomParityPseudo(atom)));
+  atoms.forEach((atom, index) => {
+    filled.setAtomESR(atom, OCL.Molecule.cESRTypeAbs, -1);
+    filled.setAtomParity(atom, parities[index], filled.isAtomParityPseudo(atom));
+  });
   filled.setParitiesValid(0);
   filled.setStereoBondsFromParity();
   filled.invalidateHelperArrays(OCL.Molecule.cHelperAll);
@@ -87,8 +113,8 @@ export function withAtomParities(molecule: OCL.Molecule, atoms: readonly number[
   return filled;
 }
 
-/** Most unknown stereo atoms whose every configuration the game enumerates (2^n stereoisomers). */
-export const MAX_ENUMERATED_STEREO_ATOMS = 4;
+/** Most unknown stereo atoms whose every configuration the game enumerates: 2^3 = 8 stereoisomers. */
+export const MAX_ENUMERATED_STEREO_ATOMS = 3;
 
 /**
  * Every stereoisomer an unknown-configuration drawing allows, as molecules with those atoms filled in, or
@@ -108,11 +134,4 @@ export function stereoisomerFills(molecule: OCL.Molecule): OCL.Molecule[] | unde
     fills.push(filled);
   }
   return fills;
-}
-
-/** The smaller ID code of a molecule and its mirror image: one name for an enantiomer pair. */
-export function enantiomerClassIdCode(molecule: OCL.Molecule): string {
-  const own = heavyIdCode(molecule);
-  const mirror = heavyIdCode(mirrorMolecule(molecule));
-  return own < mirror ? own : mirror;
 }

@@ -6,6 +6,7 @@ import type { NmrPredictionResult, NmrResonance } from "@chemdraft/plugin-nmr-pr
 import source from "../../scripts/starter-molecules.json";
 import {
   DIASTEREOTOPIC_SPLIT_FLAG,
+  DIASTEREOTOPIC_SPLIT_SKIPPED_CODE,
   DIASTEREOTOPIC_SPLIT_WARNING_CODE,
   findDiastereotopicSites,
   PREDICTOR_DIASTEREOTOPIC_WARNING_CODE,
@@ -13,10 +14,10 @@ import {
   SPLIT_J_HZ,
   withDiastereotopicSplit
 } from "../application/diastereotopicSplit";
-import { DIASTEREOTOPIC_SPLIT_NOTE } from "../domain/spectrum";
+import { DIASTEREOTOPIC_SPLIT_NOTE, DIASTEREOTOPIC_SPLIT_SKIPPED_NOTE } from "../domain/spectrum";
 import {
-  decodePuzzleCode, encodePuzzleCode, getStarterPuzzle, hashOclIdCode, listLevels, matchesHashes, oclIdCode,
-  oclMirrorIdCode, puzzlesInLevel, racemicAnswerIdCode, roundSpectrum, STARTER_PUZZLES
+  decodePuzzleCode, encodePuzzleCode, GAME_RULES_VERSION, getStarterPuzzle, listLevels, matchesHashes, oclIdCode,
+  predictionInputIdCode, puzzlesInLevel, roundSpectrum, STARTER_PUZZLES
 } from "../index";
 import { base64UrlDecode } from "../puzzles/encoding";
 import { predictionToSpectra } from "../puzzles/fromPrediction";
@@ -242,7 +243,8 @@ describe("racemic answers", () => {
     for (const entry of entries) {
       const answer = source.molecules[entry.index].smiles;
       const puzzle = (await getStarterPuzzle(entry.index))!;
-      expect(puzzle.hashes?.racemic, entry.name).toMatch(/^[0-9a-f]{64}$/);
+      expect(puzzle.rules, entry.name).toBe(GAME_RULES_VERSION);
+      expect(Object.keys(puzzle.hashes!), entry.name).toEqual(["predictionInput"]);
       const molecule = OCL.Molecule.fromSmiles(answer);
       molecule.ensureHelperArrays(OCL.Molecule.cHelperParities);
       let centre = -1;
@@ -257,43 +259,22 @@ describe("racemic answers", () => {
       }
       expect(new Set(drawings.map(value => oclIdCode(smiles(value)))).size, entry.name).toBe(3);
       for (const value of drawings) {
-        const identity = { oclIdCode: oclIdCode(smiles(value)), oclMirrorIdCode: oclMirrorIdCode(smiles(value)) };
+        const identity = { predictionInputIdCode: predictionInputIdCode(smiles(value)) };
         expect(await matchesHashes(puzzle.salt!, puzzle.hashes!, identity), `${entry.name} ${value}`).toBe(true);
       }
-      const other = "CCCCO";
-      expect(await matchesHashes(puzzle.salt!, puzzle.hashes!, {
-        oclIdCode: oclIdCode(smiles(other)), oclMirrorIdCode: oclMirrorIdCode(smiles(other))
-      })).toBe(false);
+      expect(await matchesHashes(puzzle.salt!, puzzle.hashes!, { predictionInputIdCode: predictionInputIdCode(smiles("CCCCO")) })).toBe(false);
+      // The exact-identity fields of an older code never apply to a code made with the current rules.
+      expect(await matchesHashes(puzzle.salt!, puzzle.hashes!, { oclIdCode: oclIdCode(smiles(answer)) })).toBe(false);
     }
   });
 
-  it("gives a racemic hash only to an answer whose undrawn configuration names one enantiomer pair", async () => {
+  it("keeps the first 32 codes without the rules marker, so they are scored with the legacy pipeline", async () => {
     for (let index = 0; index < 32; index++) {
-      expect((await decodePuzzleCode(STARTER_PUZZLES.codes[index])).hashes?.racemic).toBeUndefined();
+      const puzzle = await decodePuzzleCode(STARTER_PUZZLES.codes[index]);
+      expect(puzzle.rules).toBeUndefined();
+      expect(puzzle.hashes?.racemic).toBeUndefined();
+      expect(puzzle.hashes?.predictionInput).toBeUndefined();
     }
-    const pair = [oclIdCode(smiles("CC[C@H](C)O")), oclIdCode(smiles("CC[C@@H](C)O"))].sort();
-    expect(racemicAnswerIdCode(smiles("CCC(C)O"))).toBe(pair[0]);
-    expect(racemicAnswerIdCode(smiles("CC[C@H](C)O"))).toBeUndefined(); // one enantiomer given
-    expect(racemicAnswerIdCode(smiles("CC(O)C(C)O"))).toBeUndefined(); // meso or dl: diastereomers
-    expect(racemicAnswerIdCode(smiles("C[C@H](O)C(C)O"))).toBeUndefined(); // the undrawn centre gives diastereomers
-    expect(racemicAnswerIdCode(smiles("CC=CC(C)O"))).toBeUndefined(); // undrawn E/Z
-    expect(racemicAnswerIdCode(smiles("CC(O)C1CCC(C)CC1"))).toBeUndefined(); // ring cis/trans undrawn
-    expect(racemicAnswerIdCode(smiles("CCO"))).toBeUndefined();
-    // A drawn E double bond or ring configuration is kept: the undrawn centre still names one pair.
-    expect(racemicAnswerIdCode(smiles("C/C=C/C(C)O"))).toBe(
-      [oclIdCode(smiles("C/C=C/[C@H](C)O")), oclIdCode(smiles("C/C=C/[C@@H](C)O"))].sort()[0]
-    );
-    expect(racemicAnswerIdCode(smiles("CC(O)[C@H]1CC[C@H](C)CC1"))).toBeDefined();
-  });
-
-  it("solves any code with the drawn answer's enantiomer, never with another diastereomer", async () => {
-    const salt = "teacher";
-    const hashes = { ocl: await hashOclIdCode(salt, oclIdCode(smiles("CC[C@H](C)O"))) };
-    const identity = (value: string) => ({ oclIdCode: oclIdCode(smiles(value)), oclMirrorIdCode: oclMirrorIdCode(smiles(value)) });
-    expect(await matchesHashes(salt, hashes, identity("CC[C@@H](C)O"))).toBe(true);
-    expect(await matchesHashes(salt, hashes, identity("CC[C@H](C)O"))).toBe(true);
-    // A racemic drawing is not the single enantiomer the code names.
-    expect(await matchesHashes(salt, hashes, identity("CCC(C)O"))).toBe(false);
   });
 });
 
@@ -379,11 +360,84 @@ describe("diastereotopic split: atom order, fragments and isotopes", () => {
     expect(withDiastereotopicSplit(disclosed([1]), smiles("[1H]C(C)O"), { fromPinnedPredictor: true }).resonances.map(item => item.id)).toEqual(["h-1"]);
   });
 
+  it("keeps an explicit [1H] and its wedge as ordinary hydrogen (meso-2,4-pentanediol wedged to H)", () => {
+    // Wedges drawn only to the two [1H]; read as meso, whose C3 hydrogens are diastereotopic.
+    const molfile = [
+      "", "  test", "",
+      "  9  8  0  0  1  0  0  0  0  0999 V2000",
+      "    2.2321    0.3660    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0",
+      "    1.7321   -0.5000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0",
+      "    2.5981   -1.0000    0.0000 H   0  0  0  0  0  0  0  0  0  0  0  0",
+      "    1.2321   -1.3660    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0",
+      "    0.8660    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0",
+      "    0.0000   -0.5000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0",
+      "    0.5000   -1.3660    0.0000 H   0  0  0  0  0  0  0  0  0  0  0  0",
+      "   -0.8660   -1.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0",
+      "   -0.5000    0.3660    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0",
+      "  2  1  1  0  0  0  0", "  2  3  1  1  0  0  0", "  2  4  1  0  0  0  0", "  2  5  1  0  0  0  0",
+      "  5  6  1  0  0  0  0", "  6  7  1  6  0  0  0", "  6  8  1  0  0  0  0", "  6  9  1  0  0  0  0",
+      "M  ISO  2   3   1   7   1", "M  END", ""
+    ].join("\n");
+    const parsed = OCL.Molecule.fromMolfile(molfile);
+    const hydrogenMasses = Array.from({ length: parsed.getAllAtoms() }, (_, atom) => atom).filter(atom => parsed.getAtomicNo(atom) === 1).map(atom => parsed.getAtomMass(atom));
+    expect(hydrogenMasses).toEqual([1, 1]);
+    expect([...findDiastereotopicSites({ format: "molfile-v2000", value: molfile }).values()].map(site => site.atom)).toEqual([4]);
+  });
+
   it("treats explicit [1H] as ordinary hydrogen", () => {
     expect(splitCarbons("[1H]C(C)O")).toEqual([]);
     expect(splitCarbons("C([1H])(C)O")).toEqual([]);
     expect(splitCarbons("CC([1H])C(C)O").map(site => site.kind)).toEqual(["sp3"]);
     expect(splitCarbons("CC([2H])C(C)O")).toEqual([]); // CHD: not a CH2
+  });
+});
+
+describe("diastereotopic split: bounded analysis", () => {
+  it("treats atoms in a V3000 enhanced stereo AND/OR group as undrawn", () => {
+    // meso-2,4-pentanediol drawn with wedges: C3 splits. Put both centres in an AND group (either
+    // configuration, so meso or dl): its C3 must not split.
+    const molecule = OCL.Molecule.fromSmiles("C[C@H](O)C[C@@H](C)O");
+    molecule.inventCoordinates();
+    const wedged = { format: "molfile-v3000", value: molecule.toMolfileV3() } as const;
+    expect(findDiastereotopicSites(wedged).size).toBe(1);
+    for (const type of [OCL.Molecule.cESRTypeAnd, OCL.Molecule.cESRTypeOr]) {
+      const grouped = molecule.getCompactCopy();
+      grouped.ensureHelperArrays(OCL.Molecule.cHelperParities);
+      for (let atom = 0; atom < grouped.getAtoms(); atom++) if (grouped.isAtomStereoCenter(atom)) grouped.setAtomESR(atom, type, 0);
+      const text = grouped.toMolfileV3();
+      expect(text, String(type)).toMatch(/MDLV30\/STE(RAC|REL)\d/);
+      expect(findDiastereotopicSites({ format: "molfile-v3000", value: text }).size, String(type)).toBe(0);
+    }
+  });
+
+  it("does not split, and says so once, when the analysis would need more than eight stereoisomers", () => {
+    // Four undrawn stereocentres: 16 fills.
+    const raw = result([resonanceOn("h-8", [8], 1.5, 2)]);
+    const split = withDiastereotopicSplit(raw, smiles("CC(O)C(O)C(O)C(O)CC"));
+    expect(split.resonances).toEqual(raw.resonances);
+    expect(split.warnings).toEqual([{ code: DIASTEREOTOPIC_SPLIT_SKIPPED_CODE, severity: "info", message: DIASTEREOTOPIC_SPLIT_SKIPPED_NOTE }]);
+    // Three undrawn centres (eight fills) are still analysed, and 2-butanol says nothing extra.
+    expect(withDiastereotopicSplit(raw, smiles("CCC(O)C(O)C(O)C")).warnings.some(warning => warning.code === DIASTEREOTOPIC_SPLIT_SKIPPED_CODE)).toBe(false);
+    const butanol = withDiastereotopicSplit(result([resonanceOn("h-1", [1], 1.42, 2)]), smiles("CCC(C)O"));
+    expect(butanol.warnings.map(warning => warning.code)).toEqual([DIASTEREOTOPIC_SPLIT_WARNING_CODE]);
+  });
+
+  it.each([49, 99])("returns at once for %i heavy atoms with undrawn stereocentres, without splitting", heavy => {
+    // Undrawn stereocentres at both ends of a long chain; the predictor's list cannot be reused.
+    const value = `CC(O)${"C".repeat(heavy - 6)}C(C)O`;
+    expect(OCL.Molecule.fromSmiles(value).getAtoms()).toBe(heavy);
+    const ids = vi.spyOn(OCL.Molecule.prototype, "getDiastereotopicAtomIDs");
+    try {
+      const raw = result([resonanceOn("h-3", [3], 1.4, 2)]);
+      const started = performance.now();
+      const split = withDiastereotopicSplit(raw, smiles(value), { fromPinnedPredictor: true });
+      expect(performance.now() - started).toBeLessThan(500);
+      expect(ids).not.toHaveBeenCalled();
+      expect(split.resonances).toEqual(raw.resonances);
+      expect(split.warnings.filter(warning => warning.message === DIASTEREOTOPIC_SPLIT_SKIPPED_NOTE)).toHaveLength(1);
+    } finally {
+      ids.mockRestore();
+    }
   });
 });
 

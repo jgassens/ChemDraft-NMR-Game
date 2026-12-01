@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { GAME_RULES_VERSION } from "../domain/puzzle";
 import { DIASTEREOTOPIC_SPLIT_NOTE, EXCHANGEABLE_PROTON_NOTE, type Spectrum } from "../domain/spectrum";
-import { decodePuzzleCode, encodePuzzleCode, PuzzleCodeError, roundSpectrum } from "../puzzles/code";
+import { decodePuzzleCode, encodePuzzleCode, PuzzleCodeError, roundSpectrum, scoredWithLegacyPipeline } from "../puzzles/code";
 import { base64UrlDecode, base64UrlEncode, sha256Hex } from "../puzzles/encoding";
 import { hashCanonicalSmiles, hashOclIdCode, matchesHashes, oclIdCode } from "../puzzles/identity";
 import { STARTER_PUZZLES } from "../puzzles/starter";
@@ -136,7 +137,8 @@ describe("puzzle codes", () => {
     expect(STARTER_PUZZLES.codes.length).toBeGreaterThanOrEqual(8);
     for (const code of STARTER_PUZZLES.codes) {
       const puzzle = await decodePuzzleCode(code);
-      expect(puzzle.hashes?.ocl).toMatch(/^[0-9a-f]{64}$/);
+      // Legacy codes carry the exact OCL hash; codes with the rules marker carry only the prediction-input hash.
+      expect(puzzle.rules === undefined ? puzzle.hashes?.ocl : puzzle.hashes?.predictionInput).toMatch(/^[0-9a-f]{64}$/);
       expect(puzzle.formula).toMatch(/^C\d*H\d*/);
       const json = decodedJson(code);
       expect(json).not.toMatch(/V2000|M {2}END|smiles|molfile/i);
@@ -450,5 +452,35 @@ describe("SM4 predictor id", () => {
       expect(code.startsWith("SM4.")).toBe(true);
       expect((await decodePuzzleCode(code)).predictor).toBe("gnn-0.4.0");
     }
+  });
+});
+
+describe("SM4 rules marker", () => {
+  const hex = "a".repeat(64);
+  const d = { n: ["1H"], p: { "1H": [[1.22, 3, "t", [7]]] }, s: "x", v: GNN };
+
+  it("round-trips the marker with the prediction-input hash, and reads its absence as the legacy pipeline", async () => {
+    const code = await encodePuzzleCode({ predictor: GNN, spectra, salt: "x", hashes: { predictionInput: hex }, rules: GAME_RULES_VERSION });
+    expect(JSON.parse(decodedJson(code)).d).toMatchObject({ g: 1, h: { p: hex } });
+    const puzzle = await decodePuzzleCode(code);
+    expect(puzzle).toMatchObject({ rules: GAME_RULES_VERSION, hashes: { predictionInput: hex } });
+    expect(scoredWithLegacyPipeline(puzzle)).toBe(false);
+    const old = await decodePuzzleCode(await ethanolCode());
+    expect(old.rules).toBeUndefined();
+    expect(scoredWithLegacyPipeline(old)).toBe(true);
+    expect(scoredWithLegacyPipeline({ kind: "measured" })).toBe(false);
+  });
+
+  it("is never inferred from split peaks", async () => {
+    const split = await decodePuzzleCode(await forgedCode({ ...d, p: { "1H": [[1.32, 1, "m", [14]], [1.52, 1, "m", [14]]] }, t: [0, 1], h: { o: hex } }, 4));
+    expect(split.spectra[0].peaks.every(peak => peak.diastereotopic)).toBe(true);
+    expect(scoredWithLegacyPipeline(split)).toBe(true);
+  });
+
+  it("requires the marker and the prediction-input hash together, and nothing else beside them", async () => {
+    await expectRejected(await forgedCode({ ...d, g: 1, h: {} }, 4), /malformed answer hash/);
+    await expectRejected(await forgedCode({ ...d, h: { p: hex } }, 4), /malformed answer hash/);
+    await expectRejected(await forgedCode({ ...d, g: 1, h: { p: hex, o: hex } }, 4), /malformed answer hash/);
+    await expectRejected(await forgedCode({ ...d, g: 2, h: { p: hex } }, 4), /game rules version 2/);
   });
 });

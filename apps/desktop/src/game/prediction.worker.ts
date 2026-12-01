@@ -1,6 +1,6 @@
 import { mapMolfileAtomIds, NUCLEI } from "@nmr-game/core";
 import {
-  loadGamePredictor, PREDICTION_OPTIONS, sharedLookupPredictor, UNSPLIT_PREDICTION_OPTIONS, type NmrPredictor
+  LEGACY_PREDICTION_OPTIONS, loadGamePredictor, PREDICTION_OPTIONS, sharedLookupPredictor, type NmrPredictor
 } from "@nmr-game/core/predictor";
 import type { WorkerRequest, WorkerResponse } from "./predictionProtocol";
 
@@ -51,14 +51,14 @@ self.addEventListener("message", async ({ data }: MessageEvent<WorkerRequest>) =
     return;
   }
 
-  const { id, request: { structure, nuclei, atomIds, diastereotopicSplit } } = data;
+  const { id, request: { structure, nuclei, atomIds, legacyPipeline } } = data;
   const controller = new AbortController();
   const { signal } = controller;
   running.set(id, controller);
   try {
     const predictor = model ?? await prepareLookup();
     signal.throwIfAborted();
-    const options = diastereotopicSplit === false ? UNSPLIT_PREDICTION_OPTIONS : PREDICTION_OPTIONS;
+    const options = legacyPipeline === true ? LEGACY_PREDICTION_OPTIONS : PREDICTION_OPTIONS;
     const result = await predictor.predict({ structure, nuclei, options }, signal);
     if (!signal.aborted) {
       send({ kind: "result", id, prediction: { result, atomIds: mapMolfileAtomIds(structure, atomIds) } });

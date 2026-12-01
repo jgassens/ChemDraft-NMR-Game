@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import source from "../../scripts/starter-molecules.json";
 import {
   createReplayOrder, decodePuzzleCode, getStarterPuzzle, listLevels, matchesHashes, oclIdCode,
-  puzzlesInLevel, STARTER_PUZZLES
+  predictionInputIdCode, puzzlesInLevel, STARTER_PUZZLES
 } from "../index";
 import { base64UrlDecode } from "../puzzles/encoding";
 
@@ -44,7 +44,8 @@ describe("starter problem bank", () => {
       expect(puzzle).toMatchObject({
         name, level, levelName: listLevels()[level - 1].levelName, predictor: "gnn-0.4.0"
       });
-      expect(await matchesHashes(puzzle!.salt!, puzzle!.hashes!, { oclIdCode: id }), name).toBe(true);
+      const identity = { oclIdCode: id, predictionInputIdCode: predictionInputIdCode({ format: "smiles", value: smiles }) };
+      expect(await matchesHashes(puzzle!.salt!, puzzle!.hashes!, identity), name).toBe(true);
       expect(seenIds.has(id)).toBe(false);
       expect(seenSalts.has(puzzle?.salt)).toBe(false);
       seenIds.add(id);

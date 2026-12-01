@@ -3,9 +3,10 @@
  */
 import * as OCL from "openchemlib";
 
+import { enantiomerNeutralStructure } from "../application/enantiomers";
 import type { StructureHashes } from "../domain/puzzle";
 import { sha256Hex } from "./encoding";
-import { enantiomerClassIdCode, heavyIdCode, mirrorMolecule, parseStructure, stereoisomerFills, stereoSurvey } from "./stereo";
+import { heavyIdCode, inStereoGroup, parseStructure, stereoElementCount, stereoSurvey } from "./stereo";
 
 export interface StructureSource {
   format: "smiles" | "molfile-v2000" | "molfile-v3000";
@@ -42,19 +43,41 @@ export function oclIdCode(source: StructureSource): string {
 }
 
 /**
- * SHA-256(salt + "ocl-racemate:" + OpenChemLib ID code of one enantiomer of a racemic answer). The ID code
- * is the smaller of the pair's two (see racemicAnswerIdCode); a drawing of either enantiomer matches it.
+ * SHA-256(salt + "ocl-racemic:" + stereo-free OpenChemLib ID code): the SM4 `h.r` hash, written only by the
+ * first split build (b6bb150) for an answer whose one stereo element was a single undrawn stereocentre. Its
+ * meaning is kept for those codes; new codes never write it (see hashPredictionInput).
  */
-export function hashRacemicIdCode(salt: string, enantiomerIdCode: string): Promise<string> {
-  return sha256Hex(`${salt}ocl-racemate:${enantiomerIdCode}`);
+export function hashRacemicIdCode(salt: string, stereoFreeIdCode: string): Promise<string> {
+  return sha256Hex(`${salt}ocl-racemic:${stereoFreeIdCode}`);
 }
 
 /**
- * The ID code of the structure's mirror image (every configuration inverted, E/Z unchanged; see
- * stereo.ts). Equal to oclIdCode for a structure that is achiral or has no configuration drawn.
+ * SHA-256(salt + "ocl-input:" + OpenChemLib ID code of the structure the predictor is given): the SM4 `h.p`
+ * hash of a code made with the game's current rules (`g`). A drawing solves such a code exactly when its
+ * own prediction input (enantiomerNeutralStructure) is the same structure, so an accepted drawing always
+ * gets the answer's spectrum. That accepts the answer, its verified mirror image, and, for a molecule whose
+ * only stereo element is one stereocentre, either enantiomer or no configuration at all.
  */
-export function oclMirrorIdCode(source: StructureSource): string {
-  return heavyIdCode(mirrorMolecule(parseStructure(source)));
+export function hashPredictionInput(salt: string, inputIdCode: string): Promise<string> {
+  return sha256Hex(`${salt}ocl-input:${inputIdCode}`);
+}
+
+/** The ID code (explicit hydrogens folded in) of the structure the game's predictor is given for a drawing. */
+export function predictionInputIdCode(source: StructureSource): string {
+  return heavyIdCode(parseStructure(enantiomerNeutralStructure(source)));
+}
+
+/**
+ * The stereo-free ID code of a drawing whose only stereo element, drawn or not, is one stereocentre (no
+ * ring relative configuration, no stereo bond), or undefined. Only such a drawing can match an `h.r` hash.
+ */
+export function loneStereocentreStereoFreeIdCode(source: StructureSource): string | undefined {
+  const molecule = parseStructure(source);
+  const survey = stereoSurvey(molecule);
+  if (stereoElementCount(survey) !== 1 || survey.specifiedBonds.length + survey.unknownBonds.length !== 0) return undefined;
+  const [atom] = [...survey.specifiedAtoms, ...survey.unknownAtoms];
+  if (molecule.isAtomParityPseudo(atom) || inStereoGroup(molecule, atom)) return undefined;
+  return oclStereoFreeIdCode(source);
 }
 
 function parseHeavy(source: StructureSource): OCL.Molecule {
@@ -72,40 +95,29 @@ export function oclStereoFreeIdCode(source: StructureSource): string {
 }
 
 /**
- * For an answer drawn as a racemate, the ID code that names it, or undefined when it is not one. The answer
- * qualifies when it leaves at least one stereocentre's configuration undrawn and every stereoisomer that
- * filling those in gives is the same molecule or its mirror image: then the drawing means one enantiomer
- * pair, whose members have identical spectra. Relative configuration that is drawn (ring cis/trans, a second
- * stereocentre, E/Z) is kept in every fill, so a different diastereomer never matches. Two undrawn elements
- * that give diastereomers (2,3-butanediol: meso and dl), an undrawn E/Z bond, or more than
- * MAX_ENUMERATED_STEREO_ATOMS undrawn atoms do not qualify.
- *
- * The returned code is the smaller ID code of the pair. A drawing matches it through its own ID code or its
- * mirror image's (see matchesHashes).
+ * Whether a drawing's identities match the puzzle's answer hashes.
+ * - A code made with the current rules (it carries `predictionInput`) matches on that alone.
+ * - Any other code matches the exact drawn stereoisomer (`smiles` or `ocl`), and its `racemic` hash
+ *   (b6bb150 codes) matches a drawing whose only stereo element is that one stereocentre. Such a code is
+ *   scored with the drawing predicted as drawn, so no mirror image is accepted.
  */
-export function racemicAnswerIdCode(source: StructureSource): string | undefined {
-  const molecule = parseStructure(source);
-  if (stereoSurvey(molecule).unknownAtoms.length === 0) return undefined;
-  const fills = stereoisomerFills(molecule);
-  if (!fills) return undefined;
-  const classes = new Set(fills.map(enantiomerClassIdCode));
-  return classes.size === 1 ? [...classes][0] : undefined;
-}
-
-/** Whether any hash the puzzle carries matches the given identities. */
 export async function matchesHashes(
   salt: string,
   hashes: StructureHashes,
-  identity: { canonicalIsomericSmiles?: string; oclIdCode?: string; oclMirrorIdCode?: string }
+  identity: { canonicalIsomericSmiles?: string; oclIdCode?: string; loneStereocentreStereoFreeIdCode?: string; predictionInputIdCode?: string }
 ): Promise<boolean> {
-  // Enantiomers have identical spectra, so a drawing also matches as its mirror image.
-  const idCodes = [...new Set([identity.oclIdCode, identity.oclMirrorIdCode].filter((code): code is string => code !== undefined))];
+  if (hashes.predictionInput !== undefined) {
+    return identity.predictionInputIdCode !== undefined &&
+      (await hashPredictionInput(salt, identity.predictionInputIdCode)) === hashes.predictionInput;
+  }
   if (hashes.smiles && identity.canonicalIsomericSmiles !== undefined) {
     if ((await hashCanonicalSmiles(salt, identity.canonicalIsomericSmiles)) === hashes.smiles) return true;
   }
-  for (const idCode of idCodes) {
-    if (hashes.ocl && (await hashOclIdCode(salt, idCode)) === hashes.ocl) return true;
-    if (hashes.racemic && (await hashRacemicIdCode(salt, idCode)) === hashes.racemic) return true;
+  if (hashes.ocl && identity.oclIdCode !== undefined) {
+    if ((await hashOclIdCode(salt, identity.oclIdCode)) === hashes.ocl) return true;
+  }
+  if (hashes.racemic && identity.loneStereocentreStereoFreeIdCode !== undefined) {
+    if ((await hashRacemicIdCode(salt, identity.loneStereocentreStereoFreeIdCode)) === hashes.racemic) return true;
   }
   return false;
 }

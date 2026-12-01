@@ -31,26 +31,30 @@ The bank has eight puzzles in each of five levels, in difficulty order.
 5. Stereocentres and diastereotopic CH2 (2-butanol, 2-chlorobutane, 1-phenylethanol, 2-methyl-1-butanol,
    1-penten-3-ol, methyl 2-methylbutanoate, 1-phenyl-2-propanol, 2-phenylbutane)
 
-Enantiomers have identical spectra in an achiral solvent, so every puzzle code is solved by its answer
-or by the answer's mirror image. The mirror image inverts every configuration at once (stereocentres, ring
-cis/trans, stereo axes) and leaves E/Z double bonds unchanged, so relative configuration is kept: a
-different diastereomer, such as the other ring isomer of a 1,4-disubstituted cyclohexane or meso- instead
-of (R,R)-2,3-butanediol, never solves a puzzle. An achiral answer is its own mirror image, so those codes
-behave exactly as before.
+Enantiomers have identical spectra in an achiral solvent, but the GNN treats a drawn configuration as an
+input. So the game sends it one representative of a molecule and its mirror image: the one with the
+smaller OpenChemLib ID code, with the same atom order and all relative configuration (the mirror image
+inverts every stereocentre and ring cis/trans at once and leaves E/Z double bonds unchanged). OpenChemLib
+re-reads the reflected drawing, and every configured element is checked: if any fails to invert (wedges
+on collinear bonds can do that) or an enhanced stereo group is present, the mirror is not used and the
+drawing is predicted as drawn. A molecule whose only stereo element of any kind is one stereocentre is
+predicted with that configuration left unspecified, so R, S and the plain drawing get the same spectrum.
 
-The level 5 answers are racemic. Drawing the molecule without wedges, or either enantiomer with wedges,
-solves the puzzle and scores 100. Their codes carry an extra salted hash (`h.r`) of the OpenChemLib ID
-code of one enantiomer. The generator, and Make puzzle, add it when the answer leaves some configuration
-undrawn and every way of filling that in gives the same molecule or its mirror image: then the drawing
-means one enantiomer pair. Drawn configuration (a ring cis/trans, an E double bond) is kept in the fill.
-An answer whose undrawn configuration could mean diastereomers (unwedged 2,3-butanediol or 4-methylcyclohexanol,
-or an undrawn E/Z) gets no racemic hash and only solves as drawn.
+**Which drawings solve a code.** A code made with the current rules (the `g` marker; every code Make
+puzzle makes, and level 5) stores one salted hash (`h.p`) of the OpenChemLib ID code of the structure the
+predictor was given for the answer. A drawing solves it exactly when its own prediction input is the same
+structure, so an accepted drawing always gets the answer's spectrum. That accepts the answer, its verified
+mirror image, and, when the only stereo element is one stereocentre (all level 5 answers), either
+enantiomer or no wedges. With any other stereo element (a fixed E/Z bond, a ring cis/trans, a second
+stereocentre) only the exact drawing or its mirror image solves it: unwedged `C/C=C/C(C)O` and wedged
+`C/C=C/[C@@H](C)O` are different answers. A different diastereomer never solves a puzzle.
 
-The GNN treats a drawn configuration as an input, so the game sends it one representative of a molecule
-and its mirror image: the one with the smaller OpenChemLib ID code, with the same atom order and all
-relative configuration. Both enantiomers therefore get the same predicted spectrum. A molecule whose only
-stereo element of any kind is one stereocentre is predicted with that configuration left unspecified, so
-R, S and the plain drawing get the same spectrum.
+**Codes without the marker** (levels 1–4 and every code made before it) are scored with exactly the
+pipeline they were made with: the drawing predicted as drawn, no diastereotopic split. They therefore
+solve only with the exact drawn stereoisomer, through their `h.o` hash (or `h.s`, the host's canonical
+SMILES, which is never mirror-matched either). The first split build (b6bb150) also wrote `h.r`, a hash
+of the answer's stereo-free ID code for an answer whose one stereo element was a single undrawn
+stereocentre; it keeps that meaning and matches a drawing whose only stereo element is that stereocentre.
 
 `listLevels()` returns the levels in order, and `puzzlesInLevel(level)` returns their entries and
 flat indices. `getStarterPuzzle(index)` decodes a bundled puzzle and adds its level and answer name.
@@ -63,7 +67,8 @@ Given the same level and seed, a new replay uses the same order.
 
 Edit `scripts/starter-molecules.json` and run `pnpm --filter @nmr-game/core generate:starters`
 from the workspace root to regenerate the bank. The generator uses the same v0.4.0 GNN predictor
-and exchangeable-proton rules as the game. It requires actual GNN resonances for both nuclei of
+and exchangeable-proton rules as the game. Levels 1–4 are generated with the legacy pipeline and no
+marker, so their codes stay byte-identical; later levels use the current rules. It requires actual GNN resonances for both nuclei of
 every bundled puzzle and reports any site the GNN declines.
 
 ## Teachers: making a puzzle
@@ -83,9 +88,9 @@ A code looks like `SM4.eyJk…`. It holds:
   machine, and a mixed id such as `h.hose-0.4.0.c.gnn-0.4.0` when the two nuclei differ (here ¹H from
   the lookup, ¹³C from the model); Make puzzle uses the same worker as the board;
 - the molecular formula, as an optional hint (when the host can compute it);
-- a random salt and a salted SHA-256 hash of the answer's canonical structure, so the game can say
-  *Solved* without knowing the answer (racemic answers also carry a hash of one enantiomer, see the
-  starter bank);
+- the game's rules version (`g`), and a random salt with a salted SHA-256 hash of the structure the
+  predictor was given for the answer, so the game can say *Solved* without knowing the answer (see the
+  starter bank for which drawings solve it);
 - a checksum: a code edited by hand is rejected with a message saying so.
 
 It **never** contains the structure, a SMILES string, a molfile or atom numbers. A determined student
@@ -147,9 +152,13 @@ Undrawn configuration is handled by an explicit rule, so the result never depend
 were drawn in: a CH2 splits only when its hydrogens are diastereotopic in every stereoisomer the drawing
 allows. An undrawn stereocentre on its own (racemic 2-butanol) splits its neighbour CH2 either way, so it
 splits. Unwedged 2,4-pentanediol could be meso (C3 hydrogens diastereotopic) or dl (C3 hydrogens
-equivalent), so its C3 CH2 stays one peak; wedged meso-2,4-pentanediol splits. A molecule with an undrawn
-E/Z bond or more than four undrawn stereo atoms is not split. Where the molecule has no undrawn
-configuration, the game reuses the predictor's own per-molecule analysis rather than repeating it.
+equivalent), so its C3 CH2 stays one peak; wedged meso-2,4-pentanediol splits, including when the wedges
+are drawn to explicit [1H]. Atoms in a V3000 enhanced stereo AND or OR group count as undrawn. Where the
+molecule has no undrawn configuration, the game reuses the predictor's own per-molecule analysis rather
+than repeating it. Its own analysis is bounded, because its cost grows quickly: it runs only for molecules
+of at most 30 heavy atoms and at most eight stereoisomers (three undrawn stereo atoms). A molecule beyond
+that, or with an undrawn E/Z bond, is not split, and the spectrum notes say “diastereotopic split not
+estimated for this molecule” once. Doubt can only suppress a split, never add one.
 
 **Shifts.** The predicted shift stays the mean of the pair. The two hydrogens sit at mean ± gap / 2.
 The gap comes from this table in `src/application/diastereotopicSplit.ts`. These are rule-of-thumb
@@ -183,10 +192,13 @@ rounded half-gap, so the stored pair keeps the predicted mean. Starter puzzles g
 pipeline, so a correct drawing scores 100. The 32 puzzles in levels 1–4 have no diastereotopic hydrogens,
 and their codes are unchanged.
 
-**Older codes.** A code is scored in the mode it was made with. A code with split peaks (a `t` list) is
-compared with the split prediction. Any other code, including every code made before the split existed,
-is compared with the prediction without the split, so a correct drawing still scores 100 against it. A
-measured peak list is compared with the split prediction.
+**Older codes.** A code is scored in the mode it was made with, read from an explicit marker: a code with
+the rules marker (`g`) is compared with the current prediction (split, enantiomer-neutral input); any
+other code, whatever peaks it carries, with exactly the pipeline from before the split (the drawing as
+drawn, no split), so a correct drawing still scores 100 against a code made then. The two b6bb150-era
+builds wrote split codes without the marker; those are scored the legacy way, so a correct drawing may
+score below 100 against them (it is still solved). A measured peak list is compared with the current
+prediction.
 
 ## Exchangeable protons
 

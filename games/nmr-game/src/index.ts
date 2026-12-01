@@ -8,5 +8,5 @@ export {
   STARTER_PUZZLES, starterLabel, listLevels, puzzlesInLevel, getStarterPuzzle, createReplayOrder,
   type StarterLevel, type StarterPuzzleEntry
 } from "./puzzles/starter";
-export type { Puzzle, PuzzleKind, StructureHashes } from "./domain/puzzle";
+export { GAME_RULES_VERSION, type Puzzle, type PuzzleKind, type StructureHashes } from "./domain/puzzle";
 export * from "./domain/spectrum";
