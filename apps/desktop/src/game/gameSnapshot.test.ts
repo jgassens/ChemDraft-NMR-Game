@@ -1,5 +1,5 @@
 import { CODE_TOLERANCES, scoreSpectra, type Spectrum } from "@nmr-game/core";
-import { LOOKUP_BACKEND_ID } from "@nmr-game/core/predictor";
+import { LOOKUP_BACKEND_ID, nucleusSource } from "@nmr-game/core/predictor";
 import { describe, expect, it } from "vitest";
 import { withDiastereotopicSplit } from "../../../../games/nmr-game/src/application/diastereotopicSplit";
 import { withExchangeableProtons } from "../../../../games/nmr-game/src/application/exchangeableProtons";
@@ -49,12 +49,14 @@ describe("prediction snapshots", () => {
     expect(snapshot.warnings).toContainEqual({ code: "NMR_GAME_DIASTEREOTOPIC_SPLIT", message: DIASTEREOTOPIC_SPLIT_NOTE });
     expect(snapshot.spectra[0].peaks).toMatchObject([
       // Couplings rebuilt from 2-butanol's own neighbours: geminal, then CH3 + CH (4 H at 7 Hz) → m.
-      { ppm: 1.52, nH: 1, estimated: true, estimate: true, note: DIASTEREOTOPIC_SPLIT_NOTE, provenance: "model", atomIds: ["c2"],
+      { ppm: 1.52, nH: 1, estimated: true, estimate: true, note: DIASTEREOTOPIC_SPLIT_NOTE, provenance: "rule", atomIds: ["c2"],
         splitMeanPpm: 1.42, label: "≈1.52 (m, 1H, J 14.0, 7.0 Hz)" },
-      { ppm: 1.32, nH: 1, estimated: true, estimate: true, note: DIASTEREOTOPIC_SPLIT_NOTE, provenance: "model", atomIds: ["c2"],
+      { ppm: 1.32, nH: 1, estimated: true, estimate: true, note: DIASTEREOTOPIC_SPLIT_NOTE, provenance: "rule", atomIds: ["c2"],
         splitMeanPpm: 1.42, label: "≈1.32 (m, 1H, J 14.0, 7.0 Hz)" }
     ]);
     expect(new Set(snapshot.spectra[0].peaks.map(peak => peak.id)).size).toBe(2);
+    // Every GNN 1H shift here is a split half, yet the GNN supplied their means.
+    expect(nucleusSource(result, "1H")).toBe("gnn");
   });
 
   it("labels the exchangeable-proton table estimate as a rule, never as a lookup value", () => {

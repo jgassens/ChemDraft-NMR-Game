@@ -5,9 +5,12 @@ import type { NmrPredictionResult, NmrResonance } from "@chemdraft/plugin-nmr-pr
 
 import source from "../../scripts/starter-molecules.json";
 import {
+  DIASTEREOTOPIC_SPLIT_ESTIMATOR,
   DIASTEREOTOPIC_SPLIT_FLAG,
   DIASTEREOTOPIC_SPLIT_SKIPPED_CODE,
   DIASTEREOTOPIC_SPLIT_WARNING_CODE,
+  diastereotopicMeanPpm,
+  type DiastereotopicSplitResonance,
   findDiastereotopicSites,
   PREDICTOR_DIASTEREOTOPIC_WARNING_CODE,
   SPLIT_GAP_PPM,
@@ -152,6 +155,24 @@ describe("diastereotopic CH2 split", () => {
       { ppm: 1.52, nH: 1, multiplicity: "m", jHz: [14, 7], estimated: true, estimate: true, diastereotopic: true, splitMeanPpm: 1.42, note: DIASTEREOTOPIC_SPLIT_NOTE },
       { ppm: 1.32, nH: 1, multiplicity: "m", jHz: [14, 7], estimated: true, estimate: true, diastereotopic: true, splitMeanPpm: 1.42, note: DIASTEREOTOPIC_SPLIT_NOTE }
     ]);
+  });
+
+  it("labels each split half's shift as a rule estimate and keeps the predicted mean's provenance", () => {
+    const raw = result([resonance("h-1", 1, 1.42, 2, [[7, 4]]), resonance("h-2", 2, 3.64, 1, [[7, 5]])]);
+    const split = withDiastereotopicSplit(raw, smiles("CCC(C)O"));
+    const pair = split.resonances.filter(item => item.flags.includes(DIASTEREOTOPIC_SPLIT_FLAG));
+    expect(pair).toHaveLength(2);
+    for (const item of pair) {
+      expect(item.source).toBe("rule-estimate");
+      expect(item.method).toBeUndefined();
+      expect(item.evidence).toEqual({ method: "rule-estimated", estimator: DIASTEREOTOPIC_SPLIT_ESTIMATOR });
+      expect(diastereotopicMeanPpm(item)).toBe(1.42);
+      expect((item as DiastereotopicSplitResonance).diastereotopicMeanProvenance).toEqual({
+        source: "model",
+        method: "GNN prediction",
+        evidence: { method: "gnn" }
+      });
+    }
   });
 
   it("gives a split =CH2 its geminal, trans and cis couplings and relabels the vinylic partner", () => {

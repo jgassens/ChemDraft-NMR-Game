@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   combinePredictorIds,
+  isModelResonance,
   LOOKUP_BACKEND_ID,
   nucleusSource,
   predictorForNucleus,
@@ -12,6 +13,7 @@ import type { Spectrum } from "../domain/spectrum";
 import { decodePuzzleCode, encodePuzzleCode } from "../puzzles/code";
 import { assertGnnStarter } from "../../scripts/generate-starter-puzzles";
 
+import { withDiastereotopicSplit } from "../application/diastereotopicSplit";
 import { fakeResult } from "./fakePrediction";
 
 const ETHANOL: Spectrum[] = [
@@ -93,6 +95,22 @@ describe("starter generation checks actual GNN resonances", () => {
     expect(() => assertGnnStarter(fakeResult(ETHANOL, [], { sources: { "1H": "model-declined" } }), ["1H", "13C"], 0)).toThrow(
       /model-declined/
     );
+  });
+});
+
+describe("split-only GNN results", () => {
+  it("count as GNN-sourced and pass the starter check, halves staying rule estimates", () => {
+    const fake = fakeResult([{ nucleus: "1H", peaks: [{ ppm: 9, nH: 1 }, { ppm: 1.42, nH: 2, multiplicity: "quint", jHz: [7] }] }]);
+    const model = fake.resonances[1];
+    const butanol = { format: "smiles", value: "CCC(C)O" } as const;
+    const result = withDiastereotopicSplit(
+      { ...fake, resonances: [{ ...model, atomRefs: [{ sourceAtomIndex: 1, element: "H", equivalentCount: 2 }] }] },
+      butanol
+    );
+    expect(result.resonances.some(isModelResonance)).toBe(false);
+    expect(result.resonances.length).toBe(2);
+    expect(nucleusSource(result, "1H")).toBe("gnn");
+    expect(() => assertGnnStarter(result, ["1H"], 0)).not.toThrow();
   });
 });
 

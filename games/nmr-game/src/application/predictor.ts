@@ -126,6 +126,17 @@ export function isModelResonance(resonance: NmrResonance): boolean {
 }
 
 /**
+ * A resonance whose shift came from the GNN: a model resonance, or a diastereotopic split half (itself
+ * labelled a rule estimate) whose predicted mean the GNN supplied (`diastereotopicMeanProvenance`).
+ */
+function isGnnDerived(resonance: NmrResonance): boolean {
+  if (isModelResonance(resonance)) return true;
+  const mean = (resonance as { diastereotopicMeanProvenance?: Pick<NmrResonance, "method" | "evidence"> })
+    .diastereotopicMeanProvenance;
+  return mean !== undefined && (mean.method === GNN_METHOD_LABEL || mean.evidence?.method === "gnn");
+}
+
+/**
  * What actually produced one nucleus of a result:
  * - `gnn`: at least one resonance is a GNN prediction (the rest are HOSE values where the GNN declined);
  * - `lookup`: the standalone lookup tables;
@@ -168,7 +179,7 @@ function warnsFor(result: NmrPredictionResult, code: string, nucleus: NmrNucleus
 export function nucleusSource(result: NmrPredictionResult, nucleus: NmrNucleus): NucleusSource {
   if (isLookupResult(result)) return "lookup";
   const gnn = result.resonances.some(
-    resonance => resonance.nucleus === nucleus && isModelResonance(resonance)
+    resonance => resonance.nucleus === nucleus && isGnnDerived(resonance)
   );
   if (gnn) return "gnn";
   if (warnsFor(result, GNN_INFERENCE_FAILED_CODE, nucleus)) return "inference-failed";
