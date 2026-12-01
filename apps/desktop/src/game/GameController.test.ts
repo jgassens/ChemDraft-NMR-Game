@@ -231,7 +231,7 @@ describe("GameController", () => {
     const answer = (value: string) => ({ format: "smiles", value } as const);
     const current = async (value: string) => encodePuzzleCode({
       spectra, salt, predictor: "gnn-0.4.0", rules: GAME_RULES_VERSION,
-      hashes: { predictionInput: await hashPredictionInput(salt, predictionInputIdCode(answer(value))) }
+      hashes: { predictionInput: await hashPredictionInput(salt, predictionInputIdCode(answer(value))!) }
     });
     const racemic = await current("CCC(C)O");
     const ene = await current("C/C=C/C(C)O");
@@ -247,9 +247,7 @@ describe("GameController", () => {
       [eneWedged, "C/C=C/[C@@H](C)O", true], [eneWedged, "C/C=C/C(C)O", false], [eneWedged, "C/C=C\\[C@@H](C)O", false],
       [ring, "CC(O)[C@H]1CC[C@H](C)CC1", true], [ring, "C[C@H](O)[C@H]1CC[C@H](C)CC1", false],
       [ring, "CC(O)[C@H]1CC[C@@H](C)CC1", false],
-      [legacy, "CC[C@H](C)O", true], [legacy, "CC[C@@H](C)O", false], [legacy, "CCC(C)O", false],
-      [B6BB150_2_BUTANOL_CODE, "CC[C@H](C)O", true], [B6BB150_2_BUTANOL_CODE, "CC[C@@H](C)O", true],
-      [B6BB150_2_BUTANOL_CODE, "CCC(C)O", true], [B6BB150_2_BUTANOL_CODE, "CCCCO", false]
+      [legacy, "CC[C@H](C)O", true], [legacy, "CC[C@@H](C)O", false], [legacy, "CCC(C)O", false]
     ] as const) {
       const { game, calls } = setup({ inspect: async () => { throw new Error("no host identity"); } });
       await game.loadFromText(code);
@@ -278,7 +276,7 @@ describe("GameController", () => {
       const puzzle = await decodePuzzleCode(made!.code);
       expect(puzzle.rules, drawn).toBe(GAME_RULES_VERSION);
       expect(puzzle.hashes, drawn).toEqual({
-        predictionInput: await hashPredictionInput(puzzle.salt!, predictionInputIdCode({ format: "smiles", value: drawn }))
+        predictionInput: await hashPredictionInput(puzzle.salt!, predictionInputIdCode({ format: "smiles", value: drawn })!)
       });
     }
   });
@@ -669,7 +667,3 @@ describe("GameController progression", () => {
     expect("predictorNote" in game.getSnapshot()).toBe(false);
   });
 });
-
-/** The 2-butanol starter code as committed in b6bb150, whose `h.r` is SHA-256(salt + "ocl-racemic:" + stereo-free ID code). */
-const B6BB150_2_BUTANOL_CODE =
-  "SM4.eyJkIjp7Im4iOlsiMUgiLCIxM0MiXSwicCI6eyIxSCI6W1szLjY0LDEsInNleHQiLFs3XV0sWzIsMSwiYnIgcyIsW11dLFsxLjUyLDEsIm0iLFsxNCw3XV0sWzEuMzIsMSwibSIsWzE0LDddXSxbMS4xNSwzLCJkIixbN11dLFswLjk1LDMsInQiLFs3XV1dLCIxM0MiOltbNjguOSwxXSxbMzIsMV0sWzIzLjMsMV0sWzkuNywxXV19LCJzIjoiM2QzZWE0MzRmYWQ5YTU0NyIsImgiOnsibyI6IjVkODM0ZWIwMzI5OTRlMTcyMjQxYmI2YjIwMGZhOTNiMDhmNjQ4NzQ2MTYxZGViYmJhNGZkNzQ2NTJkNGM2NzkiLCJyIjoiOGM3NGVjNjkxYzY1Y2E3OGQ1YzlkZDk3NDAxYzcxYWU0Y2Y2MWUyMmRkMDdmM2JjZTViNmZjZWNhODQxOWMyMyJ9LCJlIjp7IjFIIjpbMSwyLDNdfSwiYSI6eyIxSCI6W1swLDMuODJdLFsyLDEuNTZdLFszLDEuNTZdLFs0LDEuMTddLFs1LDAuOV1dLCIxM0MiOltbMCw2Ny4xXSxbMSwyNi4yXSxbMiwyMy40XSxbMywxMS40XV19LCJ4IjpbWzEsImFsY29ob2wiXV0sInQiOlsyLDNdLCJ2IjoiZ25uLTAuNC4wIiwiZiI6IkM0SDEwTyJ9LCJjIjoiZjM4ZmZmMDEzOWFjNTVmYSJ9";

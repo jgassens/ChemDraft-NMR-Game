@@ -5,27 +5,25 @@
  * where they are diastereotopic and would give two signals (the C3 CH2 of 2-butanol). Until a per-hydrogen
  * model replaces it, this module splits such a pair around the predictor's own shift:
  *
- * - Detection is topological and per connected component (a stereocentre in one molecule of a drawing never
- *   makes another molecule's CH2 diastereotopic). Two hydrogens on one carbon are diastereotopic when
- *   OpenChemLib's `getDiastereotopicAtomIDs()` gives them different stereo-aware canonical IDs; enantiotopic
- *   pairs (ethanol's CH2) share an ID and are left alone. Two kinds of site are split: an sp3 CH2, and a
- *   terminal =CH2 whose partner carbon carries two different groups (propene, but not 2-methylpropene).
- *   Explicit [1H] is ordinary hydrogen here (its mass label is cleared, the atom and its wedge kept); a CH2
- *   carrying D or T is not split.
+ * - Detection is topological. Two hydrogens on one carbon are diastereotopic when OpenChemLib's
+ *   `getDiastereotopicAtomIDs()` gives them different stereo-aware canonical IDs; enantiotopic pairs
+ *   (ethanol's CH2) share an ID and are left alone. Two kinds of site are split: an sp3 CH2, and a terminal
+ *   =CH2 whose partner carbon carries two different groups (propene, but not 2-methylpropene).
+ * - Only a plain drawing is analysed (isPlainDrawing: one connected molecule, flat, no isotope label, no
+ *   enhanced stereo group). Any other structure is declined, not handled: it is never split, and the result
+ *   says so once (DIASTEREOTOPIC_SPLIT_SKIPPED_NOTE).
  * - Undrawn configuration is handled explicitly, never by OpenChemLib's own arbitrary (atom-order dependent)
  *   choice: a CH2 is split only when its hydrogens are diastereotopic in every stereoisomer the drawing
  *   allows (each undrawn stereocentre or ring relative configuration filled both ways). An undrawn lone
  *   stereocentre (racemic 2-butanol) gives its CH2 diastereotopic H either way, so it splits; unspecified
  *   2,4-pentanediol is meso (C3 H diastereotopic) or dl (C3 H homotopic), so its C3 CH2 stays one peak.
- *   Atoms in a V3000 enhanced stereo AND/OR group count as undrawn.
- * - The game's own analysis is bounded: it runs only for a molecule of at most MAX_ANALYSED_HEAVY_ATOMS heavy
- *   atoms and at most 2^MAX_ENUMERATED_STEREO_ATOMS = 8 stereoisomers. A component it cannot analyse (too
- *   large, too many undrawn stereo atoms, an undrawn E/Z bond) is not split, and the result says so once
- *   (DIASTEREOTOPIC_SPLIT_SKIPPED_NOTE). Anything uncertain can only suppress a split, never add one.
- * - Where the component has no undrawn configuration and no isotope label, the pinned predictor has
- *   already computed the same component-local hydrogen IDs (its NMR_POTENTIALLY_DIASTEREOTOPIC_HYDROGENS
- *   disclosure lists those CH2 carbons), and the game reuses that list instead of repeating the
- *   computation (several seconds on a long chain).
+ * - That analysis is bounded: it runs only for a molecule of at most MAX_ANALYSED_HEAVY_ATOMS heavy atoms
+ *   and at most 2^MAX_ENUMERATED_STEREO_ATOMS = 8 stereoisomers. A molecule beyond that, or with an undrawn
+ *   E/Z bond, is not split either, with the same note. Anything uncertain can only suppress a split, never
+ *   add one.
+ * - Where the drawing has no undrawn configuration, the pinned predictor has already computed the same
+ *   hydrogen IDs (its NMR_POTENTIALLY_DIASTEREOTOPIC_HYDROGENS disclosure lists those CH2 carbons), and the
+ *   game reuses that list instead of repeating the computation (several seconds on a long chain).
  * - The predicted shift stays the mean of the pair: the two hydrogens sit at mean ± gap / 2.
  * - The gap comes from SPLIT_GAP_PPM below. Each split hydrogen's first-order couplings are rebuilt from
  *   its own neighbours: a geminal coupling (and, for =CH2, cis/trans couplings to the vinylic H) from
@@ -42,7 +40,7 @@ import { reportedProtonCouplingHz } from "@chemdraft/plugin-nmr-predictor/src/pr
 
 import { DIASTEREOTOPIC_SPLIT_NOTE, DIASTEREOTOPIC_SPLIT_SKIPPED_NOTE } from "../domain/spectrum";
 import type { StructureSource } from "../puzzles/identity";
-import { parseStructure, stereoisomerFills, stereoSurvey } from "../puzzles/stereo";
+import { isPlainDrawing, parseStructure, stereoisomerFills, stereoSurvey } from "../puzzles/stereo";
 
 /**
  * Gap between the two hydrogens of a split pair, in ppm. Rule-of-thumb teaching defaults: they are NOT
@@ -112,23 +110,6 @@ export function isDiastereotopicSplitResonance(resonance: NmrResonance): boolean
   return resonance.nucleus === "1H" && resonance.flags.includes(DIASTEREOTOPIC_SPLIT_FLAG);
 }
 
-/** Hydrogens attached to `atom` that count as ¹H (implicit, plain and explicit [1H]), and whether any is D or T. */
-function hydrogens(molecule: OCL.Molecule, atom: number): { protons: number; isotopes: boolean } {
-  let protons = molecule.getImplicitHydrogens(atom);
-  let isotopes = false;
-  for (let index = 0; index < molecule.getAllConnAtoms(atom); index++) {
-    const neighbor = molecule.getConnAtom(atom, index);
-    if (molecule.getAtomicNo(neighbor) !== 1) continue;
-    if (molecule.getAtomMass(neighbor) <= 1) protons++;
-    else isotopes = true;
-  }
-  return { protons, isotopes };
-}
-
-function isProtium(molecule: OCL.Molecule, atom: number): boolean {
-  return molecule.getAtomicNo(atom) === 1 && molecule.getAtomMass(atom) === 1;
-}
-
 function doubleBondPartner(molecule: OCL.Molecule, atom: number): number | undefined {
   for (let index = 0; index < molecule.getConnAtoms(atom); index++) {
     if (molecule.getConnBondOrder(atom, index) === 2) return molecule.getConnAtom(atom, index);
@@ -149,29 +130,6 @@ function sp3Gap(molecule: OCL.Molecule, atom: number, stereocentres: readonly nu
   return molecule.isRingAtom(atom) ? SPLIT_GAP_PPM.sp3RingOnly : SPLIT_GAP_PPM.sp3Distant;
 }
 
-/** Connected-component number of every atom (explicit hydrogens included). */
-function componentNumbers(molecule: OCL.Molecule): number[] {
-  const component = Array<number>(molecule.getAllAtoms()).fill(-1);
-  let count = 0;
-  for (let start = 0; start < component.length; start++) {
-    if (component[start] !== -1) continue;
-    const stack = [start];
-    component[start] = count;
-    while (stack.length > 0) {
-      const atom = stack.pop()!;
-      for (let index = 0; index < molecule.getAllConnAtoms(atom); index++) {
-        const neighbor = molecule.getConnAtom(atom, index);
-        if (component[neighbor] === -1) {
-          component[neighbor] = count;
-          stack.push(neighbor);
-        }
-      }
-    }
-    count++;
-  }
-  return component;
-}
-
 /**
  * The pinned predictor's own list of CH2 carbons with distinct component-local hydrogen IDs, or undefined
  * when its check did not run in full (then the game computes the IDs itself).
@@ -188,38 +146,24 @@ export function predictorDiastereotopicSites(result: NmrPredictionResult): Reado
 }
 
 /**
- * Which of `atoms` (all in one component) have diastereotopic hydrogens in every stereoisomer the drawing
- * allows, computed on that component alone with explicit [1H] made ordinary. Undefined when the component
- * cannot be analysed (see stereoisomerFills).
+ * Which of `atoms` of a plain drawing have diastereotopic hydrogens in every stereoisomer the drawing
+ * allows. Undefined when those cannot be enumerated (see stereoisomerFills).
  */
-function componentDiastereotopic(molecule: OCL.Molecule, componentOf: readonly number[], component: number, atoms: readonly number[]): Set<number> | undefined {
-  const copy = molecule.getCompactCopy();
-  for (let atom = 0; atom < molecule.getAllAtoms(); atom++) {
-    // Other components go. An explicit [1H] stays, with any wedge drawn to it, as an ordinary H.
-    if (componentOf[atom] !== component) copy.markAtomForDeletion(atom);
-    else if (isProtium(molecule, atom)) copy.setAtomMass(atom, 0);
-  }
-  const map = (copy.deleteMarkedAtomsAndBonds() as number[] | null) ?? Array.from({ length: molecule.getAllAtoms() }, (_, atom) => atom);
-  copy.ensureHelperArrays(OCL.Molecule.cHelperNeighbours);
-  for (const atom of atoms) {
-    const mapped = map[atom];
-    if (mapped === undefined || mapped < 0 || copy.getAtomicNo(mapped) !== molecule.getAtomicNo(atom)) return undefined;
-  }
-  const fills = stereoisomerFills(copy);
+function diastereotopicInEveryStereoisomer(molecule: OCL.Molecule, atoms: readonly number[]): Set<number> | undefined {
+  const fills = stereoisomerFills(molecule);
   if (!fills) return undefined;
   let diastereotopic = new Set(atoms);
   for (const fill of fills) {
+    // The added hydrogens come after every atom already there, so each carbon keeps its index.
     const explicit = fill.getCompactCopy();
-    const heavy = explicit.getAllAtoms();
     explicit.addImplicitHydrogens();
     explicit.ensureHelperArrays(OCL.Molecule.cHelperNeighbours);
-    for (let atom = 0; atom < heavy; atom++) if (explicit.getAtomicNo(atom) !== fill.getAtomicNo(atom)) return undefined;
     const ids = explicit.getDiastereotopicAtomIDs();
     const distinct = new Set<number>();
     for (const atom of diastereotopic) {
       const attached: number[] = [];
-      for (let index = 0; index < explicit.getAllConnAtoms(map[atom]); index++) {
-        const neighbor = explicit.getConnAtom(map[atom], index);
+      for (let index = 0; index < explicit.getAllConnAtoms(atom); index++) {
+        const neighbor = explicit.getConnAtom(atom, index);
         if (explicit.getAtomicNo(neighbor) === 1) attached.push(neighbor);
       }
       if (attached.length === 2 && ids[attached[0]] !== ids[attached[1]]) distinct.add(atom);
@@ -233,7 +177,7 @@ function componentDiastereotopic(molecule: OCL.Molecule, componentOf: readonly n
 interface Analysis {
   molecule: OCL.Molecule;
   sites: Map<number, SplitSite>;
-  /** Some CH2 candidates were not analysed (see MAX_ANALYSED_HEAVY_ATOMS), so they are not split. */
+  /** The molecule has CH2 pairs the game did not analyse (not a plain drawing, or too large), so none is split. */
   skipped: boolean;
 }
 
@@ -242,14 +186,10 @@ function analyse(structure: StructureSource, predictorSites?: ReadonlySet<number
   const molecule = parseStructure(structure);
   molecule.ensureHelperArrays(OCL.Molecule.cHelperParities);
   const heavy = molecule.getAtoms();
-  const stereocentres: number[] = [];
-  for (let atom = 0; atom < heavy; atom++) if (molecule.isAtomStereoCenter(atom)) stereocentres.push(atom);
 
   const candidates: { atom: number; kind: SplitKind; partner?: number }[] = [];
   for (let atom = 0; atom < heavy; atom++) {
-    if (molecule.getAtomicNo(atom) !== 6 || molecule.isAromaticAtom(atom)) continue;
-    const { protons, isotopes } = hydrogens(molecule, atom);
-    if (protons !== 2 || isotopes) continue;
+    if (molecule.getAtomicNo(atom) !== 6 || molecule.isAromaticAtom(atom) || molecule.getAllHydrogens(atom) !== 2) continue;
     const pi = molecule.getAtomPi(atom);
     if (pi === 0) {
       candidates.push({ atom, kind: "sp3" });
@@ -262,36 +202,24 @@ function analyse(structure: StructureSource, predictorSites?: ReadonlySet<number
   }
   if (candidates.length === 0) return { molecule, sites, skipped: false };
 
-  const componentOf = componentNumbers(molecule);
-  const survey = stereoSurvey(molecule);
-  // Components where the predictor's list is exact: no undrawn configuration (OpenChemLib would pick one
-  // arbitrarily) and no explicit [1H] (the predictor keeps its isotope label in the IDs).
-  const inexact = new Set<number>();
-  for (const atom of survey.unknownAtoms) inexact.add(componentOf[atom]);
-  for (const bond of survey.unknownBonds) inexact.add(componentOf[molecule.getBondAtom(0, bond)]);
-  for (let atom = 0; atom < molecule.getAllAtoms(); atom++) if (isProtium(molecule, atom)) inexact.add(componentOf[atom]);
-
-  const byComponent = new Map<number, number[]>();
-  for (const { atom } of candidates) byComponent.set(componentOf[atom], [...(byComponent.get(componentOf[atom]) ?? []), atom]);
-  const diastereotopic = new Set<number>();
-  let skipped = false;
-  for (const [component, atoms] of byComponent) {
-    if (predictorSites && !inexact.has(component)) {
-      for (const atom of atoms) if (predictorSites.has(atom)) diastereotopic.add(atom);
-      continue;
-    }
-    // Cost grows with the molecule and the number of stereoisomers (seconds at 50 heavy atoms): on doubt, no split.
-    const analysed = heavy <= MAX_ANALYSED_HEAVY_ATOMS ? componentDiastereotopic(molecule, componentOf, component, atoms) : undefined;
-    if (!analysed) skipped = true;
-    for (const atom of analysed ?? []) diastereotopic.add(atom);
+  let diastereotopic: ReadonlySet<number> | undefined;
+  if (isPlainDrawing(molecule)) {
+    const survey = stereoSurvey(molecule);
+    // The predictor's list is exact where nothing is undrawn (OpenChemLib would pick a configuration arbitrarily).
+    // The game's own analysis grows with the molecule and its stereoisomers (seconds at 50 heavy atoms).
+    if (predictorSites && survey.unknownAtoms.length + survey.unknownBonds.length === 0) diastereotopic = predictorSites;
+    else if (heavy <= MAX_ANALYSED_HEAVY_ATOMS) diastereotopic = diastereotopicInEveryStereoisomer(molecule, candidates.map(candidate => candidate.atom));
   }
+  if (!diastereotopic) return { molecule, sites, skipped: true };
 
+  const stereocentres: number[] = [];
+  for (let atom = 0; atom < heavy; atom++) if (molecule.isAtomStereoCenter(atom)) stereocentres.push(atom);
   for (const candidate of candidates) {
     if (!diastereotopic.has(candidate.atom)) continue;
     const gapPpm = candidate.kind === "alkene" ? SPLIT_GAP_PPM.terminalAlkene : sp3Gap(molecule, candidate.atom, stereocentres);
     sites.set(candidate.atom, { ...candidate, gapPpm });
   }
-  return { molecule, sites, skipped };
+  return { molecule, sites, skipped: false };
 }
 
 /**
@@ -353,10 +281,6 @@ function vicinalCoupling(molecule: OCL.Molecule, host: number, neighbor: number,
   const kind: NmrCoupling["kind"] = molecule.isAromaticAtom(host) && molecule.isAromaticAtom(neighbor) ? "aromatic-ortho"
     : isAldehydeCarbon(molecule, host) || isAldehydeCarbon(molecule, neighbor) ? "aldehyde" : "vicinal";
   return { jHz, partnerCount: partners, kind, toAtomIndex: neighbor };
-}
-
-function protonCountOf(molecule: OCL.Molecule, atom: number): number {
-  return hydrogens(molecule, atom).protons;
 }
 
 /** The predictor's disclosure narrowed to the sites the game did not split (dropped when none remain). */
@@ -428,7 +352,7 @@ export function withDiastereotopicSplit(
   if (splitAtoms.size === 0) return analysis.skipped ? unchanged : result;
   const isVinylPair = (alkene: number, partner: number) => {
     const site = splitAtoms.get(alkene);
-    return site?.kind === "alkene" && site.partner === partner && protonCountOf(molecule, partner) === 1;
+    return site?.kind === "alkene" && site.partner === partner && molecule.getAllHydrogens(partner) === 1;
   };
   const vinylPartners = new Set([...splitAtoms.values()].flatMap(site => (site.partner !== undefined && isVinylPair(site.atom, site.partner) ? [site.partner] : [])));
 
@@ -450,7 +374,7 @@ export function withDiastereotopicSplit(
         const coupling = half !== undefined && splitAtoms.has(neighbor) ? vicinalCoupling(molecule, host, neighbor, 1) : undefined;
         if (coupling) couplings.push(coupling);
       } else {
-        const coupling = vicinalCoupling(molecule, host, neighbor, protonCountOf(molecule, neighbor));
+        const coupling = vicinalCoupling(molecule, host, neighbor, molecule.getAllHydrogens(neighbor));
         if (coupling) couplings.push(coupling);
       }
     }

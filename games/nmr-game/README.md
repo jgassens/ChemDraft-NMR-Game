@@ -36,9 +36,16 @@ input. So the game sends it one representative of a molecule and its mirror imag
 smaller OpenChemLib ID code, with the same atom order and all relative configuration (the mirror image
 inverts every stereocentre and ring cis/trans at once and leaves E/Z double bonds unchanged). OpenChemLib
 re-reads the reflected drawing, and every configured element is checked: if any fails to invert (wedges
-on collinear bonds can do that) or an enhanced stereo group is present, the mirror is not used and the
-drawing is predicted as drawn. A molecule whose only stereo element of any kind is one stereocentre is
-predicted with that configuration left unspecified, so R, S and the plain drawing get the same spectrum.
+on collinear bonds can do that) or any double bond's E/Z changes, the mirror is not used and the drawing
+is predicted as drawn. A molecule whose only stereo element of any kind is one stereocentre is predicted
+with that configuration left unspecified, so R, S and the unwedged drawing get the same spectrum.
+
+**Plain drawings only.** All of this, and the diastereotopic split below, applies to a plain drawing: one
+connected molecule, flat (every z coordinate 0), no isotope label on any atom ([1H] and [2H] included),
+and no enhanced stereo AND or OR group (a V2000 molfile with wedges but without the chiral flag reads as
+one). That is what the game's editor writes for one molecule without isotope labels, wedged or not. The
+game declines anything else rather than handling it: such a structure is predicted exactly as drawn, gets
+no diastereotopic split (the spectrum notes say so), and is identified only by its exact structure.
 
 **Which drawings solve a code.** A code made with the current rules (the `g` marker; every code Make
 puzzle makes, and level 5) stores one salted hash (`h.p`) of the OpenChemLib ID code of the structure the
@@ -47,14 +54,20 @@ structure, so an accepted drawing always gets the answer's spectrum. That accept
 mirror image, and, when the only stereo element is one stereocentre (all level 5 answers), either
 enantiomer or no wedges. With any other stereo element (a fixed E/Z bond, a ring cis/trans, a second
 stereocentre) only the exact drawing or its mirror image solves it: unwedged `C/C=C/C(C)O` and wedged
-`C/C=C/[C@@H](C)O` are different answers. A different diastereomer never solves a puzzle.
+`C/C=C/[C@@H](C)O` are different answers. A different diastereomer never solves a puzzle. A structure that
+is not a plain drawing is its own prediction input, so it solves a code only when it is exactly the answer.
+
+**Double-bond geometry is never lost.** A drawing's ID code must record every stereo bond the drawing
+fixes, the same number of them with the same E or Z each, or it is not used. OpenChemLib perceives no
+stereo in C=N–H or N=N–H, so when a hydrogen is drawn on such a nitrogen the E and the Z drawing share one
+ID code. That drawing has no identity: it is still scored, but it never solves a code (older codes
+included), and Make puzzle refuses it. Drawn without that hydrogen, the geometry is unspecified and the
+molecule is identified as usual.
 
 **Codes without the marker** (levels 1–4 and every code made before it) are scored with exactly the
 pipeline they were made with: the drawing predicted as drawn, no diastereotopic split. They therefore
 solve only with the exact drawn stereoisomer, through their `h.o` hash (or `h.s`, the host's canonical
-SMILES, which is never mirror-matched either). The first split build (b6bb150) also wrote `h.r`, a hash
-of the answer's stereo-free ID code for an answer whose one stereo element was a single undrawn
-stereocentre; it keeps that meaning and matches a drawing whose only stereo element is that stereocentre.
+SMILES, which is never mirror-matched either).
 
 `listLevels()` returns the levels in order, and `puzzlesInLevel(level)` returns their entries and
 flat indices. `getStarterPuzzle(index)` decodes a bundled puzzle and adds its level and answer name.
@@ -139,9 +152,10 @@ hydrogens are diastereotopic, the game splits them by a rule of thumb. For examp
 2-butanol becomes two 1H signals. The split is an estimate. A per-hydrogen model will replace it.
 
 **What triggers it.** Two hydrogens on one carbon are diastereotopic when OpenChemLib's
-`getDiastereotopicAtomIDs()` gives them different IDs. The check runs on each molecule of a drawing on its
-own, so a stereocentre in one molecule never splits another molecule's CH2. Explicit [1H] counts as an
-ordinary hydrogen; a CH2 carrying D or T is not split. The split applies to:
+`getDiastereotopicAtomIDs()` gives them different IDs. Only a plain drawing (see the starter bank section)
+is checked: two molecules drawn together, an isotope label anywhere, 3D coordinates or an enhanced stereo
+group mean no split at all, and the spectrum notes say “diastereotopic split not estimated for this
+molecule” once. The split applies to:
 
 - an sp3 CH2 whose two hydrogens are diastereotopic. Enantiotopic pairs, such as the CH2 of ethanol,
   diethyl ether or propanoic acid, stay together.
@@ -153,12 +167,11 @@ were drawn in: a CH2 splits only when its hydrogens are diastereotopic in every 
 allows. An undrawn stereocentre on its own (racemic 2-butanol) splits its neighbour CH2 either way, so it
 splits. Unwedged 2,4-pentanediol could be meso (C3 hydrogens diastereotopic) or dl (C3 hydrogens
 equivalent), so its C3 CH2 stays one peak; wedged meso-2,4-pentanediol splits, including when the wedges
-are drawn to explicit [1H]. Atoms in a V3000 enhanced stereo AND or OR group count as undrawn. Where the
-molecule has no undrawn configuration, the game reuses the predictor's own per-molecule analysis rather
-than repeating it. Its own analysis is bounded, because its cost grows quickly: it runs only for molecules
-of at most 30 heavy atoms and at most eight stereoisomers (three undrawn stereo atoms). A molecule beyond
-that, or with an undrawn E/Z bond, is not split, and the spectrum notes say “diastereotopic split not
-estimated for this molecule” once. Doubt can only suppress a split, never add one.
+are drawn to explicit hydrogens. Where the molecule has no undrawn configuration, the game reuses the
+predictor's own analysis rather than repeating it. Its own analysis is bounded, because its cost grows
+quickly: it runs only for molecules of at most 30 heavy atoms and at most eight stereoisomers (three
+undrawn stereo atoms). A molecule beyond that, or with an undrawn E/Z bond, is not split, with the same
+note. Doubt can only suppress a split, never add one.
 
 **Shifts.** The predicted shift stays the mean of the pair. The two hydrogens sit at mean ± gap / 2.
 The gap comes from this table in `src/application/diastereotopicSplit.ts`. These are rule-of-thumb
@@ -195,10 +208,10 @@ and their codes are unchanged.
 **Older codes.** A code is scored in the mode it was made with, read from an explicit marker: a code with
 the rules marker (`g`) is compared with the current prediction (split, enantiomer-neutral input); any
 other code, whatever peaks it carries, with exactly the pipeline from before the split (the drawing as
-drawn, no split), so a correct drawing still scores 100 against a code made then. The two b6bb150-era
-builds wrote split codes without the marker; those are scored the legacy way, so a correct drawing may
-score below 100 against them (it is still solved). A measured peak list is compared with the current
-prediction.
+drawn, no split), so a correct drawing still scores 100 against a code made then. Two unreleased builds
+wrote split codes without the marker; those are scored the legacy way, so a correct drawing may score
+below 100 against them, and it solves them only as the exact drawn stereoisomer. A measured peak list is
+compared with the current prediction.
 
 ## Exchangeable protons
 

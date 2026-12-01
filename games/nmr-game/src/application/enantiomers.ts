@@ -17,8 +17,11 @@
  *
  * Both edits change the text only (SMILES `@` marks, molfile x coordinates, wedge and parity fields), which
  * keeps the atom order, and so every atom index, exactly as drawn. The edited structure is checked with
- * OpenChemLib; on any doubt the original structure is used. A molfile's line endings (CRLF or CR) are made
- * LF once, on input.
+ * OpenChemLib, including that it keeps every double-bond geometry of the drawing (count and E/Z); on any
+ * doubt the original structure is used. A molfile's line endings (CRLF or CR) are made LF once, on input.
+ *
+ * Only a plain drawing (isPlainDrawing: one flat molecule, no isotope label, no enhanced stereo group) is
+ * edited at all. Anything else is predicted exactly as drawn.
  *
  * A puzzle code made with these rules stores a hash of the answer's prediction input, and a drawing solves
  * it only when its own prediction input is the same structure (see puzzles/identity.ts), so a drawing is
@@ -27,7 +30,9 @@
 import * as OCL from "openchemlib";
 
 import type { StructureSource } from "../puzzles/identity";
-import { heavyIdCode, mirrorMolecule, parseStructure, stereoElementCount, stereoSurvey } from "../puzzles/stereo";
+import {
+  heavyIdCode, isPlainDrawing, mirrorMolecule, parseStructure, stereoBondDescriptors, stereoElementCount, stereoSurvey
+} from "../puzzles/stereo";
 
 /** A molfile with every line ending LF (the column-exact edits below split on "\n"). */
 function withLfLineEndings(structure: StructureSource): StructureSource {
@@ -157,18 +162,20 @@ function smallerOfMirrorPair(structure: StructureSource, molecule: OCL.Molecule)
 /**
  * The structure to predict: the drawn one, its mirror image (when that has the smaller ID code), or, when
  * its only stereo element is one stereocentre with a configuration drawn, the same structure with that
- * configuration left unspecified. The atom order is always the drawn one.
+ * configuration left unspecified. The atom order is always the drawn one. A drawing that is not plain
+ * (isPlainDrawing) is predicted as drawn.
  */
 export function enantiomerNeutralStructure(drawn: StructureSource): StructureSource {
   const structure = withLfLineEndings(drawn);
   try {
     const molecule = parseStructure(structure);
+    if (!isPlainDrawing(molecule)) return structure;
     const survey = stereoSurvey(molecule);
     if (survey.specifiedAtoms.length === 0 && survey.specifiedBonds.length === 0) return structure;
-    if (stereoElementCount(survey) === 1 && survey.specifiedAtoms.length === 1 && !molecule.isAtomParityPseudo(survey.specifiedAtoms[0])) {
-      return racemate(structure, molecule, survey.specifiedAtoms[0]) ?? structure;
-    }
-    return smallerOfMirrorPair(structure, molecule) ?? structure;
+    const lone = stereoElementCount(survey) === 1 && survey.specifiedAtoms.length === 1 && !molecule.isAtomParityPseudo(survey.specifiedAtoms[0]);
+    const neutral = lone ? racemate(structure, molecule, survey.specifiedAtoms[0]) : smallerOfMirrorPair(structure, molecule);
+    // Used only when every stereo bond of the drawing, E or Z, is still there; otherwise as drawn.
+    return neutral && stereoBondDescriptors(parseStructure(neutral)) === stereoBondDescriptors(molecule) ? neutral : structure;
   } catch {
     return structure;
   }

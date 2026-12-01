@@ -17,14 +17,13 @@
  *     f?: "C2H6O",                                         molecular formula hint (optional)
  *     s: "<salt>",                                         random salt
  *     h: { s?: sha256(salt + canonical isomeric SMILES), o?: sha256(salt + "ocl:" + OCL ID code),
- *          r?: sha256(salt + "ocl-racemic:" + stereo-free OCL ID code)   b6bb150 racemic answers only (SM4),
  *          p?: sha256(salt + "ocl-input:" + OCL ID code of the prediction input) }   exactly the codes with g
  *   }
  *   checksum = first 16 hex digits of SHA-256("SM4|" + JSON.stringify(payload)).
  *
  * In SM4 the alternatives are the HOSE lookup values beside the GNN shifts; in SM3 they were the
  * additive-increment estimates beside the HOSE shifts. Version 3 ("SM3.") is SM4 without `v`, version 2
- * ("SM2.") also without `a`, version 1 ("SM1.") also without `e`. The optional `x`, `t`, `g`, `h.r` and `h.p`
+ * ("SM2.") also without `a`, version 1 ("SM1.") also without `e`. The optional `x`, `t`, `g` and `h.p`
  * are SM4 only; a code without them encodes exactly as before they existed. A code without `g` is scored
  * exactly as before the split existed (see scoredWithLegacyPipeline), whatever peaks it carries.
  * All are still read; SM1-SM3 codes
@@ -87,7 +86,7 @@ interface CodePayload {
   g?: number;
   f?: string;
   s: string;
-  h: { s?: string; o?: string; r?: string; p?: string };
+  h: { s?: string; o?: string; p?: string };
 }
 
 export class PuzzleCodeError extends Error {
@@ -206,7 +205,6 @@ export async function encodePuzzleCode(input: PuzzleCodeInput): Promise<string> 
   if (input.formula) payload.f = input.formula;
   if (input.hashes.smiles) payload.h.s = input.hashes.smiles;
   if (input.hashes.ocl) payload.h.o = input.hashes.ocl;
-  if (input.hashes.racemic) payload.h.r = input.hashes.racemic;
   if (input.hashes.predictionInput) payload.h.p = input.hashes.predictionInput;
   // Never emit a code this app would refuse to read.
   try {
@@ -490,10 +488,6 @@ function payloadToPuzzle(version: string, payload: Record<string, unknown>): Puz
     if (!isHex(rawHashes.o)) throw damaged("malformed answer hash");
     hashes.ocl = rawHashes.o;
   }
-  if (version === "4" && rawHashes.r !== undefined) {
-    if (!isHex(rawHashes.r)) throw damaged("malformed answer hash");
-    hashes.racemic = rawHashes.r;
-  }
   let rules: typeof GAME_RULES_VERSION | undefined;
   if (version === "4" && payload.g !== undefined) {
     if (payload.g !== GAME_RULES_VERSION) {
@@ -504,7 +498,7 @@ function payloadToPuzzle(version: string, payload: Record<string, unknown>): Puz
   // The rules marker and the prediction-input hash come together: one never decides the other's meaning.
   if (version === "4" && (rawHashes.p !== undefined || rules !== undefined)) {
     if (rules === undefined || !isHex(rawHashes.p)) throw damaged("malformed answer hash");
-    if (hashes.smiles || hashes.ocl || hashes.racemic) throw damaged("malformed answer hash");
+    if (hashes.smiles || hashes.ocl) throw damaged("malformed answer hash");
     hashes.predictionInput = rawHashes.p;
   }
   let predictor = LEGACY_CODE_PREDICTOR;

@@ -8,6 +8,8 @@
  * unchanged. OpenChemLib re-reads the reflected drawing, and a degenerate drawing (wedges on collinear
  * bonds) can come back with only some centres inverted, so every mirror is checked element by element and
  * discarded on any doubt (see mirrorMolecule).
+ *
+ * All of that applies to plain drawings only (isPlainDrawing). Anything else is declined, not handled.
  */
 import * as OCL from "openchemlib";
 
@@ -18,11 +20,32 @@ export function parseStructure(source: StructureSource): OCL.Molecule {
 }
 
 /**
+ * Whether a structure is a plain drawing: one connected molecule, flat (every z coordinate 0), no isotope
+ * label on any atom ([1H] and [2H] included), and every configuration absolute (no enhanced stereo AND or
+ * OR group; OpenChemLib also reads a V2000 molfile with wedges but without the chiral flag as one AND
+ * group). The game's own editor writes exactly that for one molecule without isotope labels, wedged or not.
+ * Any other structure is declined rather than handled: it gets no diastereotopic split, no enantiomer-neutral
+ * prediction input, and only its exact drawn identity.
+ */
+export function isPlainDrawing(molecule: OCL.Molecule): boolean {
+  molecule.ensureHelperArrays(OCL.Molecule.cHelperParities);
+  const atoms = molecule.getAllAtoms();
+  if (molecule.getFragmentNumbers(Array<number>(atoms).fill(0), false, true) !== 1) return false;
+  for (let atom = 0; atom < atoms; atom++) {
+    if (molecule.getAtomZ(atom) !== 0 || molecule.getAtomMass(atom) !== 0 || molecule.getAtomESRType(atom) !== OCL.Molecule.cESRTypeAbs) return false;
+  }
+  for (let bond = 0; bond < molecule.getAllBonds(); bond++) {
+    if (molecule.getBondESRType(bond) !== OCL.Molecule.cESRTypeAbs) return false;
+  }
+  return true;
+}
+
+/**
  * Every stereo element OpenChemLib perceives in a molecule (heavy atoms and bonds only), split into
  * those with a configuration and those left unknown. Atom elements include ring relative configuration
  * (OpenChemLib's pseudo parities, e.g. cis/trans 1,4-disubstituted cyclohexane), which
- * `isAtomStereoCenter` does not report. Bond elements are E/Z double bonds and stereo axes. An atom in a
- * V3000 enhanced stereo AND or OR group may have either configuration, so it counts as unknown.
+ * `isAtomStereoCenter` does not report. Bond elements are E/Z double bonds and stereo axes. Meaningful for
+ * a plain drawing only (isPlainDrawing): enhanced stereo groups are not looked at.
  */
 export interface StereoSurvey {
   specifiedAtoms: number[];
@@ -37,7 +60,7 @@ export function stereoSurvey(molecule: OCL.Molecule): StereoSurvey {
   for (let atom = 0; atom < molecule.getAtoms(); atom++) {
     const parity = molecule.getAtomParity(atom);
     if (parity === OCL.Molecule.cAtomParityNone) continue;
-    const configured = (parity === OCL.Molecule.cAtomParity1 || parity === OCL.Molecule.cAtomParity2) && !inStereoGroup(molecule, atom);
+    const configured = parity === OCL.Molecule.cAtomParity1 || parity === OCL.Molecule.cAtomParity2;
     (configured ? survey.specifiedAtoms : survey.unknownAtoms).push(atom);
   }
   for (let bond = 0; bond < molecule.getBonds(); bond++) {
@@ -48,20 +71,15 @@ export function stereoSurvey(molecule: OCL.Molecule): StereoSurvey {
   return survey;
 }
 
-/** The atom belongs to an enhanced stereo AND or OR group (its configuration may vary). */
-export function inStereoGroup(molecule: OCL.Molecule, atom: number): boolean {
-  return molecule.getAtomESRType(atom) !== OCL.Molecule.cESRTypeAbs;
-}
-
 export function stereoElementCount(survey: StereoSurvey): number {
   return survey.specifiedAtoms.length + survey.unknownAtoms.length + survey.specifiedBonds.length + survey.unknownBonds.length;
 }
 
 /**
- * A copy of the molecule reflected through the yz plane (every x coordinate negated), or undefined when
+ * A copy of a plain drawing reflected through the yz plane (every x coordinate negated), or undefined when
  * OpenChemLib does not read it as the exact mirror image: every configured stereo atom (stereocentre or
  * ring relative configuration) inverted, every configured double bond unchanged, the unknown elements the
- * same. A configured stereo axis (it would invert) or any enhanced stereo group also gives undefined.
+ * same. A configured stereo axis (it would invert) also gives undefined.
  */
 export function mirrorMolecule(molecule: OCL.Molecule): OCL.Molecule | undefined {
   const mirror = molecule.getCompactCopy();
@@ -73,7 +91,6 @@ export function mirrorMolecule(molecule: OCL.Molecule): OCL.Molecule | undefined
     first.length === second.length && first.every((value, index) => value === second[index]);
   if (!same(before.specifiedAtoms, after.specifiedAtoms) || !same(before.unknownAtoms, after.unknownAtoms) ||
       !same(before.specifiedBonds, after.specifiedBonds) || !same(before.unknownBonds, after.unknownBonds)) return undefined;
-  for (let atom = 0; atom < molecule.getAtoms(); atom++) if (inStereoGroup(molecule, atom) || inStereoGroup(mirror, atom)) return undefined;
   const inverted = before.specifiedAtoms.every(atom => {
     const parity = molecule.getAtomParity(atom);
     return mirror.getAtomParity(atom) === (parity === OCL.Molecule.cAtomParity1 ? OCL.Molecule.cAtomParity2 : OCL.Molecule.cAtomParity1);
@@ -91,17 +108,40 @@ export function heavyIdCode(molecule: OCL.Molecule): string {
 }
 
 /**
- * The molecule with the given unknown stereo atoms set to the given parities (1 or 2), drawn as wedges so
- * every later OpenChemLib step reads them. Undefined when the result does not carry exactly those
+ * The sorted CIP descriptors of every stereo bond of a molecule (E or Z double bonds, axes; "?" where the
+ * configuration is unknown): what a drawing and an identity that accepts it must agree on. A hydrogen drawn
+ * as the only substituent of a double-bonded atom counts as a substituent here, so the geometry it fixes
+ * shows up: E and Z C=N–H are one structure to OpenChemLib, and no ID code records which was drawn.
+ */
+export function stereoBondDescriptors(molecule: OCL.Molecule): string {
+  molecule.ensureHelperArrays(OCL.Molecule.cHelperNeighbours);
+  const fixing: number[] = [];
+  for (let hydrogen = molecule.getAtoms(); hydrogen < molecule.getAllAtoms(); hydrogen++) {
+    if (molecule.getAllConnAtoms(hydrogen) !== 1) continue;
+    const host = molecule.getConnAtom(hydrogen, 0);
+    if (molecule.getAllConnAtoms(host) === 2 && molecule.getAtomPi(host) > 0 && molecule.getImplicitHydrogens(host) === 0) fixing.push(hydrogen);
+  }
+  // A mass label makes OpenChemLib treat the hydrogen as an atom of its own when it perceives stereo.
+  const probe = molecule.getCompactCopy();
+  for (const hydrogen of fixing) probe.setAtomMass(hydrogen, 1);
+  probe.ensureHelperArrays(OCL.Molecule.cHelperCIP);
+  const descriptors: string[] = [];
+  for (let bond = 0; bond < probe.getBonds(); bond++) {
+    const parity = probe.getBondParity(bond);
+    if (parity !== OCL.Molecule.cBondParityNone) descriptors.push(parity === OCL.Molecule.cBondParityUnknown ? "?" : String(probe.getBondCIPParity(bond)));
+  }
+  return descriptors.sort().join(",");
+}
+
+/**
+ * The plain drawing with the given unknown stereo atoms set to the given parities (1 or 2), drawn as wedges
+ * so every later OpenChemLib step reads them. Undefined when the result does not carry exactly those
  * configurations (nothing is assumed on any doubt).
  */
 export function withAtomParities(molecule: OCL.Molecule, atoms: readonly number[], parities: readonly number[]): OCL.Molecule | undefined {
   const filled = molecule.getCompactCopy();
   filled.ensureHelperArrays(OCL.Molecule.cHelperParities);
-  atoms.forEach((atom, index) => {
-    filled.setAtomESR(atom, OCL.Molecule.cESRTypeAbs, -1);
-    filled.setAtomParity(atom, parities[index], filled.isAtomParityPseudo(atom));
-  });
+  atoms.forEach((atom, index) => filled.setAtomParity(atom, parities[index], filled.isAtomParityPseudo(atom)));
   filled.setParitiesValid(0);
   filled.setStereoBondsFromParity();
   filled.invalidateHelperArrays(OCL.Molecule.cHelperAll);
@@ -117,7 +157,7 @@ export function withAtomParities(molecule: OCL.Molecule, atoms: readonly number[
 export const MAX_ENUMERATED_STEREO_ATOMS = 3;
 
 /**
- * Every stereoisomer an unknown-configuration drawing allows, as molecules with those atoms filled in, or
+ * Every stereoisomer a plain drawing with unknown configuration allows, as molecules with those atoms filled in, or
  * undefined when that cannot be enumerated: too many unknown atoms, an unknown E/Z or axial bond, or a fill
  * OpenChemLib does not carry through. A drawing with no unknown atom gives itself.
  */

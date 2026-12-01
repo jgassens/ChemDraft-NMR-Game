@@ -272,7 +272,6 @@ describe("racemic answers", () => {
     for (let index = 0; index < 32; index++) {
       const puzzle = await decodePuzzleCode(STARTER_PUZZLES.codes[index]);
       expect(puzzle.rules).toBeUndefined();
-      expect(puzzle.hashes?.racemic).toBeUndefined();
       expect(puzzle.hashes?.predictionInput).toBeUndefined();
     }
   });
@@ -289,7 +288,7 @@ function resonanceOn(id: string, atoms: number[], deltaPpm: number, hPerAtom: nu
 const couplingsOf = (item: NmrResonance) =>
   item.multiplet?.couplings.map(({ jHz, partnerCount, toAtomIndex }) => [jHz, partnerCount, toAtomIndex]);
 
-describe("diastereotopic split: atom order, fragments and isotopes", () => {
+describe("diastereotopic split: atom order and explicit hydrogens", () => {
   /** The split sites as kind and gap only, sorted: independent of how the atoms are numbered. */
   const shape = (value: string) => splitCarbons(value).map(({ kind, gapPpm }) => `${kind}:${gapPpm}`).sort();
 
@@ -325,15 +324,7 @@ describe("diastereotopic split: atom order, fragments and isotopes", () => {
     }
   });
 
-  it("keeps a stereocentre in one molecule of a drawing from splitting another molecule's CH2", () => {
-    expect(splitCarbons("CC[C@H](F)C.CCO")).toEqual([{ atom: 1, kind: "sp3", gapPpm: SPLIT_GAP_PPM.sp3OneBond }]);
-    expect(splitCarbons("CCO.CC[C@H](F)C")).toEqual([{ atom: 4, kind: "sp3", gapPpm: SPLIT_GAP_PPM.sp3OneBond }]);
-    const raw = result([resonanceOn("h-1", [1], 1.5, 2), resonanceOn("h-6", [6], 3.6, 2)]);
-    const split = withDiastereotopicSplit(raw, smiles("CC[C@H](F)C.CCO"));
-    expect(split.resonances.map(item => item.id)).toEqual(["h-1-a", "h-1-b", "h-6"]);
-  });
-
-  it("reuses the pinned predictor's component-local analysis instead of repeating it on a long chain", () => {
+  it("reuses the pinned predictor's analysis instead of repeating it on a long chain", () => {
     const chain = smiles("C".repeat(110));
     const ids = vi.spyOn(OCL.Molecule.prototype, "getDiastereotopicAtomIDs");
     try {
@@ -351,17 +342,18 @@ describe("diastereotopic split: atom order, fragments and isotopes", () => {
     }
   });
 
-  it("does its own analysis where the predictor's list could be wrong: undrawn configuration or [1H]", () => {
-    // The predictor's list says the ethanol CH2 is diastereotopic (as an isotope-labelled [1H] makes it look).
-    const disclosed = (atoms: number[]) => ({
-      ...result([resonanceOn("h-1", [1], 3.6, 2)]),
-      warnings: [{ code: PREDICTOR_DIASTEREOTOPIC_WARNING_CODE, severity: "info" as const, message: "1 methylene site(s) …", atomIndices: atoms }]
-    });
-    expect(withDiastereotopicSplit(disclosed([1]), smiles("[1H]C(C)O"), { fromPinnedPredictor: true }).resonances.map(item => item.id)).toEqual(["h-1"]);
+  it("does its own analysis where the predictor's list could be wrong: undrawn configuration", () => {
+    // The predictor's list says C3 of unwedged 2,4-pentanediol is diastereotopic (true of meso only).
+    const disclosed = {
+      ...result([resonanceOn("h-3", [3], 1.6, 2)]),
+      warnings: [{ code: PREDICTOR_DIASTEREOTOPIC_WARNING_CODE, severity: "info" as const, message: "1 methylene site(s) …", atomIndices: [3] }]
+    };
+    expect(withDiastereotopicSplit(disclosed, smiles("CC(O)CC(C)O"), { fromPinnedPredictor: true }).resonances.map(item => item.id)).toEqual(["h-3"]);
+    expect(withDiastereotopicSplit(disclosed, smiles("C[C@H](O)C[C@@H](C)O"), { fromPinnedPredictor: true }).resonances.map(item => item.id)).toEqual(["h-3-a", "h-3-b"]);
   });
 
-  it("keeps an explicit [1H] and its wedge as ordinary hydrogen (meso-2,4-pentanediol wedged to H)", () => {
-    // Wedges drawn only to the two [1H]; read as meso, whose C3 hydrogens are diastereotopic.
+  it("reads wedges drawn to explicit hydrogens (meso-2,4-pentanediol)", () => {
+    // Wedges drawn only to the two hydrogens; read as meso, whose C3 hydrogens are diastereotopic.
     const molfile = [
       "", "  test", "",
       "  9  8  0  0  1  0  0  0  0  0999 V2000",
@@ -376,26 +368,18 @@ describe("diastereotopic split: atom order, fragments and isotopes", () => {
       "   -0.5000    0.3660    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0",
       "  2  1  1  0  0  0  0", "  2  3  1  1  0  0  0", "  2  4  1  0  0  0  0", "  2  5  1  0  0  0  0",
       "  5  6  1  0  0  0  0", "  6  7  1  6  0  0  0", "  6  8  1  0  0  0  0", "  6  9  1  0  0  0  0",
-      "M  ISO  2   3   1   7   1", "M  END", ""
+      "M  END", ""
     ].join("\n");
-    const parsed = OCL.Molecule.fromMolfile(molfile);
-    const hydrogenMasses = Array.from({ length: parsed.getAllAtoms() }, (_, atom) => atom).filter(atom => parsed.getAtomicNo(atom) === 1).map(atom => parsed.getAtomMass(atom));
-    expect(hydrogenMasses).toEqual([1, 1]);
+    expect(oclIdCode({ format: "molfile-v2000", value: molfile })).toBe(oclIdCode(smiles("C[C@H](O)C[C@@H](C)O")));
+    // OpenChemLib swaps the two hydrogens behind the heavy atoms; C3 (the file's fifth atom) stays atom 4.
     expect([...findDiastereotopicSites({ format: "molfile-v2000", value: molfile }).values()].map(site => site.atom)).toEqual([4]);
-  });
-
-  it("treats explicit [1H] as ordinary hydrogen", () => {
-    expect(splitCarbons("[1H]C(C)O")).toEqual([]);
-    expect(splitCarbons("C([1H])(C)O")).toEqual([]);
-    expect(splitCarbons("CC([1H])C(C)O").map(site => site.kind)).toEqual(["sp3"]);
-    expect(splitCarbons("CC([2H])C(C)O")).toEqual([]); // CHD: not a CH2
   });
 });
 
 describe("diastereotopic split: bounded analysis", () => {
-  it("treats atoms in a V3000 enhanced stereo AND/OR group as undrawn", () => {
-    // meso-2,4-pentanediol drawn with wedges: C3 splits. Put both centres in an AND group (either
-    // configuration, so meso or dl): its C3 must not split.
+  it("does not split a drawing with a V3000 enhanced stereo AND/OR group", () => {
+    // meso-2,4-pentanediol drawn with wedges: C3 splits. With both centres in an AND or OR group the drawing
+    // is not a plain one (it could be meso or dl): nothing is split.
     const molecule = OCL.Molecule.fromSmiles("C[C@H](O)C[C@@H](C)O");
     molecule.inventCoordinates();
     const wedged = { format: "molfile-v3000", value: molecule.toMolfileV3() } as const;

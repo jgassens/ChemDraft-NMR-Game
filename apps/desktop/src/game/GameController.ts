@@ -1,9 +1,9 @@
 import type { ChemDraftDocument } from "@chemdraft/chem-core";
 import {
   CODE_TOLERANCES, MEASURED_TOLERANCES, decodePuzzleCode, encodePuzzleCode, GAME_RULES_VERSION,
-  getStarterPuzzle, hashPredictionInput, looksLikePuzzleCode, loneStereocentreStereoFreeIdCode, matchesHashes, NUCLEI,
-  nucleusLabel, oclIdCode, parsePeakList, predictionInputIdCode, predictionToSpectra, randomSalt, roundSpectrum,
-  scoredWithLegacyPipeline, scoreSpectra, STARTER_PUZZLES, starterLabel, type Nucleus, type Puzzle
+  getStarterPuzzle, hashPredictionInput, looksLikePuzzleCode, matchesHashes, NUCLEI,
+  nucleusLabel, oclIdCode, parsePeakList, predictionInputIdCode, predictionToSpectra, randomSalt, recordsDrawnStereoBonds,
+  roundSpectrum, scoredWithLegacyPipeline, scoreSpectra, STARTER_PUZZLES, starterLabel, type Nucleus, type Puzzle
 } from "@nmr-game/core";
 import { predictorIdOf, restrictPredictorId } from "@nmr-game/core/predictor";
 import { documentContentChanged } from "../documentContentChanged";
@@ -98,9 +98,11 @@ function readerMessage(source: unknown): string | undefined {
   return typeof message === "string" ? message : undefined;
 }
 
+/** The exact drawn structure (older codes match on it), unless its ID code loses a double-bond geometry the drawing fixes. */
 function legacyIdentity(drawing: GameDrawing): string | undefined {
   try {
-    return oclIdCode(drawing.structure);
+    const idCode = oclIdCode(drawing.structure);
+    return recordsDrawnStereoBonds(drawing.structure, idCode) ? idCode : undefined;
   } catch {
     return undefined;
   }
@@ -110,15 +112,6 @@ function legacyIdentity(drawing: GameDrawing): string | undefined {
 function inputIdentity(drawing: GameDrawing): string | undefined {
   try {
     return predictionInputIdCode(drawing.structure);
-  } catch {
-    return undefined;
-  }
-}
-
-/** For a code's b6bb150 racemic hash: the drawing's constitution, if its only stereo element is one stereocentre. */
-function loneStereocentreIdentity(drawing: GameDrawing): string | undefined {
-  try {
-    return loneStereocentreStereoFreeIdCode(drawing.structure);
   } catch {
     return undefined;
   }
@@ -310,7 +303,9 @@ export class GameController {
       // The answer is the structure the predictor was given: a drawing solves the code exactly when its own
       // prediction input is the same, so it always gets the answer's spectrum.
       const inputId = inputIdentity(drawing);
-      if (inputId === undefined) throw new Error("The drawing's structure could not be identified.");
+      if (inputId === undefined) {
+        throw new Error("This drawing cannot be identified exactly, so it cannot be an answer. A hydrogen drawn on a double-bonded atom (C=N–H) fixes a geometry the game cannot record: remove that hydrogen.");
+      }
       const salt = randomSalt();
       const hashes = { predictionInput: await hashPredictionInput(salt, inputId) };
       const code = await encodePuzzleCode({
@@ -541,11 +536,7 @@ export class GameController {
         const inspected = !current && hashes.smiles ? await this.readIdentity(drawing, signal) : undefined;
         solved = await matchesHashes(puzzle.salt, hashes, current
           ? { predictionInputIdCode: inputIdentity(drawing) }
-          : {
-              canonicalIsomericSmiles: inspected?.canonicalIsomericSmiles,
-              oclIdCode: hashes.ocl ? legacyIdentity(drawing) : undefined,
-              loneStereocentreStereoFreeIdCode: hashes.racemic ? loneStereocentreIdentity(drawing) : undefined
-            });
+          : { canonicalIsomericSmiles: inspected?.canonicalIsomericSmiles, oclIdCode: hashes.ocl ? legacyIdentity(drawing) : undefined });
       }
       signal.throwIfAborted();
       let changed = false;

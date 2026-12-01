@@ -37,8 +37,12 @@ The starter bank has five levels of eight puzzles, in difficulty order:
 Enantiomers have identical spectra, so the game predicts a molecule and its mirror image identically, and
 a new puzzle code is solved by any drawing the predictor sees as the same structure as the answer: the
 answer itself, its mirror image, or, for a molecule whose only stereo element is one stereocentre (the
-level 5 answers), either enantiomer or no wedges. A different diastereomer never solves it. Codes made
-before this rule existed (levels 1–4 among them) are scored and solved exactly as they always were.
+level 5 answers), either enantiomer or no wedges. A different diastereomer never solves it. That holds for
+an ordinary flat drawing of one molecule. A structure with an isotope label, 3D coordinates, an enhanced
+stereo group or more than one molecule is predicted exactly as drawn and solved only by that exact
+structure. Codes made before this rule existed (levels 1–4 among them) are scored and solved exactly as
+they always were. A hydrogen drawn on a double-bonded nitrogen (C=N–H) fixes an E or Z geometry the game
+cannot record, so such a drawing never solves a code and cannot be made into one.
 
 Teachers can make a puzzle code from a drawing (Teacher menu), or paste a measured peak list. A puzzle
 code never contains the structure, a SMILES string, a molfile or atom numbers: it holds the predicted

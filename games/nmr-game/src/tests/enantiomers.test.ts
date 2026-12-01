@@ -2,12 +2,15 @@ import * as OCL from "openchemlib";
 import { describe, expect, it } from "vitest";
 
 import { enantiomerNeutralStructure } from "../application/enantiomers";
-import { decodePuzzleCode } from "../puzzles/code";
-import {
-  hashOclIdCode, hashPredictionInput, loneStereocentreStereoFreeIdCode, matchesHashes, oclIdCode, oclStereoFreeIdCode,
-  predictionInputIdCode, type StructureSource
-} from "../puzzles/identity";
+import { hashOclIdCode, hashPredictionInput, matchesHashes, oclIdCode, predictionInputIdCode, type StructureSource } from "../puzzles/identity";
 import { heavyIdCode, mirrorMolecule, parseStructure } from "../puzzles/stereo";
+
+/** The ID code with every stereo feature removed (constitution only). */
+function oclStereoFreeIdCode(source: StructureSource): string {
+  const molecule = parseStructure(source);
+  molecule.stripStereoInformation();
+  return heavyIdCode(molecule);
+}
 
 function molfile(smiles: string, version: 2 | 3): StructureSource {
   const molecule = OCL.Molecule.fromSmiles(smiles);
@@ -143,15 +146,20 @@ describe("mirror images are used only when every configured element verifiably i
   it("keeps E/Z and never mirrors a drawing with an enhanced stereo group", () => {
     const e = parseStructure(molfile("C/C=C/[C@H](C)O", 2));
     expect(heavyIdCode(mirrorMolecule(e)!)).toBe(oclIdCode(smilesOf("C/C=C/[C@@H](C)O")));
-    const grouped = parseStructure(molfile("C[C@H](O)[C@H](C)O", 3));
-    grouped.setAtomESR(1, OCL.Molecule.cESRTypeAnd, 0);
-    expect(mirrorMolecule(grouped)).toBeUndefined();
+    // (S,S)-2,3-butanediol is predicted as its mirror image; with a centre in an AND group it is left as drawn.
+    const plain = molfile("C[C@@H](O)[C@@H](C)O", 3);
+    expect(enantiomerNeutralStructure(plain)).not.toBe(plain);
+    const molecule = parseStructure(plain);
+    molecule.setAtomESR(1, OCL.Molecule.cESRTypeAnd, 0);
+    const grouped: StructureSource = { format: "molfile-v3000", value: molecule.toMolfileV3() };
+    expect(grouped.value).toMatch(/MDLV30\/STERAC1/);
+    expect(enantiomerNeutralStructure(grouped)).toBe(grouped);
   });
 });
 
 describe("answer identity, current rules: the prediction input", () => {
   const salt = "s";
-  const answer = async (source: StructureSource) => ({ predictionInput: await hashPredictionInput(salt, predictionInputIdCode(source)) });
+  const answer = async (source: StructureSource) => ({ predictionInput: await hashPredictionInput(salt, predictionInputIdCode(source)!) });
   const solvesSource = async (answerSource: StructureSource, drawn: StructureSource) =>
     matchesHashes(salt, await answer(answerSource), { predictionInputIdCode: predictionInputIdCode(drawn) });
   const solves = (answerValue: string, drawn: string) => solvesSource(smilesOf(answerValue), smilesOf(drawn));
@@ -234,28 +242,4 @@ describe("answer identity, codes without the rules marker", () => {
     expect(await solves("CCO", "CCO")).toBe(true);
     expect(await solves("C/C=C/C", "C/C=C\\C")).toBe(false);
   });
-
-  it("keeps the b6bb150 racemic hash meaning: the real 2-butanol starter accepts either enantiomer and no wedges", async () => {
-    const puzzle = await decodePuzzleCode(B6BB150_2_BUTANOL_CODE);
-    expect(puzzle.rules).toBeUndefined();
-    expect(puzzle.hashes?.racemic).toMatch(/^[0-9a-f]{64}$/);
-    const identity = (source: StructureSource) => {
-      const lone = loneStereocentreStereoFreeIdCode(source);
-      return { oclIdCode: oclIdCode(source), ...(lone === undefined ? {} : { loneStereocentreStereoFreeIdCode: lone }) };
-    };
-    for (const drawn of [smilesOf("CCC(C)O"), smilesOf("CC[C@H](C)O"), smilesOf("CC[C@@H](C)O"), molfile("CC[C@H](C)O", 2), molfile("CC[C@@H](C)O", 3)]) {
-      expect(await matchesHashes(puzzle.salt!, puzzle.hashes!, identity(drawn)), drawn.value).toBe(true);
-    }
-    for (const drawn of ["CCCCO", "CC(C)CO", "CCC(C)OC"]) {
-      expect(await matchesHashes(puzzle.salt!, puzzle.hashes!, identity(smilesOf(drawn))), drawn).toBe(false);
-    }
-    // Only a drawing whose one stereo element is the stereocentre qualifies for that hash.
-    expect(loneStereocentreStereoFreeIdCode(smilesOf("C/C=C/C(C)O"))).toBeUndefined();
-    expect(loneStereocentreStereoFreeIdCode(smilesOf("CC(O)C(C)O"))).toBeUndefined();
-    expect(loneStereocentreStereoFreeIdCode(smilesOf("CCO"))).toBeUndefined();
-  });
 });
-
-/** The 2-butanol starter code as committed in b6bb150 (h.r = SHA-256(salt + "ocl-racemic:" + stereo-free ID code)). */
-const B6BB150_2_BUTANOL_CODE =
-  "SM4.eyJkIjp7Im4iOlsiMUgiLCIxM0MiXSwicCI6eyIxSCI6W1szLjY0LDEsInNleHQiLFs3XV0sWzIsMSwiYnIgcyIsW11dLFsxLjUyLDEsIm0iLFsxNCw3XV0sWzEuMzIsMSwibSIsWzE0LDddXSxbMS4xNSwzLCJkIixbN11dLFswLjk1LDMsInQiLFs3XV1dLCIxM0MiOltbNjguOSwxXSxbMzIsMV0sWzIzLjMsMV0sWzkuNywxXV19LCJzIjoiM2QzZWE0MzRmYWQ5YTU0NyIsImgiOnsibyI6IjVkODM0ZWIwMzI5OTRlMTcyMjQxYmI2YjIwMGZhOTNiMDhmNjQ4NzQ2MTYxZGViYmJhNGZkNzQ2NTJkNGM2NzkiLCJyIjoiOGM3NGVjNjkxYzY1Y2E3OGQ1YzlkZDk3NDAxYzcxYWU0Y2Y2MWUyMmRkMDdmM2JjZTViNmZjZWNhODQxOWMyMyJ9LCJlIjp7IjFIIjpbMSwyLDNdfSwiYSI6eyIxSCI6W1swLDMuODJdLFsyLDEuNTZdLFszLDEuNTZdLFs0LDEuMTddLFs1LDAuOV1dLCIxM0MiOltbMCw2Ny4xXSxbMSwyNi4yXSxbMiwyMy40XSxbMywxMS40XV19LCJ4IjpbWzEsImFsY29ob2wiXV0sInQiOlsyLDNdLCJ2IjoiZ25uLTAuNC4wIiwiZiI6IkM0SDEwTyJ9LCJjIjoiZjM4ZmZmMDEzOWFjNTVmYSJ9";

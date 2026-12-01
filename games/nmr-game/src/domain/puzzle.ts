@@ -9,19 +9,15 @@ export type PuzzleKind = "code" | "measured";
  *  - `smiles`: SHA-256(salt + canonical isomeric SMILES from the host's chemistry.inspectStructure)
  *  - `ocl`:    SHA-256(salt + "ocl:" + OpenChemLib ID code), used when the host cannot canonicalise
  *              (and by the starter set, which is generated outside the host).
- *  - `racemic`: SHA-256(salt + "ocl-racemic:" + OpenChemLib ID code with all stereo removed), written only by
- *              the first split build (b6bb150) for an answer whose one stereo element was a single
- *              undrawn stereocentre. It matches a drawing whose only stereo element is that stereocentre.
  *  - `predictionInput`: SHA-256(salt + "ocl-input:" + OpenChemLib ID code of the structure the predictor
  *              is given), the only hash of a code made with the current rules (Puzzle.rules). A drawing
  *              matches it exactly when its own prediction input is the same structure (identity.ts).
- * A code without `predictionInput` matches only the exact drawn stereoisomer (or `racemic`), because it is
- * scored with the drawing predicted as drawn.
+ * A code without `predictionInput` matches only the exact drawn stereoisomer, because it is scored with the
+ * drawing predicted as drawn.
  */
 export interface StructureHashes {
   smiles?: string;
   ocl?: string;
-  racemic?: string;
   predictionInput?: string;
 }
 

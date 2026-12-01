@@ -100,11 +100,13 @@ export async function generateStarterPuzzles(): Promise<StarterPuzzleFile> {
     const salt = await starterSalt(index);
     const formula = OCL.Molecule.fromSmiles(smiles).getMolecularFormula().formula;
     const structure = { format: "smiles", value: smiles } as const;
-    codes.push(await encodePuzzleCode(legacy
+    const inputId = legacy ? undefined : predictionInputIdCode(structure);
+    if (!legacy && inputId === undefined) throw new Error(`${name}: the answer has no exact identity.`);
+    codes.push(await encodePuzzleCode(inputId === undefined
       ? { spectra, formula, salt, hashes: { ocl: await hashOclIdCode(salt, oclIdCode(structure)) }, predictor: GNN_PREDICTOR_ID }
       : {
           spectra, formula, salt, predictor: GNN_PREDICTOR_ID, rules: GAME_RULES_VERSION,
-          hashes: { predictionInput: await hashPredictionInput(salt, predictionInputIdCode(structure)) }
+          hashes: { predictionInput: await hashPredictionInput(salt, inputId) }
         }));
   }
   return {
