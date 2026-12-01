@@ -1,5 +1,5 @@
 import { CODE_TOLERANCES, scoreSpectra, type Spectrum } from "@nmr-game/core";
-import { LOOKUP_BACKEND_ID } from "@nmr-game/core/predictor";
+import { LOOKUP_BACKEND_ID, nucleusSource } from "@nmr-game/core/predictor";
 import { describe, expect, it } from "vitest";
 import { withDiastereotopicSplit } from "../../../../games/nmr-game/src/application/diastereotopicSplit";
 import { withExchangeableProtons } from "../../../../games/nmr-game/src/application/exchangeableProtons";
@@ -55,6 +55,8 @@ describe("prediction snapshots", () => {
         splitMeanPpm: 1.42, label: "≈1.32 (m, 1H, J 14.0, 7.0 Hz)" }
     ]);
     expect(new Set(snapshot.spectra[0].peaks.map(peak => peak.id)).size).toBe(2);
+    // Every GNN 1H shift here is a split half, yet the GNN supplied their means.
+    expect(nucleusSource(result, "1H")).toBe("gnn");
   });
 
   it("labels the exchangeable-proton table estimate as a rule, never as a lookup value", () => {
