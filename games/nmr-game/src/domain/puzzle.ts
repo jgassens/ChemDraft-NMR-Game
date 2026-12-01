@@ -9,11 +9,25 @@ export type PuzzleKind = "code" | "measured";
  *  - `smiles`: SHA-256(salt + canonical isomeric SMILES from the host's chemistry.inspectStructure)
  *  - `ocl`:    SHA-256(salt + "ocl:" + OpenChemLib ID code), used when the host cannot canonicalise
  *              (and by the starter set, which is generated outside the host).
+ *  - `predictionInput`: SHA-256(salt + "ocl-input:" + OpenChemLib ID code of the structure the predictor
+ *              is given), the only hash of a code made with the current rules (Puzzle.rules). A drawing
+ *              matches it exactly when its own prediction input is the same structure (identity.ts).
+ * A code without `predictionInput` matches only the exact drawn stereoisomer, because it is scored with the
+ * drawing predicted as drawn.
  */
 export interface StructureHashes {
   smiles?: string;
   ocl?: string;
+  predictionInput?: string;
 }
+
+/**
+ * The game's rules version written into a puzzle code (SM4 `g`). 1: the target was predicted with the
+ * labelled diastereotopic CH2 split and the enantiomer-neutral prediction input, and the answer is the
+ * `predictionInput` hash. A code without it is scored with the pipeline it was made with before either
+ * existed: the drawing predicted as drawn, no split.
+ */
+export const GAME_RULES_VERSION = 1;
 
 export interface Puzzle {
   kind: PuzzleKind;
@@ -27,6 +41,8 @@ export interface Puzzle {
    * for every SM1-SM3 code). A stored code puzzle without it predates SM4 and was made by "hose-0.2.0".
    */
   predictor?: string;
+  /** Code targets: GAME_RULES_VERSION when the code was made with the current rules (see there). */
+  rules?: typeof GAME_RULES_VERSION;
   /** Display label, e.g. "Starter puzzle 2 of 8". */
   label?: string;
   level?: number;

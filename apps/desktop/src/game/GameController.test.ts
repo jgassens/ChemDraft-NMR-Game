@@ -1,5 +1,8 @@
 import { applyPatch, createEmptyDocument, MoleculeObjectSchema, type ChemDraftDocument } from "@chemdraft/chem-core";
-import { decodePuzzleCode, encodePuzzleCode, getStarterPuzzle, hashCanonicalSmiles, STARTER_PUZZLES, type Spectrum } from "@nmr-game/core";
+import {
+  decodePuzzleCode, DIASTEREOTOPIC_SPLIT_NOTE, encodePuzzleCode, GAME_RULES_VERSION, getStarterPuzzle, hashCanonicalSmiles,
+  hashOclIdCode, hashPredictionInput, oclIdCode, predictionInputIdCode, STARTER_PUZZLES, type Spectrum
+} from "@nmr-game/core";
 import { GNN_PREDICTOR_ID, LOOKUP_BACKEND_ID } from "@nmr-game/core/predictor";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeResult } from "../../../../games/nmr-game/src/tests/fakePrediction";
@@ -224,6 +227,79 @@ describe("GameController", () => {
     });
   });
 
+  it("solves a code only with a drawing whose prediction input is the answer's", async () => {
+    const answer = (value: string) => ({ format: "smiles", value } as const);
+    const current = async (value: string) => encodePuzzleCode({
+      spectra, salt, predictor: "gnn-0.4.0", rules: GAME_RULES_VERSION,
+      hashes: { predictionInput: await hashPredictionInput(salt, predictionInputIdCode(answer(value))!) }
+    });
+    const racemic = await current("CCC(C)O");
+    const ene = await current("C/C=C/C(C)O");
+    const eneWedged = await current("C/C=C/[C@H](C)O");
+    const ring = await current("CC(O)[C@H]1CC[C@H](C)CC1");
+    // A code without the rules marker is scored with the drawing as drawn: only the exact stereoisomer.
+    const legacy = await encodePuzzleCode({
+      spectra, salt, predictor: "gnn-0.4.0", hashes: { ocl: await hashOclIdCode(salt, oclIdCode(answer("CC[C@H](C)O"))) }
+    });
+    for (const [code, drawn, solved] of [
+      [racemic, "CC[C@@H](C)O", true], [racemic, "CC[C@H](C)O", true], [racemic, "CCC(C)O", true], [racemic, "CCCCO", false],
+      [ene, "C/C=C/C(C)O", true], [ene, "C/C=C/[C@@H](C)O", false], [ene, "C/C=C/[C@H](C)O", false],
+      [eneWedged, "C/C=C/[C@@H](C)O", true], [eneWedged, "C/C=C/C(C)O", false], [eneWedged, "C/C=C\\[C@@H](C)O", false],
+      [ring, "CC(O)[C@H]1CC[C@H](C)CC1", true], [ring, "C[C@H](O)[C@H]1CC[C@H](C)CC1", false],
+      [ring, "CC(O)[C@H]1CC[C@@H](C)CC1", false],
+      [legacy, "CC[C@H](C)O", true], [legacy, "CC[C@@H](C)O", false], [legacy, "CCC(C)O", false]
+    ] as const) {
+      const { game, calls } = setup({ inspect: async () => { throw new Error("no host identity"); } });
+      await game.loadFromText(code);
+      game.setDocument(documentWith(drawn));
+      await vi.advanceTimersByTimeAsync(250);
+      calls[0].respond(lookupResult());
+      await vi.waitFor(() => expect(game.getSnapshot(), `${drawn}`).toMatchObject({ status: "scored", solved }));
+    }
+  });
+
+  it("makes a teacher's code with the rules marker and only the prediction-input hash", async () => {
+    for (const drawn of ["CCC(C)O", "CCO"]) {
+      const { game, calls } = setup();
+      await game.loadFromText(measured);
+      game.setDocument(documentWith(drawn));
+      await vi.advanceTimersByTimeAsync(250);
+      calls[0].respond(lookupResult());
+      await vi.advanceTimersByTimeAsync(0);
+      const before = calls.length;
+      const making = game.makePuzzleCodeFromDrawing();
+      await vi.waitFor(() => expect(calls.length).toBe(before + 1));
+      expect(calls.at(-1)!.request.legacyPipeline).toBeUndefined();
+      calls.at(-1)!.respond(lookupResult());
+      const made = await making;
+      expect(made, game.getSnapshot().errors.teacher).not.toBeNull();
+      const puzzle = await decodePuzzleCode(made!.code);
+      expect(puzzle.rules, drawn).toBe(GAME_RULES_VERSION);
+      expect(puzzle.hashes, drawn).toEqual({
+        predictionInput: await hashPredictionInput(puzzle.salt!, predictionInputIdCode({ format: "smiles", value: drawn })!)
+      });
+    }
+  });
+
+  it("scores a code without the rules marker with the legacy pipeline, whatever peaks it carries", async () => {
+    const splitPeaks: Spectrum[] = [{ nucleus: "1H", peaks: [
+      { ppm: 1.52, nH: 1, multiplicity: "m", jHz: [14, 7], estimated: true, estimate: true, diastereotopic: true, note: DIASTEREOTOPIC_SPLIT_NOTE },
+      { ppm: 1.32, nH: 1, multiplicity: "m", jHz: [14, 7], estimated: true, estimate: true, diastereotopic: true, note: DIASTEREOTOPIC_SPLIT_NOTE }
+    ] }];
+    const old = await encodePuzzleCode({ spectra, salt, predictor: "gnn-0.4.0", hashes: {} });
+    const unmarkedSplit = await encodePuzzleCode({ spectra: splitPeaks, salt, predictor: "gnn-0.4.0", hashes: {} });
+    const current = await encodePuzzleCode({
+      spectra: splitPeaks, salt, predictor: "gnn-0.4.0", rules: GAME_RULES_VERSION, hashes: { predictionInput: "a".repeat(64) }
+    });
+    for (const [text, expected] of [[old, true], [unmarkedSplit, true], [current, undefined], ["1.25, s, 3", undefined]] as const) {
+      const { game, calls } = setup();
+      await game.loadFromText(text);
+      game.setDocument(documentWith("CCC(C)O"));
+      await vi.advanceTimersByTimeAsync(250);
+      expect(calls[0].request.legacyPipeline, text.slice(0, 12)).toBe(expected);
+    }
+  });
+
   it("records the first solve when the model's rescore matches without counting a move", async () => {
     const { values, storage } = memoryStorage();
     let identityFails = true;
@@ -346,8 +422,8 @@ describe("GameController", () => {
     const { game, calls } = setup({ storage: () => { throw new Error("SecurityError"); } });
     await game.setPuzzle(0);
     await game.previous();
-    expect(STARTER_PUZZLES.codes).toHaveLength(32);
-    expect(game.getSnapshot().puzzle).toMatchObject({ index: 31, level: 4, levelPosition: { index: 7, total: 8 } });
+    expect(STARTER_PUZZLES.codes).toHaveLength(40);
+    expect(game.getSnapshot().puzzle).toMatchObject({ index: 39, level: 5, levelPosition: { index: 7, total: 8 } });
     await game.next();
     expect(game.getSnapshot().puzzle?.index).toBe(0);
 
@@ -393,20 +469,20 @@ describe("GameController progression", () => {
     const { game } = setup({ random: () => 0.25 });
     game.setDocument(documentWith());
     await vi.waitFor(() => expect(game.getSnapshot().puzzle).not.toBeNull());
-    const visited = await walk(game, 31);
-    expect(visited.map(puzzle => puzzle.level)).toEqual([1, 2, 3, 4].flatMap(level => Array(8).fill(level)));
-    expect(visited.map(puzzle => puzzle.index)).toEqual([...Array(32).keys()]);
-    expect(visited.map(puzzle => puzzle.levelPosition?.index)).toEqual([0, 1, 2, 3].flatMap(() => [...Array(8).keys()]));
-    expect(visited.flatMap((puzzle, position) => puzzle.endsLevel ? [position] : [])).toEqual([7, 15, 23, 31]);
+    const visited = await walk(game, 39);
+    expect(visited.map(puzzle => puzzle.level)).toEqual([1, 2, 3, 4, 5].flatMap(level => Array(8).fill(level)));
+    expect(visited.map(puzzle => puzzle.index)).toEqual([...Array(40).keys()]);
+    expect(visited.map(puzzle => puzzle.levelPosition?.index)).toEqual([0, 1, 2, 3, 4].flatMap(() => [...Array(8).keys()]));
+    expect(visited.flatMap((puzzle, position) => puzzle.endsLevel ? [position] : [])).toEqual([7, 15, 23, 31, 39]);
     // Every starter once, and not the bank's flat order (which mixes levels).
     const names = new Set(visited.map(puzzle => puzzle.name));
-    expect(names.size).toBe(32);
-    expect(visited.map(puzzle => puzzle.label)).toContain("Starter puzzle 32 of 32");
+    expect(names.size).toBe(40);
+    expect(visited.map(puzzle => puzzle.label)).toContain("Starter puzzle 40 of 40");
 
     await game.next();
     expect(game.getSnapshot().puzzle).toMatchObject({ index: 0, name: visited[0].name });
     await game.previous();
-    expect(game.getSnapshot().puzzle).toMatchObject({ index: 31, name: visited[31].name, endsLevel: true });
+    expect(game.getSnapshot().puzzle).toMatchObject({ index: 39, name: visited[39].name, endsLevel: true });
   });
 
   it("saves the seeded order with progress and continues it after a reload", async () => {

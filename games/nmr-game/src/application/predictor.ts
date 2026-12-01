@@ -27,10 +27,51 @@ import type {
   GnnModelProvider,
   GnnModelRuntimeOptions
 } from "@chemdraft/plugin-nmr-predictor/src/providers/gnn/runtime";
+import { withDiastereotopicSplit } from "./diastereotopicSplit";
+import { enantiomerNeutralStructure } from "./enantiomers";
 import { withExchangeableProtons } from "./exchangeableProtons";
 import { trackModelDownloads, type ModelDownloadProgress } from "./modelDownload";
 
 export type { ModelDownloadProgress } from "./modelDownload";
+
+/**
+ * The game's own prediction options on top of the predictor's. `legacyPipeline: true` reproduces exactly
+ * the pipeline every puzzle code without the rules marker was made with: the drawing goes to the predictor
+ * as drawn (no enantiomer-neutral input) and only the exchangeable-proton estimates are added (no
+ * diastereotopic split). See LEGACY_PREDICTION_OPTIONS. The game strips its options before the upstream
+ * predictor sees them.
+ */
+export type GamePredictionOptions = NmrPredictionOptions & { legacyPipeline?: boolean };
+type PredictRequest = Parameters<NmrPredictor["predict"]>[0];
+
+function isLegacy(request: PredictRequest): boolean {
+  return (request.options as GamePredictionOptions | undefined)?.legacyPipeline === true;
+}
+
+/**
+ * The game's ¹H additions at the predictor boundary, shared by the live board, the lookup predictor and
+ * the starter generator: labelled exchangeable-proton estimates, then (current rules only) the labelled
+ * rule-of-thumb split of diastereotopic CH2 pairs. The result is the pinned predictor's for this
+ * structure's atom order, so the split may reuse its diastereotopic-hydrogen disclosure.
+ */
+function withGameProtonRules(result: NmrPredictionResult, request: PredictRequest): NmrPredictionResult {
+  if (!request.nuclei.includes("1H")) return result;
+  const exchangeable = withExchangeableProtons(result, request.structure);
+  return isLegacy(request) ? exchangeable : withDiastereotopicSplit(exchangeable, request.structure, { fromPinnedPredictor: true });
+}
+
+/**
+ * The request the upstream predictor sees: under the current rules one representative of the drawing and
+ * its mirror image (see enantiomers.ts), under the legacy pipeline the drawing itself; and only the
+ * predictor's own options. The atom order, and so every index the game's own additions use, is unchanged.
+ */
+function upstreamRequest(request: PredictRequest): PredictRequest {
+  const structure = isLegacy(request) ? request.structure : enantiomerNeutralStructure(request.structure);
+  const { legacyPipeline: _legacy, ...options } = (request.options ?? {}) as GamePredictionOptions;
+  const gameOptions = request.options !== undefined && "legacyPipeline" in request.options;
+  if (structure === request.structure && !gameOptions) return request;
+  return { ...request, structure, ...(gameOptions ? { options } : {}) };
+}
 
 /** Keep labile couplings out of the upstream spectrum. The game adds broad singlets separately. */
 export const PREDICTION_OPTIONS: NmrPredictionOptions = {
@@ -38,6 +79,12 @@ export const PREDICTION_OPTIONS: NmrPredictionOptions = {
   hoseLevels: [4, 3, 2, 1],
   ignoreLabileHydrogens: true
 };
+
+/**
+ * PREDICTION_OPTIONS for the legacy pipeline: a puzzle code without the rules marker (see
+ * scoredWithLegacyPipeline) is scored against this prediction, the one it was made with.
+ */
+export const LEGACY_PREDICTION_OPTIONS: GamePredictionOptions = { ...PREDICTION_OPTIONS, legacyPipeline: true };
 
 export type { NmrNucleus, NmrPredictionResult, NmrPredictor };
 
@@ -233,8 +280,7 @@ export async function createGamePredictor(
   return {
     getCapabilities: () => inner.getCapabilities(),
     async predict(request, signal) {
-      const result = await inner.predict(request, signal);
-      return request.nuclei.includes("1H") ? withExchangeableProtons(result, request.structure) : result;
+      return withGameProtonRules(await inner.predict(upstreamRequest(request), signal), request);
     }
   };
 }
@@ -285,8 +331,8 @@ export async function createLookupPredictor(extra: { now?: () => string } = {}):
   return {
     getCapabilities: () => inner.getCapabilities(),
     async predict(request, signal) {
-      const raw = await inner.predict(request, signal);
-      const result = request.nuclei.includes("1H") ? withExchangeableProtons(raw, request.structure) : raw;
+      const raw = await inner.predict(upstreamRequest(request), signal);
+      const result = withGameProtonRules(raw, request);
       return {
         ...result,
         backend: { ...result.backend, id: LOOKUP_BACKEND_ID },

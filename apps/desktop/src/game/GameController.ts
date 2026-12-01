@@ -1,9 +1,9 @@
 import type { ChemDraftDocument } from "@chemdraft/chem-core";
 import {
-  CODE_TOLERANCES, MEASURED_TOLERANCES, decodePuzzleCode, encodePuzzleCode,
-  getStarterPuzzle, hashCanonicalSmiles, hashOclIdCode, looksLikePuzzleCode, matchesHashes, NUCLEI,
-  nucleusLabel, oclIdCode, parsePeakList, predictionToSpectra, randomSalt, roundSpectrum,
-  scoreSpectra, STARTER_PUZZLES, starterLabel, type Nucleus, type Puzzle
+  CODE_TOLERANCES, MEASURED_TOLERANCES, decodePuzzleCode, encodePuzzleCode, GAME_RULES_VERSION,
+  getStarterPuzzle, hashPredictionInput, looksLikePuzzleCode, matchesHashes, NUCLEI,
+  nucleusLabel, oclIdCode, parsePeakList, predictionInputIdCode, predictionToSpectra, randomSalt, recordsDrawnStereoBonds,
+  roundSpectrum, scoredWithLegacyPipeline, scoreSpectra, STARTER_PUZZLES, starterLabel, type Nucleus, type Puzzle
 } from "@nmr-game/core";
 import { predictorIdOf, restrictPredictorId } from "@nmr-game/core/predictor";
 import { documentContentChanged } from "../documentContentChanged";
@@ -98,9 +98,20 @@ function readerMessage(source: unknown): string | undefined {
   return typeof message === "string" ? message : undefined;
 }
 
+/** The exact drawn structure (older codes match on it), unless its ID code loses a double-bond geometry the drawing fixes. */
 function legacyIdentity(drawing: GameDrawing): string | undefined {
   try {
-    return oclIdCode(drawing.structure);
+    const idCode = oclIdCode(drawing.structure);
+    return recordsDrawnStereoBonds(drawing.structure, idCode) ? idCode : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The structure the predictor is given for the drawing (current-rules codes match on it); see identity.ts. */
+function inputIdentity(drawing: GameDrawing): string | undefined {
+  try {
+    return predictionInputIdCode(drawing.structure);
   } catch {
     return undefined;
   }
@@ -289,16 +300,16 @@ export class GameController {
       const spectra = predictionToSpectra(predicted.result, NUCLEI).filter(spectrum => spectrum.peaks.length);
       if (!spectra.length) throw new Error("The predictor found no ¹H or ¹³C peaks for this drawing.");
       const inspected = await this.readIdentity(drawing, signal);
-      const idCode = legacyIdentity(drawing);
+      // The answer is the structure the predictor was given: a drawing solves the code exactly when its own
+      // prediction input is the same, so it always gets the answer's spectrum.
+      const inputId = inputIdentity(drawing);
+      if (inputId === undefined) {
+        throw new Error("This drawing cannot be identified exactly, so it cannot be an answer. A hydrogen drawn on a double-bonded atom (C=N–H) fixes a geometry the game cannot record: remove that hydrogen.");
+      }
       const salt = randomSalt();
-      const canonical = inspected?.canonicalIsomericSmiles;
-      if (canonical === undefined && idCode === undefined) throw new Error("The drawing's structure could not be identified.");
-      const hashes = {
-        smiles: canonical === undefined ? undefined : await hashCanonicalSmiles(salt, canonical),
-        ocl: idCode === undefined ? undefined : await hashOclIdCode(salt, idCode)
-      };
+      const hashes = { predictionInput: await hashPredictionInput(salt, inputId) };
       const code = await encodePuzzleCode({
-        spectra, salt, hashes, formula: inspected?.formula,
+        spectra, salt, hashes, formula: inspected?.formula, rules: GAME_RULES_VERSION,
         predictor: predictorIdOf(predicted.result, spectra.map(spectrum => spectrum.nucleus))
       });
       signal.throwIfAborted();
@@ -482,8 +493,10 @@ export class GameController {
     }
   };
 
-  private predict(drawing: GameDrawing, nuclei: readonly Nucleus[], signal: AbortSignal) {
-    return this.getWorker().predict({ structure: drawing.structure, nuclei, atomIds: drawing.atomIds }, signal);
+  private predict(drawing: GameDrawing, nuclei: readonly Nucleus[], signal: AbortSignal, legacyPipeline = false) {
+    return this.getWorker().predict({
+      structure: drawing.structure, nuclei, atomIds: drawing.atomIds, ...(legacyPipeline ? { legacyPipeline } : {})
+    }, signal);
   }
 
   private async readIdentity(drawing: GameDrawing, signal: AbortSignal) {
@@ -508,7 +521,7 @@ export class GameController {
         return;
       }
       const nuclei = puzzle.spectra.map(spectrum => spectrum.nucleus);
-      const workerResult = await this.predict(drawing, nuclei, signal);
+      const workerResult = await this.predict(drawing, nuclei, signal, scoredWithLegacyPipeline(puzzle));
       signal.throwIfAborted();
       markGamePrediction(edit, "result");
       const prediction = predictionSnapshot(drawing, workerResult, nuclei);
@@ -518,11 +531,12 @@ export class GameController {
       let solved = false;
       // A lossy drawing is scored as drawn but never checked against the answer.
       if (isCode && puzzle.salt && puzzle.hashes && !lossy) {
-        const inspected = puzzle.hashes.smiles ? await this.readIdentity(drawing, signal) : undefined;
-        solved = await matchesHashes(puzzle.salt, puzzle.hashes, {
-          canonicalIsomericSmiles: inspected?.canonicalIsomericSmiles,
-          oclIdCode: puzzle.hashes.ocl ? legacyIdentity(drawing) : undefined
-        });
+        const { hashes } = puzzle;
+        const current = hashes.predictionInput !== undefined;
+        const inspected = !current && hashes.smiles ? await this.readIdentity(drawing, signal) : undefined;
+        solved = await matchesHashes(puzzle.salt, hashes, current
+          ? { predictionInputIdCode: inputIdentity(drawing) }
+          : { canonicalIsomericSmiles: inspected?.canonicalIsomericSmiles, oclIdCode: hashes.ocl ? legacyIdentity(drawing) : undefined });
       }
       signal.throwIfAborted();
       let changed = false;

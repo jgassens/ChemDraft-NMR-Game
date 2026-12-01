@@ -5,6 +5,12 @@
  *
  * The answer SMILES live in starter-molecules.json, which is never bundled. Codes carry peaks, a
  * formula hint and salted hashes. The answer names are stored outside the codes for the solve screen.
+ * Levels 1-4 were made before the game's rules marker existed: they are generated with the legacy
+ * pipeline (LEGACY_PREDICTION_OPTIONS) and the exact `ocl` hash, exactly as they always were, so their
+ * codes stay byte-identical. Later levels are made with the current rules, like a teacher's code: the
+ * labelled diastereotopic CH2 split, the enantiomer-neutral prediction input, the rules marker and the
+ * prediction-input hash (so a racemic answer is solved by either enantiomer or by no wedges). Either way
+ * a correct drawing scores 100.
  * Generation is deterministic (fixed per-puzzle salts, no timestamps), so a test regenerates the set
  * with the real predictor and checks the committed JSON is current.
  */
@@ -14,9 +20,11 @@ import { fileURLToPath } from "node:url";
 
 import * as OCL from "openchemlib";
 
+import { GAME_RULES_VERSION } from "../src/domain/puzzle";
 import {
   createGamePredictor,
   GNN_PREDICTOR_ID,
+  LEGACY_PREDICTION_OPTIONS,
   nucleusSource,
   PREDICTION_OPTIONS,
   predictorIdOf,
@@ -27,16 +35,19 @@ import type { Nucleus } from "../src/domain/spectrum";
 import { encodePuzzleCode } from "../src/puzzles/code";
 import { sha256Hex } from "../src/puzzles/encoding";
 import { predictionToSpectra } from "../src/puzzles/fromPrediction";
-import { hashOclIdCode, oclIdCode } from "../src/puzzles/identity";
+import { hashOclIdCode, hashPredictionInput, oclIdCode, predictionInputIdCode } from "../src/puzzles/identity";
 import type { StarterPuzzleFile } from "../src/puzzles/starter";
 import source from "./starter-molecules.json";
+
+/** The levels made before the rules marker: generated, and scored, with the legacy pipeline. */
+const LEGACY_STARTER_LEVELS: ReadonlySet<number> = new Set([1, 2, 3, 4]);
 
 export const STARTER_SMILES: readonly string[] = source.molecules.map(molecule => molecule.smiles);
 
 const NUCLEI: readonly Nucleus[] = ["1H", "13C"];
 export const STARTER_GENERATOR = "scripts/generate-starter-puzzles.ts";
 export const STARTER_PREDICTOR =
-  "@chemdraft/plugin-nmr-predictor v0.4.0 GnnShiftPredictor (GNN for 1H/13C, HOSE lookup fallback: median, HOSE spheres 4-1) with labelled exchangeable proton estimates";
+  "@chemdraft/plugin-nmr-predictor v0.4.0 GnnShiftPredictor (GNN for 1H/13C, HOSE lookup fallback: median, HOSE spheres 4-1) with labelled exchangeable proton estimates and labelled rule-of-thumb diastereotopic CH2 splits";
 
 /**
  * The game's GnnShiftPredictor in Node. Node's fetch cannot read file: URLs, so the model files are
@@ -69,11 +80,12 @@ async function starterSalt(index: number): Promise<string> {
 export async function generateStarterPuzzles(): Promise<StarterPuzzleFile> {
   const predictor = await createNodeGamePredictor();
   const codes: string[] = [];
-  for (const [index, { smiles, name }] of source.molecules.entries()) {
+  for (const [index, { smiles, name, level }] of source.molecules.entries()) {
+    const legacy = LEGACY_STARTER_LEVELS.has(level);
     const result = await predictor.predict({
       structure: { format: "smiles", value: smiles },
       nuclei: NUCLEI,
-      options: PREDICTION_OPTIONS
+      options: legacy ? LEGACY_PREDICTION_OPTIONS : PREDICTION_OPTIONS
     });
     const spectra = predictionToSpectra(result, NUCLEI).filter((spectrum) => spectrum.peaks.length > 0);
     // Require an actual GNN resonance for each nucleus, even if the game added a broad singlet.
@@ -87,8 +99,15 @@ export async function generateStarterPuzzles(): Promise<StarterPuzzleFile> {
     }
     const salt = await starterSalt(index);
     const formula = OCL.Molecule.fromSmiles(smiles).getMolecularFormula().formula;
-    const ocl = await hashOclIdCode(salt, oclIdCode({ format: "smiles", value: smiles }));
-    codes.push(await encodePuzzleCode({ spectra, formula, salt, hashes: { ocl }, predictor: GNN_PREDICTOR_ID }));
+    const structure = { format: "smiles", value: smiles } as const;
+    const inputId = legacy ? undefined : predictionInputIdCode(structure);
+    if (!legacy && inputId === undefined) throw new Error(`${name}: the answer has no exact identity.`);
+    codes.push(await encodePuzzleCode(inputId === undefined
+      ? { spectra, formula, salt, hashes: { ocl: await hashOclIdCode(salt, oclIdCode(structure)) }, predictor: GNN_PREDICTOR_ID }
+      : {
+          spectra, formula, salt, predictor: GNN_PREDICTOR_ID, rules: GAME_RULES_VERSION,
+          hashes: { predictionInput: await hashPredictionInput(salt, inputId) }
+        }));
   }
   return {
     generator: STARTER_GENERATOR,

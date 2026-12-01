@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { nucleusLabel, type Nucleus } from "@nmr-game/core";
+import { DIASTEREOTOPIC_SPLIT_NOTE, nucleusLabel, type Nucleus } from "@nmr-game/core";
 import { predictorForNucleus } from "@nmr-game/core/predictor";
 import { CANVAS_OCCLUDER_ATTRIBUTE } from "../../initialPageView";
 import { markGameDock } from "../gamePerformance";
@@ -219,6 +219,9 @@ export function SpectrumDock({ snapshot, onReady }: { snapshot: GameSnapshot; on
     ...(predicted && nucleus === "1H" ? ["Predicted splitting and J values are first-order estimates."] : []),
     ...([...target, ...prediction].some(isEstimate) ? ["≈ estimate"] : []),
     ...(lookupMarked ? ["† lookup tables"] : []),
+    // A split CH2 in either lane (a code's target carries its own) says its gap is a rule of thumb, once.
+    ...([...target, ...prediction].some(peak => peak.diastereotopic || peak.note === DIASTEREOTOPIC_SPLIT_NOTE)
+      ? [DIASTEREOTOPIC_SPLIT_NOTE] : []),
     ...(snapshot.prediction?.warnings.map(warning => warning.message) ?? [])
   ];
   const message = {

@@ -7,6 +7,11 @@ export type PredictionRequest = {
   structure: StructureSource;
   nuclei: readonly Nucleus[];
   atomIds: readonly (string | null)[];
+  /**
+   * True to predict with the legacy pipeline (drawing as drawn, no diastereotopic split), for scoring
+   * against a puzzle code without the rules marker (scoredWithLegacyPipeline). Absent means current rules.
+   */
+  legacyPipeline?: boolean;
 };
 
 export type WorkerRequest =

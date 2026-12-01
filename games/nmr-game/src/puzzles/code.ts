@@ -8,16 +8,24 @@
  *     e?: { "1H": [index, ...], "13C": [...] },          rule-estimated peaks (indices into p; SM2 and later)
  *     a?: { "1H": [[index, ppm], ...], "13C": [...] },   comparison (alternative) shifts, sparse (SM3, SM4)
  *     x?: [[index, kind?], ...],                           exchangeable ¹H peaks (optional SM4 extension)
+ *     t?: [index, ...],                                    ¹H peaks of a rule-of-thumb diastereotopic CH2
+ *                                                          split (optional SM4 extension; also listed in e)
  *     v: "gnn-0.4.0",                                      the predictor that made the peaks (SM4 only)
+ *     g?: 1,                                               the game's rules version (optional SM4 extension;
+ *                                                          GAME_RULES_VERSION): scored with the split and the
+ *                                                          enantiomer-neutral input, answer in h.p
  *     f?: "C2H6O",                                         molecular formula hint (optional)
  *     s: "<salt>",                                         random salt
- *     h: { s?: sha256(salt + canonical isomeric SMILES), o?: sha256(salt + "ocl:" + OCL ID code) }
+ *     h: { s?: sha256(salt + canonical isomeric SMILES), o?: sha256(salt + "ocl:" + OCL ID code),
+ *          p?: sha256(salt + "ocl-input:" + OCL ID code of the prediction input) }   exactly the codes with g
  *   }
  *   checksum = first 16 hex digits of SHA-256("SM4|" + JSON.stringify(payload)).
  *
  * In SM4 the alternatives are the HOSE lookup values beside the GNN shifts; in SM3 they were the
  * additive-increment estimates beside the HOSE shifts. Version 3 ("SM3.") is SM4 without `v`, version 2
- * ("SM2.") also without `a`, version 1 ("SM1.") also without `e`. The optional `x` is SM4 only.
+ * ("SM2.") also without `a`, version 1 ("SM1.") also without `e`. The optional `x`, `t`, `g` and `h.p`
+ * are SM4 only; a code without them encodes exactly as before they existed. A code without `g` is scored
+ * exactly as before the split existed (see scoredWithLegacyPipeline), whatever peaks it carries.
  * All are still read; SM1-SM3 codes
  * decode as made by the predictor "hose-0.2.0" (the only one that wrote them), and SM1/SM2 targets carry
  * no alternative shifts (so no comparison dropdown). Every decoded code is validated (peak and coupling
@@ -26,9 +34,10 @@
  * A code NEVER contains a structure, SMILES, molfile or atom indices: only peaks, the optional formula,
  * and salted one-way hashes. The checksum makes a hand-edited code fail with a specific message.
  */
-import type { Puzzle, StructureHashes } from "../domain/puzzle";
+import { GAME_RULES_VERSION, type Puzzle, type StructureHashes } from "../domain/puzzle";
 import {
   BROAD_SINGLET,
+  DIASTEREOTOPIC_SPLIT_NOTE,
   EXCHANGEABLE_PROTON_KINDS,
   EXCHANGEABLE_PROTON_NOTE,
   MAX_TARGET_PEAKS,
@@ -72,10 +81,12 @@ interface CodePayload {
   e?: Partial<Record<Nucleus, number[]>>;
   a?: Partial<Record<Nucleus, [number, number][]>>;
   x?: ExchangeableEntry[];
+  t?: number[];
   v?: string;
+  g?: number;
   f?: string;
   s: string;
-  h: { s?: string; o?: string };
+  h: { s?: string; o?: string; p?: string };
 }
 
 export class PuzzleCodeError extends Error {
@@ -95,6 +106,8 @@ export interface PuzzleCodeInput {
   formula?: string;
   salt: string;
   hashes: StructureHashes;
+  /** GAME_RULES_VERSION for a code made with the current rules; left out only to reproduce older codes. */
+  rules?: typeof GAME_RULES_VERSION;
 }
 
 export function roundPpm(nucleus: Nucleus, ppm: number): number {
@@ -105,6 +118,21 @@ function roundJ(j: number): number {
   return Math.round(j * 10) / 10;
 }
 
+/**
+ * The stored shift of one peak of a diastereotopic split pair: the rounded pair mean plus or minus the
+ * rounded half-gap, so the two stored peaks keep the rounded mean exactly (rounding each peak on its own
+ * can move the mean by 0.005 ppm). A peak without its pair mean is rounded on its own.
+ */
+function roundSplitPpm(peak: SpectrumPeak): number {
+  if (peak.splitMeanPpm === undefined || !Number.isFinite(peak.splitMeanPpm)) return roundPpm("1H", peak.ppm);
+  const offset = peak.ppm - peak.splitMeanPpm;
+  // Hundredths as integers, so no floating-point residue survives into the code. The half-gap is first
+  // taken to 0.001 ppm (the split's own precision), so 0.075 always rounds up to 0.08.
+  const mean = Math.round(peak.splitMeanPpm * 100);
+  const half = Math.round(Math.round(Math.abs(offset) * 1000) / 10);
+  return (mean + Math.sign(offset) * half) / 100;
+}
+
 /** Round a spectrum the way a puzzle code stores it. */
 export function roundSpectrum(spectrum: Spectrum): Spectrum {
   return {
@@ -113,7 +141,7 @@ export function roundSpectrum(spectrum: Spectrum): Spectrum {
       const rounded: SpectrumPeak =
         spectrum.nucleus === "1H"
           ? {
-              ppm: roundPpm("1H", peak.ppm),
+              ppm: peak.diastereotopic ? roundSplitPpm(peak) : roundPpm("1H", peak.ppm),
               nH: peak.nH ?? 1,
               multiplicity: peak.multiplicity ?? "m",
               jHz: (peak.jHz ?? []).map(roundJ)
@@ -128,6 +156,12 @@ export function roundSpectrum(spectrum: Spectrum): Spectrum {
           rounded.estimated = true;
         }
         rounded.note = EXCHANGEABLE_PROTON_NOTE;
+      }
+      if (spectrum.nucleus === "1H" && peak.diastereotopic) {
+        rounded.diastereotopic = true;
+        rounded.estimate = true;
+        rounded.estimated = true;
+        rounded.note = DIASTEREOTOPIC_SPLIT_NOTE;
       }
       if (peak.alternativePpm !== undefined) rounded.alternativePpm = roundPpm(spectrum.nucleus, peak.alternativePpm);
       return rounded;
@@ -162,12 +196,16 @@ export async function encodePuzzleCode(input: PuzzleCodeInput): Promise<string> 
         return peak.exchangeableKind ? [[index, peak.exchangeableKind]] : [[index]];
       });
       if (exchangeable.length > 0) payload.x = exchangeable;
+      const split = spectrum.peaks.flatMap((peak, index) => (peak.diastereotopic ? [index] : []));
+      if (split.length > 0) payload.t = split;
     }
   }
   payload.v = input.predictor;
+  if (input.rules !== undefined) payload.g = input.rules;
   if (input.formula) payload.f = input.formula;
   if (input.hashes.smiles) payload.h.s = input.hashes.smiles;
   if (input.hashes.ocl) payload.h.o = input.hashes.ocl;
+  if (input.hashes.predictionInput) payload.h.p = input.hashes.predictionInput;
   // Never emit a code this app would refuse to read.
   try {
     payloadToPuzzle(String(PUZZLE_CODE_VERSION), payload as unknown as Record<string, unknown>);
@@ -184,6 +222,15 @@ export async function encodePuzzleCode(input: PuzzleCodeInput): Promise<string> 
     throw new PuzzleCodeError(`This molecule cannot become a puzzle code: ${detail}.`, detail);
   }
   return code;
+}
+
+/**
+ * Whether a target is scored with the pipeline every code without the rules marker (`g`) was made with:
+ * the drawing predicted as drawn, no diastereotopic split, no enantiomer-neutral input. Only the explicit
+ * marker selects the current rules; a measured spectrum is real, so it is compared with the current ones.
+ */
+export function scoredWithLegacyPipeline(puzzle: Pick<Puzzle, "kind" | "rules">): boolean {
+  return puzzle.kind === "code" && puzzle.rules !== GAME_RULES_VERSION;
 }
 
 /** Whether a pasted text looks like a puzzle code (of any version) rather than a peak list. */
@@ -329,6 +376,20 @@ function alternativeShifts(raw: unknown, nucleus: Nucleus, peakCount: number): M
   return result;
 }
 
+/** Indices of the ¹H peaks a diastereotopic split produced. */
+function splitIndices(raw: unknown, peakCount: number): Set<number> {
+  const result = new Set<number>();
+  if (raw === undefined) return result;
+  if (!Array.isArray(raw) || raw.length > peakCount) throw damaged("malformed diastereotopic split list");
+  for (const index of raw) {
+    if (!Number.isInteger(index) || index < 0 || index >= peakCount || result.has(index)) {
+      throw damaged("malformed diastereotopic split list");
+    }
+    result.add(index);
+  }
+  return result;
+}
+
 function exchangeableKinds(raw: unknown, peakCount: number): Map<number, ExchangeableProtonKind | undefined> {
   const result = new Map<number, ExchangeableProtonKind | undefined>();
   if (raw === undefined) return result;
@@ -369,6 +430,9 @@ function payloadToPuzzle(version: string, payload: Record<string, unknown>): Puz
   if (version === "4" && payload.x !== undefined && !nuclei.includes("1H")) {
     throw damaged("exchangeable protons require a 1H spectrum");
   }
+  if (version === "4" && payload.t !== undefined && !nuclei.includes("1H")) {
+    throw damaged("diastereotopic splits require a 1H spectrum");
+  }
   const spectra: Spectrum[] = (nuclei as Nucleus[]).map((nucleus) => {
     const rows = peakMap[nucleus];
     if (!Array.isArray(rows) || rows.length === 0) throw damaged(`no ${nucleus} peaks`);
@@ -379,6 +443,7 @@ function payloadToPuzzle(version: string, payload: Record<string, unknown>): Puz
     const estimated = estimatedIndices(estimateMap[nucleus], nucleus, rows.length);
     const alternatives = alternativeShifts(alternativeMap[nucleus], nucleus, rows.length);
     const exchangeable = exchangeableKinds(nucleus === "1H" && version === "4" ? payload.x : undefined, rows.length);
+    const split = splitIndices(nucleus === "1H" && version === "4" ? payload.t : undefined, rows.length);
     return {
       nucleus,
       peaks: rows.map((row, index): SpectrumPeak => {
@@ -398,6 +463,13 @@ function payloadToPuzzle(version: string, payload: Record<string, unknown>): Puz
           if (peak.estimated) peak.estimate = true;
           peak.note = EXCHANGEABLE_PROTON_NOTE;
         }
+        if (split.has(index)) {
+          if (peak.exchangeable) throw damaged("a peak is both exchangeable and a diastereotopic split");
+          peak.diastereotopic = true;
+          peak.estimate = true;
+          peak.estimated = true;
+          peak.note = DIASTEREOTOPIC_SPLIT_NOTE;
+        }
         const alternative = alternatives.get(index);
         if (alternative !== undefined) peak.alternativePpm = alternative;
         return peak;
@@ -416,11 +488,24 @@ function payloadToPuzzle(version: string, payload: Record<string, unknown>): Puz
     if (!isHex(rawHashes.o)) throw damaged("malformed answer hash");
     hashes.ocl = rawHashes.o;
   }
+  let rules: typeof GAME_RULES_VERSION | undefined;
+  if (version === "4" && payload.g !== undefined) {
+    if (payload.g !== GAME_RULES_VERSION) {
+      throw invalid(`it uses game rules version ${String(payload.g).slice(0, 8)}, which this version of Spectrum Match does not know; reload the page to update`);
+    }
+    rules = GAME_RULES_VERSION;
+  }
+  // The rules marker and the prediction-input hash come together: one never decides the other's meaning.
+  if (version === "4" && (rawHashes.p !== undefined || rules !== undefined)) {
+    if (rules === undefined || !isHex(rawHashes.p)) throw damaged("malformed answer hash");
+    if (hashes.smiles || hashes.ocl) throw damaged("malformed answer hash");
+    hashes.predictionInput = rawHashes.p;
+  }
   let predictor = LEGACY_CODE_PREDICTOR;
   if (version === "4") {
     if (typeof payload.v !== "string" || !PREDICTOR_ID_PATTERN.test(payload.v)) throw damaged("malformed predictor id");
     predictor = payload.v;
   }
   const formula = typeof payload.f === "string" && payload.f.length > 0 ? payload.f : undefined;
-  return { kind: "code", spectra, ...(formula ? { formula } : {}), salt, hashes, predictor };
+  return { kind: "code", spectra, ...(formula ? { formula } : {}), salt, hashes, predictor, ...(rules ? { rules } : {}) };
 }

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import source from "../../scripts/starter-molecules.json";
 import {
   createReplayOrder, decodePuzzleCode, getStarterPuzzle, listLevels, matchesHashes, oclIdCode,
-  puzzlesInLevel, STARTER_PUZZLES
+  predictionInputIdCode, puzzlesInLevel, STARTER_PUZZLES
 } from "../index";
 import { base64UrlDecode } from "../puzzles/encoding";
 
@@ -12,9 +12,10 @@ const originalNames = [
 ];
 
 describe("starter problem bank", () => {
-  it("groups all puzzles into four difficulty levels and preserves the original flat indices", () => {
+  it("groups all puzzles into five difficulty levels and preserves the original flat indices", () => {
     expect(listLevels().map(level => level.levelName)).toEqual([
-      "One or two signals", "Ethyl and isopropyl patterns", "Carbonyl compounds", "Aromatic rings"
+      "One or two signals", "Ethyl and isopropyl patterns", "Carbonyl compounds", "Aromatic rings",
+      "Stereocentres and diastereotopic CH2"
     ]);
     const levels = listLevels().map(({ level }) => puzzlesInLevel(level));
     for (const puzzles of levels) {
@@ -29,6 +30,7 @@ describe("starter problem bank", () => {
     expect(levels[2].map(puzzle => puzzle.name)).toEqual(expect.arrayContaining([
       "Methyl propanoate", "Isobutyraldehyde", "Ethyl propanoate"
     ]));
+    expect(levels[4].map(puzzle => puzzle.name)).toEqual(expect.arrayContaining(["2-Butanol", "1-Penten-3-ol"]));
     expect(puzzlesInLevel(0)).toEqual([]);
   });
 
@@ -42,7 +44,8 @@ describe("starter problem bank", () => {
       expect(puzzle).toMatchObject({
         name, level, levelName: listLevels()[level - 1].levelName, predictor: "gnn-0.4.0"
       });
-      expect(await matchesHashes(puzzle!.salt!, puzzle!.hashes!, { oclIdCode: id }), name).toBe(true);
+      const identity = { oclIdCode: id, predictionInputIdCode: predictionInputIdCode({ format: "smiles", value: smiles }) };
+      expect(await matchesHashes(puzzle!.salt!, puzzle!.hashes!, identity), name).toBe(true);
       expect(seenIds.has(id)).toBe(false);
       expect(seenSalts.has(puzzle?.salt)).toBe(false);
       seenIds.add(id);
