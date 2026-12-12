@@ -1,0 +1,48 @@
+/* Mark Elliott's page styles from free-draw-version.html, unchanged. */
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+      overflow: hidden;
+    }
+    .font-mono-code {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    /* Custom scrollbar for any overflow panels */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    /* Celebratory banner keyframe animation */
+    @keyframes popBounce {
+      0% { transform: scale(0.75) translateY(16px); opacity: 0; }
+      60% { transform: scale(1.04) translateY(-4px); opacity: 1; }
+      80% { transform: scale(0.98) translateY(1px); opacity: 1; }
+      100% { transform: scale(1) translateY(0); opacity: 1; }
+    }
+    @keyframes shimmerGlow {
+      0%, 100% { box-shadow: 0 20px 45px -10px rgba(16, 185, 129, 0.35), 0 0 0 1px rgba(16, 185, 129, 0.3); }
+      50% { box-shadow: 0 24px 55px -8px rgba(37, 99, 235, 0.4), 0 0 0 2px rgba(16, 185, 129, 0.55); }
+    }
+    .animate-congrats {
+      animation: popBounce 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards, shimmerGlow 2s ease-in-out infinite;
+    }
+    /* Splash screen pulse & progress bar animations */
+    @keyframes splashBarFill {
+      0% { width: 0%; }
+      100% { width: 100%; }
+    }
+    @keyframes floatSlow {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-6px); }
+    }
+    .animate-splash-bar {
+      animation: splashBarFill 2.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    .animate-float-slow {
+      animation: floatSlow 3s ease-in-out infinite;
+    }

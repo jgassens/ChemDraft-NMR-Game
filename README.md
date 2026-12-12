@@ -1,14 +1,63 @@
 # ChemDraft NMR Game: Spectrum Match
 
-Spectrum Match is a browser game for teaching NMR. You draw a molecule in ChemDraft's drawing editor,
-and the game compares its predicted ¹H and ¹³C NMR spectra with a target spectrum. The live game is at
-https://game.chemdraft.ai.
+Spectrum Match is a browser game for teaching NMR. The live game is at https://game.chemdraft.ai.
+Its root page is **NMR Match**: Mark Elliott's game design, in which you sketch a molecule until its
+predicted ¹H spectrum matches a target spectrum, run on ChemDraft's chemistry. The earlier game, drawn
+in ChemDraft's own editor and scored on ¹H and ¹³C, is still at
+[/classic/](https://game.chemdraft.ai/classic/).
 
 This repository is a standalone fork of [ChemDraft](https://github.com/jgassens/ChemDraft) (see
 [UPSTREAM.md](UPSTREAM.md)) with the game backend in [`games/nmr-game`](games/nmr-game). It is not
 merged back into ChemDraft.
 
-## How to play
+## NMR Match: front end and backend
+
+The front end is a port of Mark Elliott's NMR Match page (`free-draw-version.html`) to TypeScript in
+[`apps/desktop/src/game/mark`](apps/desktop/src/game/mark): his layout, colours, fonts, splash screen,
+header (problem n/N, formula, hint, timer bar with its 10 s grace period, score, Debug), level
+navigation, drawing canvas and tools, spectrum renderer (his multiplet sticks and Lorentzian lineshape),
+celebration and confetti, and his 60 problems in five levels (with Diethyl Malonate corrected to
+CCOC(=O)CC(=O)OCC). Additions: a Draw | Fragments mode switch, a timer on/off checkbox in the timer
+pill (on by default; with it off a solve earns the 500 base points), the model download progress on the
+splash screen, and scoring each problem once (re-solving it, in either mode, earns no more points).
+
+**Fragments mode** is the fragment-assembly game of his v7 page
+(`nmr_match_unified_h_nmr_structure_elucidation_v7.html`): fragment 1 (the primary fragment, indigo box)
+and loose fragments with open valences drawn as `*`. Click one open valence and then another of the same
+bond order to join them (clicking the same one again or empty space cancels); joined pieces are drawn as
+one cluster. *Break a Bond* (then click a joined bond's scissors), *Undo* (Ctrl/Cmd+Z), *Reset* and
+Escape work as on his page. Only the cluster joined to fragment 1 is the structure: its remaining open
+valences count as H, the header's *Assembled:* formula and the live spectrum are of that structure, and
+it is solved by the same identity check as Draw mode. Ethyl Acetate and Diethyl Ether use the fragment
+lists of his `structures.js`; every other problem's fragments are generated from its SMILES
+(`fragments.ts`): one per heavy atom with its hydrogens, except that a carbonyl C=O, a nitrile C≡N, a
+nitro group and an aromatic ring with its ring H stay whole (in an acid or ester only the C=O stays
+merged); each cut bond is one open valence on both sides. The fragment holding the SMILES's first heavy
+atom is fragment 1, the others are shuffled the same way every time. A test reassembles all 60 problems
+from their fragments and checks the identity. Differences from his page: fragments and clusters can be
+dragged to move them, new fragments are laid out without overlap, two fragments already in one cluster
+can be joined (ring closure, so 1,4-dioxane can be built from one-atom fragments), *Reset* deals the
+fragments again without restarting the timer, and the timer, score and celebration are the Draw page's.
+*Load structures.js* reads a question bank in his format as data (`structuresFile.ts`): the file may
+contain only comments and `const`/`let`/`var` declarations of object, array, string, number and boolean
+literals; anything else (a function call, an expression, a template string) is rejected with its line and
+column, and nothing in the file is executed.
+
+Everything behind it is ChemDraft:
+
+| Concern | Where |
+| --- | --- |
+| Structure | His drawing graph is converted directly into an OpenChemLib `Molecule` (`molecule.ts`): elements, charges, bond orders, aromatic flags resolved to a Kekulé structure. Implicit hydrogens, formulas, SMILES and stereocentres are OpenChemLib's. |
+| ¹H prediction | Only the ChemDraft predictor, in the game's prediction worker (`predictor.ts`, `../prediction.worker.ts`): the GNN, with the HOSE lookup while the model downloads, where the GNN declines an atom, or if the model cannot load; plus the game's diastereotopic CH2 split and exchangeable-proton estimates. The target is the prediction for the problem's SMILES; the live spectrum is the prediction for the drawing, 250 ms after the last edit (a later edit supersedes an earlier one). Both are refreshed when the GNN finishes loading. His rule-based predictor is not included. |
+| Spectra | `multiplets.ts` turns our peaks (shift, proton count, multiplicity, first-order couplings with partner counts) into his multiplets; couplings are never invented, so an `m` without partner counts and an exchangeable broad singlet are single lines. Rule-estimate peaks are labelled with ≈ in the spectrum and named as rule estimates in the debug panel, which shows each peak's source (GNN, HOSE or rule estimate). |
+| Structure (Fragments) | Fragment SMILES (with `*`) are read by OpenChemLib (`fragments.ts`); the cluster joined to fragment 1 becomes the same kind of graph and the same OpenChemLib `Molecule`, with H on its open valences (`assembly.ts`). |
+| Answers | Solved means the drawing has the answer's identity by `games/nmr-game/src/puzzles/identity.ts` (`predictionInputIdCode`), not a spectrum comparison (`solved.ts`). |
+
+The page has no inline script, loads no script from a CDN and uses no `eval` or `new Function`. The
+Tailwind classes he used are compiled into `styles/tailwind.css` (Tailwind 3.4.17, the version his
+page got from the Play CDN), and Inter and JetBrains Mono are self-hosted in `styles/fonts`.
+
+## How to play the classic game (/classic/)
 
 1. Draw one molecule on the active page. To change an atom's element, hover over it and type its
    symbol (O, N, S, Cl, Br…).
@@ -84,10 +133,12 @@ pnpm run lint     # type check
 `pnpm test:game` runs only the game's tests. The rest of the ChemDraft fork's test suite is large and
 is not part of the game's CI.
 
-Code layout: the game UI and controller are in [`apps/desktop/src/game`](apps/desktop/src/game)
-(see its [README](apps/desktop/src/game/README.md) and
-[design checklist](apps/desktop/src/game/ui/DESIGN.md)); the puzzle bank, puzzle codes, scoring and
-the predictor wrapper are in [`games/nmr-game`](games/nmr-game).
+Code layout: the NMR Match page is in [`apps/desktop/src/game/mark`](apps/desktop/src/game/mark); the
+game build (`vite --mode game`, see `apps/desktop/gameVite.ts`) serves it at the root and the classic
+game (`apps/desktop/classic/index.html`) at `/classic/`. The classic game's UI and controller are in
+[`apps/desktop/src/game`](apps/desktop/src/game) (see its [README](apps/desktop/src/game/README.md) and
+[design checklist](apps/desktop/src/game/ui/DESIGN.md)); the puzzle bank, puzzle codes, scoring,
+identity code and the predictor wrapper are in [`games/nmr-game`](games/nmr-game).
 
 ## Deploy
 
@@ -109,6 +160,8 @@ and must not put a structure in a puzzle code.
 ## Licences
 
 - The ChemDraft fork at the repository root is Apache-2.0: see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+- The NMR Match front end is ported from Mark Elliott's pages; Inter and JetBrains Mono are under the
+  SIL Open Font License 1.1 (see [NOTICE](NOTICE)).
 - The game backend in `games/nmr-game` is MIT: see [games/nmr-game/LICENSE](games/nmr-game/LICENSE).
 - The predictor's model weights and HOSE statistics are derived from NMRShiftDB2 and are not MIT: they
   are under the nmrshiftdb2 Database License (share-alike and attribution). See

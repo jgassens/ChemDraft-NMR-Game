@@ -1,0 +1,158 @@
+import { describe, expect, it } from "vitest";
+import { defaultLayoutArea, FragmentAssembly, type PortRef } from "./assembly";
+import {
+  fragmentsCanReproduceStereo, fragmentsForProblem, generateFragments, OPEN_VALENCE, templateFromSmiles, type FragmentTemplate
+} from "./fragments";
+import { LEVELS } from "./levels";
+import { elementCounts, formulaFromCounts, graphToMolecule } from "./molecule";
+import { isSolved } from "./solved";
+
+const problems = LEVELS.flatMap(level => level.problems);
+const area = defaultLayoutArea();
+
+/** Join generated fragments along the target bonds they were cut from; returns the assembly. */
+function reassemble(templates: FragmentTemplate[]): FragmentAssembly {
+  const assembly = new FragmentAssembly();
+  assembly.load(templates, area);
+  const portsByBond = new Map<number, PortRef[]>();
+  for (const fragment of assembly.fragments) {
+    for (const port of fragment.ports) {
+      const bond = fragment.bonds.find(b => b.a1 === port.starAtomIdx || b.a2 === port.starAtomIdx)!;
+      expect(bond.source).toBeTypeOf("number");
+      portsByBond.set(bond.source!, [...(portsByBond.get(bond.source!) ?? []), { fragmentId: fragment.id, portId: port.id }]);
+    }
+  }
+  for (const [bond, ports] of portsByBond) {
+    expect(ports, `cut bond ${bond}`).toHaveLength(2);
+    expect(assembly.join(ports[0], ports[1]), `join along bond ${bond}`).toBe(true);
+  }
+  return assembly;
+}
+
+const formulas = (templates: FragmentTemplate[]) => templates.map(t => t.formula).sort();
+
+describe("generated fragments", () => {
+  it.each(problems.map(problem => [problem.name, problem.smiles]))("%s reassembles to exactly its target", (_name, smiles) => {
+    const templates = generateFragments(smiles);
+    const assembly = reassemble(templates);
+    expect(assembly.cluster(0).size).toBe(templates.length);
+    expect(assembly.openValencesOnPrimary()).toBe(0);
+    expect(assembly.unusedFragments()).toBe(0);
+    const molecule = graphToMolecule(assembly.primaryGraph());
+    expect(isSolved(smiles, molecule)).toBe(true);
+  });
+
+  it("puts the first heavy atom's fragment first and shuffles the rest the same way every time", () => {
+    for (const problem of problems) {
+      const templates = generateFragments(problem.smiles);
+      expect(templates[0].atoms.some(atom => atom.source === 0), problem.name).toBe(true);
+      expect(generateFragments(problem.smiles).map(t => t.smiles)).toEqual(templates.map(t => t.smiles));
+    }
+    // The shuffle differs between puzzles: not every puzzle keeps the atom order.
+    const unshuffled = problems.filter(problem => {
+      const sources = generateFragments(problem.smiles).map(t => Math.min(...t.atoms.filter(a => a.source !== undefined).map(a => a.source!)));
+      return sources.every((value, index) => index === 0 || value > sources[index - 1]);
+    });
+    expect(unshuffled.length).toBeLessThan(problems.length / 2);
+  });
+
+  it("splits one heavy atom per fragment and keeps C=O, C≡N, NO2 and benzene rings whole", () => {
+    expect(formulas(generateFragments("CCOC(=O)C"))).toEqual(["CH2", "CH3", "CH3", "CO", "O"]);
+    expect(formulas(generateFragments("CCC(=O)O"))).toEqual(["CH2", "CH3", "CO", "HO"]);
+    expect(formulas(generateFragments("CCc1ccccc1"))).toEqual(["C6H5", "CH2", "CH3"]);
+    expect(formulas(generateFragments("COc1ccc([N+](=O)[O-])cc1"))).toEqual(["C6H4", "CH3", "NO2", "O"]);
+    expect(formulas(generateFragments("CCC#N"))).toEqual(["CH2", "CH3", "CN"]);
+    expect(formulas(generateFragments("CCC=O"))).toEqual(["CH2", "CH3", "CHO"]);
+    // An alkene is cut: both halves get a double-bond open valence.
+    const butene = generateFragments("CC(C)C=C");
+    const doubleCuts = butene.flatMap(t => t.bonds.filter(b => b.source !== undefined && b.order === 2));
+    expect(doubleCuts).toHaveLength(2);
+  });
+
+  it("names fragments by formula and open valences, with '*' in their SMILES", () => {
+    const [primary] = generateFragments("CCOC(=O)C");
+    expect(primary.name).toBe("CH3 (1 open valency)");
+    expect(primary.smiles).toBe("C*");
+    const carbonyl = generateFragments("CCOC(=O)C").find(t => t.formula === "CO")!;
+    expect(carbonyl.name).toBe("CO (2 open valencies)");
+    expect(carbonyl.smiles.split(OPEN_VALENCE)).toHaveLength(3);
+    expect(templateFromSmiles("x", carbonyl.smiles).formula).toBe("CO");
+  });
+});
+
+describe("fragments from SMILES with open valences", () => {
+  it("reads Mark's fragment SMILES with OpenChemLib hydrogens", () => {
+    const ch2 = templateFromSmiles("CH2", "C(*)*");
+    expect(ch2.atoms.map(atom => atom.element)).toEqual(["C", OPEN_VALENCE, OPEN_VALENCE]);
+    expect(ch2.atoms[0].hCount).toBe(2);
+    expect(ch2.formula).toBe("CH2");
+    expect(templateFromSmiles("CO", "C(*)(=O)*").formula).toBe("CO");
+    expect(templateFromSmiles("Ph", "*c1ccccc1").formula).toBe("C6H5");
+    expect(templateFromSmiles("nitro", "*[N+](=O)[O-]").atoms.filter(atom => atom.charge !== 0)).toHaveLength(2);
+    expect(templateFromSmiles("bracket", "[*]CC").formula).toBe("C2H5");
+  });
+
+  it("rejects malformed fragment SMILES", () => {
+    expect(() => templateFromSmiles("x", "C(*")).toThrow(/Unclosed/);
+    expect(() => templateFromSmiles("x", "C*)")).toThrow(/Unmatched/);
+    expect(() => templateFromSmiles("x", "[Xe]C")).toThrow(/xenon/);
+    expect(() => templateFromSmiles("x", "C1CC")).toThrow();
+  });
+
+  it("uses Mark's lists for Ethyl Acetate and Diethyl Ether and assembles them to the target", () => {
+    const [ethylAcetate, diethylEther] = LEVELS[0].problems;
+    const acetate = fragmentsForProblem(ethylAcetate);
+    expect(acetate.map(t => t.name)).toEqual(ethylAcetate.fragments!.map(f => f.name));
+    const assembly = new FragmentAssembly();
+    assembly.load(acetate, area);
+    // CH3(0) - CH2(1) - O(2) - C(=O)(3) - CH3(4); CH3(5) is the distractor.
+    const port = (fragmentId: number, index: number): PortRef => ({ fragmentId, portId: `port-${fragmentId}-${index}` });
+    expect(assembly.join(port(0, 0), port(1, 0))).toBe(true);
+    expect(assembly.join(port(1, 1), port(2, 0))).toBe(true);
+    expect(assembly.join(port(2, 1), port(3, 0))).toBe(true);
+    expect(assembly.join(port(3, 1), port(4, 0))).toBe(true);
+    expect(assembly.unusedFragments()).toBe(1);
+    expect(isSolved(ethylAcetate.smiles, graphToMolecule(assembly.primaryGraph()))).toBe(true);
+    expect(fragmentsForProblem(diethylEther).map(t => t.formula)).toEqual(["CH3", "CH3", "CH2", "CH2", "O"]);
+    expect(formulaFromCounts(elementCounts(graphToMolecule(assembly.primaryGraph())))).toBe("C4H8O2");
+  });
+});
+
+describe("isotope labels and stereochemistry in Fragments mode", () => {
+  it("keeps an isotope label through generation and assembly, so [13CH3]CO can be solved", () => {
+    const templates = generateFragments("[13CH3]CO");
+    const labelled = templates.flatMap(t => t.atoms).filter(atom => atom.mass !== undefined);
+    expect(labelled).toEqual([expect.objectContaining({ element: "C", mass: 13, hCount: 3 })]);
+    expect(templates.find(t => t.atoms.some(atom => atom.mass === 13))!.smiles).toContain("[13CH3]");
+    const molecule = graphToMolecule(reassemble(templates).primaryGraph());
+    expect(isSolved("[13CH3]CO", molecule)).toBe(true);
+    expect(isSolved("CCO", molecule)).toBe(false);
+    expect(fragmentsCanReproduceStereo("[13CH3]CO")).toBe(true);
+  });
+
+  it("keeps an isotope label written in a structures.js fragment", () => {
+    const methyl = templateFromSmiles("13CH3", "[13CH3]*");
+    expect(methyl.atoms[0]).toMatchObject({ element: "C", mass: 13, hCount: 3 });
+    const assembly = new FragmentAssembly();
+    assembly.load([methyl, templateFromSmiles("CH2", "C(*)*"), templateFromSmiles("OH", "O*")], area);
+    const port = (fragmentId: number, index: number): PortRef => ({ fragmentId, portId: `port-${fragmentId}-${index}` });
+    expect(assembly.join(port(0, 0), port(1, 0))).toBe(true);
+    expect(assembly.join(port(1, 1), port(2, 0))).toBe(true);
+    expect(isSolved("[13CH3]CO", graphToMolecule(assembly.primaryGraph()))).toBe(true);
+  });
+
+  it("reports the stereochemistry fragments cannot build", () => {
+    // E/Z double bonds, given or not: an assembly's layout fixes the geometry by chance.
+    expect(fragmentsCanReproduceStereo("F/C=C/F")).toBe(false);
+    expect(fragmentsCanReproduceStereo("F/C=C\\F")).toBe(false);
+    expect(fragmentsCanReproduceStereo("CC=CC")).toBe(false);
+    // Two configured stereocentres (a diastereomer) need wedges; a lone one is accepted without them.
+    expect(fragmentsCanReproduceStereo("C[C@H](O)[C@@H](C)Cl")).toBe(false);
+    expect(fragmentsCanReproduceStereo("C[C@H](O)CC")).toBe(true);
+    // Terminal and ring double bonds have no E/Z.
+    expect(fragmentsCanReproduceStereo("CC(C)C=C")).toBe(true);
+    expect(fragmentsCanReproduceStereo("C1=CCCCC1")).toBe(true);
+    expect(isSolved("C1=CCCCC1", graphToMolecule(reassemble(generateFragments("C1=CCCCC1")).primaryGraph()))).toBe(true);
+    for (const problem of problems) expect(fragmentsCanReproduceStereo(problem.smiles), problem.name).toBe(true);
+  });
+});
