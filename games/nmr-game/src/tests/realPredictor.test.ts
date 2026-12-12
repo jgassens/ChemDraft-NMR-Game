@@ -32,6 +32,7 @@ import {
 import { decodePuzzleCode, roundSpectrum, scoredWithLegacyPipeline } from "../puzzles/code";
 import { matchesHashes, oclIdCode, predictionInputIdCode } from "../puzzles/identity";
 import { CODE_TOLERANCES, scoreSpectra } from "../scoring";
+import { multipletLines } from "../../../../apps/desktop/src/game/ui/spectrumLines";
 
 /**
  * The ethanol starter as issued at 0fb7e89, before the game added exchangeable-proton estimates: its
@@ -239,6 +240,27 @@ slow("real predictor (slow)", () => {
   it("keeps the committed starter set identical to a fresh generation", { timeout: 120_000 }, async () => {
     const regenerated = serializeStarterFile(await generateStarterPuzzles());
     expect(readFileSync(STARTER_JSON_PATH, "utf8")).toBe(regenerated);
+  });
+
+  it("draws a starter's m peaks in the target exactly as the live trace of the same molecule", { timeout: 120_000 }, async () => {
+    let checked = 0;
+    for (const [index, smiles] of STARTER_SMILES.entries()) {
+      const puzzle = await decodePuzzleCode(STARTER_PUZZLES.codes[index]);
+      const target = puzzle.spectra.find(spectrum => spectrum.nucleus === "1H")!;
+      if (!target.peaks.some(peak => peak.multiplicity === "m" && peak.jPartners)) continue;
+      const options = scoredWithLegacyPipeline(puzzle) ? LEGACY_PREDICTION_OPTIONS : PREDICTION_OPTIONS;
+      const result = await (await sharedPredictor()).predict({
+        structure: { format: "smiles", value: smiles }, nuclei: puzzle.spectra.map(spectrum => spectrum.nucleus), options
+      });
+      // The live trace of a code puzzle is drawn from the rounded prediction (GameController).
+      const live = predictionToSpectra(result, ["1H", "13C"]).map(roundSpectrum).find(spectrum => spectrum.nucleus === "1H")!;
+      const lines = (peaks: typeof target.peaks) => peaks.flatMap(peak => multipletLines(peak, "1H"));
+      const targetLines = lines(target.peaks);
+      expect(targetLines.length, smiles).toBeGreaterThan(target.peaks.length);
+      expect(targetLines, smiles).toEqual(lines(live.peaks));
+      checked += 1;
+    }
+    expect(checked).toBeGreaterThan(0);
   });
 
   it("solves every starter puzzle with its own answer, and no code contains its answer", { timeout: 120_000 }, async () => {

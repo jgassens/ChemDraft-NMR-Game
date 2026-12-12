@@ -1,4 +1,4 @@
-import { multiplicityPartners, type Nucleus, type SpectrumPeak } from "@nmr-game/core";
+import { MULTIPLET_LABEL, multiplicityPartners, usableMultipletPartners, type Nucleus, type SpectrumPeak } from "@nmr-game/core";
 
 export interface SpectrumLine {
   ppm: number;
@@ -21,7 +21,9 @@ export function multipletLines(
   let lines = [{ ppm: peak.ppm, area, halfWidth }];
   if (nucleus === "13C") return lines;
 
-  const partners = multiplicityPartners(peak.multiplicity);
+  // A labelled peak draws from its label. An "m" draws from the predictor's couplings with their partner
+  // counts; without counts (older codes, measured lists) it stays a single line.
+  const partners = multiplicityPartners(peak.multiplicity) ?? multipletPartners(peak, broad);
   if (!partners || !peak.jHz) return lines;
   // Unresolved patterns are shown at the reported shift. Never infer missing couplings.
   if (partners.reduce((count, n) => count * (n + 1), 1) > MAX_LINES_PER_PEAK) return lines;
@@ -42,6 +44,11 @@ export function multipletLines(
     })));
   }
   return lines;
+}
+
+function multipletPartners(peak: SpectrumPeak, broad: boolean | undefined): number[] | undefined {
+  if (broad || peak.multiplicity !== MULTIPLET_LABEL || !peak.jPartners) return undefined;
+  return usableMultipletPartners(peak.jHz, peak.jPartners);
 }
 
 export function lorentzianAt(line: SpectrumLine, ppm: number): number {

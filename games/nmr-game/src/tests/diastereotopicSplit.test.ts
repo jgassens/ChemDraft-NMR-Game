@@ -152,8 +152,8 @@ describe("diastereotopic CH2 split", () => {
     const [spectrum] = predictionToSpectra(split, ["1H"]);
     const peaks = spectrum.peaks.filter(peak => peak.diastereotopic);
     expect(peaks).toEqual([
-      { ppm: 1.52, nH: 1, multiplicity: "m", jHz: [14, 7], estimated: true, estimate: true, diastereotopic: true, splitMeanPpm: 1.42, note: DIASTEREOTOPIC_SPLIT_NOTE },
-      { ppm: 1.32, nH: 1, multiplicity: "m", jHz: [14, 7], estimated: true, estimate: true, diastereotopic: true, splitMeanPpm: 1.42, note: DIASTEREOTOPIC_SPLIT_NOTE }
+      { ppm: 1.52, nH: 1, multiplicity: "m", jHz: [14, 7], jPartners: [1, 4], estimated: true, estimate: true, diastereotopic: true, splitMeanPpm: 1.42, note: DIASTEREOTOPIC_SPLIT_NOTE },
+      { ppm: 1.32, nH: 1, multiplicity: "m", jHz: [14, 7], jPartners: [1, 4], estimated: true, estimate: true, diastereotopic: true, splitMeanPpm: 1.42, note: DIASTEREOTOPIC_SPLIT_NOTE }
     ]);
   });
 

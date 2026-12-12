@@ -3,13 +3,19 @@
  *
  *   payload = {
  *     n: ["1H", "13C"],                                    nuclei
- *     p: { "1H":  [[ppm(2dp), nH, multiplicity, [J...]], ...],
+ *     p: { "1H":  [[ppm(2dp), nH, multiplicity, [J...], [partners...]?], ...],
  *          "13C": [[ppm(1dp), nC], ...] },                 peaks
  *     e?: { "1H": [index, ...], "13C": [...] },          rule-estimated peaks (indices into p; SM2 and later)
  *     a?: { "1H": [[index, ppm], ...], "13C": [...] },   comparison (alternative) shifts, sparse (SM3, SM4)
  *     x?: [[index, kind?], ...],                           exchangeable ¹H peaks (optional SM4 extension)
  *     t?: [index, ...],                                    ¹H peaks of a rule-of-thumb diastereotopic CH2
  *                                                          split (optional SM4 extension; also listed in e)
+ *     j?: [[index, [partners...]], ...],                   ¹H "m" peaks' partner counts (optional SM4 extension,
+ *                                                          sparse like x and t, so a reader without it skips
+ *                                                          it): the number of equivalent partners of each J of
+ *                                                          that peak, in order, so the multiplet can be drawn.
+ *                                                          A peak without it (every code made before it
+ *                                                          existed) is drawn as before. Never scored.
  *     v: "gnn-0.4.0",                                      the predictor that made the peaks (SM4 only)
  *     g?: 1,                                               the game's rules version (optional SM4 extension;
  *                                                          GAME_RULES_VERSION): scored with the split and the
@@ -23,7 +29,7 @@
  *
  * In SM4 the alternatives are the HOSE lookup values beside the GNN shifts; in SM3 they were the
  * additive-increment estimates beside the HOSE shifts. Version 3 ("SM3.") is SM4 without `v`, version 2
- * ("SM2.") also without `a`, version 1 ("SM1.") also without `e`. The optional `x`, `t`, `g` and `h.p`
+ * ("SM2.") also without `a`, version 1 ("SM1.") also without `e`. The optional `x`, `t`, `j`, `g` and `h.p`
  * are SM4 only; a code without them encodes exactly as before they existed. A code without `g` is scored
  * exactly as before the split existed (see scoredWithLegacyPipeline), whatever peaks it carries.
  * All are still read; SM1-SM3 codes
@@ -40,12 +46,15 @@ import {
   DIASTEREOTOPIC_SPLIT_NOTE,
   EXCHANGEABLE_PROTON_KINDS,
   EXCHANGEABLE_PROTON_NOTE,
+  MAX_COUPLING_PARTNERS,
   MAX_TARGET_PEAKS,
+  MULTIPLET_LABEL,
   multiplicityPartners,
   PLAUSIBLE_PPM_RANGE,
   type ExchangeableProtonKind,
   type Nucleus,
   type Spectrum,
+  usableMultipletPartners,
   type SpectrumPeak
 } from "../domain/spectrum";
 import { base64UrlDecode, base64UrlEncode, sha256Hex } from "./encoding";
@@ -74,6 +83,7 @@ const CODE_PATTERN = /^SM(\d+)\.(.*)$/s;
 type ProtonPeakTuple = [number, number, string, number[]];
 type CarbonPeakTuple = [number] | [number, number];
 type ExchangeableEntry = [number] | [number, ExchangeableProtonKind];
+type PartnerEntry = [number, number[]];
 
 interface CodePayload {
   n: Nucleus[];
@@ -82,6 +92,7 @@ interface CodePayload {
   a?: Partial<Record<Nucleus, [number, number][]>>;
   x?: ExchangeableEntry[];
   t?: number[];
+  j?: PartnerEntry[];
   v?: string;
   g?: number;
   f?: string;
@@ -138,13 +149,19 @@ export function roundSpectrum(spectrum: Spectrum): Spectrum {
   return {
     nucleus: spectrum.nucleus,
     peaks: spectrum.peaks.map((peak): SpectrumPeak => {
+      const multiplicity = peak.multiplicity ?? MULTIPLET_LABEL;
+      // Partner counts travel only with an "m" peak's own couplings; anything unusable is dropped.
+      const partners = spectrum.nucleus === "1H" && multiplicity === MULTIPLET_LABEL && !peak.exchangeable && peak.jPartners
+        ? usableMultipletPartners(peak.jHz, peak.jPartners)
+        : undefined;
       const rounded: SpectrumPeak =
         spectrum.nucleus === "1H"
           ? {
               ppm: peak.diastereotopic ? roundSplitPpm(peak) : roundPpm("1H", peak.ppm),
               nH: peak.nH ?? 1,
-              multiplicity: peak.multiplicity ?? "m",
-              jHz: (peak.jHz ?? []).map(roundJ)
+              multiplicity,
+              jHz: (peak.jHz ?? []).map(roundJ),
+              ...(partners ? { jPartners: partners } : {})
             }
           : { ppm: roundPpm("13C", peak.ppm), ...(peak.nC !== undefined ? { nC: peak.nC } : {}) };
       if (peak.estimated) rounded.estimated = true;
@@ -198,6 +215,10 @@ export async function encodePuzzleCode(input: PuzzleCodeInput): Promise<string> 
       if (exchangeable.length > 0) payload.x = exchangeable;
       const split = spectrum.peaks.flatMap((peak, index) => (peak.diastereotopic ? [index] : []));
       if (split.length > 0) payload.t = split;
+      const partners = spectrum.peaks.flatMap((peak, index): PartnerEntry[] =>
+        peak.jPartners ? [[index, peak.jPartners]] : []
+      );
+      if (partners.length > 0) payload.j = partners;
     }
   }
   payload.v = input.predictor;
@@ -390,6 +411,33 @@ function splitIndices(raw: unknown, peakCount: number): Set<number> {
   return result;
 }
 
+/** Partner counts of the ¹H "m" peaks: [index, counts] pairs, one whole number per coupling of that peak. */
+function partnerCounts(raw: unknown, peaks: readonly SpectrumPeak[]): Map<number, number[]> {
+  const result = new Map<number, number[]>();
+  if (raw === undefined) return result;
+  if (!Array.isArray(raw) || raw.length > peaks.length) throw damaged("malformed partner count list");
+  for (const entry of raw) {
+    if (!Array.isArray(entry) || entry.length !== 2) throw damaged("malformed partner count list");
+    const [index, counts] = entry as unknown[];
+    if (!Number.isInteger(index) || (index as number) < 0 || (index as number) >= peaks.length || result.has(index as number) ||
+        !Array.isArray(counts)) {
+      throw damaged("malformed partner count list");
+    }
+    const peak = peaks[index as number];
+    const position = `1H peak ${(index as number) + 1}`;
+    // Only an "m" peak's own couplings have partner counts; an exchangeable peak never has couplings.
+    if (peak.multiplicity !== MULTIPLET_LABEL || peak.exchangeable || (peak.jHz ?? []).length === 0 ||
+        counts.length !== (peak.jHz ?? []).length) {
+      throw invalid(`${position} has partner counts that do not match its couplings`);
+    }
+    if (!counts.every((n) => Number.isInteger(n) && n >= 1 && n <= MAX_COUPLING_PARTNERS)) {
+      throw invalid(`${position} has a partner count that is not a whole number from 1 to ${MAX_COUPLING_PARTNERS}`);
+    }
+    result.set(index as number, counts as number[]);
+  }
+  return result;
+}
+
 function exchangeableKinds(raw: unknown, peakCount: number): Map<number, ExchangeableProtonKind | undefined> {
   const result = new Map<number, ExchangeableProtonKind | undefined>();
   if (raw === undefined) return result;
@@ -433,6 +481,9 @@ function payloadToPuzzle(version: string, payload: Record<string, unknown>): Puz
   if (version === "4" && payload.t !== undefined && !nuclei.includes("1H")) {
     throw damaged("diastereotopic splits require a 1H spectrum");
   }
+  if (version === "4" && payload.j !== undefined && !nuclei.includes("1H")) {
+    throw damaged("partner counts require a 1H spectrum");
+  }
   const spectra: Spectrum[] = (nuclei as Nucleus[]).map((nucleus) => {
     const rows = peakMap[nucleus];
     if (!Array.isArray(rows) || rows.length === 0) throw damaged(`no ${nucleus} peaks`);
@@ -444,37 +495,38 @@ function payloadToPuzzle(version: string, payload: Record<string, unknown>): Puz
     const alternatives = alternativeShifts(alternativeMap[nucleus], nucleus, rows.length);
     const exchangeable = exchangeableKinds(nucleus === "1H" && version === "4" ? payload.x : undefined, rows.length);
     const split = splitIndices(nucleus === "1H" && version === "4" ? payload.t : undefined, rows.length);
-    return {
-      nucleus,
-      peaks: rows.map((row, index): SpectrumPeak => {
-        if (!Array.isArray(row) || !isFiniteNumber(row[0])) throw damaged(`a ${nucleus} peak is malformed`);
-        const position = `${nucleus} peak ${index + 1}`;
-        const ppm = row[0];
-        if (ppm < low || ppm > high) {
-          throw invalid(`${position} is at ${formatPpm(ppm)} ppm, outside the ${nucleus} range (${low} to ${high} ppm)`);
-        }
-        const peak = nucleus === "1H" ? protonPeak(row, position) : carbonPeak(row, position);
-        if (estimated.has(index)) peak.estimated = true;
-        if (exchangeable.has(index)) {
-          if (peak.multiplicity !== BROAD_SINGLET) throw invalid(`${position} is exchangeable and must be a broad singlet`);
-          peak.exchangeable = true;
-          const kind = exchangeable.get(index);
-          if (kind) peak.exchangeableKind = kind;
-          if (peak.estimated) peak.estimate = true;
-          peak.note = EXCHANGEABLE_PROTON_NOTE;
-        }
-        if (split.has(index)) {
-          if (peak.exchangeable) throw damaged("a peak is both exchangeable and a diastereotopic split");
-          peak.diastereotopic = true;
-          peak.estimate = true;
-          peak.estimated = true;
-          peak.note = DIASTEREOTOPIC_SPLIT_NOTE;
-        }
-        const alternative = alternatives.get(index);
-        if (alternative !== undefined) peak.alternativePpm = alternative;
-        return peak;
-      })
-    };
+    const peaks = rows.map((row, index): SpectrumPeak => {
+      if (!Array.isArray(row) || !isFiniteNumber(row[0])) throw damaged(`a ${nucleus} peak is malformed`);
+      const position = `${nucleus} peak ${index + 1}`;
+      const ppm = row[0];
+      if (ppm < low || ppm > high) {
+        throw invalid(`${position} is at ${formatPpm(ppm)} ppm, outside the ${nucleus} range (${low} to ${high} ppm)`);
+      }
+      const peak = nucleus === "1H" ? protonPeak(row, position) : carbonPeak(row, position);
+      if (estimated.has(index)) peak.estimated = true;
+      if (exchangeable.has(index)) {
+        if (peak.multiplicity !== BROAD_SINGLET) throw invalid(`${position} is exchangeable and must be a broad singlet`);
+        peak.exchangeable = true;
+        const kind = exchangeable.get(index);
+        if (kind) peak.exchangeableKind = kind;
+        if (peak.estimated) peak.estimate = true;
+        peak.note = EXCHANGEABLE_PROTON_NOTE;
+      }
+      if (split.has(index)) {
+        if (peak.exchangeable) throw damaged("a peak is both exchangeable and a diastereotopic split");
+        peak.diastereotopic = true;
+        peak.estimate = true;
+        peak.estimated = true;
+        peak.note = DIASTEREOTOPIC_SPLIT_NOTE;
+      }
+      const alternative = alternatives.get(index);
+      if (alternative !== undefined) peak.alternativePpm = alternative;
+      return peak;
+    });
+    if (nucleus === "1H" && version === "4") {
+      for (const [index, counts] of partnerCounts(payload.j, peaks)) peaks[index].jPartners = counts;
+    }
+    return { nucleus, peaks };
   });
   const salt = payload.s;
   if (typeof salt !== "string" || salt.length === 0) throw damaged("no salt");
