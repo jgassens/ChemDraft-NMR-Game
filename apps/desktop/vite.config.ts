@@ -9,7 +9,7 @@ import { labelFromEnv } from "../../scripts/worktree-identity.mjs";
 import { workerChunksGuard, workerRuntimeChunks } from "../../tools/worker-chunks/workerChunks";
 import { isTauriBuildEnv, webPluginsVitePlugins } from "../../scripts/web-plugins/vitePlugin";
 import { buildAboutProvenance } from "./src/about/buildProvenance";
-import { gameNotices, gamePredictorAssets } from "./gameVite";
+import { gameBuildInputs, gameNotices, gamePredictorAssets, markGamePage } from "./gameVite";
 import { toolbarProfileForBuild } from "./src/toolbars/toolbarProfileName";
 import { webStartupAllowPermissionsForBuild, webStartupCommandForBuild } from "./src/plugins/webStartupCommandName";
 
@@ -166,6 +166,14 @@ export default defineConfig(({ mode }) => ({
       }
     }
   } : {}),
+  // The game build has two pages: NMR Match at the root (markGamePage) and the ChemDraft-editor game at /classic/.
+  // Fonts stay files: the deployed CSP allows fonts from 'self' only, not data: URLs.
+  ...(mode === "game" ? {
+    build: {
+      rollupOptions: { input: gameBuildInputs() },
+      assetsInlineLimit: (file: string) => (file.endsWith(".woff2") ? false : undefined)
+    }
+  } : {}),
   // SWC React plugin (replaces the Babel one): no 500KB code-generator deopt on the large
   // MainWindow.tsx, and much faster transforms in both dev HMR and production builds.
   // `webPluginsVitePlugins()` is empty unless CHEMDRAFT_WEB_PLUGINS_DIR is set (browser build only;
@@ -173,7 +181,7 @@ export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     ...(mode === "game"
-      ? [gameNotices(), gamePredictorAssets()]
+      ? [markGamePage(), gameNotices(), gamePredictorAssets()]
       : [serveInstalledPluginsInDev(), ...webPluginsVitePlugins()])
   ],
   optimizeDeps: mode === "game" ? { exclude: ["@nmr-game/core", "@chemdraft/plugin-nmr-predictor"] } : undefined,

@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite";
+import { MARK_BODY_CLASS, MARK_BODY_HTML, MARK_PAGE_TITLE } from "./src/game/mark/markup";
 
 const gameRoot = new URL("../../games/nmr-game/", import.meta.url);
 const gameRequire = createRequire(new URL("package.json", gameRoot));
@@ -54,10 +55,58 @@ export function gameNotices(): Plugin {
           source: readFileSync(join(predictorRoot, name))
         });
       }
+      for (const name of ["Inter-OFL.txt", "JetBrainsMono-OFL.txt"]) {
+        this.emitFile({
+          type: "asset", fileName: `licenses/fonts/${name}`,
+          source: readFileSync(new URL(`./src/game/mark/styles/fonts/${name}`, import.meta.url))
+        });
+      }
       this.emitFile({
         type: "asset", fileName: "licenses/ChemDraft-NOTICE",
         source: readFileSync(fileURLToPath(new URL("../../NOTICE", import.meta.url)))
       });
+    }
+  };
+}
+
+/** The game build's two pages: NMR Match (Mark Elliott's front end) at the root, the ChemDraft-editor game at /classic/. */
+export function gameBuildInputs(): Record<string, string> {
+  return {
+    main: fileURLToPath(new URL("./index.html", import.meta.url)),
+    classic: fileURLToPath(new URL("./classic/index.html", import.meta.url))
+  };
+}
+
+/** NMR Match's index.html: his markup inline (first paint without JavaScript), one module script, no inline script. */
+export function markGameHtml(): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${MARK_PAGE_TITLE}</title>
+</head>
+<body class="${MARK_BODY_CLASS}">
+${MARK_BODY_HTML}
+  <script type="module" src="/src/game/mark/main.ts"></script>
+</body>
+</html>
+`;
+}
+
+/**
+ * In the game build the root index.html (the desktop app's page in every other mode) becomes the NMR Match
+ * page. Pages other than the root one (classic/index.html) are left alone.
+ */
+export function markGamePage(): Plugin {
+  const rootIndex = resolve(fileURLToPath(new URL("./index.html", import.meta.url)));
+  return {
+    name: "spectrum-match-mark-page",
+    transformIndexHtml: {
+      order: "pre",
+      handler(html, context) {
+        return resolve(context.filename) === rootIndex ? markGameHtml() : html;
+      }
     }
   };
 }

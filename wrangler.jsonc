@@ -7,8 +7,9 @@
   "compatibility_date": "2026-10-01",
   "observability": { "enabled": true },
   // Static assets only: there is no Worker script. The build output of `pnpm build:game`.
-  // The game has no path routes (it only reads query parameters), so no SPA fallback is configured:
-  // an unknown URL returns a real 404 instead of index.html.
+  // The game has two static pages, / (NMR Match) and /classic/ (the classic game), and no other path
+  // routes (it only reads query parameters), so no SPA fallback is configured: an unknown URL returns a
+  // real 404 instead of index.html.
   "assets": { "directory": "./apps/desktop/dist" },
   "routes": [{ "pattern": "game.chemdraft.ai", "custom_domain": true }],
   // No chemdraft-game.<subdomain>.workers.dev URL, but branch and pull request builds still get

@@ -1,0 +1,428 @@
+/**
+ * The page body of Mark Elliott's free-draw-version.html, ported as static markup, with the fragment
+ * canvas and left toolbar of his v7 fragment-assembly page (Break a Bond, Undo, Reset, Load structures.js)
+ * for Fragments mode. Changes from his pages: a Draw | Fragments mode switch (floating at the top of the
+ * workspace), a timer on/off checkbox in the timer pill, model download status on the splash screen and
+ * in the spectrum header, the debug panel's labels (OpenChemLib SMILES, ChemDraft peaks), ids on the
+ * labels Fragments mode changes, fragment-toolbar ids that do not clash with the drawing toolbar
+ * (btn-frag-undo, btn-frag-reset), and a Fragments mode notice (#fragment-notice) for a problem whose
+ * fragments cannot be dealt or cannot build its stereochemistry. The Vite game build inlines it into index.html (gameVite.ts) so the
+ * first paint shows it; tests mount it directly.
+ */
+export const MARK_BODY_CLASS = "bg-slate-100 text-slate-800 h-screen w-screen flex flex-col";
+
+export const MARK_PAGE_TITLE = "NMR Match — Unified ¹H NMR Structure Elucidation";
+
+export const MARK_BODY_HTML = `
+
+  <!-- ===================================================================== -->
+  <!-- BRANDED SPLASH SCREEN OVERLAY                                         -->
+  <!-- ===================================================================== -->
+  <div id="splash-screen"
+    class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white px-6 transition-opacity duration-500">
+    <!-- Subtle radial glow accents -->
+    <div class="absolute inset-0 overflow-hidden pointer-events-none">
+      <div class="absolute -top-24 -left-24 w-96 h-96 rounded-full bg-blue-600/20 blur-3xl"></div>
+      <div class="absolute -bottom-24 -right-24 w-96 h-96 rounded-full bg-emerald-500/20 blur-3xl"></div>
+    </div>
+
+    <div class="relative z-10 flex flex-col items-center text-center max-w-md w-full">
+      <!-- Animated Benzene + NMR FID Crest -->
+      <div class="animate-float-slow w-20 h-20 rounded-2xl bg-gradient-to-br from-blue-500 to-emerald-500 p-0.5 shadow-2xl shadow-blue-500/30 mb-6">
+        <div class="w-full h-full rounded-[14px] bg-slate-900/90 flex items-center justify-center">
+          <svg class="w-11 h-11 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <polygon points="12 2.5 20.2 7.25 20.2 16.75 12 21.5 3.8 16.75 3.8 7.25" stroke-linejoin="round" />
+            <circle cx="12" cy="12" r="4" stroke="#60a5fa" />
+            <path d="M2 12h4l1.5-3 2 6 2-5 1.5 2h9" stroke="#34d399" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </div>
+      </div>
+
+      <!-- Title & Tagline -->
+      <h1 class="text-3xl sm:text-4xl font-bold tracking-tight bg-gradient-to-r from-white via-blue-100 to-emerald-200 bg-clip-text text-transparent">
+        NMR Match
+      </h1>
+      <p class="mt-2 text-sm sm:text-base text-slate-300 font-medium">
+        Interactive ¹H NMR Structure Elucidation
+      </p>
+      <p class="mt-1 text-xs text-slate-400">
+        Sketch molecules • Analyze splitting &amp; diastereotopic shifts • Beat the clock
+      </p>
+
+      <!-- Loading Progress Bar -->
+      <div class="w-full max-w-xs mt-8">
+        <div class="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden border border-slate-700/70">
+          <div id="splash-bar-fill" class="h-full bg-gradient-to-r from-blue-500 via-indigo-400 to-emerald-400 rounded-full transition-[width] duration-300 ease-out" style="width: 0%"></div>
+        </div>
+        <div class="flex items-center justify-between mt-2 text-[11px] font-mono-code text-slate-400">
+          <span>Calibrating 400 MHz magnet...</span>
+          <span class="text-emerald-400">CDCl₃</span>
+        </div>
+        <div id="splash-model-status" class="mt-1.5 text-left text-[10px] font-mono-code text-slate-500">Loading ChemDraft NMR predictor...</div>
+      </div>
+
+      <!-- Optional Instant Skip Button -->
+      <button id="btn-skip-splash"
+        class="mt-6 px-5 py-2 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/15 backdrop-blur-xs transition active:scale-95 cursor-pointer">
+        Start Now →
+      </button>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- TOP HEADER BAR                                                        -->
+  <!-- ===================================================================== -->
+  <header class="h-13 bg-white border-b border-slate-200/90 px-3 sm:px-5 py-2 flex items-center justify-between gap-2 z-20 shrink-0 shadow-xs">
+    <!-- Brand & Title -->
+    <div class="flex items-center gap-2.5">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-600 to-emerald-600 flex items-center justify-center text-white shadow-sm">
+        <!-- Benzene / NMR Pulse SVG Icon -->
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="12 3 19.8 7.5 19.8 16.5 12 21 4.2 16.5 4.2 7.5" stroke-linejoin="round" />
+          <circle cx="12" cy="12" r="3.5" />
+        </svg>
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="font-bold text-slate-900 tracking-tight text-sm sm:text-base">NMR Match</span>
+          <span class="hidden md:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-indigo-50 text-indigo-700 border border-indigo-200/70">
+            Stereochemistry &amp; Diastereotopic ¹H NMR
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Problem Selector & Navigation -->
+    <div class="flex items-center gap-1.5 sm:gap-2 bg-slate-50 border border-slate-200/90 rounded-xl px-2 py-1">
+      <!-- Level Selector Dropdown -->
+      <select id="level-select" title="Select Difficulty Level"
+        class="text-xs font-semibold bg-white text-indigo-700 border border-indigo-200/80 rounded-lg px-2 py-1 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500/30">
+      </select>
+
+      <div class="h-5 w-px bg-slate-200 mx-0.5"></div>
+
+      <button id="btn-prev-problem" title="Previous Problem"
+        class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-xs transition active:scale-95">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+        </svg>
+      </button>
+
+      <div class="px-2 text-center min-w-[140px] sm:min-w-[210px]">
+        <div class="flex items-center justify-center gap-1.5">
+          <span id="problem-counter" class="text-[11px] font-semibold uppercase tracking-wider text-blue-600">Problem 1 / 10</span>
+          <span id="target-formula-badge" class="font-mono-code text-xs font-semibold px-1.5 py-0.2 bg-blue-50 text-blue-700 rounded border border-blue-200/70">C4H8O2</span>
+        </div>
+        <div id="problem-hint-label" class="text-[11px] text-slate-500 truncate max-w-[180px] sm:max-w-[240px]">
+          Target: Ester (IHD = 1)
+        </div>
+      </div>
+
+      <button id="btn-next-problem" title="Next Problem"
+        class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-white hover:shadow-xs transition active:scale-95">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- Live Drawn Formula & Status -->
+    <div class="flex items-center gap-2 sm:gap-3">
+      <!-- Countdown Timer & Live Score Pill -->
+      <div class="flex items-center gap-2 bg-slate-50 border border-slate-200/90 rounded-xl px-2.5 py-1">
+        <label for="timer-toggle-checkbox" title="Timer on/off" class="flex items-center cursor-pointer">
+          <input id="timer-toggle-checkbox" type="checkbox" checked aria-label="Timer on" class="rounded border-blue-400 text-blue-600 focus:ring-blue-500 cursor-pointer" />
+        </label>
+        <div id="timer-pill" class="flex items-center gap-1 font-mono-code text-xs font-bold text-blue-700" title="Time Remaining">
+          <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <circle cx="12" cy="13" r="8" />
+            <path stroke-linecap="round" d="M12 9v4l2.5 2.5M9 2h6" />
+          </svg>
+          <span id="timer-display">20.0s</span>
+        </div>
+        <div class="h-4 w-px bg-slate-200"></div>
+        <div class="flex items-center gap-1 font-mono-code text-xs font-bold text-indigo-700" title="Total Score">
+          <span class="text-[10px] font-sans font-semibold uppercase tracking-wider text-slate-400">Score</span>
+          <span id="score-display">0</span>
+        </div>
+      </div>
+
+      <!-- Temporary Debug Mode Checkbox -->
+      <label for="debug-mode-checkbox" title="Toggle SMILES & Match Diagnostics"
+        class="flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium bg-amber-50/80 hover:bg-amber-100/80 text-amber-800 border border-amber-200/90 cursor-pointer transition select-none">
+        <input id="debug-mode-checkbox" type="checkbox" class="rounded border-amber-400 text-amber-600 focus:ring-amber-500 cursor-pointer" />
+        <span>Debug</span>
+      </label>
+
+      <div class="hidden sm:flex items-center gap-2 bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-1">
+        <span id="drawn-formula-label" class="text-xs text-slate-500">Drawn:</span>
+        <span id="drawn-formula" class="font-mono-code text-xs font-semibold text-emerald-700">—</span>
+      </div>
+      <div id="match-pill" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200 transition-colors">
+        <span id="match-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+        <span id="match-text">In Progress</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- MAIN UNIFIED DRAWING & SPECTRUM WORKSPACE                             -->
+  <!-- ===================================================================== -->
+  <main id="workspace-container" class="relative flex-1 w-full h-full overflow-hidden bg-gradient-to-b from-slate-50 to-slate-100/80">
+
+    <!-- Top-of-Drawing-Area Countdown Progress Bar -->
+    <div id="timer-bar-track" class="absolute top-0 left-0 right-0 h-2 bg-slate-200/80 z-30 overflow-hidden pointer-events-none">
+      <div id="timer-bar-fill"
+        class="h-full w-full bg-gradient-to-r from-blue-500 to-emerald-500 transition-[width,background-color] duration-100 ease-linear origin-left shadow-xs">
+      </div>
+    </div>
+
+    <!-- Draw | Fragments Mode Switch -->
+    <div id="mode-switch" role="group" aria-label="Game mode" class="absolute left-1/2 -translate-x-1/2 top-4 z-20 flex items-center gap-0.5 bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-xl p-0.5 shadow-md shadow-slate-200/50">
+      <button type="button" data-mode="draw" aria-pressed="true" title="Draw the structure freehand"
+        class="mode-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition active:scale-95 bg-blue-600 text-white border border-blue-600 shadow-sm">Draw</button>
+      <button type="button" data-mode="fragments" aria-pressed="false" title="Assemble the structure from fragments"
+        class="mode-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition active:scale-95 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-transparent">Fragments</button>
+    </div>
+
+    <!-- Interactive 2D Molecule Drawing Canvas -->
+    <canvas id="draw-canvas" class="absolute inset-0 w-full h-full cursor-crosshair block"></canvas>
+
+    <!-- Interactive 2D Fragment Assembly Canvas (Fragments mode) -->
+    <canvas id="fragment-canvas" class="hidden absolute inset-0 w-full h-full block touch-none"></canvas>
+
+    <!-- Confetti Overlay Canvas (pointer-events-none) -->
+    <canvas id="confetti-canvas" class="absolute inset-0 w-full h-full pointer-events-none z-40"></canvas>
+
+    <!-- Floating Left Toolbar: Two-Column Grid of Bonds, Elements & Actions -->
+    <aside id="draw-toolbar" class="absolute left-3 top-4 z-20 flex flex-col gap-1.5 bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl p-2 shadow-lg shadow-slate-200/50">
+      <!-- Column 1 & 2: Bonds & Ring Template -->
+      <div class="grid grid-cols-2 gap-1">
+        <button data-tool="bond-1" title="Single Bond (1)"
+          class="tool-btn active bg-blue-600 text-white shadow-xs w-9 h-9 rounded-xl flex items-center justify-center transition">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <line x1="5" y1="19" x2="19" y2="5" stroke-linecap="round" />
+          </svg>
+        </button>
+        <button data-tool="bond-2" title="Double Bond (2)"
+          class="tool-btn w-9 h-9 rounded-xl flex items-center justify-center text-slate-700 hover:bg-slate-100 transition">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="4.5" y1="16.5" x2="16.5" y2="4.5" stroke-linecap="round" />
+            <line x1="7.5" y1="19.5" x2="19.5" y2="7.5" stroke-linecap="round" />
+          </svg>
+        </button>
+        <button data-tool="bond-3" title="Triple Bond (3)"
+          class="tool-btn w-9 h-9 rounded-xl flex items-center justify-center text-slate-700 hover:bg-slate-100 transition">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <line x1="4" y1="15" x2="15" y2="4" stroke-linecap="round" />
+            <line x1="6.5" y1="17.5" x2="17.5" y2="6.5" stroke-linecap="round" />
+            <line x1="9" y1="20" x2="20" y2="9" stroke-linecap="round" />
+          </svg>
+        </button>
+        <button data-tool="ring-6" title="Benzene Ring Template"
+          class="tool-btn w-9 h-9 rounded-xl flex items-center justify-center text-slate-700 hover:bg-slate-100 transition">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <polygon points="12 3 19.5 7.5 19.5 16.5 12 21 4.5 16.5 4.5 7.5" stroke-linejoin="round" />
+            <circle cx="12" cy="12" r="3.4" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="h-px bg-slate-200 mx-0.5"></div>
+
+      <!-- Atom Element Tools (2 Columns) -->
+      <div class="grid grid-cols-2 gap-1">
+        <button data-tool="atom-C" title="Carbon (C)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 transition">C</button>
+        <button data-tool="atom-O" title="Oxygen (O)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-red-600 hover:bg-red-50 transition">O</button>
+        <button data-tool="atom-N" title="Nitrogen (N)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-blue-600 hover:bg-blue-50 transition">N</button>
+        <button data-tool="atom-Cl" title="Chlorine (Cl)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-emerald-600 hover:bg-emerald-50 transition">Cl</button>
+        <button data-tool="atom-Br" title="Bromine (Br)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-amber-700 hover:bg-amber-50 transition">Br</button>
+        <button data-tool="atom-F" title="Fluorine (F)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-teal-600 hover:bg-teal-50 transition">F</button>
+      </div>
+
+      <div class="h-px bg-slate-200 mx-0.5"></div>
+
+      <!-- Edit / Erase / Undo / Clear (2 Columns) -->
+      <div class="grid grid-cols-2 gap-1">
+        <button data-tool="erase" title="Erase Atom or Bond (E)"
+          class="tool-btn w-9 h-9 rounded-xl flex items-center justify-center text-slate-600 hover:text-rose-600 hover:bg-rose-50 transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20 20H7L3 16c-.8-.8-.8-2 0-2.8L13.4 2.8c.8-.8 2-.8 2.8 0l5 5c.8.8.8 2 0 2.8L12 20" />
+          </svg>
+        </button>
+        <button id="btn-undo" title="Undo (Ctrl+Z)"
+          class="w-9 h-9 rounded-xl flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 14L4 9l5-5" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 9h10.5a5.5 5.5 0 015.5 5.5v0a5.5 5.5 0 01-5.5 5.5H11" />
+          </svg>
+        </button>
+        <button id="btn-clear" title="Clear Canvas"
+          class="col-span-2 h-8 rounded-xl flex items-center justify-center gap-1.5 text-[11px] font-medium text-slate-600 hover:text-rose-600 hover:bg-rose-50 transition">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+          </svg>
+          <span>Clear</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Subtle Top-Right Drawing & Stereochemistry Hint Badge -->
+    <div id="hud-right" class="absolute right-3 top-4 z-20 flex flex-col items-end gap-1.5 pointer-events-none">
+      <!-- Live Remaining Molecular Formula HUD -->
+      <div id="remaining-formula-card" class="bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl px-4 py-2 shadow-md shadow-slate-200/50 flex flex-col items-end transition-colors">
+        <div class="flex items-center gap-2">
+          <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Atoms Remaining</span>
+          <span id="remaining-formula-display" class="font-mono-code text-xl sm:text-2xl font-bold tracking-tight text-blue-700">C4H8O2</span>
+        </div>
+        <div id="excess-atoms-warning" class="hidden text-xs font-semibold text-rose-600 mt-0.5"></div>
+      </div>
+
+      <div id="draw-hint" class="bg-white/90 backdrop-blur-md border border-slate-200/80 rounded-xl px-3 py-1.5 shadow-xs text-[11px] text-slate-600 flex items-center gap-2">
+        <span class="inline-block w-2 h-2 rounded-full bg-blue-500"></span>
+        <span>Click or drag to draw bonds • Click bonds to cycle order • Diastereotopic CH₂ auto-detected</span>
+      </div>
+      <!-- Stereochemistry / Diastereotopic Live Detection Pill -->
+      <div id="stereo-badge" class="hidden bg-amber-50/95 backdrop-blur-md border border-amber-200/90 rounded-xl px-3 py-1 shadow-xs text-[11px] text-amber-800 font-medium">
+        Chiral / Diastereotopic centers active
+      </div>
+      <!-- Fragments mode notice: a problem whose fragments cannot be dealt or cannot build its stereochemistry -->
+      <div id="fragment-notice" role="status" class="hidden max-w-xs bg-amber-50/95 backdrop-blur-md border border-amber-300 rounded-xl px-3 py-2 shadow-md text-xs text-amber-800 font-semibold"></div>
+
+      <!-- Temporary Debug Inspector Panel (Visible when Debug checkbox is checked) -->
+      <div id="debug-panel" class="hidden pointer-events-auto w-80 sm:w-96 max-h-[260px] overflow-y-auto bg-slate-900/95 text-slate-100 backdrop-blur-md border border-slate-700 rounded-2xl p-3 shadow-2xl text-[11px] font-mono-code">
+        <div class="flex items-center justify-between border-b border-slate-700/80 pb-1.5 mb-2">
+          <span class="font-semibold text-amber-400 uppercase tracking-wider text-[10px]">Debug Inspector (SMILES &amp; Identity)</span>
+          <span id="debug-match-reason" class="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-slate-300">Waiting...</span>
+        </div>
+        <div class="space-y-1.5">
+          <div>
+            <span class="text-slate-400">Target SMILES:</span>
+            <div id="debug-target-smiles" class="text-blue-300 break-all bg-slate-800/70 px-2 py-1 rounded mt-0.5">—</div>
+          </div>
+          <div>
+            <span id="debug-drawn-label" class="text-slate-400">Drawn SMILES (OpenChemLib):</span>
+            <div id="debug-drawn-smiles" class="text-emerald-300 break-all bg-slate-800/70 px-2 py-1 rounded mt-0.5">—</div>
+          </div>
+          <div>
+            <span class="text-slate-400">ChemDraft ¹H Peaks (Target vs Drawn):</span>
+            <div id="debug-multiplet-diff" class="text-[10px] text-slate-300 bg-slate-800/70 px-2 py-1 rounded mt-0.5 space-y-0.5 max-h-24 overflow-y-auto">—</div>
+          </div>
+          <div>
+            <span class="text-slate-400">Predictor:</span>
+            <div id="debug-predictor" class="text-[10px] text-slate-300 bg-slate-800/70 px-2 py-1 rounded mt-0.5">—</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- CELEBRATORY CONGRATULATIONS & NEXT PROBLEM OVERLAY                  -->
+    <!-- =================================================================== -->
+    <div id="congrats-overlay" class="hidden absolute inset-x-0 top-14 z-30 flex justify-center pointer-events-none px-4">
+      <div class="animate-congrats pointer-events-auto bg-white/95 backdrop-blur-md border border-emerald-300 rounded-2xl px-6 py-4 max-w-md w-full text-center">
+        <div class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-emerald-100 text-emerald-600 mb-2">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+          </svg>
+        </div>
+        <h2 class="text-lg font-bold text-slate-900 tracking-tight">Congratulations!</h2>
+        <p id="congrats-subtitle" class="text-xs text-slate-600 mt-1">
+          Spectrum matched!
+        </p>
+        <div id="congrats-score-breakdown" class="mt-2 inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200/80 text-[11px] font-mono-code font-semibold text-indigo-700">
+          +1000 pts
+        </div>
+        <div id="next-problem-cta-wrap" class="hidden mt-3.5">
+          <button id="btn-congrats-next"
+            class="inline-flex items-center justify-center gap-2 px-5 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-emerald-600 hover:from-blue-700 hover:to-emerald-700 text-white text-xs font-semibold shadow-md transition active:scale-95 cursor-pointer">
+            <span>Next Problem</span>
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- FRAGMENTS MODE: Floating Left Toolbar (Break a Bond, Undo, Reset)   -->
+    <!-- =================================================================== -->
+    <aside id="fragment-toolbar" class="hidden absolute left-3 top-4 z-20 flex flex-col gap-1.5 bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl p-2 shadow-lg shadow-slate-200/50">
+      <button id="btn-break-bond" title="Break a Bond between joined fragments"
+        class="px-3 py-2 rounded-xl flex items-center gap-2 text-xs font-bold text-rose-700 bg-rose-50/80 hover:bg-rose-100 border border-rose-200/90 transition cursor-pointer">
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M14.121 14.121L19 19m-7-7l7-7m-7 7l-2.879 2.879M12 12L9.121 9.121m0 5.758a3 3 0 10-4.243 4.243 3 3 0 004.243-4.243zm0-5.758a3 3 0 10-4.243-4.243 3 3 0 004.243 4.243z" />
+        </svg>
+        <span id="break-bond-label">Break a Bond</span>
+      </button>
+
+      <div class="h-px bg-slate-200 mx-0.5"></div>
+
+      <div class="grid grid-cols-2 gap-1">
+        <button id="btn-frag-undo" title="Undo Last Bond Action (Ctrl+Z)"
+          class="h-8 px-2 rounded-xl flex items-center justify-center gap-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 14L4 9l5-5" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 9h10.5a5.5 5.5 0 015.5 5.5v0a5.5 5.5 0 01-5.5 5.5H11" />
+          </svg>
+          <span>Undo</span>
+        </button>
+        <button id="btn-frag-reset" title="Reset All Fragments"
+          class="h-8 px-2 rounded-xl flex items-center justify-center gap-1 text-[11px] font-medium text-slate-600 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          <span>Reset</span>
+        </button>
+      </div>
+
+      <div class="h-px bg-slate-200 mx-0.5"></div>
+
+      <!-- Optional Load Custom structures.js -->
+      <button id="btn-load-structures" title="Load a custom structures.js file"
+        class="px-2.5 py-1.5 rounded-xl flex items-center justify-center gap-1.5 text-[11px] font-medium text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 transition cursor-pointer">
+        <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
+        </svg>
+        <span id="loaded-bank-label">Load structures.js</span>
+      </button>
+      <input id="structures-file-input" type="file" accept=".js,.txt,.json" class="hidden" />
+    </aside>
+
+    <!-- =================================================================== -->
+    <!-- BOTTOM-DOCKED FULL-WIDTH DUAL 1H NMR SPECTRUM PANEL                 -->
+    <!-- =================================================================== -->
+    <section id="spectrum-panel"
+      class="absolute left-3 right-3 bottom-3 h-[300px] sm:h-[325px] z-20 bg-white/95 backdrop-blur-md border border-slate-200/95 rounded-2xl shadow-xl shadow-slate-300/40 flex flex-col overflow-hidden">
+
+      <!-- Spectrum Header Legend Strip -->
+      <div class="h-8 px-3.5 border-b border-slate-100 flex items-center justify-between text-[11px] shrink-0 bg-slate-50/70">
+        <div class="flex items-center gap-4">
+          <div class="flex items-center gap-1.5 font-semibold text-blue-700">
+            <span class="w-2.5 h-2.5 rounded-xs bg-blue-600 inline-block"></span>
+            <span>TARGET ¹H NMR</span>
+          </div>
+          <div class="flex items-center gap-1.5 font-semibold text-emerald-700">
+            <span class="w-2.5 h-2.5 rounded-xs bg-emerald-600 inline-block"></span>
+            <span>PREDICTED ¹H NMR (LIVE)</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-3">
+          <span id="model-status" class="hidden font-mono-code text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200/70"></span>
+          <span class="text-slate-400 hidden lg:inline" title="Peaks marked ≈ are rule estimates (diastereotopic CH₂ split halves, exchangeable OH/NH protons), not GNN or HOSE predictions">≈ rule estimate</span>
+          <span id="hover-ppm-readout" class="font-mono-code text-slate-600 font-medium hidden sm:inline">
+            Hover spectrum for δ (ppm)
+          </span>
+          <span class="text-slate-400 hidden md:inline">400 MHz • CDCl₃ • 12.0 → 0.0 ppm</span>
+        </div>
+      </div>
+
+      <!-- High-DPI Dual Spectrum Canvas -->
+      <div class="relative flex-1 min-h-0 w-full">
+        <canvas id="nmr-canvas" class="w-full h-full block cursor-crosshair"></canvas>
+      </div>
+    </section>
+
+  </main>
+`;
