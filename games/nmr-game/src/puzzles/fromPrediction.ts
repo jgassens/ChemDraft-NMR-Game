@@ -4,7 +4,8 @@ import type { NmrPredictionResult, NmrResonance } from "@chemdraft/plugin-nmr-pr
 import { diastereotopicMeanPpm, isDiastereotopicSplitResonance } from "../application/diastereotopicSplit";
 import { exchangeableResonanceKind, isExchangeableResonance } from "../application/exchangeableProtons";
 import {
-  DIASTEREOTOPIC_SPLIT_NOTE, EXCHANGEABLE_PROTON_NOTE, type Nucleus, type Spectrum, type SpectrumPeak
+  DIASTEREOTOPIC_SPLIT_NOTE, EXCHANGEABLE_PROTON_NOTE, MULTIPLET_LABEL, usableMultipletPartners,
+  type Nucleus, type Spectrum, type SpectrumPeak
 } from "../domain/spectrum";
 
 /**
@@ -55,11 +56,19 @@ export function resonanceToPeak(resonance: NmrResonance): SpectrumPeak {
   const split = isDiastereotopicSplitResonance(resonance)
     ? { estimated: true, estimate: true, diastereotopic: true, ...(mean !== undefined ? { splitMeanPpm: mean } : {}), note: DIASTEREOTOPIC_SPLIT_NOTE }
     : {};
+  const multiplicity = resonance.multiplet?.label ?? MULTIPLET_LABEL;
+  const couplings = resonance.multiplet?.couplings ?? [];
+  const jHz = couplings.map(coupling => coupling.jHz);
+  // An "m" label names no coupling pattern, so keep the predictor's partner counts for drawing it.
+  const partners = multiplicity === MULTIPLET_LABEL && !isExchangeableResonance(resonance)
+    ? usableMultipletPartners(jHz, couplings.map(coupling => coupling.partnerCount))
+    : undefined;
   return {
     ppm: resonance.deltaPpm,
     nH: count,
-    multiplicity: resonance.multiplet?.label ?? "m",
-    jHz: (resonance.multiplet?.couplings ?? []).map(coupling => coupling.jHz),
+    multiplicity,
+    jHz,
+    ...(partners ? { jPartners: partners } : {}),
     ...estimated,
     ...alternative,
     ...exchangeable,

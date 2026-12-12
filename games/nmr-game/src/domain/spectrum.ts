@@ -31,6 +31,13 @@ export interface SpectrumPeak {
   /** Coupling constants in Hz, one per distinct J group, in the order of the multiplicity letters. */
   jHz?: number[];
   /**
+   * Equivalent-partner count of each coupling in `jHz` (same length and order), for a peak labelled "m"
+   * whose first-order couplings the predictor gave. Display only: it lets the trace draw the multiplet
+   * as the convolution of its couplings. Absent on every other peak, on peaks of older puzzle codes and
+   * on measured peak lists; scoring never reads it.
+   */
+  jPartners?: number[];
+  /**
    * A rule-based shift from the HOSE fallback, the game's exchangeable-proton table, or the game's
    * rule-of-thumb diastereotopic CH2 split (a predicted mean ± a fixed gap). A measured shift or an
    * unmodified GNN value never carries this flag.
@@ -84,6 +91,23 @@ export const MAX_TARGET_PEAKS = 200;
 
 export function nucleusLabel(nucleus: Nucleus): string {
   return nucleus === "1H" ? "¹H" : "¹³C";
+}
+
+/** Most equivalent partners one coupling of a stored multiplet may have. */
+export const MAX_COUPLING_PARTNERS = 16;
+
+/** Label of an unresolved multiplet, drawn from `jHz` and `jPartners` when both are present. */
+export const MULTIPLET_LABEL = "m";
+
+/**
+ * The partner counts to carry with a multiplet's couplings: one positive whole number per coupling,
+ * or undefined when any is missing or unusable (then the peak keeps drawing as a single line).
+ */
+export function usableMultipletPartners(
+  jHz: readonly number[] | undefined, partners: readonly number[]
+): number[] | undefined {
+  if (!jHz || jHz.length === 0 || partners.length !== jHz.length) return undefined;
+  return partners.every(n => Number.isInteger(n) && n >= 1 && n <= MAX_COUPLING_PARTNERS) ? [...partners] : undefined;
 }
 
 const MULTIPLET_TOKENS: readonly [string, number][] = [
