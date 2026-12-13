@@ -17,6 +17,8 @@
  * canvas's own font metrics and moved apart when two would overlap (with a leader line to their atom);
  * and a pill of several peaks (Ha/Hb) has one hover region per peak.
  */
+import { applyPatch, type ChemDraftDocument, type MoleculeObject } from "@chemdraft/chem-core";
+import { moleculeLayoutLabelBoxes } from "@chemdraft/layout-engine";
 import { atomAssignments, legendLine, type PeakAssignment } from "./assignments";
 import { moleculeSvg } from "./moleculeLayer";
 import type { MarkMultiplet } from "./multiplets";
@@ -33,6 +35,12 @@ export const BADGE_FONT = "700 9.5px 'JetBrains Mono', monospace";
 export const NOTE_FONT = "500 9.5px 'Inter', sans-serif";
 const BADGE_H = 14;
 const BADGE_GAP = 2;
+/** The room a pill keeps from an atom label, and the farthest it is pushed out along its direction to find it, CSS px. */
+const LABEL_GAP = 1;
+const LABEL_PUSH_MAX = 40;
+/** Atom label sizes tried, largest first, until no two labels overlap (a page-unit gap between them). */
+const LABEL_SCALES = [1, 0.92, 0.85, 0.78, 0.7, 0.62, 0.55];
+const LABEL_PAGE_GAP = 0.5;
 
 /** Text width in a CSS font; the default guesses (monospace 0.6 em, Inter 0.55 em) where no canvas measures. */
 export type TextMeasure = (text: string, font: string) => number;
@@ -80,8 +88,12 @@ export interface StructureCardLayout {
   /** His hover hint, or the note saying why the structure or its letters are not shown. */
   subtitle: string[];
   legend: { text: string; color: string; x: number; y: number; highlighted: boolean; multiplet: number }[];
-  /** Where the molecule is drawn: its box, the zoom (CSS px per page unit) and the page point at the box's corner. */
-  molecule: { box: Box; zoom: number; origin: { x: number; y: number } } | null;
+  /**
+   * Where the molecule is drawn: its box, the zoom (CSS px per page unit) and the page point at the box's corner,
+   * and the document to draw (the depiction's, with its atom labels shrunk by `labelScale` when at full size two
+   * would run into each other). `labels` are the drawn atom labels' boxes, CSS px.
+   */
+  molecule: { box: Box; zoom: number; origin: { x: number; y: number }; document: ChemDraftDocument; labelScale: number; labels: Box[] } | null;
   badges: CardBadge[];
   /** His assignedAtomHitTargets: each badge's box grown by 3 px, split into one region per multiplet. */
   hitTargets: { multiplet: number; box: Box }[];
@@ -109,6 +121,51 @@ function wrap(text: string, width: number, measure: TextMeasure): string[] {
 const overlaps = (a: Box, b: Box, gap: number) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
 const badgeBox = (badge: { x: number; y: number; w: number; h: number }): Box => ({ x: badge.x - badge.w / 2, y: badge.y - badge.h / 2, w: badge.w, h: badge.h });
 
+
+interface CardMolecule {
+  document: ChemDraftDocument;
+  molecule: MoleculeObject;
+  labelScale: number;
+}
+
+const overlapCount = (boxes: readonly Box[]) => {
+  let count = 0;
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) if (overlaps(boxes[i], boxes[j], LABEL_PAGE_GAP)) count++;
+  return count;
+};
+/** The boxes ChemDraft's layout gives the molecule's atom labels (page units). Zoom scales labels and bonds alike. */
+const labelBoxes = (molecule: MoleculeObject): Box[] =>
+  moleculeLayoutLabelBoxes(molecule).map(box => ({ x: box.x, y: box.y, w: box.width, h: box.height }));
+
+const cardMolecules = new WeakMap<TargetDepiction, CardMolecule>();
+
+/**
+ * The depiction as the card draws it. At the card's scale (a zoom of about 2) the bond between two atoms with
+ * wide condensed labels (CH2 and O in diethyl ether) is shorter than their labels are wide, and zooming scales
+ * labels and bonds alike, so no zoom separates them: the labels are drawn smaller instead, at the largest of
+ * LABEL_SCALES where none overlap (or, if none, the one with fewest overlaps, never worse than full size).
+ */
+function cardMolecule(depiction: TargetDepiction): CardMolecule {
+  let entry = cardMolecules.get(depiction);
+  if (entry) return entry;
+  const base = depiction.molecule;
+  const size = typeof base.style.atomLabelFontSizePx === "number" ? base.style.atomLabelFontSizePx : 15;
+  entry = { document: depiction.document, molecule: base, labelScale: 1 };
+  let fewest = overlapCount(labelBoxes(base));
+  for (const scale of LABEL_SCALES.slice(1)) {
+    if (fewest === 0) break;
+    const style = { ...base.style, atomLabelFontSizePx: size * scale };
+    const molecule = { ...base, style };
+    const count = overlapCount(labelBoxes(molecule));
+    if (count < fewest) {
+      fewest = count;
+      entry = { document: applyPatch(depiction.document, { op: "updateObject", objectId: base.id, changes: { style } }), molecule, labelScale: scale };
+    }
+  }
+  cardMolecules.set(depiction, entry);
+  return entry;
+}
+
 /**
  * The card, or null when it does not fit above the divider (less than MIN_CARD_H). Pure.
  */
@@ -134,7 +191,7 @@ export function structureCardLayout(input: StructureCardInput): StructureCardLay
   };
   if (declined || depiction.molecule.atoms.length === 0) return layout;
 
-  const { molecule } = depiction;
+  const { molecule, document, labelScale } = cardMolecule(depiction);
   const bondLength = typeof molecule.style.bondLengthPx === "number" && molecule.style.bondLengthPx > 0 ? molecule.style.bondLengthPx : 22;
   const local = MARK_BOND_PX / bondLength;
   const xs = molecule.atoms.map(atom => atom.x);
@@ -150,8 +207,9 @@ export function structureCardLayout(input: StructureCardInput): StructureCardLay
   const midLx = (minX + maxX) / 2;
   const midLy = (minY + maxY) / 2;
   const origin = { x: midLx - box.w / 2 / zoom, y: midLy - box.h / 2 / zoom };
-  layout.molecule = { box, zoom, origin };
   const toPx = (atom: { x: number; y: number }) => ({ x: box.x + (atom.x - origin.x) * zoom, y: box.y + (atom.y - origin.y) * zoom });
+  const drawnLabels = labelBoxes(molecule).map(label => ({ x: box.x + (label.x - origin.x) * zoom, y: box.y + (label.y - origin.y) * zoom, w: label.w * zoom, h: label.h * zoom }));
+  layout.molecule = { box, zoom, origin, document, labelScale, labels: drawnLabels };
 
   const neighbours = new Map<string, string[]>();
   for (const bond of molecule.bonds) {
@@ -189,10 +247,21 @@ export function structureCardLayout(input: StructureCardInput): StructureCardLay
     const h = BADGE_H;
     // His place, then (only if it would overlap a pill already placed) the nearest free place on rings
     // around it, so no two pills overlap.
-    let x = point.x + vx * distance;
-    let y = point.y + vy * distance;
+    const at = (d: number) => ({ x: point.x + vx * d, y: point.y + vy * d });
+    // Out along that direction, far enough that the pill covers no atom label (the atom's own, CH3 or H3C,
+    // is wider than the 15 or 18 px his fixed distance allows for).
+    const hitsLabel = (px: number, py: number) => drawnLabels.some(label => overlaps(badgeBox({ x: px, y: py, w, h }), label, LABEL_GAP));
+    let { x, y } = at(distance);
+    for (let d = distance; hitsLabel(x, y) && d < distance + LABEL_PUSH_MAX;) {
+      d += 1;
+      ({ x, y } = at(d));
+    }
+    if (hitsLabel(x, y)) ({ x, y } = at(distance));
+    // His place, then (only if it would overlap a pill already placed, or no free place was found along the
+    // direction) the nearest free place on rings around it, so no two pills overlap and none covers a label.
+    const blocked = (px: number, py: number) => hitsLabel(px, py) || placed.some(other => overlaps(badgeBox({ x: px, y: py, w, h }), other, BADGE_GAP));
     let moved = false;
-    if (placed.some(other => overlaps(badgeBox({ x, y, w, h }), other, BADGE_GAP))) {
+    if (blocked(x, y)) {
       const startX = x;
       const startY = y;
       search: for (let radius = 3; ; radius += 3) {
@@ -201,7 +270,7 @@ export function structureCardLayout(input: StructureCardInput): StructureCardLay
           const angle = Math.atan2(vy, vx) + (step % 2 === 0 ? 1 : -1) * Math.ceil(step / 2) * (2 * Math.PI / steps);
           const cx = startX + Math.cos(angle) * radius;
           const cy = startY + Math.sin(angle) * radius;
-          if (!placed.some(other => overlaps(badgeBox({ x: cx, y: cy, w, h }), other, BADGE_GAP))) {
+          if (!blocked(cx, cy)) {
             x = cx;
             y = cy;
             moved = true;
@@ -292,13 +361,13 @@ export class StructureCard {
     }
     const placed = layout.molecule;
     if (placed && input.depiction.status === "ready") {
-      const { box, zoom, origin } = placed;
+      const { box, zoom, origin, document } = placed;
       // Keyed by the target itself: another target's drawing is never reused, whatever ids its document has.
-      const key = `${input.depiction.smiles}|${n(box.w)}|${n(box.h)}|${n(zoom)}|${n(origin.x)}|${n(origin.y)}`;
+      const key = `${input.depiction.smiles}|${placed.labelScale}|${n(box.w)}|${n(box.h)}|${n(zoom)}|${n(origin.x)}|${n(origin.y)}`;
       Object.assign(this.moleculeHost.style, { left: `${n(box.x)}px`, top: `${n(box.y)}px`, width: `${n(box.w)}px`, height: `${n(box.h)}px` });
       if (key !== this.moleculeKey) {
         this.moleculeKey = key;
-        this.moleculeHost.innerHTML = moleculeSvg(input.depiction.document, box.w, box.h, { zoom, origin });
+        this.moleculeHost.innerHTML = moleculeSvg(document, box.w, box.h, { zoom, origin });
         this.moleculeHost.dataset.smiles = input.depiction.smiles;
       }
     } else if (this.moleculeKey !== "") {

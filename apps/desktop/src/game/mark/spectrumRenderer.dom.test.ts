@@ -50,3 +50,39 @@ describe("the solved spectrum's peak labels", () => {
     expect(texts.filter(text => LABELS.includes(text))).toHaveLength(2 * LABELS.length);
   });
 });
+
+describe("the ppm axis labels", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** The axis labels (a whole number at the bottom edge) with their x-extents, at a canvas `width` CSS px wide. */
+  function axis(width: number) {
+    const recorder = fakeContext2d();
+    const canvas = document.createElement("canvas");
+    vi.spyOn(canvas, "getContext").mockReturnValue(recorder.context as never);
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width, height: 315, right: width, bottom: 315, x: 0, y: 0, toJSON: () => ({}) });
+    renderDualSpectra(canvas, {
+      target: PEAKS, predicted: PEAKS, targetEmptyText: "", predictedEmptyText: "", overlayAnimProgress: 0, glowPulsePhase: 0, hoverPpm: null
+    });
+    return recorder.calls
+      .filter(call => call.name === "fillText" && /^\d+$/.test(String(call.args[0])) && call.args[2] === 315 - 8)
+      .map(call => {
+        const text = String(call.args[0]);
+        const w = text.length * 10 * 0.6;
+        return { text, left: Number(call.args[1]) - w / 2, right: Number(call.args[1]) + w / 2 };
+      });
+  }
+
+  it("labels every ppm, as whole numbers, on a wide canvas", () => {
+    expect(axis(900).map(label => label.text)).toEqual(Array.from({ length: 13 }, (_, ppm) => String(ppm)));
+  });
+
+  it("never lets two labels touch on a phone-width canvas", () => {
+    // Whole numbers still fit one per ppm at 375 px; the narrower canvases thin them out.
+    for (const width of [375, 240, 200, 160]) {
+      const labels = axis(width).sort((a, b) => a.left - b.left);
+      expect(labels.length, `${width}`).toBeGreaterThan(2);
+      if (width <= 200) expect(labels.length, `${width}`).toBeLessThan(13);
+      for (let i = 1; i < labels.length; i++) expect(labels[i].left, `${width}: ${labels[i - 1].text} ${labels[i].text}`).toBeGreaterThan(labels[i - 1].right);
+    }
+  });
+});

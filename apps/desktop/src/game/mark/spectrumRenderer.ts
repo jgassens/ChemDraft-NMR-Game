@@ -80,6 +80,10 @@ export function spectrumGeometry(width: number, height: number, expand = 0): Spe
   };
 }
 
+/** The ppm axis labels' font, and the least room between two of them, CSS px. */
+const AXIS_LABEL_FONT = "600 10px 'JetBrains Mono', monospace";
+const AXIS_LABEL_GAP = 4;
+
 /** Width of `text` in the monospace font at `size` px when no canvas can measure it (JetBrains Mono: 0.6 em). */
 export const monoWidth = (text: string, size: number) => [...text].length * size * 0.6;
 
@@ -263,7 +267,13 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
   const ppmMin = PPM_MIN;
   const ppmToX = (ppm: number) => padLeft + ((ppmMax - ppm) / (ppmMax - ppmMin)) * plotW;
 
-  // His grid: a line per ppm from 10 px to h - 22, labelled at h - 8.
+  // His grid: a line per ppm from 10 px to h - 22, labelled at h - 8. The labels are whole numbers, and
+  // only every 2nd, 3rd or 4th ppm where the lines are too close for each to have its own (a phone).
+  ctx.font = AXIS_LABEL_FONT;
+  const lineGap = Math.abs(ppmToX(0) - ppmToX(1));
+  const labelWidth = Math.max(...Array.from({ length: 13 }, (_, ppm) => ctx.measureText(String(ppm)).width));
+  let labelEvery = 1;
+  while (labelEvery < 4 && lineGap * labelEvery < labelWidth + AXIS_LABEL_GAP) labelEvery++;
   for (let ppm = 0; ppm <= 12; ppm++) {
     const gx = ppmToX(ppm);
     ctx.beginPath();
@@ -272,10 +282,11 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
     ctx.strokeStyle = ppm % 2 === 0 ? "rgba(203, 213, 225, 0.55)" : "rgba(226, 232, 240, 0.45)";
     ctx.lineWidth = 1;
     ctx.stroke();
+    if (ppm % labelEvery !== 0) continue;
     ctx.fillStyle = "#64748b";
-    ctx.font = "600 10px 'JetBrains Mono', monospace";
+    ctx.font = AXIS_LABEL_FONT;
     ctx.textAlign = "center";
-    ctx.fillText(ppm.toFixed(1), gx, H - 8);
+    ctx.fillText(String(ppm), gx, H - 8);
   }
 
   ctx.beginPath();
