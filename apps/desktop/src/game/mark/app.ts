@@ -4,18 +4,23 @@
  * the fragment-assembly mode of his v7 page (click an open valence, then another, to join; Break a Bond;
  * Undo; Reset; Load structures.js), bound to ChemDraft: every molecule is a ChemDraft molecule edited with
  * ChemDraft's operations and drawn by ChemDraft (drawEditor.ts, assembly.ts, moleculeLayer.ts), read for
- * the predictor and the answer check as the classic game reads a drawing (molecule.ts), with the ChemDraft
- * predictor for both spectra and the game's identity code for answers. His rule-based predictor, SMILES
- * writer and molecule renderer are not used, and a loaded structures.js is read as data, never run.
+ * the predictor and the answer check as the classic game reads a drawing (molecule.ts; Fragments mode's
+ * structure with the exact hydrogen counts of assembledStructure.ts), with the ChemDraft predictor for both
+ * spectra and the game's identity code for answers. His rule-based predictor, SMILES writer and molecule
+ * renderer are not used, and a loaded structures.js is read as data, never run. In Fragments mode the page
+ * is laid out so that nothing covers the fragments (fragmentLayout.ts), and they live in a world the
+ * player scrolls or drags (assembly.ts).
  */
 import * as OCL from "openchemlib";
 import type { ChemDraftDocument } from "@chemdraft/chem-core";
 import { MODEL_DOWNLOAD_MB } from "@nmr-game/core/predictor";
-import { FragmentAssembly, measuredLayoutArea, type Box, type JoinedBondRef, type LayoutArea, type PortRef } from "./assembly";
+import { readAssembledGraph } from "./assembledStructure";
+import { DEFAULT_VIEW, FragmentAssembly, type FragmentView, type JoinedBondRef, type PortRef } from "./assembly";
 import { renderDrawingCanvas } from "./drawCanvas";
 import { DrawingEditor, type DrawTool } from "./drawEditor";
 import { renderFragmentCanvas, renderFragmentOverlay } from "./fragmentCanvas";
-import { fragmentsCanReproduceStereo, fragmentsForProblem } from "./fragments";
+import { fragmentPageLayout, type FragmentPageLayout, type Size } from "./fragmentLayout";
+import { fragmentsForProblem, fragmentsSupportTarget } from "./fragments";
 import {
   DEFAULT_PROBLEM_TIME_SEC, LEVELS, problemTimeLimit, TIMER_GRACE_PERIOD_SEC, type MarkLevel, type MarkProblem
 } from "./levels";
@@ -52,6 +57,8 @@ export interface MarkGame {
   dispose(): void;
 }
 
+/** How far (CSS px) a pointer may move on empty space and still count as a tap rather than a pan. */
+const TAP_SLOP = 6;
 const SPLASH_MIN_MS = 3000;
 const SPLASH_MAX_MS = 15000;
 
@@ -87,12 +94,21 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => byId<T>(doc, id);
   const drawCanvas = $<HTMLCanvasElement>("draw-canvas");
   const fragmentCanvas = $<HTMLCanvasElement>("fragment-canvas");
+  const fragmentViewport = $("fragment-viewport");
+  const fragmentWorld = $("fragment-world");
   const fragmentOverlay = $<HTMLCanvasElement>("fragment-overlay");
   const drawLayer = new MoleculeLayer($("draw-molecules"));
   const fragmentLayer = new MoleculeLayer($("fragment-molecules"));
   const nmrCanvas = $<HTMLCanvasElement>("nmr-canvas");
   const confettiCanvas = $<HTMLCanvasElement>("confetti-canvas");
   const spectrumPanel = $("spectrum-panel");
+  // What Fragments mode's page layout places (fragmentLayout.ts).
+  const workspace = $("workspace-container");
+  const modeSwitch = $("mode-switch");
+  const hudRight = $("hud-right");
+  const congratsOverlay = $("congrats-overlay");
+  const fragmentToolbar = $("fragment-toolbar");
+  const LAID_OUT = [modeSwitch, hudRight, congratsOverlay, spectrumPanel, fragmentViewport, fragmentOverlay, fragmentCanvas];
   const debounceMs = options.debounceMs ?? 250;
   const cleanup: (() => void)[] = [];
   const listen = <K extends keyof WindowEventMap>(
@@ -147,11 +163,21 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
   let assemblyProblem: MarkProblem | null = null;
   /** Why the current problem has no fragments to assemble (shown in Fragments mode), or null. */
   let fragmentNotice: string | null = null;
+  /** That the current problem's fragments wrote stereo marks, which were ignored (shown while nothing else is), or null. */
+  let fragmentInfo: string | null = null;
   let selectedPort: PortRef | null = null;
   let hoverPort: PortRef | null = null;
   let breakBondMode = false;
   let hoverJoinedBond: JoinedBondRef | null = null;
-  let fragmentDrag: { fragmentId: number; pointerId: number; last: Point } | null = null;
+  /**
+   * Dragging a cluster: the last world point, and where (client position) the pointer went down and whether
+   * it has moved since (a tap without moving cancels the selected port; a drag keeps it).
+   */
+  let fragmentDrag: { fragmentId: number; pointerId: number; last: Point; start: Point; moved: boolean } | null = null;
+  /** Dragging the world itself (empty space under the pointer): the last client position, and as fragmentDrag. */
+  let fragmentPan: { pointerId: number; start: Point; last: Point; moved: boolean } | null = null;
+  /** Fragments mode's page layout as last applied (null in Draw mode). */
+  let fragmentPage: FragmentPageLayout | null = null;
 
   const shownAt = win.performance.now();
   let modelStatus: ModelStatus = { state: "loading" };
@@ -168,10 +194,10 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     }
   });
 
-  /** The page's drawing as the predictor and the answer check read it: Draw mode's page, or the primary cluster with its open valences as H (structureDocument). */
+  /** The page's drawing as the predictor and the answer check read it: Draw mode's page, or the primary cluster with its open valences as H (structureGraph). */
   const readActive = (): ReadMolecule => mode === "draw"
     ? readMolecule(editor.document)
-    : readMolecule(assembly.structureDocument());
+    : readAssembledGraph(assembly.structureGraph());
   const activeDocument = (): ChemDraftDocument => (mode === "draw" ? editor.document : assembly.document);
 
   /* ------------------------------------------------------------------ */
@@ -306,10 +332,17 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
   function renderDrawing(): void {
     if (mode === "fragments") {
       const state = { selectedPort, hoverPort, breakBondMode, hoverJoinedBond };
-      renderFragmentCanvas(fragmentCanvas, assembly, state);
-      const rect = fragmentCanvas.getBoundingClientRect();
-      fragmentLayer.render(assembly.document, rect.width, rect.height, { zoom: assembly.zoom, openValenceBondIds: assembly.openValenceBondIds() });
-      renderFragmentOverlay(fragmentOverlay, assembly, state);
+      // The world fills the viewport's client area (inside any scrollbars) and grows to hold every cluster.
+      const view = fragmentView();
+      const world = assembly.worldSize({
+        ...view, width: fragmentViewport.clientWidth || view.width, height: fragmentViewport.clientHeight || view.height
+      });
+      fragmentWorld.style.width = `${world.width}px`;
+      fragmentWorld.style.height = `${world.height}px`;
+      const scroll = { x: fragmentViewport.scrollLeft, y: fragmentViewport.scrollTop };
+      renderFragmentCanvas(fragmentCanvas, assembly, state, { viewport: fragmentPage?.viewport ?? { minX: 0, minY: 0, maxX: 0, maxY: 0 }, scroll });
+      fragmentLayer.render(assembly.document, world.width, world.height, { zoom: assembly.zoom, openValenceBondIds: assembly.openValenceBondIds() });
+      renderFragmentOverlay(fragmentOverlay, assembly, state, scroll);
       return;
     }
     renderDrawingCanvas(drawCanvas, editor, {
@@ -425,11 +458,10 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
 
   function updateDebugPanel(diag = evaluateMatchDiagnostics()): void {
     const panel = $("debug-panel");
-    if (!isDebugMode) {
-      panel.classList.add("hidden");
-      return;
-    }
-    panel.classList.remove("hidden");
+    const wasShown = !panel.classList.contains("hidden");
+    panel.classList.toggle("hidden", !isDebugMode);
+    if (wasShown !== isDebugMode) relayoutFragments();
+    if (!isDebugMode) return;
     $("debug-target-smiles").textContent = `${target.molecule.toIsomericSmiles()}  (${target.problem.name})`;
     if (mode === "fragments") {
       $("debug-drawn-smiles").textContent = assembly.summaries().join(" | ") || "—";
@@ -508,9 +540,11 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
   function updateFragmentNotice(): void {
     const notice = $("fragment-notice");
     // Why there are no fragments, else why the last deal, join or break could not be drawn as asked.
-    const text = mode === "fragments" ? fragmentNotice ?? assembly.notice : null;
+    const text = mode === "fragments" ? fragmentNotice ?? assembly.notice ?? fragmentInfo : null;
     notice.textContent = text ?? "";
     notice.classList.toggle("hidden", text === null);
+    // The notices sit beside or above the fragments, never over them.
+    relayoutFragments();
   }
 
   function populateLevelDropdown(): void {
@@ -545,6 +579,7 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     else {
       assemblyProblem = null;
       fragmentNotice = null;
+      fragmentInfo = null;
     }
     isMatched = false;
     hideMatchCelebration();
@@ -609,10 +644,14 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     const ctaWrap = $("next-problem-cta-wrap");
     ctaWrap.classList.add("hidden");
     $("congrats-overlay").classList.remove("hidden");
+    relayoutFragments();
     startConfettiBurst();
     startSpectrumOverlayAnimation();
     clearTimeout(nextButtonTimer);
-    nextButtonTimer = setTimeout(() => ctaWrap.classList.remove("hidden"), 2400);
+    nextButtonTimer = setTimeout(() => {
+      ctaWrap.classList.remove("hidden");
+      relayoutFragments();
+    }, 2400);
   }
 
   function startSpectrumOverlayAnimation(): void {
@@ -643,8 +682,11 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     }
     overlayAnimProgress = 0;
     glowPulsePhase = 0;
-    $("congrats-overlay").classList.add("hidden");
+    const congrats = $("congrats-overlay");
+    const wasShown = !congrats.classList.contains("hidden");
+    congrats.classList.add("hidden");
     $("next-problem-cta-wrap").classList.add("hidden");
+    if (wasShown) relayoutFragments();
   }
 
   /* ------------------------------------------------------------------ */
@@ -820,33 +862,92 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
   /* ------------------------------------------------------------------ */
   /* Fragments mode: dealing, Break a Bond button, layout area           */
   /* ------------------------------------------------------------------ */
-  /**
-   * The free part of the fragment canvas as the page is laid out now: above the spectrum panel's real top
-   * edge, right of the toolbar, and clear of the mode switch and the notices at the top right.
-   */
-  function fragmentLayoutArea(): LayoutArea {
-    const rect = fragmentCanvas.getBoundingClientRect();
-    const onCanvas = (element: HTMLElement): Box | null => {
-      const box = element.getBoundingClientRect();
-      return box.width > 0 && box.height > 0
-        ? { minX: box.left - rect.left, minY: box.top - rect.top, maxX: box.right - rect.left, maxY: box.bottom - rect.top } : null;
-    };
-    const spectrum = onCanvas(spectrumPanel);
-    const toolbar = $("fragment-toolbar").getBoundingClientRect();
-    const height = rect.height > 0 ? rect.height : 660;
-    const spectrumTop = spectrum ? spectrum.minY : spectrumPanel.offsetHeight > 0 ? height - 12 - spectrumPanel.offsetHeight : undefined;
-    return measuredLayoutArea({
-      width: rect.width,
-      height: rect.height,
-      ...(spectrumTop !== undefined ? { spectrumTop } : {}),
-      toolbarRight: toolbar.width ? toolbar.right - rect.left : 160,
-      obstacles: [$("mode-switch"), $("hud-right")].map(onCanvas).filter((box): box is Box => box !== null)
-    });
+  const shownElement = (element: Element) => !element.classList.contains("hidden");
+
+  function sizeOf(element: HTMLElement, fallback: Size): Size {
+    return element.offsetWidth > 0 && element.offsetHeight > 0 ? { width: element.offsetWidth, height: element.offsetHeight } : fallback;
   }
 
-  /** Fit the fragments to the canvas as it is now (after a resize, or coming back from Draw mode). */
-  function fitFragments(): void {
-    if (assembly.fit(fragmentLayoutArea())) updateFragmentNotice();
+  /** The notices / Debug column's size: measured, else his panel sizes for what it shows. */
+  function hudSize(): Size {
+    const shown = [...hudRight.children].filter(shownElement) as HTMLElement[];
+    if (shown.length === 0) return { width: 0, height: 0 };
+    const fallback = shown.reduce((size, child) => {
+      // His w-80 sm:w-96 Debug panel and max-w-xs notice.
+      const own = child.id === "debug-panel" ? { width: win.innerWidth >= 640 ? 384 : 320, height: 258 } : { width: 320, height: 40 };
+      return { width: Math.max(size.width, own.width), height: size.height + (size.height > 0 ? 6 : 0) + own.height };
+    }, { width: 0, height: 0 });
+    return sizeOf(hudRight, fallback);
+  }
+
+  /**
+   * Lay Fragments mode's page out (fragmentLayout.ts) so that nothing covers the fragment viewport, and
+   * apply it. Returns whether anything moved.
+   */
+  function applyFragmentLayout(): boolean {
+    if (mode !== "fragments") return false;
+    const width = workspace.clientWidth || win.innerWidth;
+    const height = workspace.clientHeight || Math.max(1, win.innerHeight - 52);
+    const card = congratsOverlay.firstElementChild as HTMLElement | null;
+    const layout = fragmentPageLayout({
+      width, height,
+      toolbar: sizeOf(fragmentToolbar, { width: 152, height: 136 }),
+      modeSwitch: sizeOf(modeSwitch, { width: 142, height: 30 }),
+      hud: hudSize(),
+      ...(shownElement(congratsOverlay) && card ? { congrats: sizeOf(card, { width: Math.min(448, width - 32), height: 170 }) } : {}),
+      // His h-[300px] sm:h-[325px].
+      spectrumHeight: win.innerWidth >= 640 ? 325 : 300
+    });
+    const before = JSON.stringify(fragmentPage);
+    fragmentPage = layout;
+    const px = (value: number) => `${Math.round(value)}px`;
+    const place = (element: HTMLElement, box: { minX: number; minY: number; maxX: number; maxY: number }) => {
+      element.style.left = px(box.minX);
+      element.style.top = px(box.minY);
+      element.style.width = px(box.maxX - box.minX);
+      element.style.height = px(box.maxY - box.minY);
+    };
+    modeSwitch.style.left = px(layout.modeSwitch.minX);
+    modeSwitch.style.top = px(layout.modeSwitch.minY);
+    modeSwitch.style.transform = "none";
+    hudRight.style.top = px(layout.hud?.minY ?? 16);
+    if (layout.congrats) congratsOverlay.style.top = px(layout.congrats.minY);
+    spectrumPanel.style.top = px(layout.spectrum.minY);
+    spectrumPanel.style.height = px(layout.spectrum.maxY - layout.spectrum.minY);
+    spectrumPanel.style.bottom = "auto";
+    place(fragmentViewport, layout.viewport);
+    place(fragmentOverlay, layout.viewport);
+    fragmentCanvas.style.height = px(layout.contentHeight);
+    // A window too small for the minimum viewport and spectrum scrolls rather than overlapping them.
+    workspace.style.overflowY = layout.contentHeight > height ? "auto" : "";
+    return JSON.stringify(layout) !== before;
+  }
+
+  /** Back to Mark's page as it is in Draw mode. */
+  function clearFragmentLayout(): void {
+    for (const element of LAID_OUT) {
+      for (const property of ["left", "top", "width", "height", "bottom", "transform"] as const) element.style[property] = "";
+    }
+    workspace.style.overflowY = "";
+    workspace.scrollTop = 0;
+    fragmentPage = null;
+  }
+
+  /** Lay the page out again after something on it changed size or appeared, and redraw what moved. */
+  function relayoutFragments(): void {
+    if (!applyFragmentLayout()) return;
+    renderDrawing();
+    renderSpectra();
+  }
+
+  /** The fragment viewport as the assembly places clusters in it. */
+  function fragmentView(): FragmentView {
+    if (!fragmentPage) return DEFAULT_VIEW;
+    const { viewport } = fragmentPage;
+    return {
+      width: viewport.maxX - viewport.minX, height: viewport.maxY - viewport.minY,
+      pageLeft: viewport.minX, pageTop: viewport.minY, pageWidth: workspace.clientWidth || win.innerWidth
+    };
   }
 
   function resetFragmentPointerState(): void {
@@ -855,6 +956,7 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     hoverJoinedBond = null;
     breakBondMode = false;
     fragmentDrag = null;
+    fragmentPan = null;
     updateBreakBondButtonUI();
   }
 
@@ -869,12 +971,24 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
       templates = [];
       fragmentNotice = `Fragments could not be made for ${name} (${(err as Error).message}). Switch to Draw mode to solve it.`;
     }
-    if (fragmentNotice === null && !fragmentsCanReproduceStereo(target.problem.smiles)) {
-      // Fragments carry no wedges and no double-bond geometry, so this target could never be matched.
+    if (fragmentNotice === null && !fragmentsSupportTarget(target.problem.smiles)) {
+      // Fragments mode builds no stereochemistry, so a target that states some could never be matched.
       templates = [];
-      fragmentNotice = `${name} has stereochemistry (an E/Z double bond or stereocentres) that fragments cannot build. Switch to Draw mode to solve it.`;
+      fragmentNotice = `${name} states stereochemistry (an E/Z double bond or a stereocentre), which Fragments mode does not build. Switch to Draw mode to solve it.`;
     }
-    assembly.load(templates, fragmentLayoutArea());
+    fragmentInfo = templates.some(template => template.statedStereo)
+      ? "Stereo marks in this problem's fragments were ignored: Fragments mode builds no stereochemistry."
+      : null;
+    applyFragmentLayout();
+    assembly.load(templates, fragmentView());
+    if (templates.length > 0 && readAssembledGraph(assembly.structureGraph()).status === "unreadable") {
+      // Never offer a deal whose structure cannot be read back (and so never predicted or checked).
+      fragmentNotice = `The fixed fragment of ${name} cannot be written as a structure. Switch to Draw mode to solve it.`;
+      fragmentInfo = null;
+      assembly.load([], fragmentView());
+    }
+    fragmentViewport.scrollLeft = 0;
+    fragmentViewport.scrollTop = 0;
     assemblyProblem = target.problem;
     resetFragmentPointerState();
   }
@@ -885,16 +999,16 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     if (breakBondMode) {
       btn.className = "px-3 py-2 rounded-xl flex items-center gap-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 border border-rose-700 shadow-xs transition cursor-pointer";
       label.textContent = "Cancel Break";
-      fragmentCanvas.style.cursor = "crosshair";
+      fragmentViewport.style.cursor = "crosshair";
     } else {
       btn.className = "px-3 py-2 rounded-xl flex items-center gap-2 text-xs font-bold text-rose-700 bg-rose-50/80 hover:bg-rose-100 border border-rose-200/90 transition cursor-pointer";
       label.textContent = "Break a Bond";
-      fragmentCanvas.style.cursor = "default";
+      fragmentViewport.style.cursor = "default";
     }
   }
 
   function undoFragmentAction(): void {
-    if (!assembly.undo(fragmentLayoutArea())) return;
+    if (!assembly.undo()) return;
     selectedPort = null;
     hoverPort = null;
     hoverJoinedBond = null;
@@ -919,7 +1033,7 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     $("draw-molecules").classList.toggle("hidden", fragments);
     $("fragment-toolbar").classList.toggle("hidden", !fragments);
     fragmentCanvas.classList.toggle("hidden", !fragments);
-    $("fragment-molecules").classList.toggle("hidden", !fragments);
+    fragmentViewport.classList.toggle("hidden", !fragments);
     fragmentOverlay.classList.toggle("hidden", !fragments);
     // His v7 page has neither the atoms-remaining card nor the drawing hint.
     $("remaining-formula-card").classList.toggle("hidden", fragments);
@@ -928,12 +1042,12 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     $("debug-drawn-label").textContent = fragments ? "Assembled SMILES (per component):" : "Drawn SMILES (OpenChemLib):";
     setFormula($("target-formula-badge"), target.formula);
     editor.cancelDrag();
+    if (fragments) applyFragmentLayout();
+    else clearFragmentLayout();
     if (fragments && assemblyProblem !== target.problem) dealFragments();
-    else {
-      if (fragments) fitFragments();
-      resetFragmentPointerState();
-    }
+    else resetFragmentPointerState();
     recomputeAndRenderAll();
+    renderSpectra();
   }
 
   /* ------------------------------------------------------------------ */
@@ -1022,33 +1136,53 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     listen(button, "click", () => setMode(button.dataset.mode === "fragments" ? "fragments" : "draw"));
   }
 
-  /* Fragments mode pointer events: his v7 handlers, plus dragging a fragment or cluster to move it. */
+  /*
+   * Fragments mode pointer events: his v7 handlers, plus dragging a fragment or cluster to move it and
+   * dragging empty space to pan the world (mouse, pen and touch alike; the wheel and trackpad scroll it).
+   */
+  /** The world point under the pointer. */
   function fragmentPointer(evt: PointerEvent): Point {
-    const rect = fragmentCanvas.getBoundingClientRect();
-    return { x: evt.clientX - rect.left, y: evt.clientY - rect.top };
+    const rect = fragmentViewport.getBoundingClientRect();
+    return { x: evt.clientX - rect.left + fragmentViewport.scrollLeft, y: evt.clientY - rect.top + fragmentViewport.scrollTop };
   }
 
-  listen(fragmentCanvas, "pointermove", (e: PointerEvent) => {
-    if (mode !== "fragments" || fragmentDrag) return;
+  const capturePointer = (e: PointerEvent) => {
+    try {
+      fragmentViewport.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Pointer capture is best effort (an untrusted or synthetic event cannot be captured).
+    }
+  };
+
+  listen(fragmentViewport, "pointermove", (e: PointerEvent) => {
+    if (mode !== "fragments" || fragmentDrag || fragmentPan) return;
     const { x: mx, y: my } = fragmentPointer(e);
     if (breakBondMode) {
       hoverJoinedBond = assembly.hitTestJoinedBond(mx, my);
-      fragmentCanvas.style.cursor = hoverJoinedBond ? "pointer" : "crosshair";
+      fragmentViewport.style.cursor = hoverJoinedBond ? "pointer" : "crosshair";
       renderDrawing();
       return;
     }
     hoverPort = assembly.hitTestOpenPort(mx, my);
-    fragmentCanvas.style.cursor = hoverPort ? "pointer" : assembly.hitTestCluster(mx, my) !== null ? "grab" : "default";
+    fragmentViewport.style.cursor = hoverPort ? "pointer" : assembly.hitTestCluster(mx, my) !== null ? "grab" : "default";
     renderDrawing();
   });
 
-  listen(fragmentCanvas, "pointerdown", (e: PointerEvent) => {
+  listen(fragmentViewport, "pointerdown", (e: PointerEvent) => {
     if (mode !== "fragments") return;
     const { x: mx, y: my } = fragmentPointer(e);
+    const startPan = () => {
+      const at = { x: e.clientX, y: e.clientY };
+      fragmentPan = { pointerId: e.pointerId, start: at, last: at, moved: false };
+      capturePointer(e);
+    };
     if (breakBondMode) {
       const joined = assembly.hitTestJoinedBond(mx, my);
-      if (!joined) return;
-      const broken = assembly.breakBond(joined.fragAId, joined.portAId, fragmentLayoutArea());
+      if (!joined) {
+        startPan();
+        return;
+      }
+      const broken = assembly.breakBond(joined.fragAId, joined.portAId, fragmentView());
       selectedPort = null;
       hoverJoinedBond = null;
       if (broken) {
@@ -1064,19 +1198,15 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     }
     const hit = assembly.hitTestOpenPort(mx, my);
     if (!hit) {
-      if (selectedPort) {
-        selectedPort = null;
-        renderDrawing();
-      }
+      // A selected port stays selected through a drag or a pan (on a phone the port to join may be a
+      // screen away); a tap off the ports without moving cancels it (endFragmentDrag), as Escape does.
       const fragmentId = assembly.hitTestCluster(mx, my);
       if (fragmentId !== null) {
-        fragmentDrag = { fragmentId, pointerId: e.pointerId, last: { x: mx, y: my } };
-        try {
-          fragmentCanvas.setPointerCapture?.(e.pointerId);
-        } catch {
-          // Pointer capture is best effort (an untrusted or synthetic event cannot be captured).
-        }
-        fragmentCanvas.style.cursor = "grabbing";
+        fragmentDrag = { fragmentId, pointerId: e.pointerId, last: { x: mx, y: my }, start: { x: e.clientX, y: e.clientY }, moved: false };
+        capturePointer(e);
+        fragmentViewport.style.cursor = "grabbing";
+      } else {
+        startPan();
       }
       return;
     }
@@ -1090,11 +1220,11 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
       renderDrawing();
       return;
     }
-    if (assembly.join(selectedPort, hit, fragmentLayoutArea())) {
+    if (assembly.join(selectedPort, hit, fragmentView())) {
       selectedPort = null;
       recomputeAndRenderAll();
     } else {
-      // Refused: the notice now says why (already bonded, different orders, no room), or is cleared, so it
+      // Refused: the notice now says why (already bonded, different orders, no layout), or is cleared, so it
       // always matches this attempt; the drawing is as it was.
       if (assembly.notice !== null) selectedPort = null;
       updateFragmentNotice();
@@ -1102,27 +1232,55 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     }
   });
 
+  const beyondTap = (gesture: { start: Point }, e: PointerEvent) => Math.hypot(e.clientX - gesture.start.x, e.clientY - gesture.start.y) > TAP_SLOP;
+  /** End of a press off the ports: a tap (no movement past TAP_SLOP) cancels the selected port. */
+  const endPress = (moved: boolean, e: PointerEvent) => {
+    if (moved || e.type !== "pointerup" || !selectedPort) return;
+    selectedPort = null;
+    renderDrawing();
+  };
   const moveFragmentDrag = (e: PointerEvent) => {
+    if (fragmentPan && e.pointerId === fragmentPan.pointerId) {
+      if (beyondTap(fragmentPan, e)) fragmentPan.moved = true;
+      fragmentViewport.scrollLeft -= e.clientX - fragmentPan.last.x;
+      fragmentViewport.scrollTop -= e.clientY - fragmentPan.last.y;
+      fragmentPan.last = { x: e.clientX, y: e.clientY };
+      renderDrawing();
+      return;
+    }
     if (!fragmentDrag || e.pointerId !== fragmentDrag.pointerId) return;
-    const rect = fragmentCanvas.getBoundingClientRect();
-    // Keep the pointer, and so the piece it holds, above the spectrum panel and inside the canvas.
-    const maxY = Math.max(0, rect.height - spectrumPanel.offsetHeight - 16);
-    const point = fragmentPointer(e);
-    const x = rect.width > 0 ? Math.max(0, Math.min(rect.width, point.x)) : point.x;
-    const y = maxY > 0 ? Math.max(0, Math.min(maxY, point.y)) : point.y;
+    if (beyondTap(fragmentDrag, e)) fragmentDrag.moved = true;
+    // Keep the pointer, and so the piece it holds, inside the viewport: never under the page's other UI.
+    const rect = fragmentViewport.getBoundingClientRect();
+    const clientX = rect.width > 0 ? Math.max(rect.left, Math.min(rect.right, e.clientX)) : e.clientX;
+    const clientY = rect.height > 0 ? Math.max(rect.top, Math.min(rect.bottom, e.clientY)) : e.clientY;
+    const x = clientX - rect.left + fragmentViewport.scrollLeft;
+    const y = clientY - rect.top + fragmentViewport.scrollTop;
     assembly.moveCluster(fragmentDrag.fragmentId, x - fragmentDrag.last.x, y - fragmentDrag.last.y);
     fragmentDrag.last = { x, y };
     renderDrawing();
   };
   const endFragmentDrag = (e: PointerEvent) => {
+    if (fragmentPan && e.pointerId === fragmentPan.pointerId) {
+      const { moved } = fragmentPan;
+      fragmentPan = null;
+      endPress(moved, e);
+      return;
+    }
     if (!fragmentDrag || e.pointerId !== fragmentDrag.pointerId) return;
+    const { moved } = fragmentDrag;
     fragmentDrag = null;
-    fragmentCanvas.style.cursor = breakBondMode ? "crosshair" : "grab";
+    fragmentViewport.style.cursor = breakBondMode ? "crosshair" : "grab";
     renderDrawing();
+    endPress(moved, e);
   };
   listen(win, "pointermove", moveFragmentDrag);
   listen(win, "pointerup", endFragmentDrag);
   listen(win, "pointercancel", endFragmentDrag);
+  // The canvases under and over the viewport follow its scroll.
+  listen(fragmentViewport, "scroll", () => {
+    if (mode === "fragments") renderDrawing();
+  });
 
   listen($("btn-break-bond"), "click", () => {
     if (!breakBondMode && !assembly.hasJoinedBonds()) return;
@@ -1150,7 +1308,10 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
       levels = bank.levels;
       defaultTimeSec = bank.defaultTimeSec ?? DEFAULT_PROBLEM_TIME_SEC;
       gracePeriodSec = bank.gracePeriodSec ?? TIMER_GRACE_PERIOD_SEC;
-      $("loaded-bank-label").textContent = file.name;
+      // A long name is cut short with an ellipsis (markup.ts); the whole name is its tooltip.
+      const label = $("loaded-bank-label");
+      label.textContent = file.name;
+      label.title = file.name;
       populateLevelDropdown();
       loadProblem(0, 0);
     } catch (err) {
@@ -1188,11 +1349,19 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     else if (e.key.toLowerCase() === "e") click("erase");
   });
 
+  // A resize never moves a fragment: the page is laid out again and the world scrolls in the new viewport.
   listen(win, "resize", () => {
-    if (mode === "fragments") fitFragments();
+    applyFragmentLayout();
     renderDrawing();
     renderSpectra();
   });
+  // Whatever changes the size of the toolbar, the notices or the card lays the page out again.
+  const ResizeObserverClass = (win as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
+  if (ResizeObserverClass) {
+    const observer = new ResizeObserverClass(() => relayoutFragments());
+    for (const element of [hudRight, $("fragment-toolbar"), modeSwitch, workspace]) observer.observe(element);
+    cleanup.push(() => observer.disconnect());
+  }
 
   /* ------------------------------------------------------------------ */
   /* Splash screen                                                       */

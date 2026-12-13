@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
-import { ALREADY_BONDED_NOTICE, BOND_ORDER_NOTICE, defaultLayoutArea, type PortRef } from "./assembly";
+import { ALREADY_BONDED_NOTICE, BOND_ORDER_NOTICE, DEFAULT_VIEW, type PortRef } from "./assembly";
 import { templateFromSmiles } from "./fragments";
 import { mountMarkGame, type MarkGame } from "./app";
 import { MARK_BODY_CLASS, MARK_BODY_HTML } from "./markup";
@@ -166,7 +166,8 @@ describe("NMR Match Fragments mode", () => {
     document.body.innerHTML = "";
   });
 
-  const canvas = () => document.getElementById("fragment-canvas")!;
+  /** The fragment viewport (jsdom has no layout: its client box is at 0, 0, so client points are world points while it is not scrolled). */
+  const canvas = () => document.getElementById("fragment-viewport")!;
   const pointer = (target: EventTarget, type: string, x: number, y: number) => {
     const Ctor = (window as unknown as { PointerEvent?: typeof MouseEvent }).PointerEvent ?? MouseEvent;
     const event = new Ctor(type, { clientX: x, clientY: y, bubbles: true });
@@ -211,11 +212,12 @@ describe("NMR Match Fragments mode", () => {
   });
 
   it("joins by clicking two open valences, solves by identity and predicts with ChemDraft", async () => {
-    // Clicking the same open valence twice, or empty space, cancels the selection.
+    // Clicking the same open valence twice, or tapping empty space, cancels the selection.
     clickPort(0, 0);
     clickPort(0, 0);
     clickPort(1, 0);
     pointer(canvas(), "pointerdown", 5, 5);
+    pointer(window, "pointerup", 5, 5);
     expect(game!.assembly.hasJoinedBonds()).toBe(false);
 
     assembleEthylAcetate();
@@ -229,7 +231,7 @@ describe("NMR Match Fragments mode", () => {
     expect(text("debug-drawn-label")).toBe("Assembled SMILES (per component):");
     expect(text("debug-drawn-smiles")).toContain("CH3 (1 open valency): C* (open * = 0) | CH2 (2 open valencies): C(*)* (open * = 0)");
     await settle();
-    expect(requests).toContain("molfile-v2000");
+    expect(requests).toContain("molfile-v3000");
 
     // Break a Bond, then Undo restores the match without scoring the problem twice.
     (document.getElementById("btn-break-bond") as HTMLButtonElement).click();
@@ -283,7 +285,7 @@ describe("NMR Match Fragments mode", () => {
   });
 
   it("shows the notice of the latest join attempt only: an already-bonded refusal, then one of mismatched orders", () => {
-    game!.assembly.load([templateFromSmiles("CH2", "C(*)*"), templateFromSmiles("CH2", "C(*)*"), templateFromSmiles("CH=", "C(=*)*")], defaultLayoutArea());
+    game!.assembly.load([templateFromSmiles("CH2", "C(*)*"), templateFromSmiles("CH2", "C(*)*"), templateFromSmiles("CH=", "C(=*)*")], DEFAULT_VIEW);
     game!.refresh();
     const notice = document.getElementById("fragment-notice")!;
     join([0, 0], [1, 0]);
@@ -299,41 +301,167 @@ describe("NMR Match Fragments mode", () => {
     expect(notice.textContent).toBe("");
   });
 
-  it("places fragments in the free area the page measures, above the spectrum panel, and refits on resize", () => {
-    const rect = (left: number, top: number, width: number, height: number) => () =>
-      ({ left, top, right: left + width, bottom: top + height, width, height, x: left, y: top, toJSON: () => ({}) });
-    const fragmentCanvas = document.getElementById("fragment-canvas")!;
-    const define = (element: HTMLElement, value: () => unknown) => Object.defineProperty(element, "getBoundingClientRect", { configurable: true, value });
-    // The reviewers' window: a 680 x 550 canvas, the 325 px spectrum panel's top at y = 213.
-    define(fragmentCanvas, rect(0, 0, 680, 550));
-    define(document.getElementById("spectrum-panel")!, rect(12, 213, 656, 325));
-    define(document.getElementById("fragment-toolbar")!, rect(12, 16, 140, 180));
-    (document.getElementById("btn-frag-reset") as HTMLButtonElement).click();
-    const assembly = game!.assembly;
-    const notice = document.getElementById("fragment-notice")!;
-    const badgesAbovePanel = () => [...assembly.openValenceAtomIds()].every(id => assembly.atomPosition(id)!.y + assembly.badgeRadius <= 213);
-    expect(badgesAbovePanel() || notice.textContent !== "").toBe(true);
-    if (notice.classList.contains("hidden")) expect(badgesAbovePanel()).toBe(true);
+  it("lays the page out so nothing covers the fragment viewport, and never moves a fragment on resize", () => {
+    const box = (element: HTMLElement) => {
+      const left = parseFloat(element.style.left);
+      const top = parseFloat(element.style.top);
+      return { minX: left, minY: top, maxX: left + parseFloat(element.style.width), maxY: top + parseFloat(element.style.height) };
+    };
+    const viewport = document.getElementById("fragment-viewport")!;
+    const spectrum = document.getElementById("spectrum-panel")!;
+    const overlay = document.getElementById("fragment-overlay")!;
+    const spectrumTop = () => parseFloat(spectrum.style.top);
+    expect(viewport.classList.contains("hidden")).toBe(false);
+    expect(box(overlay)).toEqual(box(viewport));
+    expect(box(viewport).maxY).toBeLessThan(spectrumTop());
+    expect(box(viewport).minX).toBeGreaterThan(152);
 
-    // A narrower window: on resize every cluster moves inside it (or the page says they do not fit).
-    define(fragmentCanvas, rect(0, 0, 560, 900));
-    define(document.getElementById("spectrum-panel")!, rect(12, 563, 536, 325));
+    // Debug opens beside the fragments, not over them: the viewport ends left of it.
+    const wide = box(viewport);
+    (document.getElementById("debug-mode-checkbox") as HTMLInputElement).click();
+    const narrow = box(viewport);
+    expect(narrow.maxX).toBeLessThan(wide.maxX);
+    expect(narrow.maxX).toBeLessThanOrEqual(window.innerWidth - 12 - 384 - 4);
+
+    // A resize lays the page out again but moves no fragment; Draw mode puts his page back.
+    const assembly = game!.assembly;
+    const before = assembly.document;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 375 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 667 });
     window.dispatchEvent(new Event("resize"));
-    const inside = assembly.molecules.every(molecule => {
-      const box = assembly.containerBox(molecule.id);
-      return box.maxX <= 548 + 0.001 && box.maxY <= 551 + 0.001 && box.minX >= 160 - 0.001;
-    });
-    expect(inside).toBe(true);
-    expect(notice.classList.contains("hidden")).toBe(true);
+    expect(assembly.document).toBe(before);
+    expect(box(viewport).maxX).toBeLessThanOrEqual(375 - 8);
+    expect(box(viewport).maxY).toBeLessThan(spectrumTop());
+    game!.setMode("draw");
+    expect(spectrum.style.top).toBe("");
+    expect(viewport.classList.contains("hidden")).toBe(true);
+  });
+
+  it("pans the world by dragging empty space", () => {
+    const viewport = document.getElementById("fragment-viewport")!;
+    let left = 40;
+    let top = 30;
+    Object.defineProperty(viewport, "scrollLeft", { configurable: true, get: () => left, set: (value: number) => { left = Math.max(0, value); } });
+    Object.defineProperty(viewport, "scrollTop", { configurable: true, get: () => top, set: (value: number) => { top = Math.max(0, value); } });
+    // Empty space far from every cluster.
+    const empty = { x: 2, y: 2 };
+    expect(game!.assembly.hitTestCluster(empty.x + left, empty.y + top)).toBeNull();
+    const before = game!.assembly.document;
+    pointer(viewport, "pointerdown", empty.x, empty.y);
+    pointer(window, "pointermove", empty.x - 25, empty.y - 10);
+    pointer(window, "pointerup", empty.x - 25, empty.y - 10);
+    expect(left).toBe(65);
+    expect(top).toBe(40);
+    expect(game!.assembly.document).toBe(before);
+  });
+
+  it("keeps a selected port through a pan (mouse and touch), so a port a screen away can be joined; a tap cancels", () => {
+    const viewport = document.getElementById("fragment-viewport")!;
+    let left = 0;
+    let top = 0;
+    Object.defineProperty(viewport, "scrollLeft", { configurable: true, get: () => left, set: (value: number) => { left = Math.max(0, value); } });
+    Object.defineProperty(viewport, "scrollTop", { configurable: true, get: () => top, set: (value: number) => { top = Math.max(0, value); } });
+    const send = (target: EventTarget, type: string, x: number, y: number, pointerType: string) => {
+      const Ctor = (window as unknown as { PointerEvent?: typeof MouseEvent }).PointerEvent ?? MouseEvent;
+      const event = new Ctor(type, { clientX: x, clientY: y, bubbles: true });
+      Object.defineProperty(event, "pointerId", { value: 7 });
+      Object.defineProperty(event, "pointerType", { value: pointerType });
+      target.dispatchEvent(event);
+    };
+    /** A press on a world point, at the client point the current scroll shows it at. */
+    const tapWorld = (point: { x: number; y: number }, pointerType: string) => {
+      send(viewport, "pointerdown", point.x - left, point.y - top, pointerType);
+      send(window, "pointerup", point.x - left, point.y - top, pointerType);
+    };
+    const empty = { x: 2, y: 2 };
+    for (const pointerType of ["mouse", "touch"]) {
+      left = 0;
+      top = 0;
+      (document.getElementById("btn-frag-reset") as HTMLButtonElement).click();
+      const assembly = game!.assembly;
+      expect(assembly.hitTestCluster(empty.x, empty.y)).toBeNull();
+      expect(assembly.hitTestOpenPort(empty.x, empty.y)).toBeNull();
+      tapWorld(portPoint(0, 0), pointerType);
+      // Drag empty space: the world scrolls by 30 px each way and the selection stays.
+      send(viewport, "pointerdown", empty.x, empty.y, pointerType);
+      send(window, "pointermove", empty.x - 15, empty.y - 15, pointerType);
+      send(window, "pointermove", empty.x - 30, empty.y - 30, pointerType);
+      send(window, "pointerup", empty.x - 30, empty.y - 30, pointerType);
+      expect([left, top], pointerType).toEqual([30, 30]);
+      tapWorld(portPoint(1, 0), pointerType);
+      expect(assembly.hasJoinedBonds(), pointerType).toBe(true);
+      expect(assembly.joinedBonds()[0].fragment.id + assembly.joinedBonds()[0].other.id, pointerType).toBe(1);
+
+      // A tap on empty space without moving cancels the selection: the next port is selected, not joined.
+      (document.getElementById("btn-frag-reset") as HTMLButtonElement).click();
+      left = 0;
+      top = 0;
+      tapWorld(portPoint(0, 0), pointerType);
+      send(viewport, "pointerdown", empty.x, empty.y, pointerType);
+      send(window, "pointermove", empty.x + 2, empty.y + 1, pointerType);
+      send(window, "pointerup", empty.x + 2, empty.y + 1, pointerType);
+      tapWorld(portPoint(1, 0), pointerType);
+      expect(assembly.hasJoinedBonds(), pointerType).toBe(false);
+    }
+  });
+
+  it("keeps a selected port through dragging a cluster; a tap on a cluster cancels it", () => {
+    const fragment = game!.assembly.fragments[2];
+    const atom = () => game!.assembly.atomPosition(fragment.atomIds.find(id => !fragment.ports.some(port => port.starAtomId === id))!)!;
+    clickPort(0, 0);
+    const start = atom();
+    pointer(canvas(), "pointerdown", start.x, start.y);
+    pointer(window, "pointermove", start.x + 20, start.y + 20);
+    pointer(window, "pointerup", start.x + 20, start.y + 20);
+    expect(atom().x).toBeCloseTo(start.x + 20, 5);
+    clickPort(1, 0);
+    expect(game!.assembly.hasJoinedBonds()).toBe(true);
+
+    (document.getElementById("btn-frag-reset") as HTMLButtonElement).click();
+    clickPort(0, 0);
+    const still = atom();
+    pointer(canvas(), "pointerdown", still.x, still.y);
+    pointer(window, "pointerup", still.x, still.y);
+    clickPort(1, 0);
+    expect(game!.assembly.hasJoinedBonds()).toBe(false);
+  });
+
+  it("keeps the mode switch, toolbar and Debug panel on a 320 px phone, and a long file name cut short", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 320 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 568 });
+    window.dispatchEvent(new Event("resize"));
+    (document.getElementById("debug-mode-checkbox") as HTMLInputElement).click();
+    const modeSwitch = document.getElementById("mode-switch")!;
+    // No room beside the toolbar: the switch sits under it (16 + 136 + 8), inside the screen.
+    expect(modeSwitch.style.top).toBe("160px");
+    expect(parseFloat(modeSwitch.style.left)).toBeGreaterThanOrEqual(12);
+    expect(parseFloat(modeSwitch.style.left) + 142).toBeLessThanOrEqual(320 - 12);
+    // The toolbar and the notices column are capped as the layout caps them: the workspace less its 12 px insets.
+    expect(document.getElementById("fragment-toolbar")!.style.maxWidth).toBe("calc(100% - 24px)");
+    expect(document.getElementById("hud-right")!.style.maxWidth).toBe("calc(100% - 24px)");
+    expect(document.getElementById("debug-panel")!.style.maxWidth).toBe("100%");
+    const viewport = document.getElementById("fragment-viewport")!;
+    expect(parseFloat(viewport.style.left)).toBeGreaterThanOrEqual(0);
+    expect(parseFloat(viewport.style.left) + parseFloat(viewport.style.width)).toBeLessThanOrEqual(320);
+
+    const input = document.getElementById("structures-file-input") as HTMLInputElement;
+    const name = `${"a-very-long-unbroken-structures-file-name".repeat(4)}.js`;
+    Object.defineProperty(input, "files", { configurable: true, value: [new File([`const LEVELS = [{ title: "T", problems: [{ name: "Ethanol", smiles: "CCO" }] }];`], name)] });
+    input.dispatchEvent(new Event("change"));
+    await settle();
+    const label = document.getElementById("loaded-bank-label")!;
+    expect(label.textContent).toBe(name);
+    expect(label.title).toBe(name);
+    expect(label.style.textOverflow).toBe("ellipsis");
+    expect(label.style.whiteSpace).toBe("nowrap");
+    expect(label.style.maxWidth).not.toBe("");
   });
 
   it("draws the fragments with ChemDraft, open valences as dashed stubs and O with two open valences as O", () => {
     const host = document.getElementById("fragment-molecules")!;
-    // jsdom has no layout: give the canvas a size so the ChemDraft layer is drawn.
-    Object.defineProperty(document.getElementById("fragment-canvas")!, "getBoundingClientRect", {
-      configurable: true, value: () => ({ left: 0, top: 0, right: 960, bottom: 660, width: 960, height: 660, x: 0, y: 0, toJSON: () => ({}) })
-    });
+    // The world is drawn at its own size (the viewport's, as the page lays it out), with no layout engine.
     game!.refresh();
+    expect(host.innerHTML).toContain("<svg");
     const labels = [...host.innerHTML.matchAll(/data-atom-label="([^"]*)"/g)].map(match => match[1]);
     expect(labels).not.toContain("OH2");
     expect(labels.filter(label => /^(CH3|H3C)$/.test(label))).toHaveLength(3);
@@ -495,7 +623,7 @@ describe("NMR Match loaded banks in Fragments mode", () => {
     await settle();
   };
 
-  it("solves an isotope-labelled target and explains a stereo target fragments cannot build", async () => {
+  it("solves an isotope-labelled target and declines a target that states stereo", async () => {
     vi.spyOn(window, "alert").mockImplementation(() => undefined);
     await load(`const LEVELS = [{ title: "Custom", problems: [
       { name: "13C-Ethanol", smiles: "[13CH3]CO" },
@@ -515,7 +643,7 @@ describe("NMR Match loaded banks in Fragments mode", () => {
     game!.loadProblem(1);
     expect(notice().classList.contains("hidden")).toBe(false);
     expect(notice().textContent).toBe(
-      "trans-1,2-Difluoroethene has stereochemistry (an E/Z double bond or stereocentres) that fragments cannot build. Switch to Draw mode to solve it."
+      "trans-1,2-Difluoroethene states stereochemistry (an E/Z double bond or a stereocentre), which Fragments mode does not build. Switch to Draw mode to solve it."
     );
     expect(game!.assembly.fragments).toHaveLength(0);
     game!.setMode("draw");
@@ -526,6 +654,36 @@ describe("NMR Match loaded banks in Fragments mode", () => {
     game!.loadProblem(0);
     expect(notice().classList.contains("hidden")).toBe(true);
     expect(game!.assembly.fragments.length).toBeGreaterThan(0);
+  });
+
+  it("allows and solves a target that states no stereo, and ignores stereo marks in its fragments with a notice", async () => {
+    vi.spyOn(window, "alert").mockImplementation(() => undefined);
+    await load(`const LEVELS = [{ title: "Custom", problems: [
+      { name: "2-Butene", smiles: "CC=CC", fragments: [{ smiles: "CC=C*" }, { smiles: "C*" }] },
+      { name: "1-Fluoropropene", smiles: "FC=CC", fragments: [{ smiles: "F/C=C/*" }, { smiles: "C*" }] },
+      { name: "Hydrogen", smiles: "[H][H]", fragments: [{ smiles: "[H][H]" }] }
+    ] }];`);
+    expect(window.alert).not.toHaveBeenCalled();
+    game!.setMode("fragments");
+    expect(notice().classList.contains("hidden")).toBe(true);
+    const join = () => expect(game!.assembly.join({ fragmentId: 0, portId: "port-0-0" }, { fragmentId: 1, portId: "port-1-0" })).toBe(true);
+    join();
+    game!.refresh();
+    expect(text("match-text")).toBe("Spectrum Matched!");
+
+    game!.loadProblem(1);
+    expect(notice().classList.contains("hidden")).toBe(false);
+    expect(notice().textContent).toBe("Stereo marks in this problem's fragments were ignored: Fragments mode builds no stereochemistry.");
+    join();
+    game!.refresh();
+    expect(text("match-text")).toBe("Spectrum Matched!");
+
+    // A fixed fragment of nothing but hydrogen is declined when it is dealt, never loaded and then unreadable.
+    game!.loadProblem(2);
+    expect(game!.assembly.fragments).toHaveLength(0);
+    expect(notice().textContent).toBe(
+      "Fragments could not be made for Hydrogen (its fixed fragment has no atom but hydrogen, which Fragments mode cannot build on). Switch to Draw mode to solve it."
+    );
   });
 });
 

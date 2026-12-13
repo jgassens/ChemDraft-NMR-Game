@@ -2,19 +2,19 @@
 import { describe, expect, it } from "vitest";
 import * as OCL from "openchemlib";
 import {
-  ALREADY_BONDED_NOTICE, BOND_ORDER_NOTICE, defaultLayoutArea, FragmentAssembly, LOAD_OVERLAP_NOTICE, measuredLayoutArea, MIN_ATOM_SEPARATION,
-  NO_ROOM_NOTICE, type Box, type LayoutArea, type PortRef
+  ALREADY_BONDED_NOTICE, BOND_ORDER_NOTICE, DEFAULT_VIEW, FragmentAssembly, MIN_ATOM_SEPARATION, WORLD_MARGIN, type Box, type FragmentView, type PortRef
 } from "./assembly";
 import { fragmentsForProblem, generateFragments, templateFromSmiles } from "./fragments";
 import { LEVELS } from "./levels";
 import { elementCounts, formulaFromCounts } from "./molecule";
 import { moleculeSvg } from "./moleculeLayer";
 import { isSolved } from "./solved";
-import { assembledRead, assembledStructure, closestAcrossClustersPx, closestAtoms, cutBondPairs } from "./testMolecules";
+import { assembledRead, assembledStructure, closestAcrossClustersPx, closestAtoms, cutBondPairs, pageAt } from "./testMolecules";
 
-const area = defaultLayoutArea(1200, 800, 325, 160);
-/** The reviewers' small window: a 680 x 550 canvas under a 325 px spectrum panel. */
-const smallArea = defaultLayoutArea(680, 550, 325, 160);
+/** The fragment viewport of a 1280 x 800 window. */
+const area = pageAt(1280, 800).view;
+/** The reviewers' small window, 680 x 550. */
+const smallArea = pageAt(680, 550).view;
 const port = (fragmentId: number, index: number): PortRef => ({ fragmentId, portId: `port-${fragmentId}-${index}` });
 const problems = LEVELS.flatMap(level => level.problems);
 
@@ -57,10 +57,12 @@ describe("fragment assembly on ChemDraft molecules", () => {
       expect(assembly.fragments[0].isFixed).toBe(true);
       expect(assembly.fragments.slice(1).every(fragment => !fragment.isFixed)).toBe(true);
       const boxes = assembly.clusters().map(cluster => assembly.clusterBox(cluster, assembly.clusterPad));
+      const world = assembly.worldSize(area);
       for (let i = 0; i < boxes.length; i++) {
-        expect(boxes[i].minX).toBeGreaterThanOrEqual(area.left - 0.001);
-        expect(boxes[i].maxX).toBeLessThanOrEqual(area.right + 0.001);
-        expect(boxes[i].minY).toBeGreaterThanOrEqual(area.top - 0.001);
+        expect(boxes[i].minX).toBeGreaterThanOrEqual(WORLD_MARGIN - 0.001);
+        expect(boxes[i].maxX).toBeLessThanOrEqual(world.width - WORLD_MARGIN + 0.001);
+        expect(boxes[i].minY).toBeGreaterThanOrEqual(WORLD_MARGIN - 0.001);
+        expect(boxes[i].maxY).toBeLessThanOrEqual(world.height - WORLD_MARGIN + 0.001);
         for (let j = i + 1; j < boxes.length; j++) expect(overlaps(boxes[i], boxes[j]), `${smiles} ${i}/${j}`).toBe(false);
       }
     }
@@ -303,7 +305,7 @@ describe("clusters never overlap silently", () => {
   const named = (name: string) => fragmentsForProblem(problems.find(problem => problem.name === name)!);
 
   it("reopens both open valences of a broken bond clear of each other (2-(4-Chlorophenoxy)-2-methylpropanoic Acid)", () => {
-    for (const where of [defaultLayoutArea(), area, smallArea]) {
+    for (const where of [DEFAULT_VIEW, area, smallArea]) {
       const assembly = new FragmentAssembly();
       assembly.load(named("2-(4-Chlorophenoxy)-2-methylpropanoic Acid"), where);
       expect(assembly.notice).toBeNull();
@@ -334,7 +336,7 @@ describe("clusters never overlap silently", () => {
   });
 
   it("joins the ring of Methyl 3-nitrobenzoate to its oxygen without touching another cluster", () => {
-    for (const where of [defaultLayoutArea(), smallArea]) {
+    for (const where of [DEFAULT_VIEW, smallArea]) {
       const assembly = new FragmentAssembly();
       assembly.load(named("Methyl 3-nitrobenzoate"), where);
       expect(assembly.fragments[2].smiles).toBe("*c1cc(*)ccc1");
@@ -344,153 +346,92 @@ describe("clusters never overlap silently", () => {
     }
   });
 
-  it.each(problems.map(problem => [problem.name]))("%s: dealt on a small window without overlap, or says so", name => {
+  it.each(problems.map(problem => [problem.name]))("%s: dealt on a small window without overlap or a notice", name => {
     const assembly = new FragmentAssembly();
     assembly.load(named(name), smallArea);
-    if (assembly.notice === null) expectSound(assembly, name);
-    else expect(assembly.notice).toBe(LOAD_OVERLAP_NOTICE);
+    expect(assembly.notice).toBeNull();
+    expectSound(assembly, name);
   });
 
-  it("refuses a join it cannot place, keeping the previous drawing and saying why", () => {
+  it("never refuses a join for lack of room: in a tiny view the world grows instead", () => {
     const assembly = ethylAcetatePieces();
-    const before = assembly.document;
-    const fragments = JSON.stringify(assembly.fragments);
-    const tiny = { width: 100, left: 0, top: 0, right: 60, bottom: 60 };
-    expect(assembly.join(port(0, 0), port(1, 0), tiny)).toBe(false);
-    expect(assembly.notice).toBe(NO_ROOM_NOTICE);
-    expect(assembly.document).toBe(before);
-    expect(JSON.stringify(assembly.fragments)).toBe(fragments);
-    expect(assembly.undoStack).toHaveLength(0);
-    expect(assembly.join(port(0, 0), port(1, 0), area)).toBe(true);
+    const tiny: FragmentView = { width: 100, height: 60 };
+    expect(assembly.join(port(0, 0), port(1, 0), tiny)).toBe(true);
     expect(assembly.notice).toBeNull();
+    expect(assembly.undoStack).toHaveLength(1);
+    expectSound(assembly, "tiny");
+    expect(assembly.allPlacedSoundly()).toBe(true);
+    const world = assembly.worldSize(tiny);
+    expect(world.width).toBeGreaterThan(100);
+    expect(world.height).toBeGreaterThan(60);
   });
 });
 
-describe("the free area is the canvas as measured", () => {
+describe("the fragment world grows instead of refusing or overlapping", () => {
   const ethylAcetate = () => fragmentsForProblem(problems.find(problem => problem.name === "Ethyl Acetate")!);
-  /** Every cluster box inside the area and clear of its obstacles, and every port badge above `spectrumTop`. */
-  const expectInside = (assembly: FragmentAssembly, where: LayoutArea, label: string) => {
+  /** Every cluster box inside the world and, where the viewport is as wide as the world, inside it across. */
+  const expectInWorld = (assembly: FragmentAssembly, where: FragmentView, label: string, dealtHere = true) => {
+    const world = assembly.worldSize(where);
     for (const molecule of assembly.molecules) {
       const box = assembly.containerBox(molecule.id);
-      expect(box.minX, label).toBeGreaterThanOrEqual(where.left - 0.001);
-      expect(box.maxX, label).toBeLessThanOrEqual(where.right + 0.001);
-      expect(box.minY, label).toBeGreaterThanOrEqual(where.top - 0.001);
-      expect(box.maxY, label).toBeLessThanOrEqual(where.bottom + 0.001);
-      for (const obstacle of where.obstacles ?? []) expect(overlaps(box, obstacle), label).toBe(false);
+      expect(box.minX, label).toBeGreaterThanOrEqual(WORLD_MARGIN - 0.001);
+      expect(box.minY, label).toBeGreaterThanOrEqual(WORLD_MARGIN - 0.001);
+      expect(box.maxX, label).toBeLessThanOrEqual(world.width + 0.001);
+      expect(box.maxY, label).toBeLessThanOrEqual(world.height + 0.001);
+      // A cluster narrower than the viewport is dealt within its width: only scrolling down reaches more.
+      if (dealtHere && box.maxX - box.minX <= where.width - 2 * WORLD_MARGIN) expect(box.maxX, label).toBeLessThanOrEqual(where.width - WORLD_MARGIN + 0.001);
     }
-    for (const id of assembly.openValenceAtomIds()) {
-      expect(assembly.atomPosition(id)!.y + assembly.badgeRadius, label).toBeLessThanOrEqual(where.bottom + 0.001);
-    }
+    expect(assembly.allPlacedSoundly(), label).toBe(true);
   };
 
-  it("ends above the spectrum panel's real top edge, never below it (680 x 550, 325 px panel at y = 213)", () => {
-    const where = measuredLayoutArea({ width: 680, height: 550, spectrumTop: 213, toolbarRight: 160 });
-    expect(where.bottom).toBeLessThan(213);
-    expect(defaultLayoutArea(680, 550, 325, 160).bottom).toBe(where.bottom);
-    const assembly = new FragmentAssembly();
-    assembly.load(ethylAcetate(), where);
-    if (assembly.notice === null) expectInside(assembly, where, "ethyl acetate");
-    else expect(assembly.notice).toBe(LOAD_OVERLAP_NOTICE);
-    // The carbonyl piece's open valences are above the panel either way.
-    const carbonyl = assembly.fragments.find(fragment => fragment.smiles === "*C(*)=O" || fragment.template.formula === "CO")!;
-    for (const open of carbonyl.ports) expect(assembly.portPosition({ fragmentId: carbonyl.id, portId: open.id })!.y).toBeLessThan(213);
-  });
-
-  it("stays inside a canvas narrower than 680 px", () => {
-    for (const width of [520, 600]) {
-      const where = measuredLayoutArea({ width, height: 900, spectrumTop: 560, toolbarRight: 160 });
-      expect(where.right).toBe(width - 12);
-      const assembly = new FragmentAssembly();
-      assembly.load(ethylAcetate(), where);
-      expect(assembly.notice).toBeNull();
-      expectInside(assembly, where, `${width} wide`);
-      expect(assembly.join(port(0, 0), port(1, 0), where)).toBe(true);
-      expectInside(assembly, where, `${width} wide join`);
-    }
-  });
-
-  it("keeps clusters clear of the page UI drawn over the canvas", () => {
-    const formulaCard = { minX: 700, minY: 40, maxX: 1188, maxY: 300 };
-    const where = measuredLayoutArea({ width: 1200, height: 800, spectrumTop: 463, toolbarRight: 160, obstacles: [formulaCard] });
-    expect(where.obstacles).toHaveLength(1);
-    const assembly = new FragmentAssembly();
-    assembly.load(ethylAcetate(), where);
-    expect(assembly.notice).toBeNull();
-    expectInside(assembly, where, "obstacle");
-    expect(assembly.join(port(0, 0), port(1, 0), where)).toBe(true);
-    expectInside(assembly, where, "obstacle join");
-  });
-
-  it("refits to a smaller canvas on resize, and leaves a drawing that still fits alone", () => {
+  it("deals at his proportions in a desktop window, inside the viewport as it was on his canvas", () => {
     const assembly = new FragmentAssembly();
     assembly.load(ethylAcetate(), area);
-    expect(assembly.fit(area)).toBe(false);
-    const small = measuredLayoutArea({ width: 640, height: 700, spectrumTop: 360, toolbarRight: 160 });
-    expect(assembly.allPlacedSoundly(small)).toBe(false);
-    expect(assembly.fit(small)).toBe(true);
-    if (assembly.notice === null) expectInside(assembly, small, "refit");
-    else expect(assembly.notice).toBe(LOAD_OVERLAP_NOTICE);
-    expect(assembly.undoStack).toHaveLength(0);
-    // Too small for anything: packed as well as can be, and said.
-    assembly.fit({ width: 100, left: 0, top: 0, right: 60, bottom: 60 });
-    expect(assembly.notice).toBe(LOAD_OVERLAP_NOTICE);
-    // Back to the large canvas: everything fits again and the warning goes.
-    expect(assembly.fit(area)).toBe(true);
+    expectInWorld(assembly, area, "1280");
+    const world = assembly.worldSize(area);
+    expect(world).toEqual({ width: Math.ceil(area.width), height: Math.ceil(area.height) });
+    // Fragment 1 at x = 34% of the page width, as on his page.
+    const primary = assembly.containerBox(assembly.objectOfFragment(0)!);
+    expect((primary.minX + primary.maxX) / 2 + area.pageLeft!).toBeCloseTo(1280 * 0.34, 0);
+  });
+
+  it("puts what does not fit in a short viewport below it, where the world grows", () => {
+    for (const where of [pageAt(680, 400).view, pageAt(375, 667).view, { width: 206, height: 114 }]) {
+      const label = `${where.width} x ${where.height}`;
+      const assembly = new FragmentAssembly();
+      assembly.load(Array.from({ length: 12 }, () => templateFromSmiles("CH3", "C*")), where);
+      expect(assembly.notice, label).toBeNull();
+      expectInWorld(assembly, where, label);
+      expect(assembly.worldSize(where).height, label).toBeGreaterThan(where.height);
+      expect(assembly.join(port(0, 0), port(1, 0), where), label).toBe(true);
+      expect(assembly.breakBond(0, "port-0-0", where), label).toBe(true);
+      expect(assembly.notice, label).toBeNull();
+      expectInWorld(assembly, where, `${label} after join and break`);
+    }
+  });
+
+  it("never moves a fragment when the window changes: the world only grows or shrinks around them", () => {
+    const assembly = new FragmentAssembly();
+    assembly.load(ethylAcetate(), area);
+    expect(assembly.join(port(0, 0), port(1, 0), area)).toBe(true);
+    const document = assembly.document;
+    const narrow = pageAt(680, 550).view;
+    // A narrower viewport: the same drawing, a world wider than the viewport to scroll across.
+    expect(assembly.worldSize(narrow).width).toBeGreaterThan(narrow.width);
+    expect(assembly.document).toBe(document);
+    // Undo after the resize restores the drawing exactly as it was.
+    expect(assembly.undo()).toBe(true);
+    expectInWorld(assembly, narrow, "undo after resize", false);
     expect(assembly.notice).toBeNull();
-    expectInside(assembly, area, "grown");
-  });
-});
-
-describe("an overcrowded deal never commits overlaps", () => {
-  const crowded: LayoutArea = { width: 206, left: 0, top: 0, right: 206, bottom: 114 };
-  const overlappingPairs = (assembly: FragmentAssembly) => {
-    const boxes = assembly.molecules.map(molecule => assembly.containerBox(molecule.id));
-    let pairs = 0;
-    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) if (overlaps(boxes[i], boxes[j])) pairs++;
-    return pairs;
-  };
-  const methyls = () => Array.from({ length: 12 }, () => templateFromSmiles("CH3", "C*"));
-
-  it("refuses a join in twelve methyls on a 206 x 114 px area rather than report success over overlaps", () => {
-    const assembly = new FragmentAssembly();
-    assembly.load(methyls(), crowded);
-    expect(assembly.notice).toBe(LOAD_OVERLAP_NOTICE);
-    const before = assembly.document;
-    const joined = assembly.join(port(0, 0), port(1, 0), crowded);
-    if (joined) {
-      expect(overlappingPairs(assembly)).toBe(0);
-      expect(assembly.allPlacedSoundly(crowded)).toBe(true);
-    } else {
-      expect(assembly.notice).toBe(NO_ROOM_NOTICE);
-      expect(assembly.document).toBe(before);
-      expect(assembly.undoStack).toHaveLength(0);
-    }
-    // A break in the crowded area is refused the same way.
-    const roomy = new FragmentAssembly();
-    roomy.load(methyls(), area);
-    expect(roomy.notice).toBeNull();
-    expect(roomy.join(port(0, 0), port(1, 0), area)).toBe(true);
-    const joinedDocument = roomy.document;
-    const broken = roomy.breakBond(0, "port-0-0", crowded);
-    if (broken) expect(overlappingPairs(roomy)).toBe(0);
-    else {
-      expect(roomy.notice).toBe(NO_ROOM_NOTICE);
-      expect(roomy.document).toBe(joinedDocument);
-    }
   });
 
-  it("clears the overcrowded warning once a join makes everything fit", () => {
+  it("keeps a dragged cluster inside the world's top and left edges", () => {
     const assembly = new FragmentAssembly();
-    // Four methyls in an area that holds three clusters but not four.
-    const tight: LayoutArea = { width: 400, left: 0, top: 0, right: 400, bottom: 200 };
-    assembly.load(Array.from({ length: 4 }, () => templateFromSmiles("CH3", "C*")), tight);
-    const joined = assembly.join(port(0, 0), port(1, 0), tight);
-    if (joined) {
-      expect(overlappingPairs(assembly)).toBe(0);
-      expect(assembly.notice).toBeNull();
-    } else {
-      expect(assembly.notice).toBe(NO_ROOM_NOTICE);
-    }
+    assembly.load(ethylAcetate(), area);
+    assembly.moveCluster(2, -5000, -5000);
+    const box = assembly.clusterBox(assembly.cluster(2), assembly.clusterPad);
+    expect(box.minX).toBeCloseTo(WORLD_MARGIN);
+    expect(box.minY).toBeCloseTo(WORLD_MARGIN);
   });
 });
 

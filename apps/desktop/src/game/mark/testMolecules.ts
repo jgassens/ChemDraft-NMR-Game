@@ -3,7 +3,9 @@
  * labels and [a1, a2, order] bonds, and the drawing read as the game reads it.
  */
 import { applyPatch, type ChemDraftDocument, type MoleculeAtom } from "@chemdraft/chem-core";
-import { closestAtomPair, type FragmentAssembly, type PortRef } from "./assembly";
+import { readAssembledGraph } from "./assembledStructure";
+import { closestAtomPair, type FragmentAssembly, type FragmentView, type PortRef } from "./assembly";
+import { fragmentPageLayout, type FragmentPageLayout, type Size } from "./fragmentLayout";
 import { documentBondLength, emptyGameDocument, nativeMolecule, readMolecule } from "./molecule";
 
 export type TestAtom = string | { element: string; charge?: number; mass?: number };
@@ -27,7 +29,7 @@ export const drawnStructure = (elements: readonly TestAtom[], bonds: readonly (r
   readMolecule(drawnDocument(elements, bonds)).structure;
 
 /** The structure Fragments mode reads from an assembly: the primary cluster, open valences as H. */
-export const assembledRead = (assembly: FragmentAssembly) => readMolecule(assembly.structureDocument());
+export const assembledRead = (assembly: FragmentAssembly) => readAssembledGraph(assembly.structureGraph());
 export const assembledStructure = (assembly: FragmentAssembly) => assembledRead(assembly).structure;
 
 /** Generated fragments' ports, paired by the target bond they were cut from. */
@@ -70,4 +72,34 @@ export function closestAcrossClustersPx(assembly: FragmentAssembly): number {
     }
   }
   return closest;
+}
+
+/** His page's UI at its natural sizes, as measured in Chrome (toolbar, mode switch; notices, Debug panel and congratulations card when shown). */
+export const PAGE_UI = {
+  toolbar: { width: 152, height: 136 }, modeSwitch: { width: 142, height: 30 },
+  notice: { width: 320, height: 40 }, debug: { width: 384, height: 258 }, congrats: { width: 448, height: 170 }
+} as const;
+
+/**
+ * Fragments mode's page at a window size (the header is 72 px tall, 88 px on a phone where it wraps): its
+ * layout, and the view the assembly places clusters in. `toolbar` replaces the toolbar's natural size (a
+ * long loaded file name widens it).
+ */
+export function pageAt(
+  width: number, height: number, shown: { hud?: Size; congrats?: Size; toolbar?: Size } = {}
+): { layout: FragmentPageLayout; view: FragmentView } {
+  const workspaceHeight = height - (width < 640 ? 88 : 72);
+  const layout = fragmentPageLayout({
+    width, height: workspaceHeight, toolbar: shown.toolbar ?? PAGE_UI.toolbar, modeSwitch: PAGE_UI.modeSwitch,
+    hud: shown.hud ?? { width: 0, height: 0 }, ...(shown.congrats ? { congrats: shown.congrats } : {}),
+    spectrumHeight: width >= 640 ? 325 : 300
+  });
+  const { viewport } = layout;
+  return {
+    layout,
+    view: {
+      width: viewport.maxX - viewport.minX, height: viewport.maxY - viewport.minY,
+      pageLeft: viewport.minX, pageTop: viewport.minY, pageWidth: width
+    }
+  };
 }
