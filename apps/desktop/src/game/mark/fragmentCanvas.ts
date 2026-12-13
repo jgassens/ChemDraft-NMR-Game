@@ -5,10 +5,19 @@
  *   for the primary cluster) and, in Break a Bond mode, the rose glow along each joined bond;
  * - above it (renderFragmentOverlay): his red circled '*' badge on every open valence (blue when
  *   selected, a halo on hover) and, in Break a Bond mode, the scissors on each joined bond.
- * The boxes and badges keep his sizes at the full drawing and shrink with it (assembly.zoom).
+ * The grid covers the whole workspace, as on his page; everything else is in fragment-world coordinates,
+ * drawn through the viewport (`frame`: where the viewport is on the workspace and how far it is scrolled)
+ * and clipped to it, so it moves with the world when the player scrolls or drags it.
  */
-import { type FragmentAssembly, type JoinedBondRef, type PortRef } from "./assembly";
+import { type Box, type FragmentAssembly, type JoinedBondRef, type PortRef } from "./assembly";
 import { prepareCanvas } from "./canvasSetup";
+import type { Point } from "./molecule";
+
+/** The viewport's box on the canvas, and the world point at its top-left corner. */
+export interface ViewportFrame {
+  viewport: Box;
+  scroll: Point;
+}
 
 export interface FragmentCanvasState {
   selectedPort: PortRef | null;
@@ -31,7 +40,7 @@ function joinedBondSegments(assembly: FragmentAssembly, state: FragmentCanvasSta
   });
 }
 
-export function renderFragmentCanvas(canvas: HTMLCanvasElement, assembly: FragmentAssembly, state: FragmentCanvasState): void {
+export function renderFragmentCanvas(canvas: HTMLCanvasElement, assembly: FragmentAssembly, state: FragmentCanvasState, frame: ViewportFrame): void {
   const prepared = prepareCanvas(canvas);
   if (!prepared) return;
   const { ctx, width, height } = prepared;
@@ -52,6 +61,14 @@ export function renderFragmentCanvas(canvas: HTMLCanvasElement, assembly: Fragme
     ctx.lineTo(width, gy);
     ctx.stroke();
   }
+
+  // The world, seen through the viewport.
+  const { viewport, scroll } = frame;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(viewport.minX, viewport.minY, viewport.maxX - viewport.minX, viewport.maxY - viewport.minY);
+  ctx.clip();
+  ctx.translate(viewport.minX - scroll.x, viewport.minY - scroll.y);
 
   // One container box per connected cluster (joined pieces read as one fragment)
   for (const cluster of assembly.clusters()) {
@@ -87,12 +104,15 @@ export function renderFragmentCanvas(canvas: HTMLCanvasElement, assembly: Fragme
       ctx.stroke();
     }
   }
+  ctx.restore();
 }
 
-export function renderFragmentOverlay(canvas: HTMLCanvasElement, assembly: FragmentAssembly, state: FragmentCanvasState): void {
+/** The overlay canvas covers the viewport exactly; `scroll` is the world point at its top-left corner. */
+export function renderFragmentOverlay(canvas: HTMLCanvasElement, assembly: FragmentAssembly, state: FragmentCanvasState, scroll: Point): void {
   const prepared = prepareCanvas(canvas);
   if (!prepared) return;
   const { ctx } = prepared;
+  ctx.translate(-scroll.x, -scroll.y);
 
   if (state.breakBondMode) {
     for (const { a, b, isHoverBreak } of joinedBondSegments(assembly, state)) {
@@ -113,7 +133,7 @@ export function renderFragmentOverlay(canvas: HTMLCanvasElement, assembly: Fragm
     }
   }
 
-  // His badge (radius 11 px at the full drawing) scales with the drawing when the canvas shrinks it.
+  // His badge (radius 11 px: assembly.badgeRadius) and its label.
   const scale = assembly.badgeRadius / 11;
   for (const fragment of assembly.fragments) {
     for (const port of fragment.ports) {

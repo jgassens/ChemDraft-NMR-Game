@@ -10,11 +10,14 @@
  * fragment. Each cut bond becomes one open valence of the same order on both of its atoms. Charges and
  * isotope labels ([13CH3]) stay on their atoms.
  *
+ * Fragments mode builds no stereochemistry: a template has no E/Z and no tetrahedral configuration. A
+ * structures.js fragment that writes one ('/', '\' or '@') is read with it ignored (`statedStereo` says
+ * so, and the page says it was ignored); a target that states one is Draw-only (fragmentsSupportTarget).
+ *
  * Fragments carry no coordinates: assembly.ts makes each one a ChemDraft molecule laid out by ChemDraft.
  */
 import * as OCL from "openchemlib";
 import { formulaFromCounts } from "./molecule";
-import { isSolved, moleculeSource } from "./solved";
 
 export const OPEN_VALENCE = "*";
 /** OpenChemLib has no open-valence atom in a molecule; '*' is parsed and written as this element. */
@@ -52,6 +55,8 @@ export interface FragmentTemplate {
   formula: string;
   atoms: FragmentAtom[];
   bonds: FragmentBond[];
+  /** The fragment's SMILES wrote a configuration ('/', '\' or '@'), which was ignored. */
+  statedStereo?: true;
 }
 
 /** One entry of a problem's `fragments` list in structures.js. */
@@ -151,7 +156,12 @@ export function templateFromSmiles(name: string, smiles: string): FragmentTempla
     }
     bonds.push({ a1, a2, order: Math.min(3, Math.max(1, molecule.getBondOrder(bond))) });
   }
-  return { name, smiles, formula: fragmentFormula(atoms), atoms, bonds };
+  return { name, smiles, formula: fragmentFormula(atoms), atoms, bonds, ...(writesStereo(smiles) ? { statedStereo: true as const } : {}) };
+}
+
+/** Whether a SMILES writes a configuration: a '/' or '\' bond, or '@' in a bracket atom. */
+export function writesStereo(smiles: string): boolean {
+  return /[/\\]|\[[^\]]*@/.test(smiles);
 }
 
 class UnionFind {
@@ -245,8 +255,8 @@ export function deterministicShuffle<T>(items: readonly T[], key: string): T[] {
 }
 
 /**
- * Fragments of a target SMILES. The fragment holding the SMILES's first heavy atom comes first (the
- * primary fragment); the rest follow in a deterministic per-SMILES shuffle. Generated atoms carry their
+ * Fragments of a target SMILES. The fragment holding the SMILES's first atom other than hydrogen comes
+ * first (the primary fragment: a [2H] written first is never the fixed piece); the rest follow in a deterministic per-SMILES shuffle. Generated atoms carry their
  * target atom index in `source` and open-valence bonds the target bond they cut.
  */
 export function generateFragments(smiles: string): FragmentTemplate[] {
@@ -289,45 +299,48 @@ export function generateFragments(smiles: string): FragmentTemplate[] {
     const openValences = atoms.filter(atom => atom.element === OPEN_VALENCE).length;
     return { name: openValenceName(formula, openValences), smiles: generatedSmiles(atoms, bonds), formula, atoms, bonds };
   });
-  const primaryIndex = roots.indexOf(group[0]);
+  const first = Math.max(0, Array.from({ length: heavy }, (_, atom) => atom).findIndex(atom => molecule.getAtomicNo(atom) !== 1));
+  const primaryIndex = roots.indexOf(group[first]);
   const primary = templates[primaryIndex];
   return [primary, ...deterministicShuffle(templates.filter((_, index) => index !== primaryIndex), smiles)];
 }
 
-const stereoReproducible = new Map<string, boolean>();
+const supportedTargets = new Map<string, boolean>();
 
 /**
- * Whether Fragments mode can build a structure with the target's identity. An assembly has no wedges and
- * no say over double-bond geometry (its layout fixes E or Z by chance), so it cannot reproduce a target
- * with a stereo double bond outside a small ring (E, Z or unspecified), nor configured stereocentres
- * beyond what the identity accepts without one (a lone stereocentre). Decided by the identity itself: the
- * target with every stereo element removed must still solve it. An unreadable target counts as not
- * reproducible. Cached per SMILES.
+ * Whether Fragments mode can be given a target. Fragments build no stereochemistry, so a target that states
+ * any (an E or Z double bond, or a configured stereocentre: OpenChemLib perceives a parity from what the
+ * SMILES writes) is Draw-only. A target that states none is supported, stereogenic or not (CC=CC): its
+ * identity has no configuration, and neither has an assembly's. An unreadable target is not supported.
+ * Cached per SMILES.
  */
-export function fragmentsCanReproduceStereo(smiles: string): boolean {
-  let reproducible = stereoReproducible.get(smiles);
-  if (reproducible === undefined) {
-    reproducible = stereoSurvivesAssembly(smiles);
-    stereoReproducible.set(smiles, reproducible);
+export function fragmentsSupportTarget(smiles: string): boolean {
+  let supported = supportedTargets.get(smiles);
+  if (supported === undefined) {
+    supported = !statesStereo(smiles);
+    supportedTargets.set(smiles, supported);
   }
-  return reproducible;
+  return supported;
 }
 
-function stereoSurvivesAssembly(smiles: string): boolean {
+/** Whether a SMILES states a configuration OpenChemLib keeps (true for an unreadable SMILES). */
+function statesStereo(smiles: string): boolean {
   try {
     const molecule = OCL.Molecule.fromSmiles(smiles);
     molecule.ensureHelperArrays(OCL.Molecule.cHelperParities);
-    for (let bond = 0; bond < molecule.getBonds(); bond++) {
-      // A double bond in a ring of up to seven atoms is cis whatever the layout, so it is no choice.
-      if (molecule.getBondParity(bond) !== OCL.Molecule.cBondParityNone && !molecule.isSmallRingBond(bond)) return false;
+    for (let atom = 0; atom < molecule.getAtoms(); atom++) {
+      const parity = molecule.getAtomParity(atom);
+      if (parity === OCL.Molecule.cAtomParity1 || parity === OCL.Molecule.cAtomParity2) return true;
     }
-    // Coordinates first: inventing them after the strip would draw the SMILES's configurations back in.
-    const flat = molecule.getCompactCopy();
-    flat.inventCoordinates();
-    flat.stripStereoInformation();
-    return isSolved(smiles, moleculeSource(flat));
-  } catch {
+    for (let bond = 0; bond < molecule.getBonds(); bond++) {
+      // A double bond in a ring of up to seven atoms is cis whatever is written: it states no choice.
+      if (molecule.isSmallRingBond(bond)) continue;
+      const parity = molecule.getBondParity(bond);
+      if (parity === OCL.Molecule.cBondParityEor1 || parity === OCL.Molecule.cBondParityZor2) return true;
+    }
     return false;
+  } catch {
+    return true;
   }
 }
 
@@ -347,6 +360,10 @@ export function fragmentsForProblem(problem: FragmentSource): FragmentTemplate[]
       ? problem.fragments.map((definition, index) =>
         templateFromSmiles(definition.name || (index === 0 ? "Fragment 1 (Fixed)" : `Fragment ${index + 1}`), definition.smiles))
       : generateFragments(problem.smiles);
+    // An assembly of nothing but hydrogen has no structure to write: the fixed fragment is its start.
+    if (templates.length > 0 && templates[0].atoms.every(atom => atom.element === OPEN_VALENCE || atom.element === "H")) {
+      throw new Error("its fixed fragment has no atom but hydrogen, which Fragments mode cannot build on");
+    }
     fragmentCache.set(key, templates);
   }
   return templates;

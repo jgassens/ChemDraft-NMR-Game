@@ -6,10 +6,13 @@
  * in the spectrum header, the debug panel's labels (OpenChemLib SMILES, ChemDraft peaks), ids on the
  * labels Fragments mode changes, fragment-toolbar ids that do not clash with the drawing toolbar
  * (btn-frag-undo, btn-frag-reset), and a Fragments mode notice (#fragment-notice) for a problem whose
- * fragments cannot be dealt or cannot build its stereochemistry, and the layers that hold ChemDraft's
- * drawing of the molecules over his canvases (#draw-molecules; #fragment-molecules with the '*' badges on
- * #fragment-overlay above it). The Vite game build inlines it into index.html (gameVite.ts) so the first
- * paint shows it; tests mount it directly.
+ * fragments cannot be dealt or whose target states stereochemistry (Fragments mode builds none), and the layers that hold ChemDraft's
+ * drawing of the molecules over his canvases (#draw-molecules; #fragment-molecules in the fragment world
+ * that #fragment-viewport scrolls, with the '*' badges on #fragment-overlay above it). In Fragments mode the
+ * page places the viewport, the toolbar, the mode switch, the notices, the congratulations card and the
+ * spectrum panel so that none of them covers the fragments (fragmentLayout.ts); the toolbar, its loaded
+ * file name and the notices column are capped to the workspace's width. The Vite game build inlines
+ * it into index.html (gameVite.ts) so the first paint shows it; tests mount it directly.
  */
 export const MARK_BODY_CLASS = "bg-slate-100 text-slate-800 h-screen w-screen flex flex-col";
 
@@ -192,10 +195,16 @@ export const MARK_BODY_HTML = `
     <!-- The drawing itself: ChemDraft's rendering of the molecules (pointer events go to the canvas) -->
     <div id="draw-molecules" class="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true"></div>
 
-    <!-- Interactive 2D Fragment Assembly Canvas (Fragments mode) -->
-    <canvas id="fragment-canvas" class="hidden absolute inset-0 w-full h-full block touch-none"></canvas>
-    <div id="fragment-molecules" class="hidden absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true"></div>
-    <canvas id="fragment-overlay" class="hidden absolute inset-0 w-full h-full block pointer-events-none"></canvas>
+    <!-- Interactive 2D Fragment Assembly Canvas (Fragments mode): his grid and the cluster boxes under the -->
+    <!-- fragment viewport, which scrolls over the fragment world (ChemDraft's drawing of the molecules), -->
+    <!-- and the '*' badges over it. The page lays the viewport out where nothing overlays it (fragmentLayout.ts). -->
+    <canvas id="fragment-canvas" class="hidden absolute inset-0 w-full h-full block pointer-events-none"></canvas>
+    <div id="fragment-viewport" class="hidden absolute touch-none" style="overflow: auto; overscroll-behavior: contain">
+      <div id="fragment-world" class="relative">
+        <div id="fragment-molecules" class="absolute inset-0 pointer-events-none" aria-hidden="true"></div>
+      </div>
+    </div>
+    <canvas id="fragment-overlay" class="hidden absolute block pointer-events-none"></canvas>
 
     <!-- Confetti Overlay Canvas (pointer-events-none) -->
     <canvas id="confetti-canvas" class="absolute inset-0 w-full h-full pointer-events-none z-40"></canvas>
@@ -274,7 +283,7 @@ export const MARK_BODY_HTML = `
     </aside>
 
     <!-- Subtle Top-Right Drawing & Stereochemistry Hint Badge -->
-    <div id="hud-right" class="absolute right-3 top-4 z-20 flex flex-col items-end gap-1.5 pointer-events-none">
+    <div id="hud-right" style="max-width: calc(100% - 24px)" class="absolute right-3 top-4 z-20 flex flex-col items-end gap-1.5 pointer-events-none">
       <!-- Live Remaining Molecular Formula HUD -->
       <div id="remaining-formula-card" class="bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl px-4 py-2 shadow-md shadow-slate-200/50 flex flex-col items-end transition-colors">
         <div class="flex items-center gap-2">
@@ -292,11 +301,11 @@ export const MARK_BODY_HTML = `
       <div id="stereo-badge" class="hidden bg-amber-50/95 backdrop-blur-md border border-amber-200/90 rounded-xl px-3 py-1 shadow-xs text-[11px] text-amber-800 font-medium">
         Chiral / Diastereotopic centers active
       </div>
-      <!-- Fragments mode notice: a problem whose fragments cannot be dealt or cannot build its stereochemistry -->
-      <div id="fragment-notice" role="status" class="hidden max-w-xs bg-amber-50/95 backdrop-blur-md border border-amber-300 rounded-xl px-3 py-2 shadow-md text-xs text-amber-800 font-semibold"></div>
+      <!-- Fragments mode notice: a problem whose fragments cannot be dealt or whose target states stereochemistry -->
+      <div id="fragment-notice" role="status" style="max-width: min(20rem, 100%)" class="hidden bg-amber-50/95 backdrop-blur-md border border-amber-300 rounded-xl px-3 py-2 shadow-md text-xs text-amber-800 font-semibold"></div>
 
       <!-- Temporary Debug Inspector Panel (Visible when Debug checkbox is checked) -->
-      <div id="debug-panel" class="hidden pointer-events-auto w-80 sm:w-96 max-h-[260px] overflow-y-auto bg-slate-900/95 text-slate-100 backdrop-blur-md border border-slate-700 rounded-2xl p-3 shadow-2xl text-[11px] font-mono-code">
+      <div id="debug-panel" style="max-width: 100%" class="hidden pointer-events-auto w-80 sm:w-96 max-h-[260px] overflow-y-auto bg-slate-900/95 text-slate-100 backdrop-blur-md border border-slate-700 rounded-2xl p-3 shadow-2xl text-[11px] font-mono-code">
         <div class="flex items-center justify-between border-b border-slate-700/80 pb-1.5 mb-2">
           <span class="font-semibold text-amber-400 uppercase tracking-wider text-[10px]">Debug Inspector (SMILES &amp; Identity)</span>
           <span id="debug-match-reason" class="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-slate-300">Waiting...</span>
@@ -354,7 +363,7 @@ export const MARK_BODY_HTML = `
     <!-- =================================================================== -->
     <!-- FRAGMENTS MODE: Floating Left Toolbar (Break a Bond, Undo, Reset)   -->
     <!-- =================================================================== -->
-    <aside id="fragment-toolbar" class="hidden absolute left-3 top-4 z-20 flex flex-col gap-1.5 bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl p-2 shadow-lg shadow-slate-200/50">
+    <aside id="fragment-toolbar" style="max-width: calc(100% - 24px)" class="hidden absolute left-3 top-4 z-20 flex flex-col gap-1.5 bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl p-2 shadow-lg shadow-slate-200/50">
       <button id="btn-break-bond" title="Break a Bond between joined fragments"
         class="px-3 py-2 rounded-xl flex items-center gap-2 text-xs font-bold text-rose-700 bg-rose-50/80 hover:bg-rose-100 border border-rose-200/90 transition cursor-pointer">
         <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
@@ -391,7 +400,7 @@ export const MARK_BODY_HTML = `
         <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
         </svg>
-        <span id="loaded-bank-label">Load structures.js</span>
+        <span id="loaded-bank-label" style="max-width: 6.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Load structures.js</span>
       </button>
       <input id="structures-file-input" type="file" accept=".js,.txt,.json" class="hidden" />
     </aside>

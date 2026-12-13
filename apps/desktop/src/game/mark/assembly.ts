@@ -8,23 +8,29 @@
  * atom of the molecule on an ordinary bond of the port's order, so ChemDraft lays it out and counts it in
  * its host's valence exactly as Mark's labels did (an O with two open valences reads "O", not "OH2"); the
  * page restyles that bond as his dashed red stub (moleculeLayer.ts) and draws his red '*' badge over the
- * open-valence atom, whose own label is hidden. The open valences are left out of the structure that is
- * predicted and checked (structureDocument), where each becomes H. A hydrogen count a fragment's SMILES
- * states ([CH2]*, [NH2+]*) that ChemDraft would not derive is kept on the atom as its stated count. A
- * fragment of one heavy atom shows its label (CH3, OH) while nothing is joined to it.
+ * open-valence atom, whose own label is hidden. A hydrogen count a fragment's SMILES states ([CH2]*,
+ * [NH2+]*) that ChemDraft would not derive is kept on the drawn atom as its stated count. A fragment of
+ * one heavy atom shows its label (CH3, OH) while nothing is joined to it.
+ *
+ * The structure that is predicted and checked (structureGraph, assembledStructure.ts) is not read from the
+ * drawing: the open-valence atoms are left out and every atom of the primary cluster gets a fixed total
+ * hydrogen count, the hydrogens it had in its fragment (counted once, from the fragment's SMILES, with each
+ * '*' as a bond) plus one per unit of order of each of its open valences. It has no stereochemistry: no
+ * E/Z and no configured stereocentre, whatever the drawing or a fragment's SMILES.
  *
  * A join removes the two open-valence atoms, bonds the hosts and, when they were two clusters, merges the
  * two molecules into one; the joined molecule then gets ChemDraft's 2D layout. A break removes the bond,
  * gives each host its open valence back and splits the molecule when it comes apart. Positions are only
- * ever chosen by the layout or by moving (translating, turning) a whole cluster; the chemistry is exactly
- * the fragments' and the joins'.
+ * ever chosen by the layout or by moving a whole cluster; the chemistry is exactly the fragments' and the
+ * joins'.
  *
- * Nothing is ever drawn overlapping without saying so. After every join and break the changed clusters
- * must be sound: atoms of one cluster apart (MIN_ATOM_SEPARATION, and port badges clear of everything),
- * and every cluster's container box inside the free canvas and clear of every other box. When the layout
- * or the placement cannot manage that, the clusters are turned and moved to free places, the whole canvas
- * is repacked, and the drawing (molecules, badges and boxes alike) is shrunk (ZOOM_STEPS); when even that fails, the join or break is refused,
- * the previous state is kept and `notice` says why.
+ * The clusters live in a world of their own (canvas pixels, origin at its top-left corner) that the page
+ * shows through a scrolling viewport nothing overlays (fragmentLayout.ts). The world is as wide as the
+ * viewport and grows wherever the clusters need it to, so there is always room: packing puts each cluster
+ * that has to move in a free spot (rows downwards, never overlapping another cluster's box), and the player
+ * scrolls or drags the world to reach it. A join or break is refused only when ChemDraft cannot lay the
+ * changed molecule out without two of its own atoms on one spot (NO_LAYOUT_NOTICE; the previous state is
+ * kept).
  *
  * Additions to his logic: a ring-closing join between two fragments already in one cluster (refused when
  * their atoms are already bonded), dragging a cluster, and the placement above.
@@ -34,8 +40,11 @@ import { atomicNumberForElementSymbol } from "@chemdraft/chem-core";
 import { atomImplicitHydrogenCount } from "@chemdraft/layout-engine";
 import { relayoutMolfile2D } from "@chemdraft/ocl-adapter";
 import { applyNativeMoleculeEngineRelayout, cleanUpNativeMolecules2d } from "../../documentWorkflow";
+import type { AssembledGraph } from "./assembledStructure";
 import { OPEN_VALENCE, type FragmentTemplate } from "./fragments";
-import { DRAWING_ZOOM, documentBondLength, emptyGameDocument, nativeMolecule, pageMolecules, withGraph, type Point } from "./molecule";
+import {
+  combinedAtomId, DRAWING_ZOOM, documentBondLength, emptyGameDocument, nativeMolecule, normalizedNitroGroups, pageMolecules, withGraph, type Point
+} from "./molecule";
 
 export interface PortRef {
   fragmentId: number;
@@ -79,157 +88,79 @@ export interface Box {
 }
 
 /**
- * The free part of the canvas, in canvas pixels: clusters are placed inside it, clear of `obstacles`
- * (page UI drawn over the canvas inside these bounds, such as the formula card at the top right).
+ * The viewport onto the fragment world, CSS pixels: its size, and where it sits on the workspace with the
+ * workspace's size (his placement of a fresh deal is in proportions of the workspace).
  */
-export interface LayoutArea {
-  width: number;
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-  obstacles?: readonly Box[];
-}
-
-/** What the page measured, in canvas pixels (0 or absent when it has no size yet). */
-export interface MeasuredLayout {
-  /** The canvas's size. */
+export interface FragmentView {
   width: number;
   height: number;
-  /** Where the spectrum panel's top edge is on the canvas. */
-  spectrumTop?: number;
-  /** Where the fragment toolbar's right edge is on the canvas. */
-  toolbarRight?: number;
-  /** Other UI drawn over the canvas. */
-  obstacles?: readonly Box[];
+  pageLeft?: number;
+  pageTop?: number;
+  pageWidth?: number;
 }
 
-/** Padding of his cluster container box around the atoms at DRAWING_ZOOM (it shrinks with the drawing). */
+/** The viewport fragmentLayout.ts gives his 960 x 660 workspace (160 px toolbar, 325 px spectrum panel) before the page has a size. */
+export const DEFAULT_VIEW: FragmentView = { width: 788, height: 263, pageLeft: 164, pageTop: 52, pageWidth: 960 };
+
+/** Padding of his cluster container box around the atoms, canvas pixels. */
 export const CLUSTER_PAD = 28;
-/** Radius of his '*' badge on an open valence at DRAWING_ZOOM, canvas pixels (it shrinks with the drawing; fragmentCanvas.ts draws it). */
+/** Radius of his '*' badge on an open valence, canvas pixels (fragmentCanvas.ts draws it). */
 export const PORT_BADGE_RADIUS = 11;
 /** Atoms closer than this many bond lengths count as drawn on one spot. */
 export const MIN_ATOM_SEPARATION = 0.6;
-/** Canvas pixels per page unit the fragments are drawn at, largest first: the canvas shrinks the drawing only when it must. */
-export const ZOOM_STEPS = [DRAWING_ZOOM, 1.6, 1.45, 1.3, 1.15, 1] as const;
+/** Every cluster box keeps this far inside the world's edges (its outline is never cut off). */
+export const WORLD_MARGIN = 4;
 const PLACEMENT_GAP = 10;
 const PLACEMENT_STEP = 10;
-/** Turns (degrees) tried when a cluster does not fit where it is. */
-const TURNS = [0, 90, -90, 180, 30, -30, 60, -60, 120, -120, 150, -150];
 const UNDO_LIMIT = 30;
 const ORDER_NAMES = ["single", "double", "triple"] as const;
 
 const orderName = (order: number) => ORDER_NAMES[Math.min(3, Math.max(1, order)) - 1];
+const orderNumber = (order: MoleculeBond["order"]) => (order === "double" ? 2 : order === "triple" ? 3 : 1);
 
 /** Why a join or break was refused (`notice`). */
 export const ALREADY_BONDED_NOTICE = "Those two atoms are already bonded, so these open valences cannot be joined.";
-export const NO_ROOM_NOTICE = "There is no room on the canvas to draw that without fragments overlapping, so it was not done. Make the window larger or move fragments apart, then try again.";
 export const NO_LAYOUT_NOTICE = "ChemDraft could not lay that structure out without atoms overlapping, so it was not done.";
-export const LOAD_OVERLAP_NOTICE = "The fragments do not all fit on this canvas without overlapping. Make the window larger and press Reset.";
 export const BOND_ORDER_NOTICE = "Those open valences have different bond orders (single, double, triple), so they cannot be joined.";
-
-/** Margin kept between the clusters and the canvas edges or the UI over it, canvas pixels. */
-const AREA_MARGIN = 12;
-/** His top margin (clear of the mode switch). */
-const AREA_TOP = 56;
-/** The spectrum panel's gap to the canvas's bottom edge (bottom-3 in the markup). */
-const SPECTRUM_BOTTOM_GAP = 12;
-
-/**
- * The free area from what the page measured: the canvas less its margins, above the spectrum panel's real
- * top edge, right of the toolbar, and clear of every other overlaying UI box. With no size yet, his
- * 960 x 660 canvas with 320 px for the spectrum. Never extends past the canvas.
- */
-export function measuredLayoutArea(measured: MeasuredLayout): LayoutArea {
-  const width = measured.width > 0 ? measured.width : 960;
-  const height = measured.height > 0 ? measured.height : 660;
-  const spectrumTop = measured.spectrumTop !== undefined && measured.spectrumTop > 0 ? Math.min(measured.spectrumTop, height) : height - 320 + AREA_MARGIN;
-  const left = Math.max(AREA_MARGIN, (measured.toolbarRight ?? 0) + 8);
-  const right = Math.max(left, width - AREA_MARGIN);
-  const bottom = Math.max(AREA_TOP, spectrumTop - AREA_MARGIN);
-  const obstacles = (measured.obstacles ?? [])
-    .filter(box => box.maxX > box.minX && box.maxY > box.minY && boxesOverlap(box, { minX: left, minY: AREA_TOP, maxX: right, maxY: bottom }))
-    .map(box => ({ minX: box.minX - 8, minY: box.minY - 8, maxX: box.maxX + 8, maxY: box.maxY + 8 }));
-  return { width, left, top: AREA_TOP, right, bottom, ...(obstacles.length > 0 ? { obstacles } : {}) };
-}
-
-/** The free area of a canvas `width` x `height` with a `spectrumHeight` panel at its foot (his 320 px when 0). */
-export function defaultLayoutArea(width = 0, height = 0, spectrumHeight = 0, toolbarRight = 0): LayoutArea {
-  const h = height > 0 ? height : 660;
-  return measuredLayoutArea({
-    width, height, toolbarRight, ...(spectrumHeight > 0 ? { spectrumTop: h - SPECTRUM_BOTTOM_GAP - spectrumHeight } : {})
-  });
-}
 
 export function boxesOverlap(a: Box, b: Box, gap = 0): boolean {
   return a.minX < b.maxX + gap && b.minX < a.maxX + gap && a.minY < b.maxY + gap && b.minY < a.maxY + gap;
 }
 
-function overlapArea(a: Box, b: Box): number {
-  const w = Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX);
-  const h = Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY);
-  return w > 0 && h > 0 ? w * h : 0;
-}
-
 const EPSILON = 0.001;
-const insideArea = (box: Box, area: LayoutArea) =>
-  box.minX >= area.left - EPSILON && box.maxX <= area.right + EPSILON && box.minY >= area.top - EPSILON && box.maxY <= area.bottom + EPSILON &&
-  !(area.obstacles ?? []).some(obstacle => boxesOverlap(box, obstacle));
 
 /** Candidate positions along one axis: from `prefer` onwards, then from the start up to it. */
 function axisPositions(start: number, end: number, size: number, prefer: number): number[] {
   const positions: number[] = [];
-  if (start + size > end + EPSILON) return positions;
-  const from = Math.max(start, Math.min(prefer, end - size));
-  for (let p = from; p + size <= end + EPSILON; p += PLACEMENT_STEP) positions.push(p);
+  const last = Math.max(start, end - size);
+  const from = Math.max(start, Math.min(prefer, last));
+  for (let p = from; p <= last + EPSILON; p += PLACEMENT_STEP) positions.push(p);
   for (let p = start; p < from; p += PLACEMENT_STEP) positions.push(p);
-  if (!positions.some(p => Math.abs(p - (end - size)) < EPSILON)) positions.push(end - size);
+  if (!positions.some(p => Math.abs(p - last) < EPSILON)) positions.push(last);
   return positions;
 }
 
 /**
- * Where to put a box (given at its current position) so that it lies inside the area and clear of every
- * box in `occupied`: rows top to bottom from `preferY`, each from `preferX` rightwards and then from the
- * area's left edge. Returns the offset to apply, or null when there is no such place.
+ * Where to put a box (given at its current position) in the world so that it is clear of every box in
+ * `occupied`: rows top to bottom from `preferY`, each from `preferX` rightwards and then from the left
+ * edge, across the viewport's width (or the box's, when it is wider), and down as far as it takes: a row
+ * below every occupied box is always free. Returns the offset to apply.
  */
-export function findFreeOffset(box: Box, occupied: readonly Box[], area: LayoutArea, preferX = area.left, preferY = area.top): Point | null {
+export function findFreeOffset(box: Box, occupied: readonly Box[], view: FragmentView, preferX = WORLD_MARGIN, preferY = WORLD_MARGIN): Point {
   const width = box.maxX - box.minX;
   const height = box.maxY - box.minY;
-  const xs = axisPositions(area.left, area.right, width, preferX);
-  const ys = axisPositions(area.top, area.bottom, height, preferY);
-  const obstacles = area.obstacles ?? [];
+  const right = Math.max(view.width, width + 2 * WORLD_MARGIN) - WORLD_MARGIN;
+  const below = Math.max(view.height - WORLD_MARGIN, ...occupied.map(other => other.maxY + PLACEMENT_GAP + PLACEMENT_STEP)) + height;
+  const xs = axisPositions(WORLD_MARGIN, right, width, preferX);
+  const ys = axisPositions(WORLD_MARGIN, below, height, preferY);
   for (const y of ys) {
     for (const x of xs) {
       const candidate = { minX: x, minY: y, maxX: x + width, maxY: y + height };
-      if (!occupied.some(other => boxesOverlap(candidate, other, PLACEMENT_GAP)) && !obstacles.some(other => boxesOverlap(candidate, other))) {
-        return { x: x - box.minX, y: y - box.minY };
-      }
+      if (!occupied.some(other => boxesOverlap(candidate, other, PLACEMENT_GAP))) return { x: x - box.minX, y: y - box.minY };
     }
   }
-  return null;
-}
-
-/** The offset that puts the box inside the area with the least overlap of `occupied` (a last resort, never silent). */
-function leastOverlapOffset(box: Box, occupied: readonly Box[], area: LayoutArea, preferX: number, preferY: number): Point {
-  const width = box.maxX - box.minX;
-  const height = box.maxY - box.minY;
-  const xs = axisPositions(area.left, area.right, width, preferX);
-  const ys = axisPositions(area.top, area.bottom, height, preferY);
-  if (xs.length === 0) xs.push(area.left);
-  if (ys.length === 0) ys.push(area.top);
-  let best: Point = { x: xs[0] - box.minX, y: ys[0] - box.minY };
-  let bestOverlap = Infinity;
-  for (const y of ys) {
-    for (const x of xs) {
-      const candidate = { minX: x, minY: y, maxX: x + width, maxY: y + height };
-      const overlap = [...occupied, ...(area.obstacles ?? [])].reduce((sum, other) => sum + overlapArea(candidate, other), 0);
-      if (overlap < bestOverlap) {
-        bestOverlap = overlap;
-        best = { x: x - box.minX, y: y - box.minY };
-      }
-    }
-  }
-  return best;
+  // Unreachable: the last row lies below every occupied box.
+  return { x: WORLD_MARGIN - box.minX, y: below - height - box.minY };
 }
 
 const atomId = (fragmentId: number, index: number) => `f${fragmentId}a${index}`;
@@ -252,8 +183,6 @@ export function closestAtomPair(molecule: MoleculeObject, bondLength: number): n
 interface Snapshot {
   document: ChemDraftDocument;
   fragments: PlacedFragment[];
-  zoom: number;
-  overcrowded: boolean;
 }
 
 function cloneFragments(fragments: readonly PlacedFragment[]): PlacedFragment[] {
@@ -264,16 +193,20 @@ function cloneFragments(fragments: readonly PlacedFragment[]): PlacedFragment[] 
   }));
 }
 
+/** The workspace geometry a view sits in (its own size and origin when the page gave none). */
+function pageGeometry(view: FragmentView): { left: number; top: number; width: number } {
+  const left = view.pageLeft ?? 0;
+  return { left, top: view.pageTop ?? 0, width: view.pageWidth ?? left + view.width };
+}
+
 export class FragmentAssembly {
   document: ChemDraftDocument = emptyGameDocument("nmr-match-fragments");
   fragments: PlacedFragment[] = [];
   undoStack: Snapshot[] = [];
-  /** Canvas pixels per page unit (one of ZOOM_STEPS). */
-  zoom: number = DRAWING_ZOOM;
-  /** Why the last load, join or break could not be drawn as asked (shown on the page), or null. */
+  /** Canvas pixels per page unit: the drawing is never shrunk, the world grows instead. */
+  readonly zoom: number = DRAWING_ZOOM;
+  /** Why the last join or break was refused, or why a fragment could not be laid out (shown on the page), or null. */
   notice: string | null = null;
-  /** The last deal could not place every cluster without overlap (LOAD_OVERLAP_NOTICE stands until that is resolved). */
-  private overcrowded = false;
   /** Hydrogen counts fragments' SMILES state where ChemDraft would derive another, by atom id. */
   private statedHydrogens = new Map<string, number>();
   private nextClusterId = 0;
@@ -286,14 +219,14 @@ export class FragmentAssembly {
     return documentBondLength(this.document);
   }
 
-  /** Padding of the cluster container boxes at the current zoom: his 28 px, less as the drawing shrinks. */
+  /** Padding of the cluster container boxes: his 28 px. */
   get clusterPad(): number {
-    return CLUSTER_PAD * this.zoom / DRAWING_ZOOM;
+    return CLUSTER_PAD;
   }
 
-  /** Radius of the '*' badges at the current zoom. */
+  /** Radius of the '*' badges: his 11 px. */
   get badgeRadius(): number {
-    return PORT_BADGE_RADIUS * this.zoom / DRAWING_ZOOM;
+    return PORT_BADGE_RADIUS;
   }
 
   toCanvas(point: Point): Point {
@@ -301,13 +234,11 @@ export class FragmentAssembly {
   }
 
   /** His loadProblem fragment set-up: each fragment a ChemDraft molecule in ChemDraft's layout, placed so that no two overlap. */
-  load(templates: readonly FragmentTemplate[], area: LayoutArea): void {
+  load(templates: readonly FragmentTemplate[], view: FragmentView = DEFAULT_VIEW): void {
     this.undoStack = [];
     this.nextClusterId = 0;
     this.notice = null;
-    this.overcrowded = false;
     this.statedHydrogens = new Map();
-    this.zoom = DRAWING_ZOOM;
     this.document = emptyGameDocument("nmr-match-fragments");
     this.fragments = templates.map((template, idx) => {
       const ids = template.atoms.map((_, index) => atomId(idx, index));
@@ -337,17 +268,8 @@ export class FragmentAssembly {
       else laidOutEverywhere = false;
     }
     if (this.fragments.length === 0) return;
-    for (const zoom of ZOOM_STEPS) {
-      this.setZoom(zoom);
-      if (this.packAll(area, true)) {
-        if (!laidOutEverywhere) this.notice = NO_LAYOUT_NOTICE;
-        return;
-      }
-    }
-    // Nothing fits even at the smallest drawing: place what fits, the rest where it overlaps least, and say so.
-    this.packAll(area, true, true);
-    this.overcrowded = true;
-    this.notice = LOAD_OVERLAP_NOTICE;
+    this.packAll(view);
+    if (!laidOutEverywhere) this.notice = NO_LAYOUT_NOTICE;
   }
 
   /** A fragment as a ChemDraft molecule (open valences as unlabelled atoms on bonds of their order), not yet laid out. */
@@ -583,14 +505,12 @@ export class FragmentAssembly {
   }
 
   private snapshot(): Snapshot {
-    return { document: this.document, fragments: cloneFragments(this.fragments), zoom: this.zoom, overcrowded: this.overcrowded };
+    return { document: this.document, fragments: cloneFragments(this.fragments) };
   }
 
   private restore(snapshot: Snapshot): void {
     this.document = snapshot.document;
     this.fragments = snapshot.fragments;
-    this.zoom = snapshot.zoom;
-    this.overcrowded = snapshot.overcrowded;
   }
 
   /** Put back the state before a refused change and say why. Returns false (the change did not happen). */
@@ -600,45 +520,18 @@ export class FragmentAssembly {
     return false;
   }
 
-  /** Restore the state before the last join or break (refitted to `area` when given: the canvas may have changed since). */
-  undo(area?: LayoutArea): boolean {
+  /** Restore the state before the last join or break, exactly as it was drawn (the world grows to hold it). */
+  undo(): boolean {
     const previous = this.undoStack.pop();
     if (!previous) return false;
     this.restore(previous);
-    this.notice = this.overcrowded ? LOAD_OVERLAP_NOTICE : null;
-    if (area) this.fit(area);
+    this.notice = null;
     return true;
   }
 
-  /** The notice a new join or break starts from: only the standing overcrowded-deal warning survives it. */
-  private clearNotice(): void {
-    this.notice = this.overcrowded ? LOAD_OVERLAP_NOTICE : null;
-  }
-
-  /** Whether every cluster is drawn soundly inside the area: atoms and badges apart, boxes inside it and clear of each other. */
-  allPlacedSoundly(area: LayoutArea): boolean {
-    return this.molecules.every(molecule => this.placedSoundly(molecule.id, area));
-  }
-
-  /**
-   * Fit the drawing to a changed free area (the window was resized, or a panel moved): kept as it is when
-   * every cluster is still sound inside it, else repacked at the largest drawing that fits; when none
-   * fits, packed as well as can be with LOAD_OVERLAP_NOTICE. Not an undo step. Returns whether it moved anything.
-   */
-  fit(area: LayoutArea): boolean {
-    if (this.molecules.length === 0 || this.allPlacedSoundly(area)) return false;
-    for (const zoom of ZOOM_STEPS) {
-      this.setZoom(zoom);
-      if (this.packAll(area, false)) {
-        this.overcrowded = false;
-        if (this.notice === LOAD_OVERLAP_NOTICE) this.notice = null;
-        return true;
-      }
-    }
-    this.packAll(area, false, true);
-    this.overcrowded = true;
-    this.notice = LOAD_OVERLAP_NOTICE;
-    return true;
+  /** Whether every cluster is drawn soundly: atoms and badges of one cluster apart, every box inside the world and clear of every other box. */
+  allPlacedSoundly(): boolean {
+    return this.molecules.every(molecule => this.moleculeSound(molecule) && this.placedClear(molecule.id));
   }
 
   private moleculeById(objectId: string): MoleculeObject {
@@ -661,8 +554,8 @@ export class FragmentAssembly {
    * atoms are already bonded (refused with a notice: the ports would be used up without a bond). The
    * joined molecule then gets ChemDraft's layout and a sound place. Returns whether they joined.
    */
-  join(refA: PortRef, refB: PortRef, area: LayoutArea = defaultLayoutArea()): boolean {
-    this.clearNotice();
+  join(refA: PortRef, refB: PortRef, view: FragmentView = DEFAULT_VIEW): boolean {
+    this.notice = null;
     const portA = this.port(refA);
     const portB = this.port(refB);
     if (!portA || !portB) return false;
@@ -727,7 +620,7 @@ export class FragmentAssembly {
     const laid = this.laidOut(this.document, survivor);
     if (!laid) return this.refuse(before, NO_LAYOUT_NOTICE);
     this.document = laid;
-    if (!this.settle([survivor], area)) return this.refuse(before, NO_ROOM_NOTICE);
+    this.settle([survivor], view);
     return this.succeeded(before);
   }
 
@@ -735,11 +628,11 @@ export class FragmentAssembly {
    * His breakJoinedBond: cut a joined bond and give both hosts their open valence back, each along the cut
    * bond. When the molecule comes apart, the unanchored part becomes a molecule of its own and moves to
    * a free place on the right (his x of at least 72% of the width); a ring bond leaves one molecule, which
-   * gets ChemDraft's layout again. Refused with a notice, the previous state kept, when it cannot be
-   * drawn soundly.
+   * gets ChemDraft's layout again. Refused with a notice, the previous state kept, only when ChemDraft
+   * cannot lay a part out soundly.
    */
-  breakBond(fragAId: number, portAId: string, area: LayoutArea): boolean {
-    this.clearNotice();
+  breakBond(fragAId: number, portAId: string, view: FragmentView = DEFAULT_VIEW): boolean {
+    this.notice = null;
     const portA = this.port({ fragmentId: fragAId, portId: portAId });
     if (!portA || !portA.connectedTo) return false;
     const portB = this.port(portA.connectedTo);
@@ -791,7 +684,7 @@ export class FragmentAssembly {
       const laid = this.laidOut(this.document, molecule.id);
       if (!laid) return this.refuse(before, NO_LAYOUT_NOTICE);
       this.document = laid;
-      if (!this.settle([molecule.id], area)) return this.refuse(before, NO_ROOM_NOTICE);
+      this.settle([molecule.id], view);
       return this.succeeded(before);
     }
     const inB = (id: string) => sideB.has(id);
@@ -810,27 +703,18 @@ export class FragmentAssembly {
       if (!laid) return this.refuse(before, NO_LAYOUT_NOTICE);
       this.document = laid;
     }
-    const prefer = { x: Math.max(460, area.width * 0.72), y: this.containerBox(splitId).minY - 24 };
-    if (!this.settle([splitId, molecule.id], area, new Map([[splitId, prefer]]))) return this.refuse(before, NO_ROOM_NOTICE);
+    const page = pageGeometry(view);
+    const prefer = { x: Math.max(460, page.width * 0.72) - page.left, y: this.containerBox(splitId).minY - 24 };
+    this.settle([splitId, molecule.id], view, new Map([[splitId, prefer]]));
     return this.succeeded(before);
   }
 
-  /**
-   * After a join or break: the state before it becomes an undo step, and an overcrowded deal stays flagged
-   * until every cluster is placed soundly.
-   */
+  /** After a join or break: the state before it becomes an undo step. */
   private succeeded(before: Snapshot): true {
     this.undoStack.push(before);
     if (this.undoStack.length > UNDO_LIMIT) this.undoStack.shift();
-    if (this.overcrowded && this.molecules.every(molecule => this.placedSoundlyAnywhere(molecule.id))) this.overcrowded = false;
-    this.notice = this.overcrowded ? LOAD_OVERLAP_NOTICE : null;
+    this.notice = null;
     return true;
-  }
-
-  /** A cluster drawn soundly, wherever it is: its atoms apart, its box clear of every other box. */
-  private placedSoundlyAnywhere(objectId: string): boolean {
-    const box = this.containerBox(objectId);
-    return this.moleculeSound(this.moleculeById(objectId)) && !this.boxesExcept(objectId).some(other => boxesOverlap(box, other));
   }
 
   /** Every cluster's padded box except one. */
@@ -838,147 +722,99 @@ export class FragmentAssembly {
     return this.molecules.filter(molecule => molecule.id !== objectId).map(molecule => this.containerBox(molecule.id));
   }
 
-  /** A cluster drawn soundly where it is: its atoms apart, its box inside the area and clear of every other box. */
-  private placedSoundly(objectId: string, area: LayoutArea): boolean {
+  /** A cluster's box inside the world (WORLD_MARGIN from its top and left edges) and clear of every other box. */
+  private placedClear(objectId: string): boolean {
     const box = this.containerBox(objectId);
-    return this.moleculeSound(this.moleculeById(objectId)) && insideArea(box, area) &&
+    return box.minX >= WORLD_MARGIN - EPSILON && box.minY >= WORLD_MARGIN - EPSILON &&
       !this.boxesExcept(objectId).some(other => boxesOverlap(box, other));
   }
 
+  /** Put a cluster in a free place of the world, clear of `occupied` (findFreeOffset: there always is one). */
+  private placeCluster(objectId: string, occupied: readonly Box[], view: FragmentView, prefer: Point): void {
+    const offset = findFreeOffset(this.containerBox(objectId), occupied, view, prefer.x, prefer.y);
+    this.translateMolecule(objectId, offset.x, offset.y);
+  }
+
   /**
-   * Put a cluster in a free place (inside the area, clear of `occupied`), turning it when it does not fit
-   * as it is. Leaves it unchanged and returns false when there is no such place.
+   * Move a cluster by the least that puts its box inside the world and, when it fits there, inside the
+   * viewport (the anchored cluster stays in view).
    */
-  private placeCluster(objectId: string, occupied: readonly Box[], area: LayoutArea, prefer: Point): boolean {
-    const original = this.moleculeById(objectId);
-    for (const turn of TURNS) {
-      if (turn !== 0) this.rotateMolecule(original, turn);
-      const box = this.containerBox(objectId);
-      const offset = findFreeOffset(box, occupied, area, prefer.x, prefer.y);
-      if (offset) {
-        this.translateMolecule(objectId, offset.x, offset.y);
-        return true;
-      }
-    }
-    this.document = applyPatch(this.document, { op: "updateObject", objectId, changes: { atoms: original.atoms, x: original.x, y: original.y } });
-    return false;
-  }
-
-  /** Turn a molecule (as `original` was) about its centre. */
-  private rotateMolecule(original: MoleculeObject, degrees: number): void {
-    const xs = original.atoms.map(atom => atom.x);
-    const ys = original.atoms.map(atom => atom.y);
-    const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-    const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-    const cos = Math.cos(degrees * Math.PI / 180);
-    const sin = Math.sin(degrees * Math.PI / 180);
-    const atoms = original.atoms.map(atom => ({
-      ...atom, x: cx + (atom.x - cx) * cos - (atom.y - cy) * sin, y: cy + (atom.x - cx) * sin + (atom.y - cy) * cos
-    }));
-    this.document = applyPatch(this.document, { op: "updateObject", objectId: original.id, changes: { atoms } });
-  }
-
-  /** Move a cluster by the least that puts its box inside the area (when it is small enough to fit). */
-  private clampInto(objectId: string, area: LayoutArea): void {
+  private clampIntoView(objectId: string, view: FragmentView): void {
     const box = this.containerBox(objectId);
-    const dx = box.minX < area.left ? area.left - box.minX : box.maxX > area.right ? Math.max(area.left - box.minX, area.right - box.maxX) : 0;
-    const dy = box.minY < area.top ? area.top - box.minY : box.maxY > area.bottom ? Math.max(area.top - box.minY, area.bottom - box.maxY) : 0;
-    this.translateMolecule(objectId, dx, dy);
+    const axis = (min: number, max: number, size: number) => {
+      if (min < WORLD_MARGIN) return WORLD_MARGIN - min;
+      if (max > size - WORLD_MARGIN && max - min <= size - 2 * WORLD_MARGIN) return size - WORLD_MARGIN - max;
+      return 0;
+    };
+    this.translateMolecule(objectId, axis(box.minX, box.maxX, view.width), axis(box.minY, box.maxY, view.height));
   }
 
   /**
-   * Make the changed clusters (`focus`) sound: the anchored one moved into the area, a loose one moved
-   * (and turned) to a free place, every cluster one of them now covers moved off it. When that is not
-   * enough, the whole canvas is repacked, at smaller drawings if need be. Returns false when nothing works
-   * (the caller restores the previous state).
+   * Make the changed clusters (`focus`) sound in the world: the anchored one moved (by the least) into
+   * view, a loose one that is out of the world, on another box or given a preferred spot moved to a free
+   * place, and every cluster one of them now covers moved off it to a free place. Never fails: the world
+   * grows to hold whatever does not fit in view.
    */
-  private settle(focus: readonly string[], area: LayoutArea, prefer = new Map<string, Point>()): boolean {
+  private settle(focus: readonly string[], view: FragmentView, prefer = new Map<string, Point>()): void {
     const anchored = this.objectOfFragment(0);
-    const changed = new Set(focus);
-    for (const id of focus) {
-      if (id === anchored) this.clampInto(id, area);
-      else if (!this.placedSoundly(id, area)) {
+    const changed = [...focus].sort((a, b) => Number(b === anchored) - Number(a === anchored));
+    for (const id of changed) {
+      if (id === anchored) {
+        this.clampIntoView(id, view);
+        continue;
+      }
+      const preferred = prefer.get(id);
+      if (preferred || !this.placedClear(id)) {
         const box = this.containerBox(id);
-        this.placeCluster(id, this.boxesExcept(id), area, prefer.get(id) ?? { x: box.minX, y: box.minY });
+        this.placeCluster(id, this.boxesExcept(id), view, preferred ?? { x: box.minX, y: box.minY });
       }
     }
     for (const molecule of this.molecules) {
-      if (changed.has(molecule.id) || molecule.id === anchored) continue;
+      if (changed.includes(molecule.id) || molecule.id === anchored) continue;
       const box = this.containerBox(molecule.id);
-      if (![...changed].some(id => boxesOverlap(box, this.containerBox(id), PLACEMENT_GAP))) continue;
-      this.placeCluster(molecule.id, this.boxesExcept(molecule.id), area, { x: box.minX, y: box.minY });
-      changed.add(molecule.id);
+      if (!changed.some(id => boxesOverlap(box, this.containerBox(id), PLACEMENT_GAP))) continue;
+      this.placeCluster(molecule.id, this.boxesExcept(molecule.id), view, { x: box.minX, y: box.minY });
     }
-    // An overcrowded deal must come out of the edit fitting everywhere, not only where it changed: an edit
-    // never commits overlapping clusters, even ones the deal already had.
-    if ([...changed].every(id => this.placedSoundly(id, area)) && (!this.overcrowded || this.allPlacedSoundly(area))) return true;
-    for (const zoom of ZOOM_STEPS.filter(step => step <= this.zoom + EPSILON)) {
-      this.setZoom(zoom);
-      if (this.packAll(area, false)) {
-        this.overcrowded = false;
-        return true;
-      }
-    }
-    return false;
-  }
-
-  /** Change the drawing's scale, keeping the anchored cluster's centre where it is on the canvas. */
-  private setZoom(zoom: number): void {
-    if (zoom === this.zoom) return;
-    const anchored = this.objectOfFragment(0) ?? this.molecules[0]?.id;
-    if (!anchored) {
-      this.zoom = zoom;
-      return;
-    }
-    const box = this.moleculeBox(anchored);
-    const centre = { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 };
-    this.zoom = zoom;
-    const next = this.moleculeBox(anchored);
-    this.translateMolecule(anchored, centre.x - (next.minX + next.maxX) / 2, centre.y - (next.minY + next.maxY) / 2);
   }
 
   /**
-   * Place every cluster afresh: the anchored one (on a fresh deal at his fixed spot, x = 34% of the width,
-   * y = max(135, 56% of the free height)) inside the area, then the others in fragment order in free
-   * places, starting in the right part of the canvas as his column at 68% does. Returns whether every
-   * cluster found a sound place; with `bestEffort` one that found none goes where it overlaps least.
+   * Place every cluster afresh: the anchored one at his fixed spot (x = 34% of the workspace's width,
+   * y = max(135, 56% of the free height)) moved into view, then the others in fragment order in free
+   * places, rows from the top, starting in the right part of the workspace as his column at 68% does.
+   * Clusters that do not fit in view go below it, where the world grows to hold them.
    */
-  private packAll(area: LayoutArea, fresh: boolean, bestEffort = false): boolean {
-    let ok = true;
+  private packAll(view: FragmentView): void {
     const occupied: Box[] = [];
+    const page = pageGeometry(view);
     const anchored = this.objectOfFragment(0);
     const order = [...new Set(this.fragments.map(fragment => this.objectOfFragment(fragment.id)).filter((id): id is string => !!id))];
     for (const objectId of order) {
       if (objectId === anchored) {
-        if (fresh) {
-          const box = this.containerBox(objectId);
-          this.translateMolecule(objectId, area.width * 0.34 - (box.minX + box.maxX) / 2, Math.max(135, area.bottom * 0.56) - (box.minY + box.maxY) / 2);
-        }
-        this.clampInto(objectId, area);
-        if (!insideArea(this.containerBox(objectId), area)) {
-          // Clamped onto overlaying UI: the nearest free place instead.
-          const box = this.containerBox(objectId);
-          this.placeCluster(objectId, occupied, area, { x: box.minX, y: box.minY });
-        }
         const box = this.containerBox(objectId);
-        if (!insideArea(box, area) || !this.moleculeSound(this.moleculeById(objectId))) ok = false;
+        const x = page.width * 0.34 - page.left;
+        const y = Math.max(135, (page.top + view.height - WORLD_MARGIN) * 0.56) - page.top;
+        this.translateMolecule(objectId, x - (box.minX + box.maxX) / 2, y - (box.minY + box.maxY) / 2);
+        this.clampIntoView(objectId, view);
       } else {
-        const prefer = { x: area.width * 0.55, y: area.top };
-        if (!this.placeCluster(objectId, occupied, area, prefer)) {
-          ok = false;
-          if (bestEffort) {
-            const box = this.containerBox(objectId);
-            const offset = leastOverlapOffset(box, occupied, area, prefer.x, prefer.y);
-            this.translateMolecule(objectId, offset.x, offset.y);
-          }
-        } else if (!this.moleculeSound(this.moleculeById(objectId))) {
-          ok = false;
-        }
+        this.placeCluster(objectId, occupied, view, { x: page.width * 0.55 - page.left, y: WORLD_MARGIN });
       }
-      if (!ok && !bestEffort) return false;
       occupied.push(this.containerBox(objectId));
     }
-    return ok;
+  }
+
+  /**
+   * The world's size: the viewport's, grown to hold every cluster box with WORLD_MARGIN to spare. The page
+   * scrolls the viewport over it.
+   */
+  worldSize(view: FragmentView = DEFAULT_VIEW): { width: number; height: number } {
+    let width = view.width;
+    let height = view.height;
+    for (const molecule of this.molecules) {
+      const box = this.containerBox(molecule.id);
+      width = Math.max(width, box.maxX + WORLD_MARGIN);
+      height = Math.max(height, box.maxY + WORLD_MARGIN);
+    }
+    return { width: Math.ceil(width), height: Math.ceil(height) };
   }
 
   /** Move a molecule by a canvas offset. */
@@ -993,10 +829,12 @@ export class FragmentAssembly {
     });
   }
 
-  /** Move every fragment of the cluster holding `fragmentId` (canvas pixels). */
+  /** Move every fragment of the cluster holding `fragmentId` (canvas pixels), never past the world's top or left edge. */
   moveCluster(fragmentId: number, dx: number, dy: number): void {
     const objectId = this.objectOfFragment(fragmentId);
-    if (objectId) this.translateMolecule(objectId, dx, dy);
+    if (!objectId) return;
+    const box = this.containerBox(objectId);
+    this.translateMolecule(objectId, Math.max(dx, Math.min(0, WORLD_MARGIN - box.minX)), Math.max(dy, Math.min(0, WORLD_MARGIN - box.minY)));
   }
 
   /** Bounding box of a molecule's atoms in canvas pixels, padded. */
@@ -1109,70 +947,44 @@ export class FragmentAssembly {
       .filter(bond => stars.has(bond.fromAtomId) || stars.has(bond.toAtomId)).map(bond => bond.id)));
   }
 
-  /** His buildCombinedAssembledGraph: a document holding only the primary cluster's molecule, as drawn. */
-  primaryDocument(): ChemDraftDocument {
-    if (this.fragments.length === 0) return emptyGameDocument("nmr-match-fragments");
-    const primary = this.objectOfFragment(0);
-    const others = this.molecules.filter(molecule => molecule.id !== primary);
-    return others.length === 0 ? this.document : applyPatches(this.document, others.map(molecule => ({ op: "removeObject" as const, objectId: molecule.id })));
-  }
-
   /**
-   * The assembled structure: the primary cluster with each open valence turned into exactly one H per unit
-   * of its bond order. On an ordinary host the open valence's atom and bond are removed and the host's
-   * implicit hydrogens fill it, as they always did. Where that would not give exactly those hydrogens (a
-   * host that states its count, [CH]; or one whose element's default valence derives fewer, P or S with
-   * open valences beyond it) each open valence becomes explicit H atoms bonded to the host instead, so
-   * nothing depends on the element's default valence. This is what is predicted and checked.
+   * His buildCombinedAssembledGraph: the primary cluster as the structure that is predicted and checked
+   * (assembledStructure.ts), or null before a deal. Its open-valence atoms are left out; every atom gets a
+   * fixed total hydrogen count, the hydrogens it had in its fragment (FragmentAtom.hCount, each '*' counted
+   * as a bond) plus one per unit of order of each of its open valences, so no reader infers any; a drawn
+   * neutral nitro group is written charge-separated, as the target's is (normalizedNitroGroups). No
+   * configuration is carried: Fragments mode builds no stereochemistry.
    */
-  structureDocument(): ChemDraftDocument {
-    const document = this.primaryDocument();
+  structureGraph(): AssembledGraph | null {
     const primary = this.objectOfFragment(0);
-    const molecule = pageMolecules(document).find(entry => entry.id === primary);
-    if (!molecule) return document;
+    const molecule = this.molecules.find(entry => entry.id === primary);
+    if (!molecule) return null;
     const stars = this.openValenceAtomIds();
-    const open = new Map<string, Port[]>();
+    const openOrders = new Map<string, number>();
     for (const fragment of this.fragments) {
       for (const port of fragment.ports) {
-        if (!port.connectedTo && stars.has(port.starAtomId)) open.set(port.hostAtomId, [...(open.get(port.hostAtomId) ?? []), port]);
+        if (!port.connectedTo) openOrders.set(port.hostAtomId, (openOrders.get(port.hostAtomId) ?? 0) + port.bondOrder);
       }
     }
-    const starless = molecule.bonds.filter(bond => !stars.has(bond.fromAtomId) && !stars.has(bond.toAtomId));
-    const kept = molecule.atoms.filter(atom => !stars.has(atom.id));
-    const explicitHosts = new Set<string>();
-    for (const [hostId, ports] of open) {
-      const host = molecule.atoms.find(atom => atom.id === hostId);
-      if (!host) continue;
-      if (host.hydrogenCount !== undefined) {
-        explicitHosts.add(hostId);
-        continue;
-      }
-      // The host's hydrogens with its open valences drawn, plus one per unit of their orders, against what
-      // its implicit count comes to once they are gone.
-      const own = atomImplicitHydrogenCount(host, molecule.bonds, molecule.atoms);
-      const derived = atomImplicitHydrogenCount(host, starless, kept);
-      if (own === undefined || derived !== own + ports.reduce((sum, port) => sum + port.bondOrder, 0)) explicitHosts.add(hostId);
-    }
-    const atoms: MoleculeAtom[] = [...kept];
-    const bonds: MoleculeBond[] = [...starless];
-    for (const hostId of explicitHosts) {
-      const host = molecule.atoms.find(atom => atom.id === hostId)!;
-      for (const port of open.get(hostId)!) {
-        const star = molecule.atoms.find(atom => atom.id === port.starAtomId)!;
-        for (let k = 0; k < port.bondOrder; k++) {
-          // Each H on the open valence's spot (the next ones nudged towards the host, never on one spot).
-          const t = k / (port.bondOrder + 1);
-          const id = k === 0 ? star.id : `${star.id}_h${k}`;
-          atoms.push({ id, element: "H", formalCharge: 0, x: star.x + (host.x - star.x) * t, y: star.y + (host.y - star.y) * t });
-          bonds.push({ id: `${star.id}_hbond${k}`, fromAtomId: hostId, toAtomId: id, order: "single" });
-        }
-      }
-    }
-    // A fresh page: an update that removes bonds at an atom would drop the counts it states (chem-core's
-    // hint clearing), and those counts are exactly what must be read.
-    const structure = emptyGameDocument("nmr-match-structure");
-    if (atoms.length === 0) return structure;
-    return applyPatch(structure, { op: "addObject", pageId: structure.pages[0].id, object: withGraph(molecule, atoms, bonds) });
+    const { atoms, bonds } = normalizedNitroGroups(
+      molecule.atoms.filter(atom => !stars.has(atom.id)),
+      molecule.bonds.filter(bond => !stars.has(bond.fromAtomId) && !stars.has(bond.toAtomId))
+    );
+    const index = new Map(atoms.map((atom, i) => [atom.id, i]));
+    const templateAtom = (id: string) => {
+      const match = /^f(\d+)a(\d+)$/.exec(id);
+      return match ? this.fragment(Number(match[1]))?.template.atoms[Number(match[2])] : undefined;
+    };
+    return {
+      atoms: atoms.map(atom => ({
+        id: combinedAtomId(molecule.id, atom.id),
+        element: atom.element,
+        charge: atom.formalCharge ?? 0,
+        ...(atom.isotope ? { mass: atom.isotope } : {}),
+        hydrogens: (templateAtom(atom.id)?.hCount ?? 0) + (openOrders.get(atom.id) ?? 0)
+      })),
+      bonds: bonds.map(bond => ({ a: index.get(bond.fromAtomId)!, b: index.get(bond.toAtomId)!, order: orderNumber(bond.order) }))
+    };
   }
 
   /** His debug summaries: `name: smiles (open * = n)` per fragment. */
