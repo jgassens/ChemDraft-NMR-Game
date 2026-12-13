@@ -134,6 +134,33 @@ describe("Mark's v17.7 features", () => {
     );
   });
 
+  it("carries a late tick's overflow past the countdown into the grace period, and expires when it spans both", async () => {
+    const loaded = mount(async () => BANK);
+    await loaded.bankLoaded;
+    let lag = 0;
+    const now = performance.now.bind(performance);
+    const spy = vi.spyOn(performance, "now").mockImplementation(() => now() + lag);
+    try {
+      loaded.dismissSplashScreen();
+      vi.advanceTimersByTime(11_000);
+      expect(text("timer-display")).toBe("1.0s");
+      // One tick arriving 3 s late (3.1 s of time): 1 s of countdown, then 2.1 s out of the 4 s grace.
+      lag += 3_000;
+      vi.advanceTimersByTime(100);
+      expect(text("timer-display")).toBe("Grace 2s");
+      expect(text("match-text")).not.toMatch(/Time's Up/);
+      loaded.loadProblem(0);
+      vi.advanceTimersByTime(11_000);
+      expect(text("timer-display")).toBe("1.0s");
+      // One tick spanning the rest of the countdown and the whole grace period: the time is up.
+      lag += 10_000;
+      vi.advanceTimersByTime(100);
+      expect(text("match-text")).toBe("Time's Up (Solve for 500 pts)");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("keeps the built-in bank when there is no structures.js, and says so when one cannot be read", async () => {
     const none = mount(async () => null);
     await none.bankLoaded;

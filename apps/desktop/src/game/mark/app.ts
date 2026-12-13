@@ -1080,8 +1080,10 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       const dt = (now - timerLastTickMs) / 1000;
       timerLastTickMs = now;
       // His v17.7 tick: the problem's time first, then the grace period; the time is up once both are spent.
-      if (timeRemainingSec > 0) timeRemainingSec = Math.max(0, timeRemainingSec - dt);
-      else if (graceRemainingSec > 0) graceRemainingSec = Math.max(0, graceRemainingSec - dt);
+      // A late tick (a throttled background tab) carries what overflows the countdown into the grace period.
+      const fromCountdown = Math.min(timeRemainingSec, dt);
+      timeRemainingSec = Math.max(0, timeRemainingSec - fromCountdown);
+      graceRemainingSec = Math.max(0, graceRemainingSec - (dt - fromCountdown));
       if (timeRemainingSec <= 0 && graceRemainingSec <= 0 && !isTimeExpired) {
         isTimeExpired = true;
         stopProblemTimer();
