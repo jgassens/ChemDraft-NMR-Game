@@ -1,11 +1,13 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { defaultLayoutArea, FragmentAssembly, type PortRef } from "./assembly";
 import {
   fragmentsCanReproduceStereo, fragmentsForProblem, generateFragments, OPEN_VALENCE, templateFromSmiles, type FragmentTemplate
 } from "./fragments";
 import { LEVELS } from "./levels";
-import { elementCounts, formulaFromCounts, graphToMolecule } from "./molecule";
+import { elementCounts, formulaFromCounts } from "./molecule";
 import { isSolved } from "./solved";
+import { assembledRead, assembledStructure, cutBondPairs } from "./testMolecules";
 
 const problems = LEVELS.flatMap(level => level.problems);
 const area = defaultLayoutArea();
@@ -14,17 +16,9 @@ const area = defaultLayoutArea();
 function reassemble(templates: FragmentTemplate[]): FragmentAssembly {
   const assembly = new FragmentAssembly();
   assembly.load(templates, area);
-  const portsByBond = new Map<number, PortRef[]>();
-  for (const fragment of assembly.fragments) {
-    for (const port of fragment.ports) {
-      const bond = fragment.bonds.find(b => b.a1 === port.starAtomIdx || b.a2 === port.starAtomIdx)!;
-      expect(bond.source).toBeTypeOf("number");
-      portsByBond.set(bond.source!, [...(portsByBond.get(bond.source!) ?? []), { fragmentId: fragment.id, portId: port.id }]);
-    }
-  }
-  for (const [bond, ports] of portsByBond) {
-    expect(ports, `cut bond ${bond}`).toHaveLength(2);
-    expect(assembly.join(ports[0], ports[1]), `join along bond ${bond}`).toBe(true);
+  for (const ports of cutBondPairs(assembly)) {
+    expect(ports).toHaveLength(2);
+    expect(assembly.join(ports[0], ports[1], area)).toBe(true);
   }
   return assembly;
 }
@@ -38,8 +32,7 @@ describe("generated fragments", () => {
     expect(assembly.cluster(0).size).toBe(templates.length);
     expect(assembly.openValencesOnPrimary()).toBe(0);
     expect(assembly.unusedFragments()).toBe(0);
-    const molecule = graphToMolecule(assembly.primaryGraph());
-    expect(isSolved(smiles, molecule)).toBe(true);
+    expect(isSolved(smiles, assembledStructure(assembly))).toBe(true);
   });
 
   it("puts the first heavy atom's fragment first and shuffles the rest the same way every time", () => {
@@ -112,9 +105,9 @@ describe("fragments from SMILES with open valences", () => {
     expect(assembly.join(port(2, 1), port(3, 0))).toBe(true);
     expect(assembly.join(port(3, 1), port(4, 0))).toBe(true);
     expect(assembly.unusedFragments()).toBe(1);
-    expect(isSolved(ethylAcetate.smiles, graphToMolecule(assembly.primaryGraph()))).toBe(true);
+    expect(isSolved(ethylAcetate.smiles, assembledStructure(assembly))).toBe(true);
     expect(fragmentsForProblem(diethylEther).map(t => t.formula)).toEqual(["CH3", "CH3", "CH2", "CH2", "O"]);
-    expect(formulaFromCounts(elementCounts(graphToMolecule(assembly.primaryGraph())))).toBe("C4H8O2");
+    expect(formulaFromCounts(elementCounts(assembledRead(assembly).molecule))).toBe("C4H8O2");
   });
 });
 
@@ -124,7 +117,7 @@ describe("isotope labels and stereochemistry in Fragments mode", () => {
     const labelled = templates.flatMap(t => t.atoms).filter(atom => atom.mass !== undefined);
     expect(labelled).toEqual([expect.objectContaining({ element: "C", mass: 13, hCount: 3 })]);
     expect(templates.find(t => t.atoms.some(atom => atom.mass === 13))!.smiles).toContain("[13CH3]");
-    const molecule = graphToMolecule(reassemble(templates).primaryGraph());
+    const molecule = assembledStructure(reassemble(templates));
     expect(isSolved("[13CH3]CO", molecule)).toBe(true);
     expect(isSolved("CCO", molecule)).toBe(false);
     expect(fragmentsCanReproduceStereo("[13CH3]CO")).toBe(true);
@@ -138,7 +131,7 @@ describe("isotope labels and stereochemistry in Fragments mode", () => {
     const port = (fragmentId: number, index: number): PortRef => ({ fragmentId, portId: `port-${fragmentId}-${index}` });
     expect(assembly.join(port(0, 0), port(1, 0))).toBe(true);
     expect(assembly.join(port(1, 1), port(2, 0))).toBe(true);
-    expect(isSolved("[13CH3]CO", graphToMolecule(assembly.primaryGraph()))).toBe(true);
+    expect(isSolved("[13CH3]CO", assembledStructure(assembly))).toBe(true);
   });
 
   it("reports the stereochemistry fragments cannot build", () => {
@@ -152,7 +145,27 @@ describe("isotope labels and stereochemistry in Fragments mode", () => {
     // Terminal and ring double bonds have no E/Z.
     expect(fragmentsCanReproduceStereo("CC(C)C=C")).toBe(true);
     expect(fragmentsCanReproduceStereo("C1=CCCCC1")).toBe(true);
-    expect(isSolved("C1=CCCCC1", graphToMolecule(reassemble(generateFragments("C1=CCCCC1")).primaryGraph()))).toBe(true);
+    expect(isSolved("C1=CCCCC1", assembledStructure(reassemble(generateFragments("C1=CCCCC1"))))).toBe(true);
     for (const problem of problems) expect(fragmentsCanReproduceStereo(problem.smiles), problem.name).toBe(true);
+  });
+});
+
+describe("Mark's Methyl Salicylate fragments", () => {
+  it("deals his hand-made set and reassembles it to the target", () => {
+    const problem = problems.find(entry => entry.name === "Methyl Salicylate")!;
+    const templates = fragmentsForProblem(problem);
+    expect(templates.map(t => t.smiles)).toEqual(["C1(*)=CC=CC=C1*", "C*", "O(*)*", "C(*)(=O)*", "O*"]);
+    expect(templates.map(t => t.formula)).toEqual(["C6H4", "CH3", "O", "CO", "HO"]);
+    const assembly = new FragmentAssembly();
+    assembly.load(templates, area);
+    const port = (fragmentId: number, index: number): PortRef => ({ fragmentId, portId: `port-${fragmentId}-${index}` });
+    // Ring–C(=O)–O–CH3, and the ring's other (ortho) valence to OH.
+    expect(assembly.join(port(0, 0), port(3, 0), area)).toBe(true);
+    expect(assembly.join(port(3, 1), port(2, 0), area)).toBe(true);
+    expect(assembly.join(port(2, 1), port(1, 0), area)).toBe(true);
+    expect(isSolved(problem.smiles, assembledStructure(assembly))).toBe(false);
+    expect(assembly.join(port(0, 1), port(4, 0), area)).toBe(true);
+    expect(assembly.unusedFragments()).toBe(0);
+    expect(isSolved(problem.smiles, assembledStructure(assembly))).toBe(true);
   });
 });

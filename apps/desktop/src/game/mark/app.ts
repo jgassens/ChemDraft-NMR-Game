@@ -2,26 +2,31 @@
  * Mark Elliott's NMR Match page logic (free-draw-version.html sections 7-9: header, level navigation,
  * countdown timer with grace period, score, celebration, confetti, debug panel, splash screen), with
  * the fragment-assembly mode of his v7 page (click an open valence, then another, to join; Break a Bond;
- * Undo; Reset; Load structures.js), bound to ChemDraft's backend: OpenChemLib for the structure, the
- * ChemDraft predictor for both spectra, and the game's identity code for answers. His rule-based
- * predictor and SMILES writer are not used, and a loaded structures.js is read as data, never run.
+ * Undo; Reset; Load structures.js), bound to ChemDraft: every molecule is a ChemDraft molecule edited with
+ * ChemDraft's operations and drawn by ChemDraft (drawEditor.ts, assembly.ts, moleculeLayer.ts), read for
+ * the predictor and the answer check as the classic game reads a drawing (molecule.ts), with the ChemDraft
+ * predictor for both spectra and the game's identity code for answers. His rule-based predictor, SMILES
+ * writer and molecule renderer are not used, and a loaded structures.js is read as data, never run.
  */
 import * as OCL from "openchemlib";
+import type { ChemDraftDocument } from "@chemdraft/chem-core";
 import { MODEL_DOWNLOAD_MB } from "@nmr-game/core/predictor";
-import { defaultLayoutArea, FragmentAssembly, type JoinedBondRef, type LayoutArea, type PortRef } from "./assembly";
-import { DrawingEditor, renderDrawingCanvas, type DrawTool, type Point } from "./drawing";
-import { renderFragmentCanvas } from "./fragmentCanvas";
+import { FragmentAssembly, measuredLayoutArea, type Box, type JoinedBondRef, type LayoutArea, type PortRef } from "./assembly";
+import { renderDrawingCanvas } from "./drawCanvas";
+import { DrawingEditor, type DrawTool } from "./drawEditor";
+import { renderFragmentCanvas, renderFragmentOverlay } from "./fragmentCanvas";
 import { fragmentsCanReproduceStereo, fragmentsForProblem } from "./fragments";
 import {
   DEFAULT_PROBLEM_TIME_SEC, LEVELS, problemTimeLimit, TIMER_GRACE_PERIOD_SEC, type MarkLevel, type MarkProblem
 } from "./levels";
 import {
-  elementCounts, formulaFromCounts, fragmentSmiles, graphToMolecule, hillOrder, implicitHydrogens, stereoCenters,
-  type DrawGraph
+  combinedAtomId, elementCounts, formulaFromCounts, fragmentSmiles, hillOrder, pageMolecules, readMolecule, stereoCenters, toCanvas,
+  type Point, type ReadMolecule
 } from "./molecule";
+import { MoleculeLayer } from "./moleculeLayer";
 import { multipletLabel, predictionToMultiplets, sourceLabel, type MarkMultiplet } from "./multiplets";
 import { createMarkPredictor, type MarkPredictor, type ModelStatus } from "./predictor";
-import { isSolved, moleculeSource, targetIdentity } from "./solved";
+import { isSolved, targetIdentity } from "./solved";
 import { ppmAtX, renderDualSpectra } from "./spectrumRenderer";
 import { parseStructuresFile } from "./structuresFile";
 
@@ -49,7 +54,6 @@ export interface MarkGame {
 
 const SPLASH_MIN_MS = 3000;
 const SPLASH_MAX_MS = 15000;
-const EMPTY_GRAPH: DrawGraph = { atoms: [], bonds: [] };
 
 type PredictionState = "empty" | "pending" | "ready" | "failed";
 
@@ -83,6 +87,9 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => byId<T>(doc, id);
   const drawCanvas = $<HTMLCanvasElement>("draw-canvas");
   const fragmentCanvas = $<HTMLCanvasElement>("fragment-canvas");
+  const fragmentOverlay = $<HTMLCanvasElement>("fragment-overlay");
+  const drawLayer = new MoleculeLayer($("draw-molecules"));
+  const fragmentLayer = new MoleculeLayer($("fragment-molecules"));
   const nmrCanvas = $<HTMLCanvasElement>("nmr-canvas");
   const confettiCanvas = $<HTMLCanvasElement>("confetti-canvas");
   const spectrumPanel = $("spectrum-panel");
@@ -123,10 +130,10 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
   let timerIntervalId: ReturnType<typeof setInterval> | null = null;
   let timerLastTickMs = 0;
 
-  // Drawing and its chemistry, rebuilt from the graph on every edit.
+  // The drawing (a ChemDraft document) and its chemistry, read again after every edit.
   const editor = new DrawingEditor(() => recomputeAndRenderAll());
-  let drawnMolecule: OCL.Molecule = graphToMolecule(EMPTY_GRAPH);
-  let drawnImplicitH: number[] = [];
+  let drawnRead: ReadMolecule = readMolecule(editor.document);
+  let drawnMolecule: OCL.Molecule = drawnRead.molecule;
   let drawnChiral = new Set<number>();
   let predicted: MarkMultiplet[] = [];
   let liveState: PredictionState = "empty";
@@ -161,7 +168,11 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     }
   });
 
-  const activeGraph = (): DrawGraph => (mode === "draw" ? { atoms: editor.atoms, bonds: editor.bonds } : assembly.primaryGraph());
+  /** The page's drawing as the predictor and the answer check read it: Draw mode's page, or the primary cluster with its open valences as H (structureDocument). */
+  const readActive = (): ReadMolecule => mode === "draw"
+    ? readMolecule(editor.document)
+    : readMolecule(assembly.structureDocument());
+  const activeDocument = (): ChemDraftDocument => (mode === "draw" ? editor.document : assembly.document);
 
   /* ------------------------------------------------------------------ */
   /* Model status: splash progress bar and the spectrum header chip      */
@@ -227,14 +238,24 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     liveAbort = undefined;
     if (liveTimer !== undefined) clearTimeout(liveTimer);
     const revision = ++liveRevision;
-    if (drawnMolecule.getAllAtoms() === 0) {
+    if (drawnRead.status === "empty") {
       predicted = [];
       liveState = "empty";
       return;
     }
+    if (!drawnRead.structure) {
+      // Not something the predictor can be given unchanged (readGameDrawing's lossy decline).
+      predicted = [];
+      liveState = "failed";
+      return;
+    }
+    // The previous peaks belong to the previous drawing (their atom indices to its structure): drop them
+    // now, so they are neither shown nor mapped onto this drawing while its own prediction is pending.
+    predicted = [];
     liveState = "pending";
-    const structure = moleculeSource(drawnMolecule);
-    const atomIds = Array.from({ length: drawnMolecule.getAllAtoms() }, (_, index) => String(index));
+    const structure = drawnRead.structure;
+    // Structure atom indices, so the multiplets point back at the drawing (drawnRead.atomIds).
+    const atomIds = drawnRead.atomIds.map((_, index) => String(index));
     liveTimer = setTimeout(() => {
       liveTimer = undefined;
       const controller = new AbortController();
@@ -268,14 +289,34 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
   /* ------------------------------------------------------------------ */
   /* Rendering                                                           */
   /* ------------------------------------------------------------------ */
+  /** Canvas positions of structure atoms (indices into drawnRead.atomIds). */
+  function structureAtomPositions(indices: Iterable<number>): Point[] {
+    const positions = new Map<string, Point>();
+    for (const molecule of pageMolecules(activeDocument())) {
+      for (const atom of molecule.atoms) {
+        positions.set(combinedAtomId(molecule.id, atom.id), mode === "draw" ? toCanvas(atom) : assembly.toCanvas(atom));
+      }
+    }
+    return [...indices].flatMap(index => {
+      const point = positions.get(drawnRead.atomIds[index] ?? "");
+      return point ? [point] : [];
+    });
+  }
+
   function renderDrawing(): void {
     if (mode === "fragments") {
-      renderFragmentCanvas(fragmentCanvas, assembly, { selectedPort, hoverPort, breakBondMode, hoverJoinedBond });
+      const state = { selectedPort, hoverPort, breakBondMode, hoverJoinedBond };
+      renderFragmentCanvas(fragmentCanvas, assembly, state);
+      const rect = fragmentCanvas.getBoundingClientRect();
+      fragmentLayer.render(assembly.document, rect.width, rect.height, { zoom: assembly.zoom, openValenceBondIds: assembly.openValenceBondIds() });
+      renderFragmentOverlay(fragmentOverlay, assembly, state);
       return;
     }
     renderDrawingCanvas(drawCanvas, editor, {
-      implicitH: drawnImplicitH, chiralCenters: drawnChiral, diastereotopic: diastereotopicAtoms()
+      chiralCenters: structureAtomPositions(drawnChiral), diastereotopic: structureAtomPositions(diastereotopicAtoms())
     }, spectrumPanel.offsetHeight);
+    const rect = drawCanvas.getBoundingClientRect();
+    drawLayer.render(editor.document, rect.width, rect.height);
   }
 
   function predictedEmptyText(): string {
@@ -348,14 +389,15 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
   /* Match diagnostics and debug panel                                   */
   /* ------------------------------------------------------------------ */
   function evaluateMatchDiagnostics(): { matched: boolean; reason: string } {
-    if (drawnMolecule.getAllAtoms() === 0) return { matched: false, reason: "Canvas is empty" };
+    if (drawnRead.status === "empty") return { matched: false, reason: "Canvas is empty" };
+    if (!drawnRead.structure) return { matched: false, reason: drawnRead.message ?? "This drawing cannot be read" };
     const drawnFormula = formulaFromCounts(elementCounts(drawnMolecule));
     if (mode === "fragments") {
       // His v7 wording; solved still means the same identity, not a spectrum comparison.
       if (drawnFormula !== target.formula) {
         return { matched: false, reason: `Formula mismatch (Target ${target.formula} vs Assembled ${drawnFormula})` };
       }
-      if (!isSolved(target.problem.smiles, drawnMolecule)) return { matched: false, reason: "Same formula, different structure" };
+      if (!isSolved(target.problem.smiles, drawnRead.structure)) return { matched: false, reason: "Same formula, different structure" };
       const unusedCount = assembly.unusedFragments();
       const suffix = unusedCount > 0 ? ` (${unusedCount} distractor fragment${unusedCount > 1 ? "s" : ""} unused)` : "";
       return { matched: true, reason: `100% Match!${suffix}` };
@@ -363,7 +405,7 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     if (drawnFormula !== target.formula) {
       return { matched: false, reason: `Formula mismatch (${drawnFormula} ≠ ${target.formula})` };
     }
-    if (isSolved(target.problem.smiles, drawnMolecule)) return { matched: true, reason: "100% Match!" };
+    if (isSolved(target.problem.smiles, drawnRead.structure)) return { matched: true, reason: "100% Match!" };
     return { matched: false, reason: "Same formula, different structure" };
   }
 
@@ -417,8 +459,8 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
   /* ------------------------------------------------------------------ */
   function recomputeAndRenderAll(): void {
     if (disposed) return;
-    drawnMolecule = graphToMolecule(activeGraph());
-    drawnImplicitH = implicitHydrogens(drawnMolecule);
+    drawnRead = readActive();
+    drawnMolecule = drawnRead.molecule;
     drawnChiral = stereoCenters(drawnMolecule);
     scheduleLivePrediction();
 
@@ -454,7 +496,7 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
       } else {
         matchPill.className = "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200 transition-colors";
         matchDot.className = "w-2 h-2 rounded-full bg-slate-400";
-        matchText.textContent = mode === "draw" && drawnMolecule.getAllAtoms() === 0 ? "Ready" : "In Progress";
+        matchText.textContent = mode === "draw" && editor.isEmpty ? "Ready" : "In Progress";
       }
     }
     updateTimerDisplay();
@@ -465,7 +507,8 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
 
   function updateFragmentNotice(): void {
     const notice = $("fragment-notice");
-    const text = mode === "fragments" ? fragmentNotice : null;
+    // Why there are no fragments, else why the last deal, join or break could not be drawn as asked.
+    const text = mode === "fragments" ? fragmentNotice ?? assembly.notice : null;
     notice.textContent = text ?? "";
     notice.classList.toggle("hidden", text === null);
   }
@@ -777,10 +820,33 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
   /* ------------------------------------------------------------------ */
   /* Fragments mode: dealing, Break a Bond button, layout area           */
   /* ------------------------------------------------------------------ */
+  /**
+   * The free part of the fragment canvas as the page is laid out now: above the spectrum panel's real top
+   * edge, right of the toolbar, and clear of the mode switch and the notices at the top right.
+   */
   function fragmentLayoutArea(): LayoutArea {
     const rect = fragmentCanvas.getBoundingClientRect();
+    const onCanvas = (element: HTMLElement): Box | null => {
+      const box = element.getBoundingClientRect();
+      return box.width > 0 && box.height > 0
+        ? { minX: box.left - rect.left, minY: box.top - rect.top, maxX: box.right - rect.left, maxY: box.bottom - rect.top } : null;
+    };
+    const spectrum = onCanvas(spectrumPanel);
     const toolbar = $("fragment-toolbar").getBoundingClientRect();
-    return defaultLayoutArea(rect.width, rect.height, spectrumPanel.offsetHeight, toolbar.width ? toolbar.right - rect.left : 160);
+    const height = rect.height > 0 ? rect.height : 660;
+    const spectrumTop = spectrum ? spectrum.minY : spectrumPanel.offsetHeight > 0 ? height - 12 - spectrumPanel.offsetHeight : undefined;
+    return measuredLayoutArea({
+      width: rect.width,
+      height: rect.height,
+      ...(spectrumTop !== undefined ? { spectrumTop } : {}),
+      toolbarRight: toolbar.width ? toolbar.right - rect.left : 160,
+      obstacles: [$("mode-switch"), $("hud-right")].map(onCanvas).filter((box): box is Box => box !== null)
+    });
+  }
+
+  /** Fit the fragments to the canvas as it is now (after a resize, or coming back from Draw mode). */
+  function fitFragments(): void {
+    if (assembly.fit(fragmentLayoutArea())) updateFragmentNotice();
   }
 
   function resetFragmentPointerState(): void {
@@ -828,7 +894,7 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
   }
 
   function undoFragmentAction(): void {
-    if (!assembly.undo()) return;
+    if (!assembly.undo(fragmentLayoutArea())) return;
     selectedPort = null;
     hoverPort = null;
     hoverJoinedBond = null;
@@ -850,18 +916,23 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     const fragments = next === "fragments";
     $("draw-toolbar").classList.toggle("hidden", fragments);
     drawCanvas.classList.toggle("hidden", fragments);
+    $("draw-molecules").classList.toggle("hidden", fragments);
     $("fragment-toolbar").classList.toggle("hidden", !fragments);
     fragmentCanvas.classList.toggle("hidden", !fragments);
+    $("fragment-molecules").classList.toggle("hidden", !fragments);
+    fragmentOverlay.classList.toggle("hidden", !fragments);
     // His v7 page has neither the atoms-remaining card nor the drawing hint.
     $("remaining-formula-card").classList.toggle("hidden", fragments);
     $("draw-hint").classList.toggle("hidden", fragments);
     $("drawn-formula-label").textContent = fragments ? "Assembled:" : "Drawn:";
     $("debug-drawn-label").textContent = fragments ? "Assembled SMILES (per component):" : "Drawn SMILES (OpenChemLib):";
     setFormula($("target-formula-badge"), target.formula);
-    editor.isDragging = false;
-    editor.dragStartAtomId = null;
+    editor.cancelDrag();
     if (fragments && assemblyProblem !== target.problem) dealFragments();
-    else resetFragmentPointerState();
+    else {
+      if (fragments) fitFragments();
+      resetFragmentPointerState();
+    }
     recomputeAndRenderAll();
   }
 
@@ -976,12 +1047,18 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     const { x: mx, y: my } = fragmentPointer(e);
     if (breakBondMode) {
       const joined = assembly.hitTestJoinedBond(mx, my);
-      if (joined && assembly.breakBond(joined.fragAId, joined.portAId, fragmentLayoutArea())) {
-        selectedPort = null;
-        hoverJoinedBond = null;
+      if (!joined) return;
+      const broken = assembly.breakBond(joined.fragAId, joined.portAId, fragmentLayoutArea());
+      selectedPort = null;
+      hoverJoinedBond = null;
+      if (broken) {
         breakBondMode = false;
         updateBreakBondButtonUI();
         recomputeAndRenderAll();
+      } else {
+        // Refused (assembly.notice says why); the drawing is as it was.
+        updateFragmentNotice();
+        renderDrawing();
       }
       return;
     }
@@ -1013,9 +1090,15 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
       renderDrawing();
       return;
     }
-    if (assembly.join(selectedPort, hit)) {
+    if (assembly.join(selectedPort, hit, fragmentLayoutArea())) {
       selectedPort = null;
       recomputeAndRenderAll();
+    } else {
+      // Refused: the notice now says why (already bonded, different orders, no room), or is cleared, so it
+      // always matches this attempt; the drawing is as it was.
+      if (assembly.notice !== null) selectedPort = null;
+      updateFragmentNotice();
+      renderDrawing();
     }
   });
 
@@ -1106,6 +1189,7 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
   });
 
   listen(win, "resize", () => {
+    if (mode === "fragments") fitFragments();
     renderDrawing();
     renderSpectra();
   });

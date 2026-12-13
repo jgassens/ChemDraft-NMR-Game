@@ -9,10 +9,12 @@
  * C6Hn piece) stay whole. In an acid or ester only the C=O stays merged; the single-bonded O is its own
  * fragment. Each cut bond becomes one open valence of the same order on both of its atoms. Charges and
  * isotope labels ([13CH3]) stay on their atoms.
+ *
+ * Fragments carry no coordinates: assembly.ts makes each one a ChemDraft molecule laid out by ChemDraft.
  */
 import * as OCL from "openchemlib";
-import { BOND_LEN, formulaFromCounts } from "./molecule";
-import { isSolved } from "./solved";
+import { formulaFromCounts } from "./molecule";
+import { isSolved, moleculeSource } from "./solved";
 
 export const OPEN_VALENCE = "*";
 /** OpenChemLib has no open-valence atom in a molecule; '*' is parsed and written as this element. */
@@ -25,11 +27,11 @@ export interface FragmentAtom {
   charge: number;
   /** Isotope mass number (13 for [13CH3]); absent for natural abundance. */
   mass?: number;
-  /** Hydrogens on the atom, from OpenChemLib (0 for an open valence). */
+  /**
+   * Implicit hydrogens on the atom, from OpenChemLib (0 for an open valence): hydrogens that are atoms of
+   * the fragment ([2H] bonded to it) are not counted again here.
+   */
   hCount: number;
-  /** Mark's local layout coordinates, canvas pixels around the fragment's centre. */
-  lx: number;
-  ly: number;
   /** Generated fragments: the target atom this atom is. */
   source?: number;
 }
@@ -106,6 +108,19 @@ function openValenceName(formula: string, openValences: number): string {
   return `${formula} (${openValences} open valenc${openValences === 1 ? "y" : "ies"})`;
 }
 
+/**
+ * The hydrogens on an atom that are not atoms of their own in the fragment: OpenChemLib's total count less
+ * the hydrogen atoms (a [2H] label) bonded to it among the atoms a fragment keeps (the first getAtoms()).
+ */
+function unrepresentedHydrogens(molecule: OCL.Molecule, atom: number): number {
+  let kept = 0;
+  for (let i = 0; i < molecule.getAllConnAtoms(atom); i++) {
+    const neighbour = molecule.getConnAtom(atom, i);
+    if (neighbour < molecule.getAtoms() && molecule.getAtomicNo(neighbour) === 1) kept++;
+  }
+  return Math.max(0, molecule.getAllHydrogens(atom) - kept);
+}
+
 /** A fragment from a SMILES with '*' open valences (a structures.js `fragments` entry). */
 export function templateFromSmiles(name: string, smiles: string): FragmentTemplate {
   const molecule = OCL.Molecule.fromSmiles(placeholderSmiles(smiles));
@@ -122,9 +137,7 @@ export function templateFromSmiles(name: string, smiles: string): FragmentTempla
       element: isStar ? OPEN_VALENCE : molecule.getAtomLabel(atom),
       charge: isStar ? 0 : molecule.getAtomCharge(atom),
       ...(!isStar && molecule.getAtomMass(atom) ? { mass: molecule.getAtomMass(atom) } : {}),
-      hCount: isStar ? 0 : molecule.getAllHydrogens(atom),
-      lx: 0,
-      ly: 0
+      hCount: isStar ? 0 : unrepresentedHydrogens(molecule, atom)
     });
   }
   if (atoms.every(atom => atom.element === OPEN_VALENCE)) throw new Error(`Fragment SMILES ${smiles} has only open valences`);
@@ -138,7 +151,6 @@ export function templateFromSmiles(name: string, smiles: string): FragmentTempla
     }
     bonds.push({ a1, a2, order: Math.min(3, Math.max(1, molecule.getBondOrder(bond))) });
   }
-  computeLocalLayout(atoms, bonds);
   return { name, smiles, formula: fragmentFormula(atoms), atoms, bonds };
 }
 
@@ -254,9 +266,7 @@ export function generateFragments(smiles: string): FragmentTemplate[] {
         element: molecule.getAtomLabel(atom),
         charge: molecule.getAtomCharge(atom),
         ...(molecule.getAtomMass(atom) ? { mass: molecule.getAtomMass(atom) } : {}),
-        hCount: molecule.getAllHydrogens(atom),
-        lx: 0,
-        ly: 0,
+        hCount: unrepresentedHydrogens(molecule, atom),
         source: atom
       };
     });
@@ -271,11 +281,10 @@ export function generateFragments(smiles: string): FragmentTemplate[] {
         bonds.push({ a1: local.get(a1)!, a2: local.get(a2)!, order });
       } else if (in1 || in2) {
         const host = local.get(in1 ? a1 : a2)!;
-        atoms.push({ element: OPEN_VALENCE, charge: 0, hCount: 0, lx: 0, ly: 0 });
+        atoms.push({ element: OPEN_VALENCE, charge: 0, hCount: 0 });
         bonds.push({ a1: host, a2: atoms.length - 1, order, source: bond });
       }
     }
-    computeLocalLayout(atoms, bonds);
     const formula = fragmentFormula(atoms);
     const openValences = atoms.filter(atom => atom.element === OPEN_VALENCE).length;
     return { name: openValenceName(formula, openValences), smiles: generatedSmiles(atoms, bonds), formula, atoms, bonds };
@@ -316,7 +325,7 @@ function stereoSurvivesAssembly(smiles: string): boolean {
     const flat = molecule.getCompactCopy();
     flat.inventCoordinates();
     flat.stripStereoInformation();
-    return isSolved(smiles, flat);
+    return isSolved(smiles, moleculeSource(flat));
   } catch {
     return false;
   }
@@ -341,124 +350,4 @@ export function fragmentsForProblem(problem: FragmentSource): FragmentTemplate[]
     fragmentCache.set(key, templates);
   }
   return templates;
-}
-
-/**
- * Mark's computeLocalLayout, unchanged: a five- or six-membered ring on a regular polygon (or the first
- * real atom at the origin), breadth-first placement at 120°, 40 rounds of spring relaxation, centred.
- */
-export function computeLocalLayout(atoms: FragmentAtom[], bonds: readonly Pick<FragmentBond, "a1" | "a2">[]): void {
-  const n = atoms.length;
-  if (n === 0) return;
-  const adj: number[][] = atoms.map(() => []);
-  for (const bond of bonds) {
-    adj[bond.a1].push(bond.a2);
-    adj[bond.a2].push(bond.a1);
-  }
-  const placed = new Array<boolean>(n).fill(false);
-  const bondLen = BOND_LEN;
-
-  let foundRing: number[] | null = null;
-  for (let start = 0; start < n && !foundRing; start++) {
-    const stack: [number, number[]][] = [[start, [start]]];
-    while (stack.length > 0) {
-      const [curr, path] = stack.pop()!;
-      for (const nxt of adj[curr]) {
-        if (nxt === start && (path.length === 6 || path.length === 5)) {
-          foundRing = path;
-          break;
-        }
-        if (path.length < 6 && !path.includes(nxt) && nxt > start) stack.push([nxt, [...path, nxt]]);
-      }
-      if (foundRing) break;
-    }
-  }
-
-  const queue: number[] = [];
-  if (foundRing) {
-    const k = foundRing.length;
-    const r = bondLen / (2 * Math.sin(Math.PI / k));
-    foundRing.forEach((atomIdx, idx) => {
-      const ang = (idx * 2 * Math.PI) / k - Math.PI / 2;
-      atoms[atomIdx].lx = r * Math.cos(ang);
-      atoms[atomIdx].ly = r * Math.sin(ang);
-      placed[atomIdx] = true;
-      queue.push(atomIdx);
-    });
-  } else {
-    const firstHeavy = Math.max(0, atoms.findIndex(atom => atom.element !== OPEN_VALENCE));
-    atoms[firstHeavy].lx = 0;
-    atoms[firstHeavy].ly = 0;
-    placed[firstHeavy] = true;
-    queue.push(firstHeavy);
-  }
-
-  while (queue.length > 0) {
-    const u = queue.shift()!;
-    const unplacedNeighbors = adj[u].filter(v => !placed[v]);
-    const placedNeighbors = adj[u].filter(v => placed[v]);
-    let baseAngle = 0;
-    if (placedNeighbors.length === 1) {
-      const p = atoms[placedNeighbors[0]];
-      baseAngle = Math.atan2(atoms[u].ly - p.ly, atoms[u].lx - p.lx);
-    } else if (placedNeighbors.length >= 2) {
-      let sx = 0;
-      let sy = 0;
-      for (const pidx of placedNeighbors) {
-        sx += atoms[pidx].lx - atoms[u].lx;
-        sy += atoms[pidx].ly - atoms[u].ly;
-      }
-      baseAngle = Math.atan2(-sy, -sx);
-    }
-    unplacedNeighbors.forEach((v, idx) => {
-      let angle = baseAngle;
-      if (unplacedNeighbors.length === 1) {
-        if (placedNeighbors.length === 1) angle = baseAngle + (atoms[u].ly >= 0 ? -Math.PI / 3 : Math.PI / 3);
-      } else if (unplacedNeighbors.length === 2) {
-        angle = baseAngle + (idx === 0 ? -Math.PI / 3 : Math.PI / 3);
-      } else {
-        angle = baseAngle + ((idx - (unplacedNeighbors.length - 1) / 2) * (2 * Math.PI)) / 3;
-      }
-      atoms[v].lx = atoms[u].lx + bondLen * Math.cos(angle);
-      atoms[v].ly = atoms[u].ly + bondLen * Math.sin(angle);
-      placed[v] = true;
-      queue.push(v);
-    });
-  }
-
-  for (let iter = 0; iter < 40; iter++) {
-    for (let i = 0; i < n; i++) {
-      for (let j = i + 1; j < n; j++) {
-        const dx = atoms[j].lx - atoms[i].lx;
-        const dy = atoms[j].ly - atoms[i].ly;
-        const d = Math.hypot(dx, dy) || 0.01;
-        if (adj[i].includes(j)) {
-          const force = (d - bondLen) * 0.08;
-          atoms[i].lx += (dx / d) * force;
-          atoms[i].ly += (dy / d) * force;
-          atoms[j].lx -= (dx / d) * force;
-          atoms[j].ly -= (dy / d) * force;
-        } else if (d < bondLen * 0.85) {
-          const push = (bondLen * 0.85 - d) * 0.12;
-          atoms[i].lx -= (dx / d) * push;
-          atoms[i].ly -= (dy / d) * push;
-          atoms[j].lx += (dx / d) * push;
-          atoms[j].ly += (dy / d) * push;
-        }
-      }
-    }
-  }
-
-  let cx = 0;
-  let cy = 0;
-  for (const atom of atoms) {
-    cx += atom.lx;
-    cy += atom.ly;
-  }
-  cx /= n;
-  cy /= n;
-  for (const atom of atoms) {
-    atom.lx -= cx;
-    atom.ly -= cy;
-  }
 }

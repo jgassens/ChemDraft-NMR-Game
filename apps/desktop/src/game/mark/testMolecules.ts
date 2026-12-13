@@ -1,0 +1,73 @@
+/**
+ * Test helpers (imported by tests only): a ChemDraft document holding one molecule built from element
+ * labels and [a1, a2, order] bonds, and the drawing read as the game reads it.
+ */
+import { applyPatch, type ChemDraftDocument, type MoleculeAtom } from "@chemdraft/chem-core";
+import { closestAtomPair, type FragmentAssembly, type PortRef } from "./assembly";
+import { documentBondLength, emptyGameDocument, nativeMolecule, readMolecule } from "./molecule";
+
+export type TestAtom = string | { element: string; charge?: number; mass?: number };
+
+const ORDERS = ["single", "double", "triple"] as const;
+
+export function drawnDocument(elements: readonly TestAtom[], bonds: readonly (readonly [number, number, number])[]): ChemDraftDocument {
+  const document = emptyGameDocument("test");
+  const atoms: MoleculeAtom[] = elements.map((entry, index) => {
+    const { element, charge, mass } = typeof entry === "string" ? { element: entry, charge: 0, mass: undefined } : entry;
+    return { id: `a${index}`, element, x: 60 + index * 22, y: 100 + (index % 2) * 12, formalCharge: charge ?? 0, ...(mass ? { isotope: mass } : {}) };
+  });
+  const molecule = nativeMolecule(document, "m", atoms, bonds.map(([a1, a2, order], index) => ({
+    id: `b${index}`, fromAtomId: `a${a1}`, toAtomId: `a${a2}`, order: ORDERS[order - 1]
+  })));
+  return applyPatch(document, { op: "addObject", pageId: document.pages[0].id, object: molecule });
+}
+
+/** The structure the game reads from such a drawing. */
+export const drawnStructure = (elements: readonly TestAtom[], bonds: readonly (readonly [number, number, number])[]) =>
+  readMolecule(drawnDocument(elements, bonds)).structure;
+
+/** The structure Fragments mode reads from an assembly: the primary cluster, open valences as H. */
+export const assembledRead = (assembly: FragmentAssembly) => readMolecule(assembly.structureDocument());
+export const assembledStructure = (assembly: FragmentAssembly) => assembledRead(assembly).structure;
+
+/** Generated fragments' ports, paired by the target bond they were cut from. */
+export function cutBondPairs(assembly: FragmentAssembly): PortRef[][] {
+  const portsByBond = new Map<number, PortRef[]>();
+  for (const fragment of assembly.fragments) {
+    for (const port of fragment.ports) {
+      const star = fragment.atomIds.indexOf(port.starAtomId);
+      const bond = fragment.template.bonds.find(b => b.a1 === star || b.a2 === star)!;
+      if (bond.source === undefined) throw new Error(`port ${port.id} has no source bond`);
+      portsByBond.set(bond.source, [...(portsByBond.get(bond.source) ?? []), { fragmentId: fragment.id, portId: port.id }]);
+    }
+  }
+  return [...portsByBond.values()];
+}
+
+/**
+ * The closest two drawn points on the assembly's canvas, in bond lengths at its zoom: any two atoms of one
+ * molecule, and any atom or port badge of one cluster against any atom or badge of another (a badge
+ * counted as the circle it is, so two touching badges are 0 apart).
+ */
+export function closestAtoms(assembly: FragmentAssembly): number {
+  const bondLength = documentBondLength(assembly.document);
+  const within = Math.min(...assembly.molecules.map(molecule => closestAtomPair(molecule, bondLength)));
+  return Math.min(within, closestAcrossClustersPx(assembly) / (bondLength * assembly.zoom));
+}
+
+/** The smallest canvas gap between an atom or port badge of one cluster and one of another (Infinity for one cluster). */
+export function closestAcrossClustersPx(assembly: FragmentAssembly): number {
+  const badges = assembly.openValenceAtomIds();
+  const points = assembly.molecules.map(molecule => molecule.atoms.map(atom => ({
+    ...assembly.toCanvas(atom), radius: badges.has(atom.id) ? assembly.badgeRadius : 0
+  })));
+  let closest = Infinity;
+  for (let i = 0; i < points.length; i++) {
+    for (let j = i + 1; j < points.length; j++) {
+      for (const a of points[i]) {
+        for (const b of points[j]) closest = Math.min(closest, Math.hypot(a.x - b.x, a.y - b.y) - a.radius - b.radius);
+      }
+    }
+  }
+  return closest;
+}

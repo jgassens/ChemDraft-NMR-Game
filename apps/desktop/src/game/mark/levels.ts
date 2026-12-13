@@ -2,8 +2,9 @@
  * Mark Elliott's question bank from free-draw-version.html (5 levels x 12 problems): names, SMILES,
  * hints and per-problem time limits, unchanged except Diethyl Malonate, whose SMILES there was ethyl
  * methyl malonate (CCOC(=O)CC(=O)OC); its hint said "Mixed Malonate Diester" and now says
- * "Malonate Diester". Ethyl Acetate and Diethyl Ether carry the fragment lists of his structures.js
- * (Fragments mode); the other problems' fragments are generated from their SMILES (fragments.ts).
+ * "Malonate Diester". Ethyl Acetate, Diethyl Ether and Methyl Salicylate carry the fragment lists of his
+ * structures.js (Fragments mode); the other problems' fragments are generated from their SMILES
+ * (fragments.ts).
  */
 import type { FragmentDefinition } from "./fragments";
 
@@ -115,7 +116,16 @@ export const LEVELS: readonly MarkLevel[] = [
   {
     title: "Level 5: Polyfunctional & Advanced Mastery",
     problems: [
-      { name: "Methyl Salicylate", smiles: "COC(=O)c1ccccc1O", hint: "Target: ortho-Hydroxy Aryl Ester (IHD = 5)", timeLimit: 40 },
+      {
+        name: "Methyl Salicylate", smiles: "COC(=O)c1ccccc1O", hint: "Target: ortho-Hydroxy Aryl Ester (IHD = 5)", timeLimit: 40,
+        fragments: [
+          { name: "C6H4 (2 open valencies)", smiles: "C1(*)=CC=CC=C1*", formula: "C6H4", openValencies: 2 },
+          { name: "CH3 (1 open valency)", smiles: "C*", formula: "CH3", openValencies: 1 },
+          { name: "O (2 open valencies)", smiles: "O(*)*", formula: "O", openValencies: 2 },
+          { name: "CO (2 open valencies)", smiles: "C(*)(=O)*", formula: "CO", openValencies: 2 },
+          { name: "HO (1 open valency)", smiles: "O*", formula: "HO", openValencies: 1 }
+        ]
+      },
       { name: "Phenacetin", smiles: "CCOc1ccc(NC(=O)C)cc1", hint: "Target: para-Alkoxy Anilide (IHD = 5)", timeLimit: 40 },
       { name: "Ibuprofen Methyl Ester", smiles: "COC(=O)C(C)c1ccc(CC(C)C)cc1", hint: "Target: Chiral para-Disubstituted Arene (IHD = 5)", timeLimit: 45 },
       { name: "Benzocaine", smiles: "CCOC(=O)c1ccc(N)cc1", hint: "Target: para-Amino Benzoate Ester (IHD = 5)", timeLimit: 35 },
