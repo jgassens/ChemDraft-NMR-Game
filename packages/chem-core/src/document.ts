@@ -8,6 +8,7 @@ import {
   type DocumentObject
 } from "./schemas";
 import { engineDocuments } from "./engineDocuments";
+import { withoutRingDoubleBondDefaultSides } from "./doubleBondDefaultSide";
 import { normalizeBracketPairs, retainBracketIdentity } from "./brackets";
 import { parseWithoutIdentityTransfers, retainObjectIdentity } from "./objectIdentity";
 import { DefaultPageLayout, createPageLayout, pageMarginFromLayout } from "./page-layout";
@@ -110,6 +111,9 @@ export function prepareNativeDocumentForSerialization(validated: ChemDraftDocume
 }
 
 export function prepareNativeDocumentForSerializationWithWarnings(validated: ChemDraftDocument): { value: unknown; warnings: NativeDocumentWriteWarning[] } {
+  // A recorded default side on a ring bond draws nothing differently, so it is not written and does not
+  // raise the file's reader version (withoutRingDoubleBondDefaultSides).
+  validated = withoutRingDoubleBondDefaultSides(validated);
   const minAppVersion = minimumAppVersionForDocument(validated);
   const extensions = validated.compatibility.nativeExtensions;
   const output = { ...validated, compatibility: { ...validated.compatibility } };

@@ -101,9 +101,22 @@ it("changes only display: canonical SMILES, formula, charges, counts and coordin
 
 it("does not rewrite existing bonds on a preference change, drawing another bond, or save/open", () => {
   const document = grow(seed()), before = molecule(document);
+  // The drawn double bond records its computed side as a default (display.doubleBondDefaultSide, 1.2.4).
+  const drawnSide = before.bonds[1].display?.doubleBondSide;
+  expect(["left", "right"]).toContain(drawnSide);
+  expect(before.bonds[1].display?.doubleBondDefaultSide).toBe(drawnSide);
   const saved = createNativeSavePayload(document).contents;
   saveDrawingSettings({ defaultDoubleBond: "centred" });
-  expect(openNativeDocument(saved).document).toEqual(document);
+  // Reopening adds only the envelope that field requires: the file declares it ignorable and asks for 1.2.4.
+  expect(openNativeDocument(saved).document).toEqual({
+    ...document,
+    formatVersion: "1.2.0",
+    minAppVersion: "1.2.4",
+    ignorableFields: [
+      "pages.*.objects.*[type=molecule].bonds.*.display.doubleBondDefaultSide",
+      "pages.*.objects.*[type=molecule].style.stylePresetId"
+    ]
+  });
   const atom = before.atoms.at(-1)!;
   const next = applyFreeformSingleBondToolAtPoint(document, before.id, atom.id,
     { x: atom.x + 40, y: atom.y + 20 }, { bondOrder: "double" });

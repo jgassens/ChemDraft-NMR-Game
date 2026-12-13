@@ -20,6 +20,56 @@ puzzles, `clearDrawing` clears the active page in a single undoable edit, restor
 view and returns the committed document. The controller cancels any old predictions and opens the
 new target with zero moves.
 
+## NMR Match's Draw mode
+
+The game build's root page is Mark Elliott's NMR Match (`mark/`). Its Draw mode canvas is this same
+editor: `mark/chemdraftSurface.tsx` mounts `MainWindow` in the game configuration, as the classic page at
+`/classic/` does. On that page `GameLayout` and `GameElementBar` render none of the classic game; they
+publish MainWindow's document, new-drawing and element actions to `mark/editorBridge.ts`. Mark's toolbar selects
+ChemDraft's tools by command id (the `chemdraft:native-command` DOM event), and every pointer and key event
+on the canvas is ChemDraft's own, except his tool keys: 1, 2 and 3 pick the bond tools and E the eraser
+(`mark/drawSurface.ts` `markToolForKey`), in place of ChemDraft's bindings for those keys, and never while a
+text field (the atom-label editor included) has the keyboard. Draw mode starts at his drawing size
+(`DRAWING_ZOOM`, 175%: a default bond is about 38 px on screen), passed to MainWindow as its game-only
+`initialPageView`; the classic page keeps the build's 120%. His page reads the canvas document with `readGameDrawing` on the active
+page (`mark/molecule.ts` `readDrawing`) and keeps its own puzzles, predictor, timer and scoring; it does not
+use `useGame` or `GameController`. ChemDraft's tool card still renders there, hidden
+(`mark/styles/editor.css`).
+
+- The page reads committed documents only: while an atom label is being typed, and after its editor closes
+  until MainWindow has finalized it, MainWindow hands the game the draft's baseline (`committedDocument`),
+  so a draft (or its last preview) is never scored and Escape leaves no trace.
+- Each new problem starts the editor on a fresh history (`newDrawing`), so Undo never reaches the previous
+  problem's drawing.
+- The editor is not on the page's first load: `mark/deferredSurface.ts` fetches it once the page has
+  rendered its first problem and painted, and only for Draw mode (a player already in Fragments fetches it
+  on the first switch to Draw). Until it is ready Mark's toolbar is disabled with a loading hint and Draw's
+  clock is held; Fragments' clock runs at once, and runs on if the editor cannot be loaded (Draw then says so).
+- From startup, in both modes and before the editor exists, Mark's page cancels the default of the browser
+  chords a page can cancel: reload (Cmd/Ctrl+R, F5), open, print, save and preferences
+  (`browserShortcuts.ts` `installGameBrowserGuard`). It calls `preventDefault` on the close-tab,
+  close-window, new-tab and new-window chords (Cmd/Ctrl+W, Shift+W, Ctrl+F4, N, T) too, but browsers do
+  not let a page cancel those, so the tests only show that the page asked. What protects the drawing there is
+  a `beforeunload` prompt (`mark/app.ts` `syncLeaveGuard`): registered only while the puzzle is in
+  progress, unsolved with a drawing on the canvas or a fragment join, so an untouched or solved puzzle
+  closes at once. Browsers show it only after the user has interacted with the page, with their own generic
+  text, and phones may skip it. Score and progress are not saved, so leaving anyway loses them. In the game
+  configuration MainWindow also renders no file inputs, keeps the hidden editor `inert` in Fragments mode
+  (where no copy, cut or paste reaches it either), and keeps its own guards (`gameShortcuts.ts`,
+  `installBrowserReloadGuard`'s `guardMacosReload`).
+- The game never moves a double bond's second line: on a double bond, 2 and the Double Bond tool do not step
+  its side, the bond tool shows no side preview, and a drag across the bond does not move the line
+  (MainWindow's `gameKeepsDoubleBondLine` and the `gameMode` checks around it). Every double bond keeps the
+  side ChemDraft draws by default, so a ketone's C=O is always centred, even one drawn as C=C and then
+  relabelled O. ChemDraft records a side it chose itself as a default (`display.doubleBondDefaultSide`),
+  and the renderer centres an acyclic C=X whose side is such a default. A ring bond records none (its side
+  is the ring's own); one an edit opens out of a ring records the side it had then, so a ring opened and
+  relabelled O also draws its C=O centred. The desktop app keeps every gesture.
+- The narrow-window tests (`mark/drawCanvas.dom.test.tsx`) pin Mark's positioning classes by arithmetic
+  (`markDrawLayout`) and draw with touch pointer events on a page placed below the header. jsdom lays nothing
+  out and hit-tests nothing, so they say nothing about where a real phone routes a tap: check that by hand
+  on a phone.
+
 ## GameSnapshot
 
 `GameSnapshot` in [gameSnapshot.ts](gameSnapshot.ts) is JSON-serializable. Read it as an immutable

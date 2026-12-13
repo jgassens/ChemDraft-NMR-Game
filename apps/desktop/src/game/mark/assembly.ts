@@ -32,8 +32,10 @@
  * changed molecule out without two of its own atoms on one spot (NO_LAYOUT_NOTICE; the previous state is
  * kept).
  *
- * Additions to his logic: a ring-closing join between two fragments already in one cluster (refused when
- * their atoms are already bonded), dragging a cluster, and the placement above.
+ * Additions to his logic: a ring-closing join between two open valences already in one cluster, of two
+ * fragments or of one fragment (a chain closing on itself): the bond is made and ChemDraft lays the
+ * cluster out again as a ring. It is refused for two open valences of one atom, and for atoms already
+ * bonded. Dragging a cluster, and the placement above.
  */
 import { applyPatch, applyPatches, type ChemDraftDocument, type DocumentPatch, type MoleculeAtom, type MoleculeBond, type MoleculeObject } from "@chemdraft/chem-core";
 import { atomicNumberForElementSymbol } from "@chemdraft/chem-core";
@@ -41,7 +43,7 @@ import { atomImplicitHydrogenCount } from "@chemdraft/layout-engine";
 import { relayoutMolfile2D } from "@chemdraft/ocl-adapter";
 import { applyNativeMoleculeEngineRelayout, cleanUpNativeMolecules2d } from "../../documentWorkflow";
 import type { AssembledGraph } from "./assembledStructure";
-import { OPEN_VALENCE, type FragmentTemplate } from "./fragments";
+import { isHydrogenTemplate, OPEN_VALENCE, type FragmentTemplate } from "./fragments";
 import {
   combinedAtomId, DRAWING_ZOOM, documentBondLength, emptyGameDocument, nativeMolecule, normalizedNitroGroups, pageMolecules, withGraph, type Point
 } from "./molecule";
@@ -112,7 +114,7 @@ export const MIN_ATOM_SEPARATION = 0.6;
 export const WORLD_MARGIN = 4;
 const PLACEMENT_GAP = 10;
 const PLACEMENT_STEP = 10;
-const UNDO_LIMIT = 30;
+export const UNDO_LIMIT = 30;
 const ORDER_NAMES = ["single", "double", "triple"] as const;
 
 const orderName = (order: number) => ORDER_NAMES[Math.min(3, Math.max(1, order)) - 1];
@@ -122,6 +124,7 @@ const orderNumber = (order: MoleculeBond["order"]) => (order === "double" ? 2 : 
 export const ALREADY_BONDED_NOTICE = "Those two atoms are already bonded, so these open valences cannot be joined.";
 export const NO_LAYOUT_NOTICE = "ChemDraft could not lay that structure out without atoms overlapping, so it was not done.";
 export const BOND_ORDER_NOTICE = "Those open valences have different bond orders (single, double, triple), so they cannot be joined.";
+export const SAME_ATOM_NOTICE = "Those two open valences are on the same atom, so joining them would bond the atom to itself.";
 
 export function boxesOverlap(a: Box, b: Box, gap = 0): boolean {
   return a.minX < b.maxX + gap && b.minX < a.maxX + gap && a.minY < b.maxY + gap && b.minY < a.maxY + gap;
@@ -548,19 +551,23 @@ export class FragmentAssembly {
   }
 
   /**
-   * His joinTwoPorts: join two open valences of equal bond order on different fragments. Two clusters
-   * become one molecule (the anchored one's, or the first's), first docked so that the moving host sits on
-   * the anchor's open valence facing it; two fragments already in one cluster close a ring, unless their
-   * atoms are already bonded (refused with a notice: the ports would be used up without a bond). The
-   * joined molecule then gets ChemDraft's layout and a sound place. Returns whether they joined.
+   * His joinTwoPorts: join two open valences of equal bond order. Two clusters become one molecule (the
+   * anchored one's, or the first's), first docked so that the moving host sits on the anchor's open
+   * valence facing it; two open valences already in one cluster (of two fragments, or of one) close a
+   * ring. Refused with a notice: two open valences of one atom, and atoms already bonded (the ports would
+   * be used up without a new bond). The joined molecule then gets ChemDraft's layout and a sound place.
+   * Returns whether they joined.
    */
   join(refA: PortRef, refB: PortRef, view: FragmentView = DEFAULT_VIEW): boolean {
     this.notice = null;
     const portA = this.port(refA);
     const portB = this.port(refB);
-    if (!portA || !portB) return false;
-    if (portA.fragmentId === portB.fragmentId) return false;
+    if (!portA || !portB || portA === portB) return false;
     if (portA.connectedTo || portB.connectedTo) return false;
+    if (portA.hostAtomId === portB.hostAtomId) {
+      this.notice = SAME_ATOM_NOTICE;
+      return false;
+    }
     if (portA.bondOrder !== portB.bondOrder) {
       this.notice = BOND_ORDER_NOTICE;
       return false;
@@ -970,21 +977,77 @@ export class FragmentAssembly {
       molecule.atoms.filter(atom => !stars.has(atom.id)),
       molecule.bonds.filter(bond => !stars.has(bond.fromAtomId) && !stars.has(bond.toAtomId))
     );
-    const index = new Map(atoms.map((atom, i) => [atom.id, i]));
     const templateAtom = (id: string) => {
       const match = /^f(\d+)a(\d+)$/.exec(id);
       return match ? this.fragment(Number(match[1]))?.template.atoms[Number(match[2])] : undefined;
     };
+    // A joined hydrogen fragment is a hydrogen of the atom it is joined to: it adds one to that atom's fixed
+    // count, as the open valence it filled did, and is not an atom of the structure.
+    const folded = new Map<string, number>();
+    const hydrogenAtoms = new Set<string>();
+    for (const atom of atoms) {
+      const fragment = this.fragment(fragmentOfAtom(atom.id));
+      if (!fragment || !isHydrogenTemplate(fragment.template) || atom.id !== fragment.atomIds[0]) continue;
+      const own = bonds.filter(bond => bond.fromAtomId === atom.id || bond.toAtomId === atom.id);
+      if (own.length !== 1 || own[0].order !== "single") continue;
+      const host = own[0].fromAtomId === atom.id ? own[0].toAtomId : own[0].fromAtomId;
+      if (hydrogenAtoms.has(host) || atoms.find(entry => entry.id === host)?.element === "H") continue;
+      hydrogenAtoms.add(atom.id);
+      folded.set(host, (folded.get(host) ?? 0) + 1);
+    }
+    const kept = atoms.filter(atom => !hydrogenAtoms.has(atom.id));
+    const index = new Map(kept.map((atom, i) => [atom.id, i]));
     return {
-      atoms: atoms.map(atom => ({
+      atoms: kept.map(atom => ({
         id: combinedAtomId(molecule.id, atom.id),
         element: atom.element,
         charge: atom.formalCharge ?? 0,
         ...(atom.isotope ? { mass: atom.isotope } : {}),
-        hydrogens: (templateAtom(atom.id)?.hCount ?? 0) + (openOrders.get(atom.id) ?? 0)
+        hydrogens: (templateAtom(atom.id)?.hCount ?? 0) + (openOrders.get(atom.id) ?? 0) + (folded.get(atom.id) ?? 0)
       })),
-      bonds: bonds.map(bond => ({ a: index.get(bond.fromAtomId)!, b: index.get(bond.toAtomId)!, order: orderNumber(bond.order) }))
+      bonds: bonds
+        .filter(bond => !hydrogenAtoms.has(bond.fromAtomId) && !hydrogenAtoms.has(bond.toAtomId))
+        .map(bond => ({ a: index.get(bond.fromAtomId)!, b: index.get(bond.toAtomId)!, order: orderNumber(bond.order) }))
     };
+  }
+
+  /**
+   * Mark's autoFillRemainingValencesWithHydrogens (v17.7): when the primary cluster matches, join each of
+   * its open single valences to a hydrogen fragment (isHydrogenTemplate) that is not part of it, in
+   * fragment and port order, so the answer is drawn with its hydrogens; only when there are enough free
+   * hydrogen fragments for all of them. The chemistry does not change (an open valence already counts as
+   * a hydrogen). Like his, the fill is no undo step of its own: undo goes back to before the join that
+   * completed the match. All or nothing: if ChemDraft cannot lay a join out, nothing is filled. Returns
+   * whether it filled.
+   */
+  fillOpenValencesWithHydrogens(view: FragmentView = DEFAULT_VIEW): boolean {
+    const primary = this.cluster(0);
+    const open: PortRef[] = [];
+    const free: PortRef[] = [];
+    for (const fragment of this.fragments) {
+      const inPrimary = primary.has(fragment.id);
+      if (!inPrimary && !isHydrogenTemplate(fragment.template)) continue;
+      for (const port of fragment.ports) {
+        if (port.connectedTo || port.bondOrder !== 1) continue;
+        (inPrimary ? open : free).push({ fragmentId: fragment.id, portId: port.id });
+      }
+    }
+    if (open.length === 0 || free.length < open.length) return false;
+    const before = this.snapshot();
+    // The fill's own joins push undo steps (and, at UNDO_LIMIT, shift the oldest out): the stack as it was is
+    // put back whole afterwards, so one Undo still goes back to before the join that completed the match.
+    const savedUndo = [...this.undoStack];
+    const notice = this.notice;
+    for (let i = 0; i < open.length; i++) {
+      if (this.join(open[i], free[i], view)) continue;
+      this.restore(before);
+      this.undoStack = savedUndo;
+      this.notice = notice;
+      return false;
+    }
+    this.undoStack = savedUndo;
+    this.notice = notice;
+    return true;
   }
 
   /** His debug summaries: `name: smiles (open * = n)` per fragment. */

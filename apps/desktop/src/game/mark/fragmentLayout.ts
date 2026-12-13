@@ -33,8 +33,13 @@ export interface FragmentPageInput {
   hud: Size;
   /** The congratulations card, while it is shown. */
   congrats?: Size;
-  /** The spectrum panel's natural height (his h-[300px] sm:h-[325px]). */
+  /** The spectrum panel's natural height (his h-[290px] sm:h-[315px]). */
   spectrumHeight: number;
+  /**
+   * The least the panel may be squeezed to on a small workspace (MIN_SPECTRUM_HEIGHT by default): grown for
+   * the solved structure card, it keeps that growth and the workspace scrolls instead.
+   */
+  minSpectrumHeight?: number;
 }
 
 export interface FragmentPageLayout {
@@ -208,7 +213,8 @@ export function fragmentPageLayout(input: FragmentPageInput): FragmentPageLayout
     // A full-width rectangle under all the UI is always free.
     chosen ??= { minX: VIEW_EDGE, minY: uiBottom + VIEW_GAP, maxX: Math.max(VIEW_EDGE + MIN_VIEW_WIDTH, width - VIEW_EDGE), maxY: uiBottom + VIEW_GAP + MIN_VIEW_HEIGHT };
     spectrumTop = Math.max(chosen.maxY + UI_GAP, uiBottom + UI_GAP);
-    spectrumHeight = Math.max(MIN_SPECTRUM_HEIGHT, Math.min(input.spectrumHeight, height - INSET - spectrumTop));
+    const least = Math.min(input.spectrumHeight, Math.max(MIN_SPECTRUM_HEIGHT, input.minSpectrumHeight ?? 0));
+    spectrumHeight = Math.max(least, Math.min(input.spectrumHeight, height - INSET - spectrumTop));
     best = chosen;
   }
   const spectrum = { minX: INSET, minY: spectrumTop, maxX: width - INSET, maxY: spectrumTop + spectrumHeight };

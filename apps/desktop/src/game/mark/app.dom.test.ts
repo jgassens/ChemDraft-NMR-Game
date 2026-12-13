@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
-import { ALREADY_BONDED_NOTICE, BOND_ORDER_NOTICE, DEFAULT_VIEW, type PortRef } from "./assembly";
+import { ALREADY_BONDED_NOTICE, BOND_ORDER_NOTICE, DEFAULT_VIEW, SAME_ATOM_NOTICE, type PortRef } from "./assembly";
 import { templateFromSmiles } from "./fragments";
+import { FakeDrawSurface } from "./testSurface";
 import { mountMarkGame, type MarkGame } from "./app";
 import { MARK_BODY_CLASS, MARK_BODY_HTML } from "./markup";
 import { createMarkPredictor, type MarkPredictor, type ModelStatus, type WorkerFactory } from "./predictor";
@@ -39,9 +40,15 @@ const text = (id: string) => document.getElementById(id)?.textContent?.trim();
 /** Ethyl acetate and other drawings, committed to the Draw editor as one undoable ChemDraft edit. */
 const ETHYL_ACETATE: Parameters<typeof drawnDocument> = [["C", "C", "O", "C", "O", "C"], [[0, 1, 1], [1, 2, 1], [2, 3, 1], [3, 4, 2], [3, 5, 1]]];
 const draw = (game: MarkGame, ...[elements, bonds]: Parameters<typeof drawnDocument>) => {
-  game.editor.commit(drawnDocument(elements, bonds));
+  (game.surface as FakeDrawSurface).commit(drawnDocument(elements, bonds));
 };
 const settle = () => new Promise(resolve => setTimeout(resolve, 5));
+/** Whether leaving the page (closing the tab, Cmd/Ctrl+W, reloading) would ask first: a beforeunload the page cancels. */
+const leavingAsks = () => {
+  const event = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+};
 
 describe("NMR Match page", () => {
   let game: MarkGame | undefined;
@@ -54,7 +61,7 @@ describe("NMR Match page", () => {
     document.body.innerHTML = MARK_BODY_HTML;
     requests = [];
     fake = fakePredictor(requests);
-    game = mountMarkGame(document, { createPredictor: fake.create, debounceMs: 0, autoDismissSplash: false });
+    game = mountMarkGame(document, { createDrawSurface: () => new FakeDrawSurface(), createPredictor: fake.create, debounceMs: 0, autoDismissSplash: false });
   });
 
   afterEach(() => {
@@ -85,7 +92,8 @@ describe("NMR Match page", () => {
   });
 
   it("starts the timer after the splash and can switch it off", () => {
-    expect(text("timer-display")).toBe("Starts in 10s");
+    // His v17.7 clock shows the problem's own time first (Ethyl Acetate: 20 s); the grace period follows it.
+    expect(text("timer-display")).toBe("20.0s");
     game!.dismissSplashScreen();
     expect(document.getElementById("splash-screen")!.classList.contains("opacity-0")).toBe(true);
     const toggle = document.getElementById("timer-toggle-checkbox") as HTMLInputElement;
@@ -131,6 +139,31 @@ describe("NMR Match page", () => {
     expect(document.getElementById("model-status")!.classList.contains("hidden")).toBe(true);
   });
 
+  it("asks before the page is left only while the puzzle is in progress with a drawing", () => {
+    // Untouched: closing the tab is never held up.
+    expect(leavingAsks()).toBe(false);
+    draw(game!, ["C", "C"], [[0, 1, 1]]);
+    expect(text("match-text")).toBe("In Progress");
+    expect(leavingAsks()).toBe(true);
+    // Still asked in Fragments mode: the drawing is kept for Draw mode.
+    game!.setMode("fragments");
+    expect(leavingAsks()).toBe(true);
+    game!.setMode("draw");
+    // Undone back to an empty canvas: nothing to lose.
+    (game!.surface as FakeDrawSurface).undo();
+    expect(leavingAsks()).toBe(false);
+    // Solved: the puzzle is no longer in progress.
+    draw(game!, ...ETHYL_ACETATE);
+    expect(text("match-text")).toBe("Matched!");
+    expect(leavingAsks()).toBe(false);
+    draw(game!, ["C", "C"], [[0, 1, 1]]);
+    expect(leavingAsks()).toBe(true);
+    // Disposed: the handler goes with the page.
+    game!.dispose();
+    game = undefined;
+    expect(leavingAsks()).toBe(false);
+  });
+
   it("switches to Fragments mode and back", () => {
     game!.setMode("fragments");
     expect(document.getElementById("fragment-toolbar")!.classList.contains("hidden")).toBe(false);
@@ -154,7 +187,7 @@ describe("NMR Match Fragments mode", () => {
     document.body.className = MARK_BODY_CLASS;
     document.body.innerHTML = MARK_BODY_HTML;
     requests = [];
-    game = mountMarkGame(document, { createPredictor: fakePredictor(requests).create, debounceMs: 0, autoDismissSplash: false });
+    game = mountMarkGame(document, { createDrawSurface: () => new FakeDrawSurface(), createPredictor: fakePredictor(requests).create, debounceMs: 0, autoDismissSplash: false });
     game.dismissSplashScreen();
     game.setMode("fragments");
   });
@@ -267,12 +300,35 @@ describe("NMR Match Fragments mode", () => {
     expect(game!.assembly.atomPosition(game!.assembly.fragments[3].atomIds[0])).toEqual(other);
   });
 
+  it("asks before the page is left only while a fragment join is on the puzzle", () => {
+    expect(leavingAsks()).toBe(false);
+    join([0, 0], [1, 0]);
+    expect(game!.assembly.hasJoinedBonds()).toBe(true);
+    expect(leavingAsks()).toBe(true);
+    (document.getElementById("btn-frag-undo") as HTMLButtonElement).click();
+    expect(game!.assembly.hasJoinedBonds()).toBe(false);
+    expect(leavingAsks()).toBe(false);
+  });
+
+  it("does not ask on leaving the next puzzle, advanced to in Draw mode, for joins made on the previous one", () => {
+    join([0, 0], [1, 0]);
+    game!.setMode("draw");
+    // The join is still this puzzle's (Fragments mode keeps it), so leaving asks.
+    expect(leavingAsks()).toBe(true);
+    (document.getElementById("btn-next-problem") as HTMLButtonElement).click();
+    expect(text("problem-counter")).toBe("Problem 2 / 12");
+    expect(game!.assembly.hasJoinedBonds()).toBe(false);
+    expect(leavingAsks()).toBe(false);
+  });
+
   it("refuses a join of two atoms already bonded and says so on the page, keeping the drawing", () => {
-    // *CH2* (1) to *O* (2), then the other two valences of the same pair.
-    join([1, 1], [2, 0]);
+    // The fixed *CH* to *CH2*, then the other two valences of the same pair (both on the anchored cluster).
+    game!.assembly.load([templateFromSmiles("CH", "C(*)(*)*"), templateFromSmiles("CH2", "C(*)*")], DEFAULT_VIEW);
+    game!.refresh();
+    join([0, 0], [1, 0]);
     expect(game!.assembly.joinedBonds()).toHaveLength(1);
     const before = game!.assembly.document;
-    join([1, 0], [2, 1]);
+    join([0, 1], [1, 1]);
     expect(game!.assembly.document).toBe(before);
     expect(game!.assembly.joinedBonds()).toHaveLength(1);
     const notice = document.getElementById("fragment-notice")!;
@@ -285,7 +341,7 @@ describe("NMR Match Fragments mode", () => {
   });
 
   it("shows the notice of the latest join attempt only: an already-bonded refusal, then one of mismatched orders", () => {
-    game!.assembly.load([templateFromSmiles("CH2", "C(*)*"), templateFromSmiles("CH2", "C(*)*"), templateFromSmiles("CH=", "C(=*)*")], DEFAULT_VIEW);
+    game!.assembly.load([templateFromSmiles("CH", "C(*)(*)*"), templateFromSmiles("CH2", "C(*)*"), templateFromSmiles("CH=", "C(=*)*")], DEFAULT_VIEW);
     game!.refresh();
     const notice = document.getElementById("fragment-notice")!;
     join([0, 0], [1, 0]);
@@ -295,10 +351,34 @@ describe("NMR Match Fragments mode", () => {
     join([0, 1], [2, 0]);
     expect(notice.textContent).toBe(BOND_ORDER_NOTICE);
     expect(notice.classList.contains("hidden")).toBe(false);
-    // An attempt that fails for no reason worth a notice (two valences of one fragment) clears it.
-    join([2, 0], [2, 1]);
-    expect(notice.classList.contains("hidden")).toBe(true);
-    expect(notice.textContent).toBe("");
+    // Two valences of one (anchored) atom: refused, and the notice now says that.
+    join([0, 1], [0, 2]);
+    expect(notice.textContent).toBe(SAME_ATOM_NOTICE);
+    expect(notice.classList.contains("hidden")).toBe(false);
+    // The next refusal replaces it.
+    join([0, 1], [1, 1]);
+    expect(notice.textContent).toBe(ALREADY_BONDED_NOTICE);
+  });
+
+  it("joins only when exactly one of the two open valences is on the anchored cluster (his v17.7 rule), and still closes rings there", () => {
+    game!.assembly.load(["C(*)*", "C(*)*", "C(*)*", "C(*)*"].map((smiles, index) => templateFromSmiles(`f${index}`, smiles)), DEFAULT_VIEW);
+    game!.refresh();
+    // Two loose pieces: no join; the selection moves to the open valence clicked second.
+    join([1, 0], [2, 0]);
+    expect(game!.assembly.hasJoinedBonds()).toBe(false);
+    // ...so the next click joins that one (fragment 2) to the anchored piece.
+    clickPort(0, 0);
+    expect(game!.assembly.cluster(0)).toEqual(new Set([0, 2]));
+    // Loose and anchored, either order.
+    join([3, 0], [2, 1]);
+    expect(game!.assembly.cluster(0)).toEqual(new Set([0, 2, 3]));
+    join([0, 1], [1, 0]);
+    expect(game!.assembly.cluster(0)).toEqual(new Set([0, 1, 2, 3]));
+    // Both on the anchored cluster: a ring closes (kept from ChemDraft).
+    const bonds = game!.assembly.joinedBonds().length;
+    join([1, 1], [3, 1]);
+    expect(game!.assembly.joinedBonds()).toHaveLength(bonds + 1);
+    expect(document.getElementById("fragment-notice")!.classList.contains("hidden")).toBe(true);
   });
 
   it("lays the page out so nothing covers the fragment viewport, and never moves a fragment on resize", () => {
@@ -481,12 +561,13 @@ describe("NMR Match Fragments mode", () => {
     expect(text("loaded-bank-label")).toBe("structures.js");
     expect(text("problem-counter")).toBe("Problem 1 / 1");
     expect(text("problem-hint-label")).toBe("Target: Alcohol");
-    expect(text("timer-display")).toBe("Starts in 10s");
+    // No time of its own and no bank default: his fallback default, 25 s.
+    expect(text("timer-display")).toBe("25.0s");
     expect(game!.assembly.fragments.map(f => f.name).sort()).toEqual(["CH2 (2 open valencies)", "CH3 (1 open valency)", "HO (1 open valency)"]);
 
     await load(`const LEVELS = [{ title: "Evil", problems: [{ name: alert("x"), smiles: "C" }] }];`);
     expect(alert).toHaveBeenCalledTimes(1);
-    expect(alert.mock.calls[0][0]).toMatch(/^Failed to load structures\.js: line 1, column \d+: unexpected 'alert'/);
+    expect(alert.mock.calls[0][0]).toMatch(/^Failed to load structures file: line 1, column \d+: unexpected 'alert'/);
     expect(text("problem-counter")).toBe("Problem 1 / 1");
   });
 });
@@ -507,7 +588,7 @@ describe("NMR Match scoring and timer", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
     document.body.className = MARK_BODY_CLASS;
     document.body.innerHTML = MARK_BODY_HTML;
-    game = mountMarkGame(document, { createPredictor: fakePredictor([]).create, debounceMs: 0, autoDismissSplash: false });
+    game = mountMarkGame(document, { createDrawSurface: () => new FakeDrawSurface(), createPredictor: fakePredictor([]).create, debounceMs: 0, autoDismissSplash: false });
     game.dismissSplashScreen();
   });
 
@@ -549,8 +630,8 @@ describe("NMR Match scoring and timer", () => {
   });
 
   it("resumes the countdown when a solved problem is unsolved again", () => {
-    // Ethyl Acetate: 20 s after a 10 s grace period.
-    vi.advanceTimersByTime(15_000);
+    // Ethyl Acetate: 20 s, then a 10 s grace period.
+    vi.advanceTimersByTime(5_000);
     expect(text("timer-display")).toBe("15.0s");
     drawEthylAcetate(game!);
     expect(text("match-text")).toBe("Matched!");
@@ -578,15 +659,23 @@ describe("NMR Match scoring and timer", () => {
   });
 
   it("does not restart the clock of a problem whose time is up, nor one with the timer off", () => {
-    vi.advanceTimersByTime(31_000);
+    // His v17.7: the problem's 20 s, then "Grace 10s" counting down, then the time is up.
+    vi.advanceTimersByTime(20_000);
+    expect(text("timer-display")).toBe("Grace 10s");
+    vi.advanceTimersByTime(4_000);
+    expect(text("timer-display")).toBe("Grace 6s");
+    expect(text("match-text")).toBe("Ready");
+    vi.advanceTimersByTime(7_000);
     expect(text("timer-display")).toBe("0.0s");
-    expect(text("match-text")).toBe("Time's Up (Solve for 250 pts)");
+    expect(text("match-text")).toBe("Time's Up (Solve for 500 pts)");
+    // His score once the time is up: the 500 base, no speed bonus.
     drawEthylAcetate(game!);
-    expect(score()).toBe(250);
+    expect(score()).toBe(500);
+    expect(text("congrats-score-breakdown")).toBe("+500 pts (500 base + 0 speed bonus)");
     click("btn-undo");
     vi.advanceTimersByTime(2_000);
     expect(text("timer-display")).toBe("0.0s");
-    expect(text("match-text")).toBe("Time's Up (250 pts)");
+    expect(text("match-text")).toBe("Time's Up (500 pts)");
 
     click("btn-next-problem");
     (document.getElementById("timer-toggle-checkbox") as HTMLInputElement).click();
@@ -604,7 +693,7 @@ describe("NMR Match loaded banks in Fragments mode", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
     document.body.className = MARK_BODY_CLASS;
     document.body.innerHTML = MARK_BODY_HTML;
-    game = mountMarkGame(document, { createPredictor: fakePredictor([]).create, debounceMs: 0, autoDismissSplash: false });
+    game = mountMarkGame(document, { createDrawSurface: () => new FakeDrawSurface(), createPredictor: fakePredictor([]).create, debounceMs: 0, autoDismissSplash: false });
     game.dismissSplashScreen();
   });
 
@@ -678,12 +767,13 @@ describe("NMR Match loaded banks in Fragments mode", () => {
     game!.refresh();
     expect(text("match-text")).toBe("Spectrum Matched!");
 
-    // A fixed fragment of nothing but hydrogen is declined when it is dealt, never loaded and then unreadable.
+    // A fixed fragment of nothing but hydrogen is flagged when the bank is read, and never dealt.
     game!.loadProblem(2);
     expect(game!.assembly.fragments).toHaveLength(0);
     expect(notice().textContent).toBe(
-      "Fragments could not be made for Hydrogen (its fixed fragment has no atom but hydrogen, which Fragments mode cannot build on). Switch to Draw mode to solve it."
+      "The question bank's fragments for Hydrogen cannot be used: its fixed (first) fragment has no atom but hydrogen. Switch to Draw mode to solve it."
     );
+    expect(document.getElementById("bank-notice-list")!.textContent).toContain("Level 1, problem 3 (Hydrogen): its fixed (first) fragment has no atom but hydrogen; it can be solved in Draw mode only.");
   });
 });
 
@@ -697,7 +787,7 @@ describe("NMR Match live peaks", () => {
       predict: (_structure, atomIds) => new Promise(resolve => pending.push({ atomIds, resolve })),
       close: vi.fn()
     };
-    const game = mountMarkGame(document, {
+    const game = mountMarkGame(document, { createDrawSurface: () => new FakeDrawSurface(),
       createPredictor: onStatus => {
         onStatus({ state: "loaded" });
         return predictor;
@@ -753,7 +843,7 @@ describe("NMR Match after a predictor worker crash", () => {
       };
       return worker;
     };
-    const game = mountMarkGame(document, { createPredictor: onStatus => createMarkPredictor(onStatus, factory), debounceMs: 0, autoDismissSplash: false });
+    const game = mountMarkGame(document, { createDrawSurface: () => new FakeDrawSurface(), createPredictor: onStatus => createMarkPredictor(onStatus, factory), debounceMs: 0, autoDismissSplash: false });
     try {
       game.dismissSplashScreen();
       drawEthylAcetate(game);

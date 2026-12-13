@@ -5,7 +5,7 @@ import { compareNativeVersions, isNativeRecord, nativeExtensionTarget, ownNative
 
 export const NativeDocumentBaselineAppVersion = "1.1.1";
 export const NativeDocumentFormatVersion = "1.2.0";
-export const NativeDocumentReaderVersion = "1.2.3";
+export const NativeDocumentReaderVersion = "1.2.4";
 
 export interface NativeDocumentFeatureVersion {
   introducedIn: string;
@@ -111,6 +111,18 @@ export const NativeDocumentFeatureVersions: Readonly<Record<string, NativeDocume
   "field:pages.*.objects.*[type=molecule].bonds.*.display.doubleBondSideSource": { introducedIn: "1.2.3", kind: "feature", ignorable: true },
   'value:pages.*.objects.*[type=molecule].bonds.*.display.doubleBondSideSource="imported"': { introducedIn: "1.2.3", kind: "feature", ignorable: true },
   'value:pages.*.objects.*[type=molecule].bonds.*.display.doubleBondSideSource="user"': { introducedIn: "1.2.3", kind: "feature", ignorable: true },
+  // A side the app computed as a drawing default (so an acyclic C=X drawn from C=C still renders centred).
+  // Introduced after 1.2.3 so that a file using it has minAppVersion 1.2.4: a 1.2.3 reader then reads it in
+  // forward mode, where this display-only field, declared in the file's ignorableFields, is set aside (kept
+  // for re-save) and the stored side is drawn as it is. A new doubleBondSideSource value would be refused.
+  // 1.2.3 restores the field on save even when its user changed the side meanwhile (restoreNativeExtensions
+  // restores a field still absent). A side chosen there carries doubleBondSideSource "user", which wins over
+  // the default; a sourceless side 1.2.3 wrote that equals the default cannot be told from it (a known
+  // limit, see doubleBondSideIsAutomatic in layout-engine). The writer drops the field from ring bonds
+  // (withoutRingDoubleBondDefaultSides), so a file with plain rings does not need 1.2.4.
+  "field:pages.*.objects.*[type=molecule].bonds.*.display.doubleBondDefaultSide": { introducedIn: "1.2.4", kind: "feature", ignorable: true },
+  'value:pages.*.objects.*[type=molecule].bonds.*.display.doubleBondDefaultSide="left"': { introducedIn: "1.2.4", kind: "feature", ignorable: true },
+  'value:pages.*.objects.*[type=molecule].bonds.*.display.doubleBondDefaultSide="right"': { introducedIn: "1.2.4", kind: "feature", ignorable: true },
 
   // #322 typed preset metadata that 1.1.1 already preserves in its open style records.
   // Only graphics had a strict style schema: their new preset field really requires 1.2.

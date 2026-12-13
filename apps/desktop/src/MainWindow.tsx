@@ -976,6 +976,7 @@ import {
   recordInitialPageViewCentred,
   settleInitialPageView,
   shouldCentreInitialPageView,
+  type InitialPageView,
   type InitialPageViewMeasurement,
   type PageStageInset
 } from "./initialPageView";
@@ -1967,7 +1968,7 @@ function guardedClipboardPasteDecision(read: ClipboardReadPayload): GuardedClipb
   return { kind: "decided", payload, decision: tableClipboardDecisionBeforePicture(payload) };
 }
 
-const CURRENT_BUILD_STAMP = "11.28.11.41-opus";
+const CURRENT_BUILD_STAMP = "12.13.23.10-sonnet";
 /** The game build's starting zoom and centring (initialPageView.ts); undefined in every other build. */
 const buildInitialPageView = initialPageViewForProfile(desktopToolbarProfile);
 
@@ -2296,6 +2297,12 @@ export interface MainWindowProps {
    * window manager: no palette windows are reconciled, and no in-window palettes appear either.
    */
   nativePalette?: boolean;
+  /**
+   * Game build only (ignored in every other build): the starting view in place of the build's own
+   * (initialPageView.ts). NMR Match's Draw mode passes Mark Elliott's drawing zoom; the classic game
+   * passes nothing and keeps the build's. Read once, when the window mounts.
+   */
+  initialPageView?: InitialPageView;
 }
 
 // Preview-capable command factories encode their final value after ':' (molecule
@@ -2357,9 +2364,13 @@ export function MainWindow({
   shortcutPlatform,
   tourMode,
   webStartupCommand = webStartupCommandId,
-  nativePalette = shouldDefaultToNativePalettes()
+  nativePalette = shouldDefaultToNativePalettes(),
+  initialPageView
 }: MainWindowProps) {
   const gameMode = import.meta.env.MODE === "game";
+  // The starting zoom and centring: the build's, or in the game build the host's (NMR Match's Draw mode).
+  const [startingPageView] = useState<InitialPageView | undefined>(() =>
+    gameMode && initialPageView ? initialPageView : buildInitialPageView);
   const [gamePane, setGamePane] = useState<HTMLElement | null>(null);
   // Game build: the element armed on the element bar (none by default), and a press on an atom whose
   // element differs from it. While armed, a plain click (no drag) on that atom with a bond or selection
@@ -2397,7 +2408,9 @@ export function MainWindow({
     globalThis.addEventListener("keydown", disarmOnEscape, true);
     return () => globalThis.removeEventListener("keydown", disarmOnEscape, true);
   }, [disarmGameElement, gameMode]);
-  useEffect(() => installBrowserReloadGuard(shortcutPlatform), [shortcutPlatform]);
+  // The game's web build also cancels Cmd+R on a Mac: a browser reload would discard the drawing.
+  useEffect(() => installBrowserReloadGuard(shortcutPlatform, window, gameMode ? { guardMacosReload: true } : {}),
+    [gameMode, shortcutPlatform]);
   useEffect(() => installNativeFlyoutKeyboard(shortcutPlatform), [shortcutPlatform]);
   useEffect(() => installMainWindowPalettePendingKeys(), []);
   useInAppModalUtilitySuspension();
@@ -3016,6 +3029,26 @@ export function MainWindow({
   // close restores the pre-edit selection; see the atom-label close effect.
   const atomLabelEditKeepsSelectionRef = useRef<AtomLabelEditState | undefined>(undefined);
   const previousAtomLabelEditRef = useRef<AtomLabelEditState | undefined>(undefined);
+  // Game build: the document as committed, for the game to read and score. A label still being typed (an
+  // open inline draft) is not an edit until it is committed, and a closed one not until the atom-label
+  // close effect has finalized it: until then the document still holds the draft's last preview (which a
+  // finalization may yet undo, as Enter on an emptied field does). The game sees the draft's baseline
+  // instead, so it is only ever handed a document the history itself holds: the one before the edit, then
+  // the one its finalization records. `previousAtomLabelEditRef` is the closed edit while its finalization
+  // is pending; the close effect clears it and re-renders (`setGameLabelEditSettled`).
+  const [, setGameLabelEditSettled] = useState(0);
+  const gameActiveLabelEdit = gameMode ? activeAtomLabelEdit : undefined;
+  const closingLabelEdit = previousAtomLabelEditRef.current;
+  const gameClosingLabelEdit = gameMode && closingLabelEdit &&
+    (closingLabelEdit.objectId !== activeAtomLabelEdit?.objectId || closingLabelEdit.atomId !== activeAtomLabelEdit.atomId)
+    ? closingLabelEdit : undefined;
+  const gameCommittedDocument = useMemo(() => {
+    let committed = document;
+    for (const edit of [gameActiveLabelEdit, gameClosingLabelEdit]) {
+      if (edit) committed = restoreAtomLabelDraft(committed, edit);
+    }
+    return committed;
+  }, [document, gameActiveLabelEdit, gameClosingLabelEdit]);
   const cancelledAtomLabelEditRef = useRef<AtomLabelEditState | undefined>(undefined);
   const finalizedAtomLabelEditRef = useRef<AtomLabelEditState | undefined>(undefined);
   const [textStyleDefaults, setTextStyleDefaults] = useState<NativeTextStyle>(DefaultNativeTextStyle);
@@ -3259,7 +3292,7 @@ export function MainWindow({
   const artStyleQaEnabled = useMemo(() => shouldEnableArtStyleQaLayer(), []);
   const [artStyleQaRunCount, setArtStyleQaRunCount] = useState(0);
   const [viewport, setViewport] = useState(() =>
-    createViewportState({ rulerUnit: rulerUnitForDocument(initialDocument), ...initialViewportOptions(buildInitialPageView) })
+    createViewportState({ rulerUnit: rulerUnitForDocument(initialDocument), ...initialViewportOptions(startingPageView) })
   );
   // Game build only: room kept beside the page for a docked panel (see centreInitialPageView).
   const [pageStageInset, setPageStageInset] = useState<PageStageInset | undefined>();
@@ -5066,11 +5099,11 @@ export function MainWindow({
    */
   const centreInitialPageView = useCallback((reset = false) => {
     const canvas = canvasRegionRef.current;
-    if (!buildInitialPageView || !canvas) return;
+    if (!startingPageView || !canvas) return;
     if (reset) {
       viewResetGenerationRef.current++;
       initialPageViewProgressRef.current = createInitialPageViewProgress();
-      const next = setViewportScale(viewportRef.current, buildInitialPageView.scale);
+      const next = setViewportScale(viewportRef.current, startingPageView.scale);
       viewportRef.current = next;
       setViewport(next);
     }
@@ -5083,7 +5116,7 @@ export function MainWindow({
     // The stage takes the new inset on the next commit; the layout effect below then scrolls.
     pendingInitialPageViewRef.current = measurement;
     setPageStageInset(measurement.inset);
-  }, [rulersVisible]);
+  }, [rulersVisible, startingPageView]);
 
   /** Game build: delete everything on the active page as one undoable edit. Pastes still being
    *  prepared belonged to the drawing being cleared, so they are cancelled first. */
@@ -5102,6 +5135,16 @@ export function MainWindow({
     centreInitialPageView(true);
     return documentRef.current;
   }, [centreInitialPageView, clearActiveGamePage, disarmGameElement]);
+
+  /**
+   * NMR Match's new problem: the new-puzzle clear on a fresh history, so Undo never brings back the
+   * previous problem's drawing (his own editor started every problem with an empty history).
+   */
+  const startNewGameDrawing = useCallback(() => {
+    clearGameDrawing();
+    installDocumentHistory(createDocumentHistory(documentRef.current));
+    return documentRef.current;
+  }, [clearGameDrawing, installDocumentHistory]);
 
   /** The tool card's Clear button: the new-puzzle clear, without moving the view or the puzzle. */
   const clearGamePage = useCallback(() => {
@@ -5164,13 +5207,13 @@ export function MainWindow({
 
   // A zoom (any scale but the starting one) or a scroll the initial view did not make settles it.
   useEffect(() => {
-    if (buildInitialPageView && viewport.scale !== buildInitialPageView.scale) {
+    if (startingPageView && viewport.scale !== startingPageView.scale) {
       settleInitialPageView(initialPageViewProgressRef.current);
     }
-  }, [viewport.scale]);
+  }, [startingPageView, viewport.scale]);
   useEffect(() => {
     const canvas = canvasRegionRef.current;
-    if (!buildInitialPageView || !canvas) return undefined;
+    if (!startingPageView || !canvas) return undefined;
     const onScroll = () => {
       const expected = initialPageViewScrollRef.current;
       if (canvas.scrollLeft !== expected.left || canvas.scrollTop !== expected.top) {
@@ -5179,7 +5222,7 @@ export function MainWindow({
     };
     canvas.addEventListener("scroll", onScroll, { passive: true });
     return () => canvas.removeEventListener("scroll", onScroll);
-  }, []);
+  }, [startingPageView]);
 
   const zoomCanvasAtVisibleCenter = useCallback((nextScale: number) => {
     const canvas = canvasRegionRef.current;
@@ -5612,6 +5655,12 @@ export function MainWindow({
     const preview = nativeDoubleBondSidePreviewRef.current;
     const previewed = preview?.objectId === target.objectId && preview.bondId === target.bondId ? preview : undefined;
     const drawnSide = previewed?.side === "automatic" ? undefined : previewed?.side;
+    // The game keeps every double bond's second line where ChemDraft draws it by default (a ketone's C=O
+    // centred): 2 on a double bond does not step its line.
+    if (gameMode && order === "double" && gameKeepsDoubleBondLine(currentDocument, target)) {
+      setStatus("Already a double bond");
+      return;
+    }
     const cycled = doubleBondGestureCycle(selectedDocument, target, order, undefined, drawnSide);
     if (cycled) {
       // Display-only (PRESERVE_CHEMISTRY). The hover stays, so pressing 2 again keeps cycling.
@@ -5639,7 +5688,7 @@ export function MainWindow({
     assignHoveredNativeDeleteTarget(undefined);
     setFreeformNativeBond(undefined);
     setStatus(madePlain ? "Made bond plain" : `Set hovered bond to ${order}`);
-  }, [assignHoveredNativeDeleteTarget, commitDocumentChange, selectedNativeMoleculePart]);
+  }, [assignHoveredNativeDeleteTarget, commitDocumentChange, gameMode, selectedNativeMoleculePart]);
 
   const setHoveredNativeBondDisplayStyle = useCallback((bondStyle: NativeBondDisplayStyle) => {
     const currentDocument = documentRef.current;
@@ -15276,10 +15325,10 @@ export function MainWindow({
 
   useEffect(() => {
     if (!gameMode) return;
-    const onKey = (event: KeyboardEvent) => suppressHiddenGameShortcut(event, shortcutRegistry);
+    const onKey = (event: KeyboardEvent) => suppressHiddenGameShortcut(event, shortcutRegistry, shortcutPlatform);
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [gameMode, shortcutRegistry]);
+  }, [gameMode, shortcutPlatform, shortcutRegistry]);
 
   const invokeUnmeasured = useCallback(async (commandId: string, options?: CommandInvokeOptions) => {
     if (gameMode && (isHiddenGameCommand(commandId) || pluginCommandExists(commandId))) return;
@@ -15796,6 +15845,9 @@ export function MainWindow({
     const kept = atomLabelEditKeepsSelectionRef.current;
     atomLabelEditKeepsSelectionRef.current = undefined;
     const result = !cancelled && !finalized ? finalizeAtomLabelDraft(previous) : undefined;
+    // The game was handed the closed draft's baseline until now: hand it the finalized document, even when
+    // the finalization left the document as it was.
+    if (gameMode) setGameLabelEditSettled(count => count + 1);
     if (result && kept && result.target.kind === "atom") setSelectedNativeMoleculePart(result.target);
     if (activeAtomLabelEdit) {
       if (result) {
@@ -15820,7 +15872,7 @@ export function MainWindow({
     if (cancelled?.cancellation.superseded) return;
     if (deliberateClose) return;
     restoreSelectionAfterAtomLabelEdit(previous);
-  }, [activeAtomLabelEdit, finalizeAtomLabelDraft, restoreSelectionAfterAtomLabelEdit]);
+  }, [activeAtomLabelEdit, finalizeAtomLabelDraft, gameMode, restoreSelectionAfterAtomLabelEdit]);
 
   useEffect(() => {
     const objectIds = [...document.selection.objectIds];
@@ -17932,7 +17984,8 @@ export function MainWindow({
       setTemplatePreview(undefined);
     }
 
-    if (activeToolState.activeCommandId === "tool.bond" && target) {
+    // The game shows no side preview: a double bond's line cannot be moved there.
+    if (!gameMode && activeToolState.activeCommandId === "tool.bond" && target) {
       const object = findDocumentObject(sourceDocument, target.objectId);
       const preview = object?.type === "molecule"
         ? nativeDoubleBondSidePreviewFromHit(target.objectId, object, target, point, hitToleranceForScale(viewportRef.current.scale))
@@ -22016,6 +22069,11 @@ export function MainWindow({
       event.stopPropagation();
       const target = { objectId, ...nativeMoleculeHit };
       const selectedDocument = selectDocumentObject(document, objectId);
+      // The game: the Double Bond tool on a double bond does not step its second line (see setHoveredNativeBondOrder).
+      if (gameMode && activeNativeBondOrder === "double" && !activeNativeBondStereo && gameKeepsDoubleBondLine(document, target)) {
+        setStatus("Already a double bond");
+        return;
+      }
       const cycled = doubleBondGestureCycle(selectedDocument, target, activeNativeBondOrder, activeNativeBondStereo);
       if (cycled) {
         // Display-only: the default PRESERVE_CHEMISTRY policy refuses any chemistry change.
@@ -23383,7 +23441,8 @@ export function MainWindow({
       if (!editDrag.dragging && clientPointDistance(editDrag.startPoint, point) >= DOUBLE_BOND_SIDE_DRAG_THRESHOLD) {
         editDrag.dragging = true;
       }
-      if (editDrag.dragging) {
+      // The game: dragging across a double bond does not move its second line.
+      if (editDrag.dragging && !gameMode) {
         previewNativeDoubleBondSideDrag(editDrag, point);
       }
       return;
@@ -23672,7 +23731,7 @@ export function MainWindow({
       event.stopPropagation();
       const point = pagePointFromPointerEvent(event) ?? editDrag.latestPoint;
       if (editDrag.dragging) {
-        const changed = commitNativeDoubleBondSideDrag(editDrag, point);
+        const changed = !gameMode && commitNativeDoubleBondSideDrag(editDrag, point);
         if (changed) {
           clearTransientInteractionChrome();
         }
@@ -24485,27 +24544,32 @@ export function MainWindow({
       data-can-undo={canUndo ? "true" : "false"}
       data-can-redo={canRedo ? "true" : "false"}
     >
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept=".chemdraft,.cdx,.cdxml,.xml,.json,chemical/x-cdx,chemical/x-cdxml,application/xml,text/xml,application/json,application/vnd.chemdraft+json"
-        className="native-file-input"
-        aria-label="Open native ChemDraft document"
-        onChange={handleOpenFile}
-      />
-      <input
-        ref={moleculeTemplateInputRef}
-        type="file"
-        accept=".template,.cds,application/json,application/octet-stream"
-        className="native-file-input"
-        aria-label="Import Molecule Inspector template"
-        onChange={handleMoleculeTemplateFile}
-      />
+      {/* The game opens no documents or templates: its page has no file inputs (invisible, they would still
+          take Tab and Space and open a file picker). */}
+      {!gameMode && <>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".chemdraft,.cdx,.cdxml,.xml,.json,chemical/x-cdx,chemical/x-cdxml,application/xml,text/xml,application/json,application/vnd.chemdraft+json"
+          className="native-file-input"
+          aria-label="Open native ChemDraft document"
+          onChange={handleOpenFile}
+        />
+        <input
+          ref={moleculeTemplateInputRef}
+          type="file"
+          accept=".template,.cds,application/json,application/octet-stream"
+          className="native-file-input"
+          aria-label="Import Molecule Inspector template"
+          onChange={handleMoleculeTemplateFile}
+        />
+      </>}
 
       {gameMode && (
         <Suspense fallback={<LoadingCard stage="tools" />}>
-          <GameLayout document={document} tabId={activeDocumentTabId} onDockReady={centreInitialPageView}
-            clearDrawing={clearGameDrawing} pane={gamePane} focusDrawing={focusDrawing} editorNotice={gameNotice} />
+          <GameLayout document={document} committedDocument={gameCommittedDocument} tabId={activeDocumentTabId}
+            onDockReady={centreInitialPageView} clearDrawing={clearGameDrawing} newDrawing={startNewGameDrawing}
+            pane={gamePane} focusDrawing={focusDrawing} editorNotice={gameNotice} />
         </Suspense>
       )}
       {showAppMenuBar ? <MenuBar sections={appMenuSections} onInvoke={invoke} /> : null}
@@ -27221,6 +27285,17 @@ export function nativeTemplatePreviewKey(
 
 function nativeAtomBondCount(molecule: MoleculeObject, atomId: string): number {
   return molecule.bonds.filter((bond) => bond.fromAtomId === atomId || bond.toAtomId === atomId).length;
+}
+
+/**
+ * NMR Match (the game configuration): whether a requested double bond meets a plain double bond whose second
+ * line the desktop gesture would step (`doubleBondGestureCycle`). The game never moves that line, so every
+ * double bond keeps the side ChemDraft draws by default and a ketone's C=O is always centred.
+ */
+function gameKeepsDoubleBondLine(document: ChemDraftDocument, target: { objectId: string; bondId: string }): boolean {
+  const object = findDocumentObject(document, target.objectId);
+  const bond = object?.type === "molecule" ? object.bonds.find(candidate => candidate.id === target.bondId) : undefined;
+  return bond?.order === "double" && bond.stereo === undefined;
 }
 
 function nativeDoubleBondSidePreviewFromHit(

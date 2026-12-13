@@ -166,8 +166,13 @@ describe("hydrogen-only fragments", () => {
     expect(() => fragmentsForProblem({ smiles: "[H][H]" })).toThrow();
   });
 
-  it("declines a plain [H]* fragment at load: OpenChemLib folds the hydrogen into its open valence", () => {
-    expect(() => fragmentsForProblem({ smiles: "Cl", fragments: [{ smiles: "Cl*" }, { smiles: "[H]*" }] })).toThrow(/bonded to exactly one atom/);
+  it("deals a plain [H]* as his v17.7 hydrogen fragment (read from its text: OpenChemLib would fold it away)", () => {
+    const templates = fragmentsForProblem({ smiles: "Cl", fragments: [{ smiles: "Cl*" }, { smiles: "[H]*" }] });
+    expect(templates.map(template => template.atoms.map(atom => atom.element))).toEqual([["Cl", "*"], ["H", "*"]]);
+    const assembly = new FragmentAssembly();
+    assembly.load(templates, area);
+    expect(assembly.join({ fragmentId: 0, portId: "port-0-0" }, { fragmentId: 1, portId: "port-1-0" }, area)).toBe(true);
+    expect(isSolved("Cl", assembledStructure(assembly))).toBe(true);
   });
 
   it("supports a deuterium fragment joined to the fixed one: CDCl3 from ClC(Cl)(Cl)* and [2H]*", () => {

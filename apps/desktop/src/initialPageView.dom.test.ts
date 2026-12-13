@@ -62,7 +62,7 @@ describe("initial page view", { timeout: 30_000 }, () => {
   });
 
   /** A fresh MainWindow, so its module-level profile reads the stubbed env as a build would. */
-  async function mount(profile: string | undefined) {
+  async function mount(profile: string | undefined, props: { initialPageView?: { scale: number } } = {}) {
     if (profile) {
       vi.stubEnv("CHEMDRAFT_TOOLBAR_PROFILE", profile);
       Object.assign(import.meta.env, { CHEMDRAFT_TOOLBAR_PROFILE: profile });
@@ -70,7 +70,7 @@ describe("initial page view", { timeout: 30_000 }, () => {
     vi.resetModules();
     const { MainWindow } = await import("./MainWindow");
     await act(async () => root.render(createElement(MainWindow, { initialDocument: createPhase4Document("Initial view"),
-      initialPaletteMode: "floating", nativePalette: false, initialRulersVisible: false, initialCrosshairsVisible: false })));
+      initialPaletteMode: "floating", nativePalette: false, initialRulersVisible: false, initialCrosshairsVisible: false, ...props })));
     return {
       canvas: container.querySelector<HTMLElement>(".canvas-region")!,
       stage: container.querySelector<HTMLElement>(".page-stage")!,
@@ -116,6 +116,14 @@ describe("initial page view", { timeout: 30_000 }, () => {
     expect(stage.style.getPropertyValue("--page-stage-inset-right")).toBe("0px");
     expect(canvas.scrollLeft).toBe(scrollLeft);
   });
+
+  it.each([["molecule-drawing", 1.2, "120%"], [undefined, 1, "100%"]] as const)(
+    "ignores a host's starting view outside the game build (profile %s keeps %s)", async (profile, scale, label) => {
+      // NMR Match's Draw mode passes Mark's 1.75; only MainWindow in the game build (MODE "game") honours it.
+      const { stage, zoom } = await mount(profile, { initialPageView: { scale: 1.75 } });
+      expect(Number(stage.style.getPropertyValue("--page-scale"))).toBe(scale);
+      expect(zoom()).toBe(label);
+    });
 
   it("leaves a build without the profile at 100% with no stage inset", async () => {
     const { canvas, stage, zoom } = await mount(undefined);

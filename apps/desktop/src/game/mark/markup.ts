@@ -6,9 +6,13 @@
  * in the spectrum header, the debug panel's labels (OpenChemLib SMILES, ChemDraft peaks), ids on the
  * labels Fragments mode changes, fragment-toolbar ids that do not clash with the drawing toolbar
  * (btn-frag-undo, btn-frag-reset), and a Fragments mode notice (#fragment-notice) for a problem whose
- * fragments cannot be dealt or whose target states stereochemistry (Fragments mode builds none), and the layers that hold ChemDraft's
- * drawing of the molecules over his canvases (#draw-molecules; #fragment-molecules in the fragment world
- * that #fragment-viewport scrolls, with the '*' badges on #fragment-overlay above it). In Fragments mode the
+ * fragments cannot be dealt or whose target states stereochemistry (Fragments mode builds none), ChemDraft's
+ * editor canvas over his draw canvas in Draw mode (#draw-editor, chemdraftSurface.tsx; his canvas keeps only
+ * the grid, the prompt and the stereo rings), and the layer that holds ChemDraft's drawing of the fragments
+ * (#fragment-molecules in the fragment world that #fragment-viewport scrolls, with the '*' badges on
+ * #fragment-overlay above it), a question bank notice (#bank-notice: entries a loaded bank left out or
+ * flagged), and the layer over the spectrum canvas for v17.7's solved-structure card (#spectrum-structure).
+ * In Fragments mode the
  * page places the viewport, the toolbar, the mode switch, the notices, the congratulations card and the
  * spectrum panel so that none of them covers the fragments (fragmentLayout.ts); the toolbar, its loaded
  * file name and the notices column are capped to the workspace's width. The Vite game build inlines
@@ -190,10 +194,9 @@ export const MARK_BODY_HTML = `
         class="mode-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition active:scale-95 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-transparent">Fragments</button>
     </div>
 
-    <!-- Interactive 2D Molecule Drawing Canvas -->
-    <canvas id="draw-canvas" class="absolute inset-0 w-full h-full cursor-crosshair block"></canvas>
-    <!-- The drawing itself: ChemDraft's rendering of the molecules (pointer events go to the canvas) -->
-    <div id="draw-molecules" class="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true"></div>
+    <!-- Draw mode: his grid, prompt and stereo rings, under ChemDraft's editor canvas, which takes the pointer -->
+    <canvas id="draw-canvas" class="absolute inset-0 w-full h-full block pointer-events-none"></canvas>
+    <div id="draw-editor" class="absolute inset-0 w-full h-full"></div>
 
     <!-- Interactive 2D Fragment Assembly Canvas (Fragments mode): his grid and the cluster boxes under the -->
     <!-- fragment viewport, which scrolls over the fragment world (ChemDraft's drawing of the molecules), -->
@@ -295,11 +298,19 @@ export const MARK_BODY_HTML = `
 
       <div id="draw-hint" class="bg-white/90 backdrop-blur-md border border-slate-200/80 rounded-xl px-3 py-1.5 shadow-xs text-[11px] text-slate-600 flex items-center gap-2">
         <span class="inline-block w-2 h-2 rounded-full bg-blue-500"></span>
-        <span>Click or drag to draw bonds • Click bonds to cycle order • Diastereotopic CH₂ auto-detected</span>
+        <span id="draw-hint-text">Click or drag to draw bonds • Click bonds to cycle order • Diastereotopic CH₂ auto-detected</span>
       </div>
       <!-- Stereochemistry / Diastereotopic Live Detection Pill -->
       <div id="stereo-badge" class="hidden bg-amber-50/95 backdrop-blur-md border border-amber-200/90 rounded-xl px-3 py-1 shadow-xs text-[11px] text-amber-800 font-medium">
         Chiral / Diastereotopic centers active
+      </div>
+      <!-- Question bank notice: what a loaded or auto-loaded bank left out or flagged (structuresFile.ts) -->
+      <div id="bank-notice" role="status" style="max-width: min(22rem, 100%)" class="hidden pointer-events-auto bg-amber-50/95 backdrop-blur-md border border-amber-300 rounded-xl px-3 py-2 shadow-md text-[11px] text-amber-900">
+        <div class="flex items-start justify-between gap-2">
+          <span id="bank-notice-title" class="font-semibold"></span>
+          <button id="btn-dismiss-bank-notice" type="button" aria-label="Dismiss" class="text-amber-700 hover:text-amber-900 font-bold leading-none cursor-pointer">×</button>
+        </div>
+        <ul id="bank-notice-list" style="max-height: 8rem" class="mt-1 list-disc pl-4 overflow-y-auto space-y-0.5"></ul>
       </div>
       <!-- Fragments mode notice: a problem whose fragments cannot be dealt or whose target states stereochemistry -->
       <div id="fragment-notice" role="status" style="max-width: min(20rem, 100%)" class="hidden bg-amber-50/95 backdrop-blur-md border border-amber-300 rounded-xl px-3 py-2 shadow-md text-xs text-amber-800 font-semibold"></div>
@@ -394,22 +405,22 @@ export const MARK_BODY_HTML = `
 
       <div class="h-px bg-slate-200 mx-0.5"></div>
 
-      <!-- Optional Load Custom structures.js -->
-      <button id="btn-load-structures" title="Load a custom structures.js file"
+      <!-- Load Custom structures.js / .json -->
+      <button id="btn-load-structures" title="Load a custom structures.js or .json file"
         class="px-2.5 py-1.5 rounded-xl flex items-center justify-center gap-1.5 text-[11px] font-medium text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 transition cursor-pointer">
         <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
         </svg>
         <span id="loaded-bank-label" style="max-width: 6.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Load structures.js</span>
       </button>
-      <input id="structures-file-input" type="file" accept=".js,.txt,.json" class="hidden" />
+      <input id="structures-file-input" type="file" accept=".js,.json,.txt,application/javascript,text/javascript,application/json" class="hidden" />
     </aside>
 
     <!-- =================================================================== -->
     <!-- BOTTOM-DOCKED FULL-WIDTH DUAL 1H NMR SPECTRUM PANEL                 -->
     <!-- =================================================================== -->
     <section id="spectrum-panel"
-      class="absolute left-3 right-3 bottom-3 h-[300px] sm:h-[325px] z-20 bg-white/95 backdrop-blur-md border border-slate-200/95 rounded-2xl shadow-xl shadow-slate-300/40 flex flex-col overflow-hidden">
+      class="absolute left-3 right-3 bottom-3 h-[290px] sm:h-[315px] z-20 bg-white/95 backdrop-blur-md border border-slate-200/95 rounded-2xl shadow-xl shadow-slate-300/40 flex flex-col overflow-hidden">
 
       <!-- Spectrum Header Legend Strip -->
       <div class="h-8 px-3.5 border-b border-slate-100 flex items-center justify-between text-[11px] shrink-0 bg-slate-50/70">
@@ -436,6 +447,8 @@ export const MARK_BODY_HTML = `
       <!-- High-DPI Dual Spectrum Canvas -->
       <div class="relative flex-1 min-h-0 w-full">
         <canvas id="nmr-canvas" class="w-full h-full block cursor-crosshair"></canvas>
+        <!-- Solved: the answer's structure card with its peak assignments, over the canvas (structureCard.ts) -->
+        <div id="spectrum-structure" aria-hidden="true" style="opacity: 0" class="hidden absolute inset-0 pointer-events-none overflow-hidden"></div>
       </div>
     </section>
 

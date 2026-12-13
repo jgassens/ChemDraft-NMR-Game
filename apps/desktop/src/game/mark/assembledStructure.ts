@@ -13,7 +13,7 @@
  * double bond and stereocentre reads as unspecified, whatever the drawing's geometry or a fragment's SMILES.
  */
 import * as OCL from "openchemlib";
-import type { ReadMolecule } from "./molecule";
+import { normalizedNitroGroups, type ReadMolecule } from "./molecule";
 
 export interface AssembledAtom {
   /** The drawn atom (combinedAtomId of its molecule and atom), so peaks point back at the drawing. */
@@ -173,4 +173,20 @@ export function readAssembledGraph(graph: AssembledGraph | null): ReadMolecule {
     }
   }
   return { status: "ready", structure: { format: "molfile-v3000", value }, atomIds, molecule };
+}
+
+/**
+ * A graph with every neutral nitro group N(=O)=O written charge-separated, exactly as the assembly's
+ * structureGraph writes a drawn one (normalizedNitroGroups, molecule.ts); hydrogen counts unchanged.
+ */
+export function withNormalizedNitroGroups(graph: AssembledGraph): AssembledGraph {
+  const names = ["single", "double", "triple"] as const;
+  const { atoms, bonds } = normalizedNitroGroups(
+    graph.atoms.map((atom, index) => ({ id: String(index), element: atom.element, formalCharge: atom.charge, x: 0, y: 0 })),
+    graph.bonds.map((bond, index) => ({ id: `b${index}`, fromAtomId: String(bond.a), toAtomId: String(bond.b), order: names[Math.min(3, Math.max(1, bond.order)) - 1] }))
+  );
+  return {
+    atoms: graph.atoms.map((atom, index) => ({ ...atom, charge: atoms[index].formalCharge ?? 0 })),
+    bonds: graph.bonds.map((bond, index) => ({ ...bond, order: bonds[index].order === "double" ? 2 : bonds[index].order === "triple" ? 3 : 1 }))
+  };
 }

@@ -1,5 +1,5 @@
 import type { DocumentPage, MoleculeBond } from "@chemdraft/chem-core";
-import type { commitNativeAtomLabelTarget } from "./documentWorkflow";
+import { withUserDoubleBondSide, type commitNativeAtomLabelTarget } from "./documentWorkflow";
 
 type LabelPreview = ReturnType<typeof commitNativeAtomLabelTarget>;
 type DoubleBondPreview = { objectId: string; bondId: string; side: NonNullable<MoleculeBond["display"]>["doubleBondSide"] };
@@ -27,7 +27,9 @@ export function planDisplayPage(
     objects: result.objects.map(object => object.type !== "molecule" || object.id !== doubleBondPreview.objectId
       ? object
       : { ...object, bonds: object.bonds.map(bond => bond.id === doubleBondPreview.bondId && bond.order === "double"
-        ? { ...bond, display: { ...(bond.display ?? {}), doubleBondSide: doubleBondPreview.side } }
+        // Stored as the commit stores it (a user's side: the recorded default is dropped), so previewing a
+        // defaulted C=O's own side shows it offset, as committing it will, not centred.
+        ? withUserDoubleBondSide(bond, doubleBondPreview.side)
         : bond) })
   };
 }

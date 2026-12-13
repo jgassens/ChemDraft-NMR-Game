@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ChemDraftDocument } from "@chemdraft/chem-core";
 import { useGame } from "../useGame";
 import type { GameController } from "../GameController";
 import type { EditorNotice } from "../gameNotice";
+import { markEditorBridge } from "../mark/editorBridge";
 import { Celebration } from "./Celebration";
 import { GameDialog, HowToPlay, LoadingCard } from "./GameDialog";
 import { GameHeader, type TeacherAction } from "./GameHeader";
@@ -41,16 +42,52 @@ function LoadPuzzle({ error, onLoad, onClose }: {
   </GameDialog>;
 }
 
-export function GameLayout({ document, tabId, onDockReady, clearDrawing, focusDrawing, pane, editorNotice }: {
+interface GameLayoutProps {
   document: ChemDraftDocument;
+  /**
+   * The document as committed: `document` without a label still being typed (an open inline draft), which
+   * NMR Match reads and scores only once it is committed. Left out, `document`.
+   */
+  committedDocument?: ChemDraftDocument;
   tabId: string;
   onDockReady: () => void;
   clearDrawing: () => ChemDraftDocument;
+  /** NMR Match's new problem: clearDrawing on a fresh history (no undo back into the previous problem). */
+  newDrawing?: () => ChemDraftDocument;
   focusDrawing?: () => void;
   pane?: HTMLElement | null;
   /** A refusal from the drawing editor, whose own status row the game hides. */
   editorNotice?: EditorNotice;
-}) {
+}
+
+/**
+ * The game's layout around MainWindow. On the classic page it is the classic game (header, spectrum
+ * dock, dialogs); on NMR Match's page (markEditorBridge.hosted) Mark's page is the layout, so this only
+ * hands it what MainWindow passes here (MarkEditorEndpoint).
+ */
+export function GameLayout(props: GameLayoutProps) {
+  return markEditorBridge.hosted ? <MarkEditorEndpoint {...props} /> : <ClassicGameLayout {...props} />;
+}
+
+/**
+ * NMR Match's Draw mode: publish MainWindow's document and game actions to Mark's page, and render
+ * nothing. There is no docked panel, so the starting view is centred once, now.
+ */
+function MarkEditorEndpoint({ document, committedDocument, onDockReady, clearDrawing, newDrawing, editorNotice }: GameLayoutProps) {
+  // Mark's page reads and scores committed edits only: a label being typed reaches it once committed.
+  const published = committedDocument ?? document;
+  const startProblem = newDrawing ?? clearDrawing;
+  useLayoutEffect(() => {
+    markEditorBridge.publishEditor({ document: published, newDrawing: startProblem, editorNotice });
+  }, [published, startProblem, editorNotice]);
+  useLayoutEffect(() => () => markEditorBridge.publishEditor(undefined), []);
+  const onDockReadyRef = useRef(onDockReady);
+  onDockReadyRef.current = onDockReady;
+  useEffect(() => onDockReadyRef.current(), []);
+  return null;
+}
+
+function ClassicGameLayout({ document, tabId, onDockReady, clearDrawing, focusDrawing, pane, editorNotice }: GameLayoutProps) {
   const { snapshot, actions } = useGame(document, tabId, clearDrawing);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [code, setCode] = useState<TeacherCode | undefined>();

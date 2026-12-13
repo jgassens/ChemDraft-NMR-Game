@@ -67,34 +67,58 @@ export interface FragmentDefinition {
   openValencies?: number;
 }
 
+/** An open valence as a bracket atom: [*], or [*:n] with an atom map number. Nothing else ([*+], [*oops]) is one. */
+const BRACKET_STAR = /^\*(?::\d+)?$/;
+
 /**
- * Replace each '*' or '[*...]' atom of a SMILES with the placeholder element. Throws on unbalanced
- * brackets or parentheses and on a SMILES that already uses the placeholder element.
+ * Why a SMILES's brackets or branches do not balance ('CC(' is read by OpenChemLib as ethane, so it is
+ * refused before it is read), or undefined. Also refuses an empty branch "()".
  */
-function placeholderSmiles(smiles: string): string {
-  let out = "";
+export function smilesStructureError(smiles: string): string | undefined {
   let depth = 0;
   for (let i = 0; i < smiles.length; i++) {
     const ch = smiles[i];
     if (ch === "[") {
       const close = smiles.indexOf("]", i);
-      if (close < 0) throw new Error(`Unclosed '[' in SMILES ${smiles}`);
-      const content = smiles.slice(i + 1, close);
-      if (content.includes("[")) throw new Error(`Nested '[' in SMILES ${smiles}`);
-      if (/^\d*Xe/.test(content)) throw new Error(`SMILES ${smiles} may not contain xenon`);
-      out += content.startsWith(OPEN_VALENCE) ? `[${PLACEHOLDER}]` : `[${content}]`;
+      if (close < 0) return `Unclosed '[' in SMILES ${smiles}`;
+      if (smiles.slice(i + 1, close).includes("[")) return `Nested '[' in SMILES ${smiles}`;
       i = close;
     } else if (ch === "]") {
-      throw new Error(`Unmatched ']' in SMILES ${smiles}`);
-    } else if (ch === OPEN_VALENCE) {
-      out += `[${PLACEHOLDER}]`;
-    } else {
-      if (ch === "(") depth++;
-      if (ch === ")" && --depth < 0) throw new Error(`Unmatched ')' in SMILES ${smiles}`);
-      out += ch;
+      return `Unmatched ']' in SMILES ${smiles}`;
+    } else if (ch === "(") {
+      if (smiles[i + 1] === ")") return `Empty branch '()' in SMILES ${smiles}`;
+      depth++;
+    } else if (ch === ")" && --depth < 0) {
+      return `Unmatched ')' in SMILES ${smiles}`;
     }
   }
-  if (depth !== 0) throw new Error(`Unclosed '(' in SMILES ${smiles}`);
+  return depth !== 0 ? `Unclosed '(' in SMILES ${smiles}` : undefined;
+}
+
+/**
+ * Replace each '*', '[*]' or '[*:n]' atom of a SMILES with the placeholder element. Throws on unbalanced
+ * brackets or parentheses, on any other bracket atom starting with '*' (a charged or malformed open
+ * valence), and on a SMILES that already uses the placeholder element.
+ */
+function placeholderSmiles(smiles: string): string {
+  const error = smilesStructureError(smiles);
+  if (error) throw new Error(error);
+  let out = "";
+  for (let i = 0; i < smiles.length; i++) {
+    const ch = smiles[i];
+    if (ch === "[") {
+      const close = smiles.indexOf("]", i);
+      const content = smiles.slice(i + 1, close);
+      if (/^\d*Xe/.test(content)) throw new Error(`SMILES ${smiles} may not contain xenon`);
+      if (content.startsWith(OPEN_VALENCE) && !BRACKET_STAR.test(content)) {
+        throw new Error(`[${content}] in SMILES ${smiles} is not an open valence: write * or [*]`);
+      }
+      out += content.startsWith(OPEN_VALENCE) ? `[${PLACEHOLDER}]` : `[${content}]`;
+      i = close;
+    } else {
+      out += ch === OPEN_VALENCE ? `[${PLACEHOLDER}]` : ch;
+    }
+  }
   return out;
 }
 
@@ -126,8 +150,41 @@ function unrepresentedHydrogens(molecule: OCL.Molecule, atom: number): number {
   return Math.max(0, molecule.getAllHydrogens(atom) - kept);
 }
 
-/** A fragment from a SMILES with '*' open valences (a structures.js `fragments` entry). */
+const STAR_TEXT = String.raw`(?:\*|\[\*(?::\d+)?\])`;
+const HYDROGEN_TEXT = String.raw`(?:\[H\]|H)`;
+/**
+ * A hydrogen fragment as Mark's banks may write it: [H]*, [H][*], [H](*), *[H], [H][*:1], or his parser's
+ * bare H*. Only a neutral H on a neutral open valence: [H+]*, [H][*+] and [H][*oops] are not one (they are
+ * read as ordinary fragments, and refused there).
+ */
+const HYDROGEN_FRAGMENT = new RegExp(`^(?:${HYDROGEN_TEXT}-?(?:\\(-?${STAR_TEXT}\\)|${STAR_TEXT})|${STAR_TEXT}-?${HYDROGEN_TEXT})$`);
+
+/** Whether a fragment SMILES is one hydrogen atom with one single open valence (Mark's H fragment). */
+export function isHydrogenFragmentSmiles(smiles: string): boolean {
+  return HYDROGEN_FRAGMENT.test(smiles.trim());
+}
+
+/**
+ * Mark's isHydrogenFragment (v17.7): a fragment whose only real atom is a hydrogen (no isotope label: a
+ * [2H] is deuterium, never a filler) with exactly one open valence, single.
+ */
+export function isHydrogenTemplate(template: FragmentTemplate): boolean {
+  const real = template.atoms.filter(atom => atom.element !== OPEN_VALENCE);
+  const stars = template.atoms.filter(atom => atom.element === OPEN_VALENCE).length;
+  return real.length === 1 && real[0].element === "H" && real[0].mass === undefined && real[0].charge === 0 && stars === 1 &&
+    template.bonds.length === 1 && template.bonds[0].order === 1;
+}
+
+/**
+ * A fragment from a SMILES with '*' open valences (a structures.js `fragments` entry). A hydrogen fragment
+ * ([H]*: isHydrogenFragmentSmiles) is one H atom on one single open valence; OpenChemLib would fold that
+ * hydrogen away, so it is read from its text.
+ */
 export function templateFromSmiles(name: string, smiles: string): FragmentTemplate {
+  if (isHydrogenFragmentSmiles(smiles)) {
+    const atoms: FragmentAtom[] = [{ element: "H", charge: 0, hCount: 0 }, { element: OPEN_VALENCE, charge: 0, hCount: 0 }];
+    return { name, smiles, formula: "H", atoms, bonds: [{ a1: 0, a2: 1, order: 1 }] };
+  }
   const molecule = OCL.Molecule.fromSmiles(placeholderSmiles(smiles));
   molecule.ensureHelperArrays(OCL.Molecule.cHelperRings);
   const heavy = molecule.getAtoms();

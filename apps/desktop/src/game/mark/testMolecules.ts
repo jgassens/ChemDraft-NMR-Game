@@ -3,6 +3,8 @@
  * labels and [a1, a2, order] bonds, and the drawing read as the game reads it.
  */
 import { applyPatch, type ChemDraftDocument, type MoleculeAtom } from "@chemdraft/chem-core";
+import type { NmrPredictionResult } from "@nmr-game/core/predictor";
+import * as OCL from "openchemlib";
 import { readAssembledGraph } from "./assembledStructure";
 import { closestAtomPair, type FragmentAssembly, type FragmentView, type PortRef } from "./assembly";
 import { fragmentPageLayout, type FragmentPageLayout, type Size } from "./fragmentLayout";
@@ -32,14 +34,20 @@ export const drawnStructure = (elements: readonly TestAtom[], bonds: readonly (r
 export const assembledRead = (assembly: FragmentAssembly) => readAssembledGraph(assembly.structureGraph());
 export const assembledStructure = (assembly: FragmentAssembly) => assembledRead(assembly).structure;
 
-/** Generated fragments' ports, paired by the target bond they were cut from. */
-export function cutBondPairs(assembly: FragmentAssembly): PortRef[][] {
+/**
+ * Generated fragments' ports, paired by the target bond they were cut from. A port with no cut bond (a
+ * hydrogen fragment's, or one a test added) throws, unless `skipUncut`: then it is left out.
+ */
+export function cutBondPairs(assembly: FragmentAssembly, skipUncut = false): PortRef[][] {
   const portsByBond = new Map<number, PortRef[]>();
   for (const fragment of assembly.fragments) {
     for (const port of fragment.ports) {
       const star = fragment.atomIds.indexOf(port.starAtomId);
       const bond = fragment.template.bonds.find(b => b.a1 === star || b.a2 === star)!;
-      if (bond.source === undefined) throw new Error(`port ${port.id} has no source bond`);
+      if (bond.source === undefined) {
+        if (skipUncut) continue;
+        throw new Error(`port ${port.id} has no source bond`);
+      }
       portsByBond.set(bond.source, [...(portsByBond.get(bond.source) ?? []), { fragmentId: fragment.id, portId: port.id }]);
     }
   }
@@ -92,7 +100,7 @@ export function pageAt(
   const layout = fragmentPageLayout({
     width, height: workspaceHeight, toolbar: shown.toolbar ?? PAGE_UI.toolbar, modeSwitch: PAGE_UI.modeSwitch,
     hud: shown.hud ?? { width: 0, height: 0 }, ...(shown.congrats ? { congrats: shown.congrats } : {}),
-    spectrumHeight: width >= 640 ? 325 : 300
+    spectrumHeight: width >= 640 ? 315 : 290
   });
   const { viewport } = layout;
   return {
@@ -101,5 +109,21 @@ export function pageAt(
       width: viewport.maxX - viewport.minX, height: viewport.maxY - viewport.minY,
       pageLeft: viewport.minX, pageTop: viewport.minY, pageWidth: width
     }
+  };
+}
+
+/**
+ * The predictor's structure readback of a SMILES (the result's `depiction`, as its OpenChemLib engine writes
+ * it: atoms in its order, charges and bonds), for fake predictions that must pass the letters' gate.
+ */
+export function predictorReadback(smiles: string): NonNullable<NmrPredictionResult["depiction"]> {
+  const molecule = OCL.Molecule.fromSmiles(smiles);
+  return {
+    atoms: Array.from({ length: molecule.getAllAtoms() }, (_, index) => ({
+      index, x: 0, y: 0, element: molecule.getAtomLabel(index), ...(molecule.getAtomCharge(index) ? { charge: molecule.getAtomCharge(index) } : {})
+    })),
+    bonds: Array.from({ length: molecule.getAllBonds() }, (_, bond) => ({
+      from: molecule.getBondAtom(0, bond), to: molecule.getBondAtom(1, bond), order: molecule.getBondOrder(bond)
+    }))
   };
 }

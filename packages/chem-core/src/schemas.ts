@@ -438,6 +438,16 @@ export const MoleculeBondDisplaySchema = z
     doubleBondSide: z.enum(["left", "right", "center", "automatic"]).optional(),
     /** Provenance of an explicit ring-double-bond position, used when the ring is redrawn. */
     doubleBondSideSource: z.enum(["imported", "user"]).optional(),
+    /**
+     * The left/right side the app computed as a drawing default when it stored `doubleBondSide` (the
+     * substituent-facing heuristic, a ring's interior, Clean Up), as opposed to one a user chose or a file
+     * stated. While `doubleBondSide` still equals it, the side is automatic for rendering: a bond that is
+     * centred by default (an acyclic C=X) draws centred whatever side is stored. Any edit that writes
+     * another side ends that by itself. Display-only and ignorable: a reader that does not know it draws
+     * the stored side. Absent wherever the provenance is unknown (saved documents, imports), whose stored
+     * sides are honoured as they are.
+     */
+    doubleBondDefaultSide: z.enum(["left", "right"]).optional(),
     /** Wavy explicitly leaves the stereocentre at fromAtomId unknown; single bonds only. */
     bondStyle: z.enum(["bold", "wedge", "hashed", "dashed", "wavy"]).optional(),
     /** Perspective depth cue baked by the 3D flatten: 0 = farthest bond, 1 = nearest.

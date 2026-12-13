@@ -46,3 +46,25 @@
     .animate-float-slow {
       animation: floatSlow 3s ease-in-out infinite;
     }
+
+/* Draw mode's toolbar while the drawing editor loads (every button disabled), and Clear on an empty canvas. */
+#draw-toolbar button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  background-color: transparent;
+}
+#draw-toolbar[aria-busy] button:disabled {
+  cursor: progress;
+}
+
+/* His v17.7 spectrum panel classes, h-[290px] sm:h-[315px] (the Tailwind build above has only his older
+   300 / 325 px ones), as Tailwind v3 writes them. The page's inline height (his expansion once solved,
+   Fragments mode's layout) overrides them. */
+.h-\[290px\] {
+  height: 290px;
+}
+@media (min-width: 640px) {
+  .sm\:h-\[315px\] {
+    height: 315px;
+  }
+}

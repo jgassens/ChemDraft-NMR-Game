@@ -14,6 +14,8 @@ import {
 } from "@chemdraft/chem-core";
 import {
   atomDisplayLabel,
+  doubleBondSideIsAutomatic,
+  isDefaultCenteredDoubleBond,
   nativeBondOrderResolution,
   nativeMoleculeAtomIndicatorStyle,
   nativeMoleculeBondDrawingStyle,
@@ -394,8 +396,9 @@ function createStructureModel(
     : targetKind === "atom" ? atomEntries.length : moleculeEntries.length;
   const fallback = DefaultNativeDrawingStyle;
   const doubleBonds = positionTargets.flatMap((target) => {
-    const bond = objectById.get(target.objectId)?.bonds.find((candidate) => candidate.id === target.bondId);
-    return bond?.order === "double" ? [bond] : [];
+    const object = objectById.get(target.objectId);
+    const bond = object?.bonds.find((candidate) => candidate.id === target.bondId);
+    return object && bond?.order === "double" ? [{ object, bond }] : [];
   });
   const bondLengthPx = uniformValue(
     bondEntries.length > 0 ? bondStyleEntries : moleculeEntries,
@@ -411,7 +414,7 @@ function createStructureModel(
 
   return {
     enabled: targetCount > 0,
-    doubleBondPosition: uniformValue(doubleBonds, (bond) => bond.display?.doubleBondSide ?? "automatic", "automatic"),
+    doubleBondPosition: uniformValue(doubleBonds, ({ object, bond }) => inspectorDoubleBondPosition(object, bond), "automatic"),
     doubleBondTargetCount: doubleBonds.length,
     doubleBondTargets: positionTargets,
     doubleBondDisabledReason: doubleBonds.length > 0 ? undefined : "Select a double bond",
@@ -672,6 +675,22 @@ function suggestedTabForContext(context: MoleculeInspectorContext): MoleculeInsp
     return "atom-labels";
   }
   return "structure";
+}
+
+/**
+ * The position the inspector shows for a double bond, matching what the canvas draws. A left/right side
+ * the app recorded as a drawing default (`doubleBondSideIsAutomatic`) on a bond that is centred by default
+ * (an acyclic C=X, `isDefaultCenteredDoubleBond`) draws centred, so it reads as Automatic, not as the
+ * stored side. Any other stored side is shown as stored; picking a side here stays the user's choice.
+ */
+function inspectorDoubleBondPosition(
+  object: MoleculeObject,
+  bond: MoleculeObject["bonds"][number]
+): "left" | "center" | "right" | "automatic" {
+  const side = bond.display?.doubleBondSide;
+  if (side === undefined || side === "automatic") return "automatic";
+  if (doubleBondSideIsAutomatic(bond) && isDefaultCenteredDoubleBond(object, bond)) return "automatic";
+  return side;
 }
 
 function uniformValue<TEntry, T>(
