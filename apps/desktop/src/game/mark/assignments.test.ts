@@ -86,13 +86,16 @@ describe("peak assignments from the predictor's atom refs", () => {
     expect(layout.badges.map(badge => [badge.atom, badge.text, badge.color]).sort()).toEqual([
       [0, "Hc", ASSIGN_PALETTE[2]], [1, "Ha", ASSIGN_PALETTE[0]], [5, "Hb", ASSIGN_PALETTE[1]]
     ]);
-    // Each pill sits beside its atom (his 15-18 px out from the drawn atom), clear of no other atom's pill.
+    // Each pill sits beside its atom: 15-18 px out from a bare carbon, but pushed further out (still under 45 px)
+    // to clear a wide condensed label such as a CH3 or CH2 (structureCard.test.ts covers label overlap).
     const { box, zoom, origin } = layout.molecule!;
     for (const badge of layout.badges) {
       const atom = depiction.molecule.atoms[badge.atom];
       const distance = Math.hypot(box.x + (atom.x - origin.x) * zoom - badge.x, box.y + (atom.y - origin.y) * zoom - badge.y);
       expect(distance, `pill of atom ${badge.atom}`).toBeGreaterThan(14.9);
-      expect(distance, `pill of atom ${badge.atom}`).toBeLessThan(18.1);
+      expect(distance, `pill of atom ${badge.atom}`).toBeLessThan(45);
+      // Atom 1 is the bare chain carbon (no drawn label), so its pill keeps the original short offset.
+      if (badge.atom === 1) expect(distance, "pill of the unlabelled atom 1").toBeLessThan(18.1);
     }
     expect(layout.legend.map(line => line.text)).toEqual(
       assignments.map((assignment, index) => `${assignment!.label}: ${multiplets[index].isEstimate ? "≈" : ""}${multiplets[index].shift.toFixed(2)} ppm (${multiplets[index].integration}H, ${multiplets[index].multiplicity})`)
