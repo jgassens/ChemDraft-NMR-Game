@@ -1,10 +1,11 @@
 /**
- * Mark Elliott's high-DPI dual ¹H spectrum renderer (renderDualSpectra), ported unchanged in look: the
- * 4,800-point Lorentzian traces, the 12 → 0 ppm scale bar, collision-avoiding peak labels, the target
- * trace gliding onto the predicted one when solved, and the hover crosshair. It draws the multiplets it
- * is given (multiplets.ts builds them from the ChemDraft predictor's peaks); a rule-estimate peak's
- * label starts with ≈.
+ * Mark Elliott's high-DPI dual ¹H spectrum renderer (v17.7 renderNmrSpectrum): his tracks, margins, ppm
+ * grid and amber hover line, the target trace gliding onto the predicted one when solved, and his
+ * assignment pills. The traces are 4,800-point Lorentzians of the multiplets it is given (multiplets.ts
+ * builds them from the ChemDraft predictor's peaks) with ChemDraft's collision-avoiding peak labels (a
+ * rule-estimate peak's label starts with ≈), its empty-track texts and its aligned badge.
  */
+import type { PeakAssignment } from "./assignments";
 import { multipletLabel, type MarkMultiplet } from "./multiplets";
 
 export interface SpectrumView {
@@ -15,12 +16,196 @@ export interface SpectrumView {
   overlayAnimProgress: number;
   glowPulsePhase: number;
   hoverPpm: number | null;
+  /** His v17.7 second stage once solved (0-1): the upper track grows to hold the structure card. */
+  expandAnimProgress?: number;
+  /** The target peaks' assignments (assignments.ts), drawn as his labelled pills above the peaks once solved. */
+  assignments?: readonly (PeakAssignment | null)[];
+  /** The target peak under the pointer (his hoveredMultipletIdx), highlighted. */
+  hoveredMultiplet?: number | null;
+}
+
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Where the pills were drawn (his assignedPeakHitTargets), by target multiplet. */
+export interface SpectrumHits {
+  peaks: { multiplet: number; box: Box }[];
 }
 
 export const PPM_MAX = 12.0;
 export const PPM_MIN = 0.0;
-export const PAD_LEFT = 18;
-export const PAD_RIGHT = 18;
+/** His v17.7 plot margins, CSS px. */
+export const PAD_LEFT = 24;
+export const PAD_RIGHT = 24;
+/**
+ * The smallest the lower (predicted) track is made by his expansion, CSS px: on a short canvas the divider
+ * stops moving down there, so the merged spectrum and its pills keep this much room (the structure card
+ * gets what is left, or is not shown).
+ */
+export const MIN_LOWER_TRACK_H = 56;
+
+export interface SpectrumGeometry {
+  padLeft: number;
+  padRight: number;
+  plotW: number;
+  /** The divider between the tracks. */
+  midY: number;
+  /** Peak room of the upper (target) and lower (predicted) tracks, never negative. */
+  topTrackH: number;
+  botTrackH: number;
+  /** The upper track's baseline (his midY - 6) and the lower one's (his h - 24). */
+  topBaseY: number;
+  bottomBaseY: number;
+}
+
+/**
+ * His v17.7 tracks on a canvas `width` x `height` CSS px: the divider at 48% of the height, moving to 64%
+ * as the panel expands (midRatio 0.48 + 0.16 x expand) to give the upper track to the structure card; the
+ * upper track's peaks rise from midY - 6 by up to midY - 26, the lower one's from h - 24 by up to
+ * h - midY - 30. The expansion never takes the lower track below MIN_LOWER_TRACK_H (or below what it had
+ * before), and no height is ever negative.
+ */
+export function spectrumGeometry(width: number, height: number, expand = 0): SpectrumGeometry {
+  const e = Math.max(0, Math.min(1, expand));
+  const base = height * 0.48;
+  const midY = Math.min(height * (0.48 + 0.16 * e), Math.max(base, height - 30 - MIN_LOWER_TRACK_H));
+  return {
+    padLeft: PAD_LEFT, padRight: PAD_RIGHT, plotW: Math.max(0, width - PAD_LEFT - PAD_RIGHT), midY,
+    topTrackH: Math.max(0, midY - 26), botTrackH: Math.max(0, height - midY - 30),
+    topBaseY: midY - 6, bottomBaseY: height - 24
+  };
+}
+
+/** Width of `text` in the monospace font at `size` px when no canvas can measure it (JetBrains Mono: 0.6 em). */
+export const monoWidth = (text: string, size: number) => [...text].length * size * 0.6;
+
+export interface PillItem {
+  multiplet: number;
+  assignment: PeakAssignment;
+  mx: number;
+  text: string;
+  pw: number;
+  x: number;
+  y: number;
+  tier: number;
+}
+
+/** His pill height and gaps, CSS px. */
+export const PILL_H = 18;
+const PILL_GAP = 6;
+const ROW_STEP = 23;
+/** Rows of pills are never closer than this (a pill's height and 2 px), so two rows never overlap. */
+const MIN_ROW_STEP = PILL_H + 2;
+
+/**
+ * His v17.7 pill placement: each assigned peak's pill "Ha · 2H (q)" over its peak in a base row, moved
+ * sideways (up to 42 px) or up a tier to keep clear of the others, then relaxed back towards its peak. His
+ * compression of the tiers under the upper track could stack two tiers on one another; here tiers are
+ * never closer than MIN_ROW_STEP. When the tiers his 42 px rule makes would not fit between the base row
+ * and `rows.minTopY`, pills move sideways as far as it takes instead (his leader lines join each pill to
+ * its peak), so fewer rows are needed, and the base row moves down (no lower than `rows.maxBaseRowY`) to
+ * make room for them under the divider. Only when even that does not fit do the top rows rise above
+ * `rows.minTopY`. No two pills ever overlap; each stays inside the plot when it is narrower than the plot.
+ */
+export function layoutPeakPills(
+  assignments: readonly (PeakAssignment | null)[], multiplets: readonly MarkMultiplet[], width: number,
+  ppmToX: (ppm: number) => number, rows: PillRows, measure: (text: string) => number
+): PillItem[] {
+  const { minTopY } = rows;
+  let baseRowY = rows.baseRowY;
+  const left = PAD_LEFT + 2;
+  const right = width - PAD_RIGHT - 2;
+  const ideal = (item: PillItem) => Math.max(left, Math.min(right - item.pw, item.mx - item.pw / 2));
+  const items: PillItem[] = assignments.flatMap((assignment, index) => {
+    const multiplet = multiplets[index];
+    if (!assignment || !multiplet) return [];
+    const mx = ppmToX(multiplet.shift);
+    const text = `${assignment.label} · ${multiplet.integration}H (${multiplet.multiplicity})`;
+    const pw = measure(text) + 14;
+    const item = { multiplet: index, assignment, mx, text, pw, x: 0, y: baseRowY - PILL_H / 2, tier: 0 };
+    item.x = ideal(item);
+    return [item];
+  }).sort((a, b) => a.mx - b.mx || a.multiplet - b.multiplet);
+
+  /**
+   * Rows filled in peak order up to the plot's width, each row's pills then placed as near their peaks as
+   * the row allows (pushed right past their neighbours, then back left from the plot's right edge).
+   */
+  const packTiers = (): PillItem[][] => {
+    const tiers: PillItem[][] = [];
+    let used = Infinity;
+    for (const item of items) {
+      if (used + PILL_GAP + item.pw > right - left || tiers.length === 0) {
+        tiers.push([]);
+        used = -PILL_GAP;
+      }
+      item.tier = tiers.length - 1;
+      tiers[tiers.length - 1].push(item);
+      used += PILL_GAP + item.pw;
+    }
+    for (const row of tiers) {
+      row.forEach((item, i) => {
+        item.x = i === 0 ? ideal(item) : Math.max(ideal(item), row[i - 1].x + row[i - 1].pw + PILL_GAP);
+      });
+      for (let i = row.length - 1; i >= 0; i--) {
+        const limit = i === row.length - 1 ? right - row[i].pw : row[i + 1].x - PILL_GAP - row[i].pw;
+        row[i].x = Math.max(left, Math.min(row[i].x, limit));
+      }
+    }
+    return tiers;
+  };
+  const assignTiers = (maxShift: number): PillItem[][] => {
+    const tiers: PillItem[][] = [];
+    for (const item of items) {
+      item.x = ideal(item);
+      const tier = tiers.findIndex(row => {
+        const prev = row[row.length - 1];
+        const minAllowedX = prev.x + prev.pw + PILL_GAP;
+        return minAllowedX <= item.x + maxShift && minAllowedX + item.pw <= right;
+      });
+      if (tier >= 0) {
+        const row = tiers[tier];
+        const prev = row[row.length - 1];
+        item.x = Math.max(item.x, prev.x + prev.pw + PILL_GAP);
+        item.tier = tier;
+        row.push(item);
+      } else {
+        item.tier = tiers.length;
+        tiers.push([item]);
+      }
+    }
+    return tiers;
+  };
+  const fitting = (base: number) => 1 + Math.floor(Math.max(0, base - PILL_H / 2 - minTopY) / MIN_ROW_STEP);
+  let tiers = assignTiers(42);
+  if (tiers.length > fitting(baseRowY)) {
+    const packed = packTiers();
+    if (packed.length < tiers.length) tiers = packed;
+    else tiers = assignTiers(42);
+  }
+  if (tiers.length > fitting(baseRowY)) {
+    // Lower the base row (over the peaks' tops) just far enough for the rows, never past maxBaseRowY.
+    baseRowY = Math.max(baseRowY, Math.min(rows.maxBaseRowY ?? baseRowY, minTopY + PILL_H / 2 + (tiers.length - 1) * MIN_ROW_STEP));
+  }
+  const span = Math.max(0, baseRowY - PILL_H / 2 - minTopY);
+  // His backward relaxation: each pill as near its peak as its neighbours in the row allow.
+  for (const row of tiers) {
+    for (let i = row.length - 1; i >= 0; i--) {
+      const cur = row[i];
+      const maxRightX = i === row.length - 1 ? right - cur.pw : row[i + 1].x - cur.pw - PILL_GAP;
+      const minLeftX = i === 0 ? left : row[i - 1].x + row[i - 1].pw + PILL_GAP;
+      cur.x = Math.max(minLeftX, Math.min(maxRightX, ideal(cur)));
+    }
+  }
+  const maxTier = tiers.length - 1;
+  const stepY = maxTier > 0 ? Math.max(MIN_ROW_STEP, Math.min(ROW_STEP, span / maxTier)) : ROW_STEP;
+  for (const item of items) item.y = baseRowY - PILL_H / 2 - item.tier * stepY;
+  return items;
+}
 
 /** The ppm under a canvas x, as his mousemove handler computes it. */
 export function ppmAtX(x: number, width: number): number {
@@ -28,12 +213,35 @@ export function ppmAtX(x: number, width: number): number {
   return PPM_MAX - ((x - PAD_LEFT) / plotW) * (PPM_MAX - PPM_MIN);
 }
 
-export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView): void {
+/** Canvas x of a ppm (his ppmToX). */
+export function xAtPpm(ppm: number, width: number): number {
+  const plotW = width - PAD_LEFT - PAD_RIGHT;
+  return PAD_LEFT + ((PPM_MAX - ppm) / (PPM_MAX - PPM_MIN)) * plotW;
+}
+
+export interface PillRows {
+  /** His base row's centre (bottomBaseY - 0.9 x the lower track). */
+  baseRowY: number;
+  /** The highest a pill may sit: 4 px under the divider. */
+  minTopY: number;
+  /** The lowest the base row's centre may move to make room for more rows (just above the baseline). */
+  maxBaseRowY?: number;
+}
+
+/** Where his pills go on a canvas of this size (spectrumGeometry). */
+export function pillRows(width: number, height: number, expand: number): PillRows {
+  const { midY, botTrackH, bottomBaseY } = spectrumGeometry(width, height, expand);
+  const baseRowY = bottomBaseY - botTrackH * 0.9;
+  return { baseRowY, minTopY: midY + 4, maxBaseRowY: Math.max(baseRowY, bottomBaseY - PILL_H / 2 - 4) };
+}
+
+export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView): SpectrumHits {
+  const hits: SpectrumHits = { peaks: [] };
   const ctx = canvas.getContext("2d");
-  if (!ctx) return;
+  if (!ctx) return hits;
   const dpr = window.devicePixelRatio || 1;
   const rect = canvas.getBoundingClientRect();
-  if (rect.width === 0 || rect.height === 0) return;
+  if (rect.width === 0 || rect.height === 0) return hits;
   if (canvas.width !== Math.round(rect.width * dpr) || canvas.height !== Math.round(rect.height * dpr)) {
     canvas.width = Math.round(rect.width * dpr);
     canvas.height = Math.round(rect.height * dpr);
@@ -46,85 +254,49 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
   const H = rect.height;
   ctx.clearRect(0, 0, W, H);
 
-  const padLeft = PAD_LEFT;
-  const axisH = 34;
-  const plotW = W - padLeft - PAD_RIGHT;
-  const halfH = (H - axisH) / 2;
+  const expand = view.expandAnimProgress ?? 0;
+  // His v17.7 tracks (spectrumGeometry): the target over midY, the prediction over h - 24.
+  const { padLeft, plotW, midY, topTrackH, botTrackH, topBaseY, bottomBaseY } = spectrumGeometry(W, H, expand);
+  const assigned = (view.assignments ?? []).some(assignment => assignment !== null);
+  const showPills = assigned && overlayAnimProgress > 0.45;
   const ppmMax = PPM_MAX;
   const ppmMin = PPM_MIN;
   const ppmToX = (ppm: number) => padLeft + ((ppmMax - ppm) / (ppmMax - ppmMin)) * plotW;
 
-  ctx.fillStyle = "rgba(239, 246, 255, 0.35)";
-  ctx.fillRect(padLeft, 0, plotW, halfH);
-  ctx.fillStyle = "rgba(236, 253, 245, 0.35)";
-  ctx.fillRect(padLeft, halfH, plotW, halfH);
+  // His grid: a line per ppm from 10 px to h - 22, labelled at h - 8.
+  for (let ppm = 0; ppm <= 12; ppm++) {
+    const gx = ppmToX(ppm);
+    ctx.beginPath();
+    ctx.moveTo(gx, 10);
+    ctx.lineTo(gx, H - 22);
+    ctx.strokeStyle = ppm % 2 === 0 ? "rgba(203, 213, 225, 0.55)" : "rgba(226, 232, 240, 0.45)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = "#64748b";
+    ctx.font = "600 10px 'JetBrains Mono', monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(ppm.toFixed(1), gx, H - 8);
+  }
 
-  const scaleTopY = H - axisH;
-  ctx.fillStyle = "#f8fafc";
-  ctx.fillRect(0, scaleTopY, W, axisH);
   ctx.beginPath();
-  ctx.moveTo(0, scaleTopY);
-  ctx.lineTo(W, scaleTopY);
-  ctx.strokeStyle = "#cbd5e1";
+  ctx.moveTo(padLeft, midY);
+  ctx.lineTo(padLeft + plotW, midY);
+  ctx.strokeStyle = `rgba(203, 213, 225, ${Math.max(0.15, 1 - overlayAnimProgress * 0.85)})`;
   ctx.lineWidth = 1.2;
   ctx.stroke();
 
-  for (let p = 0; p <= 120; p += 2) {
-    const ppm = p / 10;
-    const x = ppmToX(ppm);
-    const isMajor = p % 10 === 0;
-    const isHalf = p % 5 === 0 && !isMajor;
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, scaleTopY);
-    ctx.strokeStyle = isMajor ? "rgba(148, 163, 184, 0.34)" : "rgba(203, 213, 225, 0.20)";
-    ctx.lineWidth = isMajor ? 1 : 0.75;
-    ctx.stroke();
-    const tickLen = isMajor ? 8 : isHalf ? 5 : 3;
-    ctx.beginPath();
-    ctx.moveTo(x, scaleTopY);
-    ctx.lineTo(x, scaleTopY + tickLen);
-    ctx.strokeStyle = isMajor ? "#475569" : "#94a3b8";
-    ctx.lineWidth = isMajor ? 1.2 : 0.8;
-    ctx.stroke();
-    if (isMajor) {
-      ctx.fillStyle = "#334155";
-      ctx.font = "600 10.5px 'JetBrains Mono', monospace";
-      ctx.textAlign = "center";
-      ctx.fillText(ppm.toFixed(0), x, scaleTopY + 20);
-    }
-  }
-
-  ctx.fillStyle = "#64748b";
-  ctx.font = "600 9.5px 'Inter', sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText("Chemical Shift  δ  (ppm)", padLeft + plotW / 2, H - 3);
-
-  ctx.beginPath();
-  ctx.moveTo(padLeft, halfH);
-  ctx.lineTo(padLeft + plotW, halfH);
-  ctx.strokeStyle = `rgba(203, 213, 225, ${Math.max(0.15, 1 - overlayAnimProgress * 0.85)})`;
-  ctx.lineWidth = 1;
-  ctx.stroke();
-
+  /** One trace rising from `baseY` by at most `maxHeight` (his 82% of it for the tallest peak). */
   const drawSingleTrace = (
-    multiplets: readonly MarkMultiplet[], topY: number, height: number, strokeColor: string, fillGradTop: string,
+    multiplets: readonly MarkMultiplet[], baseY: number, maxHeight: number, strokeColor: string, fillGradTop: string,
     emptyText: string, glowIntensity = 0, hideLabels = false
   ) => {
-    const baselineY = topY + height - 10;
-    const maxPeakHeight = height - 34;
-    ctx.beginPath();
-    ctx.moveTo(padLeft, baselineY);
-    ctx.lineTo(padLeft + plotW, baselineY);
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.5)";
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
+    const height = Math.max(0, maxHeight);
+    const topY = baseY - height;
     if (multiplets.length === 0) {
       ctx.fillStyle = "#94a3b8";
       ctx.font = "500 11px 'Inter', sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText(emptyText, padLeft + plotW / 2, topY + height / 2 + 4);
+      ctx.fillText(emptyText, padLeft + plotW / 2, baseY - height / 2 + 4);
       return;
     }
 
@@ -146,15 +318,15 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
       intensities[i] = val;
       if (val > globalMax) globalMax = val;
     }
-    const scaleY = globalMax > 0 ? maxPeakHeight / globalMax : 1;
+    const scaleY = globalMax > 0 ? (height * 0.82) / globalMax : 0;
 
     ctx.beginPath();
-    ctx.moveTo(padLeft, baselineY);
+    ctx.moveTo(padLeft, baseY);
     for (let i = 0; i < N; i++) {
-      ctx.lineTo(padLeft + (i / (N - 1)) * plotW, baselineY - intensities[i] * scaleY);
+      ctx.lineTo(padLeft + (i / (N - 1)) * plotW, baseY - intensities[i] * scaleY);
     }
-    ctx.lineTo(padLeft + plotW, baselineY);
-    const grad = ctx.createLinearGradient(0, topY + 12, 0, baselineY);
+    ctx.lineTo(padLeft + plotW, baseY);
+    const grad = ctx.createLinearGradient(0, topY, 0, Math.max(topY + 1, baseY));
     grad.addColorStop(0, fillGradTop);
     grad.addColorStop(1, "rgba(255, 255, 255, 0.0)");
     ctx.fillStyle = grad;
@@ -166,14 +338,14 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
       ctx.shadowBlur = 12 * glowIntensity;
     }
     ctx.strokeStyle = strokeColor;
-    ctx.lineWidth = glowIntensity > 0 ? 1.45 + 0.95 * glowIntensity : 1.45;
+    ctx.lineWidth = glowIntensity > 0 ? 1.7 + 0.95 * glowIntensity : 1.7;
     ctx.lineJoin = "round";
     ctx.stroke();
     ctx.restore();
 
     if (hideLabels) return;
 
-    ctx.font = "600 9.5px 'JetBrains Mono', monospace";
+    ctx.font = "600 10px 'JetBrains Mono', monospace";
     const labels = multiplets.map(m => {
       const x = ppmToX(m.shift);
       const idxCenter = Math.max(0, Math.min(N - 1, Math.round(((ppmMax - m.shift) / (ppmMax - ppmMin)) * (N - 1))));
@@ -181,7 +353,7 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
       for (let k = Math.max(0, idxCenter - 18); k <= Math.min(N - 1, idxCenter + 18); k++) {
         if (intensities[k] > localMaxVal) localMaxVal = intensities[k];
       }
-      const peakTopY = baselineY - localMaxVal * scaleY;
+      const peakTopY = baseY - localMaxVal * scaleY;
       const text = multipletLabel(m);
       const width = ctx.measureText(text).width + 6;
       return { x, drawX: x, peakTopY, text, width, isDiastereo: m.isDiastereotopic };
@@ -198,7 +370,7 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
       }
     }
     for (const lbl of labels) {
-      const labelY = Math.max(topY + 12, lbl.peakTopY - 5);
+      const labelY = Math.max(topY + 2, lbl.peakTopY - 5);
       if (Math.abs(lbl.drawX - lbl.x) > 3) {
         ctx.beginPath();
         ctx.moveTo(lbl.x, lbl.peakTopY - 1);
@@ -214,28 +386,82 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
   };
 
   const pulse = overlayAnimProgress > 0.85 ? 0.75 + 0.25 * Math.sin(glowPulsePhase) : overlayAnimProgress;
+  // His v17.7 hides the predicted labels once the assignment pills replace them; with the letters withheld
+  // (no pills) the solved spectrum keeps them.
   drawSingleTrace(
-    view.predicted, halfH, halfH, "#059669",
-    overlayAnimProgress > 0.6 ? "rgba(16, 185, 129, 0.24)" : "rgba(5, 150, 105, 0.14)",
-    view.predictedEmptyText, pulse * 0.5, false
+    view.predicted, bottomBaseY, botTrackH, "#059669",
+    overlayAnimProgress > 0.6 ? "rgba(16, 185, 129, 0.24)" : "rgba(16, 185, 129, 0.16)",
+    view.predictedEmptyText, pulse * 0.5, showPills
   );
 
-  const targetTopY = halfH * overlayAnimProgress;
+  // The target glides from the upper track onto the lower one (his baseline midY - 6 -> h - 24).
+  const targetBaseY = topBaseY + (bottomBaseY - topBaseY) * overlayAnimProgress;
+  const targetHeight = topTrackH + (botTrackH - topTrackH) * overlayAnimProgress;
   const r = Math.round(37 + (16 - 37) * overlayAnimProgress);
   const g = Math.round(99 + (185 - 99) * overlayAnimProgress);
   const b = Math.round(235 + (129 - 235) * overlayAnimProgress);
   const targetStroke = overlayAnimProgress > 0.92 ? "#10b981" : `rgb(${r}, ${g}, ${b})`;
   const targetFill = overlayAnimProgress > 0.5 ? `rgba(250, 204, 21, ${(0.22 * pulse).toFixed(3)})` : "rgba(37, 99, 235, 0.14)";
-  drawSingleTrace(view.target, targetTopY, halfH, targetStroke, targetFill, view.targetEmptyText, pulse, overlayAnimProgress > 0.55);
+  drawSingleTrace(view.target, targetBaseY, targetHeight, targetStroke, targetFill, view.targetEmptyText, pulse, overlayAnimProgress > 0.55);
 
-  if (overlayAnimProgress > 0.85) {
+  if (showPills) {
+    // His assignment pills over the merged peaks, with elbow leader lines down to each peak.
+    const badgeAlpha = Math.min(1, (overlayAnimProgress - 0.45) / 0.4);
     ctx.save();
-    ctx.globalAlpha = Math.min(1, (overlayAnimProgress - 0.85) / 0.15);
+    ctx.globalAlpha = badgeAlpha;
+    ctx.font = "700 10px 'JetBrains Mono', monospace";
+    const items = layoutPeakPills(view.assignments!, view.target, W, ppmToX, pillRows(W, H, expand), text => ctx.measureText(text).width);
+    const hovered = view.hoveredMultiplet ?? null;
+    const peakAnchorY = bottomBaseY - botTrackH * 0.72;
+    for (const item of [...items].sort((a, b) => Number(a.multiplet === hovered) - Number(b.multiplet === hovered))) {
+      const highlighted = item.multiplet === hovered;
+      const color = item.assignment.color;
+      const ph = PILL_H;
+      const centreX = item.x + item.pw / 2;
+      const bottomY = item.y + ph;
+      ctx.beginPath();
+      ctx.moveTo(item.mx, peakAnchorY);
+      if (Math.abs(centreX - item.mx) > 2) {
+        const elbowY = bottomY + Math.min(8, Math.max(4, (peakAnchorY - bottomY) * 0.35));
+        ctx.lineTo(item.mx, elbowY);
+        ctx.lineTo(centreX, elbowY);
+        ctx.lineTo(centreX, bottomY);
+      } else {
+        ctx.lineTo(item.mx, bottomY);
+      }
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = badgeAlpha * (highlighted ? 0.92 : 0.45);
+      ctx.lineWidth = highlighted ? 2 : 1.25;
+      ctx.setLineDash(highlighted ? [] : [3, 2]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = badgeAlpha;
+      ctx.beginPath();
+      ctx.roundRect(item.x, item.y, item.pw, ph, 6);
+      ctx.fillStyle = highlighted ? color : "#ffffff";
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = highlighted ? 2 : 1.5;
+      ctx.stroke();
+      ctx.fillStyle = highlighted ? "#ffffff" : color;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(item.text, centreX, item.y + ph / 2 + 0.5);
+      hits.peaks.push({ multiplet: item.multiplet, box: { x: item.x, y: item.y, w: item.pw, h: ph } });
+    }
+    ctx.restore();
+  }
+
+  // ChemDraft's aligned badge (from his free-draw page), until v17.7's structure card takes the upper track.
+  const cardAlpha = expand > 0.12 ? Math.min(1, (expand - 0.12) / 0.65) : 0;
+  if (overlayAnimProgress > 0.85 && cardAlpha < 1) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, (overlayAnimProgress - 0.85) / 0.15) * (1 - cardAlpha);
     const badgeText = "✓ TARGET & PREDICTED SPECTRA ALIGNED";
     ctx.font = "700 10px 'Inter', sans-serif";
     const bw = ctx.measureText(badgeText).width + 18;
     const bx = padLeft + plotW / 2 - bw / 2;
-    const by = halfH * 0.42;
+    const by = midY * 0.42;
     ctx.fillStyle = "rgba(236, 253, 245, 0.95)";
     ctx.strokeStyle = "#10b981";
     ctx.lineWidth = 1.2;
@@ -249,27 +475,18 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
     ctx.restore();
   }
 
+  // His hover line: amber, dashed, from 10 px to h - 22 (the header reads the ppm out).
   if (hoverPpm !== null && hoverPpm >= ppmMin && hoverPpm <= ppmMax) {
-    const cx = ppmToX(hoverPpm);
+    const hx = ppmToX(hoverPpm);
     ctx.beginPath();
-    ctx.moveTo(cx, 0);
-    ctx.lineTo(cx, scaleTopY);
-    ctx.strokeStyle = "rgba(244, 63, 94, 0.75)";
-    ctx.lineWidth = 1;
-    ctx.setLineDash([3, 3]);
+    ctx.moveTo(hx, 10);
+    ctx.lineTo(hx, H - 22);
+    ctx.strokeStyle = "rgba(245, 158, 11, 0.85)";
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([4, 3]);
     ctx.stroke();
     ctx.setLineDash([]);
-    const pillText = `${hoverPpm.toFixed(2)} ppm`;
-    ctx.font = "600 10px 'JetBrains Mono', monospace";
-    const pw = ctx.measureText(pillText).width + 10;
-    const px = Math.max(padLeft, Math.min(padLeft + plotW - pw, cx - pw / 2));
-    ctx.fillStyle = "#f43f5e";
-    ctx.beginPath();
-    ctx.roundRect(px, scaleTopY + 4, pw, 17, 4);
-    ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    ctx.textAlign = "center";
-    ctx.fillText(pillText, px + pw / 2, scaleTopY + 15.5);
   }
   ctx.restore();
+  return hits;
 }

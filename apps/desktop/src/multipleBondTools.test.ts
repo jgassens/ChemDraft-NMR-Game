@@ -59,7 +59,18 @@ describe("either double-bond drawing", () => {
     const geometry = applyNativeMoleculeBondOrderValueTarget(document, bondTarget(molecule.id, molecule.bonds[1]), "double");
     const viaCommand = applyMoleculeBondStereo(geometry, [bondTarget(molecule.id, molecule.bonds[1])], "either", perceiveDoubleBondStereoFromMolfile);
     expect(getSelectedMolecule(viaCommand)!.bonds).toEqual(molecule.bonds);
-    expect(openNativeDocument(createNativeSavePayload(document).contents).document).toEqual(document);
+    // The drawn C=C records its computed side as a default (display.doubleBondDefaultSide, 1.2.4), so the
+    // reopened document carries only the envelope that field requires; the bonds come back unchanged.
+    expect(molecule.bonds[1].display?.doubleBondDefaultSide).toBe(molecule.bonds[1].display?.doubleBondSide);
+    expect(openNativeDocument(createNativeSavePayload(document).contents).document).toEqual({
+      ...document,
+      formatVersion: "1.2.0",
+      minAppVersion: "1.2.4",
+      ignorableFields: [
+        "pages.*.objects.*[type=molecule].bonds.*.display.doubleBondDefaultSide",
+        "pages.*.objects.*[type=molecule].style.stylePresetId"
+      ]
+    });
     for (const embedNativePayload of [true, false]) {
       const exported = exportDocumentToCdxml(document, { embedNativePayload });
       expect(exported.contents).toContain('Display="Wavy"');

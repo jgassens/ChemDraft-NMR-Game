@@ -2,7 +2,8 @@
 import { describe, expect, it } from "vitest";
 import * as OCL from "openchemlib";
 import {
-  ALREADY_BONDED_NOTICE, BOND_ORDER_NOTICE, DEFAULT_VIEW, FragmentAssembly, MIN_ATOM_SEPARATION, WORLD_MARGIN, type Box, type FragmentView, type PortRef
+  ALREADY_BONDED_NOTICE, BOND_ORDER_NOTICE, DEFAULT_VIEW, FragmentAssembly, MIN_ATOM_SEPARATION, SAME_ATOM_NOTICE, WORLD_MARGIN, type Box, type FragmentView,
+  type PortRef
 } from "./assembly";
 import { fragmentsForProblem, generateFragments, templateFromSmiles } from "./fragments";
 import { LEVELS } from "./levels";
@@ -93,7 +94,7 @@ describe("fragment assembly on ChemDraft molecules", () => {
     expect(closestAtoms(assembly)).toBeGreaterThanOrEqual(MIN_ATOM_SEPARATION);
   });
 
-  it("refuses same-fragment, already-joined and mismatched-order joins", () => {
+  it("refuses same-atom, already-joined and mismatched-order joins", () => {
     const assembly = new FragmentAssembly();
     assembly.load([templateFromSmiles("CH2", "C(*)*"), templateFromSmiles("CH2=", "C(=*)*"), templateFromSmiles("CH3", "C*")], area);
     expect(assembly.join(port(0, 0), port(0, 1))).toBe(false);
@@ -485,7 +486,8 @@ describe("open valences and stated hydrogens count as exactly the hydrogens they
     expect(assembly.notice).toBe(ALREADY_BONDED_NOTICE);
     expect(assembly.join(port(0, 1), port(2, 0), area)).toBe(false);
     expect(assembly.notice).toBe(BOND_ORDER_NOTICE);
+    // Two open valences of one atom: refused, and the notice says so.
     expect(assembly.join(port(2, 0), port(2, 1), area)).toBe(false);
-    expect(assembly.notice).toBeNull();
+    expect(assembly.notice).toBe(SAME_ATOM_NOTICE);
   });
 });

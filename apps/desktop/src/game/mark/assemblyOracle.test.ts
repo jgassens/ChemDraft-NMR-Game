@@ -81,14 +81,17 @@ function expectOracle(assembly: FragmentAssembly, label: string): void {
   checks++;
 }
 
-/** Every pair of open ports a join could take: different fragments, the same order. */
+/**
+ * Every pair of open ports a join could take: on different atoms (of different fragments, or of one: a
+ * ring closure), the same order. Pairs whose atoms are already bonded are included; the join refuses them.
+ */
 function joinablePairs(assembly: FragmentAssembly): [PortRef, PortRef][] {
   const open = assembly.fragments.flatMap(fragment => fragment.ports.filter(port => !port.connectedTo)
-    .map(port => ({ ref: { fragmentId: fragment.id, portId: port.id }, order: port.bondOrder })));
+    .map(port => ({ ref: { fragmentId: fragment.id, portId: port.id }, order: port.bondOrder, host: port.hostAtomId })));
   const pairs: [PortRef, PortRef][] = [];
   for (let i = 0; i < open.length; i++) {
     for (let j = i + 1; j < open.length; j++) {
-      if (open[i].ref.fragmentId !== open[j].ref.fragmentId && open[i].order === open[j].order) pairs.push([open[i].ref, open[j].ref]);
+      if (open[i].host !== open[j].host && open[i].order === open[j].order) pairs.push([open[i].ref, open[j].ref]);
     }
   }
   return pairs;
@@ -167,6 +170,31 @@ describe("the assembled structure matches the text oracle", () => {
     expect(game(assembly)).toEqual(expected.reading);
   });
 
+  it("matches the oracle for ring closures: a chain closing on itself, and a ring fused onto a ring fragment", () => {
+    const cases: [string[], [PortRef, PortRef][], string][] = [
+      [["*CCCCCC*"], [[{ fragmentId: 0, portId: "port-0-0" }, { fragmentId: 0, portId: "port-0-1" }]], "C1CCCCC1"],
+      [["*C=CC=CC=C*"], [[{ fragmentId: 0, portId: "port-0-0" }, { fragmentId: 0, portId: "port-0-1" }]], "c1ccccc1"],
+      [["*c1ccccc1*", "*C=CC=C*"], [
+        [{ fragmentId: 0, portId: "port-0-0" }, { fragmentId: 1, portId: "port-1-0" }],
+        [{ fragmentId: 0, portId: "port-0-1" }, { fragmentId: 1, portId: "port-1-1" }]
+      ], "c1ccc2ccccc2c1"],
+      // A ring closed within the fixed fragment after another fragment joined it: 3-methyloxolane.
+      [["*CC(*)COC*", "C*"], [
+        [{ fragmentId: 0, portId: "port-0-1" }, { fragmentId: 1, portId: "port-1-0" }],
+        [{ fragmentId: 0, portId: "port-0-0" }, { fragmentId: 0, portId: "port-0-2" }]
+      ], "CC1CCOC1"]
+    ];
+    for (const [smiles, joins, target] of cases) {
+      const assembly = new FragmentAssembly();
+      assembly.load(smiles.map((text, index) => templateFromSmiles(`r${index}`, text)));
+      for (const [a, b] of joins) {
+        expect(assembly.join(a, b), `${smiles.join(" + ")}: ${a.portId}/${b.portId}`).toBe(true);
+        expectOracle(assembly, `${smiles.join(" + ")} after ${a.portId}/${b.portId}`);
+      }
+      expect(isSolved(target, assembledRead(assembly).structure), smiles.join(" + ")).toBe(true);
+    }
+  });
+
   /** Fragments loaded and joined in order: each later piece's first port to the first open port of the cluster so far. */
   function chained(pieces: readonly string[]): FragmentAssembly {
     const assembly = new FragmentAssembly();
@@ -215,6 +243,23 @@ describe("the assembled structure matches the text oracle", () => {
     expect(done.joins).toBeGreaterThan(MATRIX.length * 2);
     expect(done.breaks + done.undos).toBeGreaterThan(MATRIX.length / 2);
   });
+});
+
+describe("hydrogen fragments (his v17.7 [H]*) match the text oracle", () => {
+  it("for random sessions of every custom primary with H fragments dealt beside it, auto-filled where it matches", () => {
+    const random = seeded(20261213);
+    const before = { ...done };
+    for (let primary = 0; primary < MATRIX.length; primary++) {
+      const set = [MATRIX[primary], MATRIX[Math.floor(random() * MATRIX.length)], "[H]*", "*[H]", "[H](*)"];
+      const templates = set.map((smiles, index) => templateFromSmiles(`h${index}`, smiles));
+      randomSession(templates, 5000 + primary, `${set.join(" ")} (H)`, 6);
+      // Mark's auto-fill on the same deal: the primary alone, every open single valence filled by an H fragment.
+      const assembly = new FragmentAssembly();
+      assembly.load(templates);
+      if (assembly.fillOpenValencesWithHydrogens()) expectOracle(assembly, `${set.join(" ")} filled`);
+    }
+    expect(done.joins - before.joins).toBeGreaterThan(MATRIX.length * 2);
+  }, 30_000);
 });
 
 const problems = LEVELS.flatMap(level => level.problems);

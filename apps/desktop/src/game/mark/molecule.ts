@@ -1,10 +1,12 @@
 /**
  * The molecules of NMR Match are ChemDraft molecules: chem-core MoleculeObjects on the page of a
- * ChemDraftDocument, edited through ChemDraft's own operations (drawEditor.ts, assembly.ts). This module
- * builds such molecules, and reads a page the way the classic game does: every molecule on it is put into
- * one chem-core molecule and passed through readGameDrawing (the editor's V2000 writer with the lossy
- * decline), so both games give the predictor and the identity check the same structure. OpenChemLib then
- * reads that structure for the formula, the per-component SMILES and the stereocentres the page shows.
+ * ChemDraftDocument, drawn on ChemDraft's editor canvas (Draw mode) or edited through ChemDraft's own
+ * operations (assembly.ts). This module builds such molecules, and reads a page the way the classic game
+ * does: readGameDrawing on the active page (the editor's V2000 writer with the lossy decline), so both
+ * games give the predictor and the identity check the same structure. A page of several molecules (pieces
+ * not joined yet), and a drawing with a nitro group drawn without charges, are read as one chem-core
+ * molecule put together from the page. OpenChemLib then reads that structure for the formula, the
+ * per-component SMILES and the stereocentres the page shows.
  */
 import {
   applyPatch, createEmptyDocument, type ChemDraftDocument, type MoleculeAtom, type MoleculeBond, type MoleculeObject
@@ -13,11 +15,13 @@ import { nativeSingleBondGraphMetadata, normalizeNativeMoleculeGeometry } from "
 import type { StructureSource } from "@nmr-game/core";
 import * as OCL from "openchemlib";
 import { createNativeSingleBondMolecule } from "../../documentWorkflow";
+import { activeMoleculePage } from "../../plugins/selectionSnapshot";
 import { readGameDrawing } from "../gameDrawing";
 
 /**
- * Canvas pixels per ChemDraft page unit. ChemDraft's default bond is 22 units long; at this zoom it is
- * about 38 px on Mark's canvas (his own bonds were 46 px), and strokes and labels scale with it.
+ * Fragments mode's canvas pixels per ChemDraft page unit. ChemDraft's default bond is 22 units long; at
+ * this zoom it is about 38 px on Mark's canvas (his own bonds were 46 px), and strokes and labels scale
+ * with it. Draw mode's canvas, ChemDraft's editor, starts at the same zoom (chemdraftSurface.tsx).
  */
 export const DRAWING_ZOOM = 1.75;
 
@@ -26,16 +30,14 @@ export interface Point {
   y: number;
 }
 
-export const toPage = (point: Point): Point => ({ x: point.x / DRAWING_ZOOM, y: point.y / DRAWING_ZOOM });
-export const toCanvas = (point: Point): Point => ({ x: point.x * DRAWING_ZOOM, y: point.y * DRAWING_ZOOM });
-
 /** A fresh one-page ChemDraft document (ChemDraft's default page and drawing style). */
 export function emptyGameDocument(id = "nmr-match"): ChemDraftDocument {
   return createEmptyDocument({ id, pageId: `${id}-page` });
 }
 
+/** The molecules on the document's active page (the page the classic game reads). */
 export function pageMolecules(document: ChemDraftDocument): MoleculeObject[] {
-  return (document.pages[0]?.objects ?? []).filter((object): object is MoleculeObject => object.type === "molecule");
+  return (activeMoleculePage(document)?.objects ?? []).filter((object): object is MoleculeObject => object.type === "molecule");
 }
 
 /** ChemDraft's bond length (page units) for new molecules in this document. */
@@ -105,6 +107,13 @@ export function normalizedNitroGroups(
     atom.formalCharge = 1;
     oxygen.formalCharge = -1;
     bond.order = "single";
+    // A display that means something else on a single bond goes with the order: a dashed N=O (a pasted
+    // CDXML draws one so) would read as a dative N→O once single. Wedge and hash stereo stay as drawn.
+    if (bond.display?.bondStyle === "dashed") {
+      const { bondStyle: _style, ...display } = bond.display;
+      if (Object.keys(display).length > 0) bond.display = display;
+      else delete bond.display;
+    }
   }
   return { atoms: nextAtoms, bonds: nextBonds };
 }
@@ -115,7 +124,8 @@ export const combinedAtomId = (objectId: string, atomId: string) => `${objectId}
 /**
  * One chem-core molecule holding every molecule on the page (atom and bond ids qualified by their
  * molecule's id, see combinedAtomId), without the excluded atoms (open valences, by their own id) and the
- * bonds to them, with drawn nitro groups normalized. Undefined when nothing is left.
+ * bonds to them, with drawn nitro groups normalized. Every kept bond keeps its display (stereo and dative
+ * styles), so the page reads with the chemistry it shows. Undefined when nothing is left.
  */
 export function combinedMolecule(document: ChemDraftDocument, exclude: ReadonlySet<string> = new Set()): MoleculeObject | undefined {
   const molecules = pageMolecules(document);
@@ -130,13 +140,13 @@ export function combinedMolecule(document: ChemDraftDocument, exclude: ReadonlyS
     }
     for (const bond of molecule.bonds) {
       if (!kept.has(bond.fromAtomId) || !kept.has(bond.toAtomId)) continue;
-      // Display styles never reach the structure (the game draws no wedges, and its open valences are left out).
-      const plain: MoleculeBond = {
+      // The bond as drawn, display included: a wedge, hash or wavy bond states stereo, and a dashed bond is
+      // a dative one, so the writer reads (or declines) them exactly as it does a one-molecule page. Each
+      // molecule's atoms keep their own coordinates, the ones its stereo was drawn in.
+      bonds.push({
         ...bond, id: combinedAtomId(molecule.id, bond.id),
         fromAtomId: combinedAtomId(molecule.id, bond.fromAtomId), toAtomId: combinedAtomId(molecule.id, bond.toAtomId)
-      };
-      delete plain.display;
-      bonds.push(plain);
+      });
     }
   }
   if (atoms.length === 0) return undefined;
@@ -158,16 +168,41 @@ export interface ReadMolecule {
 
 const EMPTY = (): OCL.Molecule => new OCL.Molecule(1, 1);
 
-/** Read the page as the classic game reads a drawing (see the module comment). */
+/** Read the page's molecules put together as one (see the module comment), without the excluded atoms. */
 export function readMolecule(document: ChemDraftDocument, exclude: ReadonlySet<string> = new Set()): ReadMolecule {
   const combined = combinedMolecule(document, exclude);
   if (!combined) return { status: "empty", atomIds: [], molecule: EMPTY() };
   const single = applyPatch(emptyGameDocument("nmr-match-read"), { op: "addObject", pageId: "nmr-match-read-page", object: combined });
-  const result = readGameDrawing(single);
+  return readThroughGameDrawing(single, id => id);
+}
+
+/**
+ * Draw mode's drawing, the document on ChemDraft's canvas: one molecule on the active page is read exactly
+ * as the classic game reads it (readGameDrawing on the document); several, or a nitro group drawn without
+ * charges, as readMolecule reads them. Undefined (no editor yet) is an empty drawing.
+ */
+export function readDrawing(document: ChemDraftDocument | undefined): ReadMolecule {
+  if (!document) return { status: "empty", atomIds: [], molecule: EMPTY() };
+  const molecules = pageMolecules(document);
+  if (molecules.length === 1 && molecules[0].atoms.length > 0) {
+    const [molecule] = molecules;
+    const nitro = normalizedNitroGroups(molecule.atoms, molecule.bonds);
+    if (nitro.atoms.every((atom, index) => (atom.formalCharge ?? 0) === (molecule.atoms[index].formalCharge ?? 0))) {
+      return readThroughGameDrawing(document, id => combinedAtomId(molecule.id, id));
+    }
+  }
+  return readMolecule(document);
+}
+
+/** readGameDrawing's structure of a one-molecule page, read by OpenChemLib; atom ids mapped by `atomId`. */
+function readThroughGameDrawing(document: ChemDraftDocument, atomId: (id: string) => string): ReadMolecule {
+  const result = readGameDrawing(document);
+  if (result.status === "empty") return { status: "empty", atomIds: [], molecule: EMPTY() };
   if (result.status !== "ready") {
     return { status: "unreadable", atomIds: [], molecule: EMPTY(), message: result.message ?? "This drawing cannot be read." };
   }
-  const { structure, atomIds } = result.drawing;
+  const { structure } = result.drawing;
+  const atomIds = result.drawing.atomIds.map(id => (id === null ? null : atomId(id)));
   let molecule: OCL.Molecule;
   try {
     molecule = structure.format === "smiles" ? OCL.Molecule.fromSmiles(structure.value) : OCL.Molecule.fromMolfile(structure.value);

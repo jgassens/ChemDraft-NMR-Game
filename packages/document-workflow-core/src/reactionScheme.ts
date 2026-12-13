@@ -16,7 +16,7 @@ import { moleculeInkBounds, nativeBondOrderResolution, reactionArrowInkBounds, r
   type FigureStyle } from "@chemdraft/layout-engine";
 import type { ReactionAlignmentBudget, ReactionProductAligner } from "@chemdraft/rdkit-adapter/depiction";
 import { createNativeReactionArrow } from "./reactionArrows";
-import { defaultDoubleBondSide, normalizeNativeMoleculeGeometry, pastedStructureDepictionFromMolfile,
+import { defaultDoubleBondSide, displayWithDefaultDoubleBondSide, normalizeNativeMoleculeGeometry, pastedStructureDepictionFromMolfile,
   stereoPerceptionMolfile } from "./molecule";
 import { layoutReactionLabels, planReactionLabels } from "./reactionLabels";
 import { phase4Timestamp } from "./shared";
@@ -367,7 +367,7 @@ function alignedMolecule(molecule: MoleculeObject, molfile: string): MoleculeObj
   });
   let result = normalizeNativeMoleculeGeometry({ ...molecule, atoms, bonds, structureFormat: "molfile-v2000", structure: molfile });
   result = { ...result, bonds: result.bonds.map(bond => bond.order === "double"
-    ? { ...bond, display: { ...bond.display, doubleBondSide: defaultDoubleBondSide(result, bond) } } : bond) };
+    ? { ...bond, display: { ...displayWithDefaultDoubleBondSide(bond.display, defaultDoubleBondSide(result, bond)) } } : bond) };
   return result;
 }
 

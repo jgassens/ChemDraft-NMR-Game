@@ -1,0 +1,89 @@
+/**
+ * The loader's check that a bank's fragments can be assembled into their target (fragmentCheck.ts):
+ * buildable sets of every kind the game deals (Mark's lists, generated sets, distractors, rings closed
+ * within a fragment, a ring fragment in the other Kekulé form, hydrogen fragments), and sets that can never
+ * give their target (missing atoms, wrong bond orders, wrong substitution pattern, a foreign fixed piece).
+ */
+import { describe, expect, it } from "vitest";
+import { checkFragmentsBuildTarget, checkFragmentsWithin } from "./fragmentCheck";
+import { fragmentsForProblem, fragmentsSupportTarget, templateFromSmiles } from "./fragments";
+import { LEVELS } from "./levels";
+
+const check = (target: string, fragments: readonly string[]) =>
+  checkFragmentsBuildTarget(target, fragments.map((smiles, index) => templateFromSmiles(`f${index}`, smiles)));
+
+describe("fragments that can give their target", () => {
+  it("accepts every built-in puzzle's fragments, Mark's lists and the generated sets", () => {
+    for (const problem of LEVELS.flatMap(level => level.problems)) {
+      if (!fragmentsSupportTarget(problem.smiles)) continue;
+      expect(checkFragmentsBuildTarget(problem.smiles, fragmentsForProblem(problem)), problem.name).toEqual({ status: "buildable" });
+    }
+  });
+
+  it("accepts distractors, ring closures within a fragment, either Kekulé form of a ring, and spare hydrogen fragments", () => {
+    const buildable: [string, string[]][] = [
+      ["C(CBr)Cl", ["C(*)(*)", "C(*)(*)", "Br(*)", "Cl(*)", "Cl(*)", "Br(*)"]],
+      ["C1CCCCC1", ["*CCCCCC*"]],
+      ["c1ccc2ccccc2c1", ["*c1ccccc1*", "*C=CC=C*"]],
+      ["Cc1ccccc1", ["C1(*)=CC=CC=C1", "C*"]],
+      ["Cc1ccccc1", ["C1(*)C=CC=CC=1", "C*"]],
+      ["COC1=CC=C(C=C1)C=C", ["C1(*)=CC=C(*)C=C1", "C(*)", "O(*)(*)", "C(*)=C"]],
+      ["CC", ["C(*)(*)*", "C(*)(*)*", "[H]*", "[H]*", "[H]*", "[H]*"]],
+      ["C", ["C(*)(*)*", "[H]*"]],
+      ["[2H]C(Cl)Cl", ["[2H]C(*)*", "Cl*", "Cl*"]],
+      ["C[N+](=O)[O-]", ["C*", "*[N+](=O)[O-]"]]
+    ];
+    for (const [target, fragments] of buildable) expect(check(target, fragments), `${target} from ${fragments.join(" ")}`).toEqual({ status: "buildable" });
+  });
+});
+
+describe("fragments that can never give their target", () => {
+  it("refuses with the reason", () => {
+    const unbuildable: [string, string[], RegExp][] = [
+      ["C(CBr)Cl", ["C(*)(*)", "C(*)(*)", "I(*)", "Cl(*)"], /too few Br atoms/],
+      ["CC(=O)C", ["C(*)(*)*", "O*", "C*", "C*"], /no way of joining them gives the target/],
+      // A para target from an ortho ring piece.
+      ["Cc1ccc(C)cc1", ["*c1ccccc1*", "C*", "C*"], /no way of joining them gives the target/],
+      ["CCO", ["N(*)*", "C*", "C*", "O*"], /fixed fragment has N, which the target does not/],
+      ["C.C", ["C*", "C*"], /not one connected molecule/],
+      // A piece's hydrogens are its own: a CH3 cannot sit where the target has a CH2 with nothing left to join.
+      ["CCC", ["C*", "C*", "C*"], /too few|no way/],
+      ["CC", [], /there are no fragments/]
+    ];
+    for (const [target, fragments, reason] of unbuildable) {
+      const result = check(target, fragments);
+      expect(result.status, `${target} from ${fragments.join(" ")}`).toBe("unbuildable");
+      expect(result.status === "unbuildable" && result.reason, `${target} from ${fragments.join(" ")}`).toMatch(reason);
+    }
+  });
+});
+
+describe("judging as the game does, and never a false verdict", () => {
+  it("joins many aromatic bonds by order, one at a time (anthracene from one-carbon pieces)", () => {
+    const pieces = [...Array<string>(4).fill("C(=*)(*)*"), ...Array<string>(10).fill("C(=*)*")];
+    expect(check("c1ccc2cc3ccccc3cc2c1", pieces)).toEqual({ status: "buildable" });
+    expect(check("c1ccccc1", Array<string>(6).fill("C(=*)*"))).toEqual({ status: "buildable" });
+  });
+
+  it("applies the assembly's nitro normalisation: a neutral N(=O)=O built from pieces is the charge-separated target", () => {
+    expect(check("C[N+](=O)[O-]", ["C*", "N(*)(=*)=*", "O=*", "O=*"])).toEqual({ status: "buildable" });
+    expect(check("C[N+](=O)[O-]", ["N(*)(=*)=*", "C*", "O=*", "O=*"])).toEqual({ status: "buildable" });
+  });
+
+  it("refuses what the game's own read-back and identity check refuse ([H-]C from C* and [H-]*)", () => {
+    expect(check("[H-]C", ["C*", "[H-]*"]).status).toBe("unbuildable");
+  });
+
+  it("says undecided, never unbuildable, when the search runs out of budget", () => {
+    const pieces = [...Array<string>(4).fill("C(=*)(*)*"), ...Array<string>(10).fill("C(=*)*")].map((smiles, index) => templateFromSmiles(`f${index}`, smiles));
+    const { check: result, nodes } = checkFragmentsWithin("c1ccc2cc3ccccc3cc2c1", pieces, 40);
+    expect(result).toEqual({ status: "undecided" });
+    expect(nodes).toBeGreaterThan(40);
+    // A deadline already passed: undecided too, and said to be the clock.
+    const late = checkFragmentsWithin("c1ccc2cc3ccccc3cc2c1", pieces, 200_000, performance.now() - 1);
+    expect(late.check).toEqual({ status: "undecided" });
+    expect(late.timedOut).toBe(true);
+    // The same with room to finish.
+    expect(checkFragmentsWithin("c1ccc2cc3ccccc3cc2c1", pieces, 200_000).check).toEqual({ status: "buildable" });
+  });
+});

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
+import { FakeDrawSurface } from "./testSurface";
 import { mountMarkGame, type MarkGame } from "./app";
 import { MARK_BODY_CLASS, MARK_BODY_HTML } from "./markup";
 import type { MarkPredictor } from "./predictor";
@@ -30,7 +31,7 @@ describe("NMR Match Fragments mode when fragment generation fails", () => {
       predict: async () => ({ result: fakeResult([{ nucleus: "1H", peaks: [{ ppm: 1, nH: 3, multiplicity: "s" }] }]), atomIds: [] }),
       close: () => undefined
     };
-    game = mountMarkGame(document, { createPredictor: () => predictor, debounceMs: 0, autoDismissSplash: false });
+    game = mountMarkGame(document, { createDrawSurface: () => new FakeDrawSurface(), createPredictor: () => predictor, debounceMs: 0, autoDismissSplash: false });
     game.dismissSplashScreen();
   });
 

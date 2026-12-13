@@ -1,4 +1,5 @@
-import type { CSSProperties } from "react";
+import { useLayoutEffect, type CSSProperties } from "react";
+import { markEditorBridge } from "../mark/editorBridge";
 
 /**
  * The element row on the game's tool card, in the order of the teacher's prototype. Colours are
@@ -24,7 +25,8 @@ export function gameElementName(symbol: GameElement): string {
 /**
  * Element buttons and Clear, shown under ChemDraft's tools on the game's tool card. No element is
  * armed by default. Choosing one arms it (choosing it again disarms it); MainWindow applies an armed
- * element to an atom the user clicks.
+ * element to an atom the user clicks. On NMR Match's page the card is hidden and Mark's toolbar uses
+ * the same actions through markEditorBridge.
  */
 export function GameElementBar({ element, onElement, onClear, canClear }: {
   element: GameElement | null;
@@ -32,6 +34,13 @@ export function GameElementBar({ element, onElement, onClear, canClear }: {
   onClear: () => void;
   canClear: boolean;
 }) {
+  // On NMR Match's page Mark's toolbar drives these same actions (chemdraftSurface.tsx).
+  useLayoutEffect(() => {
+    if (markEditorBridge.hosted) markEditorBridge.publishElementBar({ element, onElement, onClear, canClear });
+  }, [element, onElement, onClear, canClear]);
+  useLayoutEffect(() => () => {
+    if (markEditorBridge.hosted) markEditorBridge.publishElementBar(undefined);
+  }, []);
   return <div className="sm-element-bar">
     <div className="sm-elements" role="group" aria-label="Atom element">
       {GAME_ELEMENTS.map(({ symbol, name, color }) => (

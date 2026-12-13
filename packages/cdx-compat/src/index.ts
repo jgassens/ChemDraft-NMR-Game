@@ -47,8 +47,8 @@ import {
   type UnknownCompatibilityObject,
   statedHydrogenCountNotCountedText
 } from "@chemdraft/chem-core";
-import { importedRingDoubleBondPlacements, measureTextRun, offsetDoubleBondSideTowardPoint, planTableLayout,
-  textObjectSpansForRendering, transformPointForObject } from "@chemdraft/layout-engine";
+import { doubleBondSideIsAutomatic, importedRingDoubleBondPlacements, isDefaultCenteredDoubleBond, measureTextRun,
+  offsetDoubleBondSideTowardPoint, planTableLayout, textObjectSpansForRendering, transformPointForObject } from "@chemdraft/layout-engine";
 import { bondedElementLabelMeaning, isGenericAtomLabel } from "@chemdraft/template-library";
 import { planMoleculeAtomLabels } from "@chemdraft/layout-engine";
 import { atomDerivedHydrogenCount, nativeBondOrderResolution, nativeElementFromAtomLabel } from "@chemdraft/layout-engine";
@@ -2404,7 +2404,11 @@ function exportBond(
       attributes.push(`Display="${bondStyle}"`);
     }
   }
-  if (bond.display?.doubleBondSide && bond.display.doubleBondSide !== "automatic") {
+  // A side the app stored as a drawing default (`doubleBondDefaultSide`) on a bond centred by default (an
+  // acyclic C=X) is automatic: the canvas draws it centred, so it is written as an unset side is, with no
+  // DoublePosition. Every other stored side is written as stored.
+  if (bond.display?.doubleBondSide && bond.display.doubleBondSide !== "automatic" &&
+      !(doubleBondSideIsAutomatic(bond) && isDefaultCenteredDoubleBond(molecule, bond))) {
     attributes.push(`DoublePosition="${cdxmlDoublePositionName(bond.display.doubleBondSide)}"`);
   }
   const crossingPartnerIds = [...(context.crossingPartnerKeysByRefKey.get(nativeRefKey) ?? [])]

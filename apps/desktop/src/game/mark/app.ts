@@ -2,58 +2,81 @@
  * Mark Elliott's NMR Match page logic (free-draw-version.html sections 7-9: header, level navigation,
  * countdown timer with grace period, score, celebration, confetti, debug panel, splash screen), with
  * the fragment-assembly mode of his v7 page (click an open valence, then another, to join; Break a Bond;
- * Undo; Reset; Load structures.js), bound to ChemDraft: every molecule is a ChemDraft molecule edited with
- * ChemDraft's operations and drawn by ChemDraft (drawEditor.ts, assembly.ts, moleculeLayer.ts), read for
- * the predictor and the answer check as the classic game reads a drawing (molecule.ts; Fragments mode's
- * structure with the exact hydrogen counts of assembledStructure.ts), with the ChemDraft predictor for both
- * spectra and the game's identity code for answers. His rule-based predictor, SMILES writer and molecule
- * renderer are not used, and a loaded structures.js is read as data, never run. In Fragments mode the page
- * is laid out so that nothing covers the fragments (fragmentLayout.ts), and they live in a world the
- * player scrolls or drags (assembly.ts).
+ * Undo; Reset; Load structures.js), bound to ChemDraft: Draw mode's canvas is ChemDraft's own editor
+ * (chemdraftSurface.tsx: MainWindow in the game configuration, as the classic game runs it; his toolbar
+ * selects its tools), every fragment is a ChemDraft molecule edited with ChemDraft's operations and drawn
+ * by ChemDraft (assembly.ts, moleculeLayer.ts), and both are read for the predictor and the answer check
+ * as the classic game reads a drawing (molecule.ts readDrawing: readGameDrawing on the active page;
+ * Fragments mode's structure with the exact hydrogen counts of assembledStructure.ts), with the ChemDraft
+ * predictor for both spectra and the game's identity code for answers. His rule-based predictor, SMILES
+ * writer and molecule renderer are not used, and a loaded structures.js is read as data, never run. In
+ * Fragments mode the page is laid out so that nothing covers the fragments (fragmentLayout.ts), and they
+ * live in a world the player scrolls or drags (assembly.ts).
  */
 import * as OCL from "openchemlib";
 import type { ChemDraftDocument } from "@chemdraft/chem-core";
+import { detectShortcutPlatform, type ShortcutPlatform } from "@chemdraft/shortcut-engine";
 import { MODEL_DOWNLOAD_MB } from "@nmr-game/core/predictor";
+import { installGameBrowserGuard } from "../browserShortcuts";
 import { readAssembledGraph } from "./assembledStructure";
+import { assignmentReadout, type PeakAssignment } from "./assignments";
 import { DEFAULT_VIEW, FragmentAssembly, type FragmentView, type JoinedBondRef, type PortRef } from "./assembly";
-import { renderDrawingCanvas } from "./drawCanvas";
-import { DrawingEditor, type DrawTool } from "./drawEditor";
+import { renderDrawBackdrop } from "./drawBackdrop";
+import { markToolForKey, type DrawSurface, type DrawSurfaceFactory, type DrawTool } from "./drawSurface";
 import { renderFragmentCanvas, renderFragmentOverlay } from "./fragmentCanvas";
-import { fragmentPageLayout, type FragmentPageLayout, type Size } from "./fragmentLayout";
+import { fragmentPageLayout, MIN_SPECTRUM_HEIGHT, type FragmentPageLayout, type Size } from "./fragmentLayout";
+import { checkBeforeDeal } from "./fragmentCheck";
 import { fragmentsForProblem, fragmentsSupportTarget } from "./fragments";
 import {
   DEFAULT_PROBLEM_TIME_SEC, LEVELS, problemTimeLimit, TIMER_GRACE_PERIOD_SEC, type MarkLevel, type MarkProblem
 } from "./levels";
 import {
-  combinedAtomId, elementCounts, formulaFromCounts, fragmentSmiles, hillOrder, pageMolecules, readMolecule, stereoCenters, toCanvas,
+  combinedAtomId, elementCounts, formulaFromCounts, fragmentSmiles, hillOrder, pageMolecules, readDrawing, stereoCenters,
   type Point, type ReadMolecule
 } from "./molecule";
 import { MoleculeLayer } from "./moleculeLayer";
 import { multipletLabel, predictionToMultiplets, sourceLabel, type MarkMultiplet } from "./multiplets";
 import { createMarkPredictor, type MarkPredictor, type ModelStatus } from "./predictor";
 import { isSolved, targetIdentity } from "./solved";
-import { ppmAtX, renderDualSpectra } from "./spectrumRenderer";
-import { parseStructuresFile } from "./structuresFile";
+import { PAD_LEFT, PAD_RIGHT, ppmAtX, renderDualSpectra, spectrumGeometry, type Box, type SpectrumHits } from "./spectrumRenderer";
+import { StructureCard, type TextMeasure } from "./structureCard";
+import { MAX_FILE_BYTES, MAX_FILE_CHARS, parseStructuresFile, problemEntryName, StructuresFileError, validateBeforeDeal, type StructuresBank } from "./structuresFile";
+import { targetAssignments } from "./targetAssignments";
+import { depictTarget } from "./targetDepiction";
 
 export type GameMode = "draw" | "fragments";
 
+/** Draw mode's hint while ChemDraft's editor is still loading (the toolbar is disabled meanwhile). */
+export const EDITOR_LOADING_HINT = "Loading the drawing tools…";
+
 export interface MarkGameOptions {
+  /** Draw mode's canvas in its host (#draw-editor): ChemDraft's editor (createChemDraftSurface) on the page. */
+  createDrawSurface: DrawSurfaceFactory;
   /** Replace the worker-backed predictor (tests). */
   createPredictor?: (onStatus: (status: ModelStatus) => void) => MarkPredictor;
   /** Milliseconds between the last edit and its prediction. */
   debounceMs?: number;
   /** Auto-dismiss the splash screen (on by default). */
   autoDismissSplash?: boolean;
+  /** The keyboard platform for the page's browser-shortcut guard (the browser's own, by default). */
+  shortcutPlatform?: ShortcutPlatform;
+  /**
+   * The text of a structures.js beside the page, or null when there is none (his v17.7 auto-load; the page
+   * passes fetchBankText). Without it nothing is auto-loaded. The signal aborts once the player skips the wait.
+   */
+  loadBankText?: (signal?: AbortSignal) => Promise<string | null>;
 }
 
 export interface MarkGame {
-  readonly editor: DrawingEditor;
+  readonly surface: DrawSurface;
   readonly assembly: FragmentAssembly;
   loadProblem(problemIdx: number, levelIdx?: number): void;
   setMode(mode: GameMode): void;
   dismissSplashScreen(): void;
-  /** Re-read the drawing after an edit made outside the pointer handlers. */
+  /** Re-read the drawing and repaint. */
   refresh(): void;
+  /** Settles once the auto-load of ./structures.js has been tried (applied, refused or absent). */
+  readonly bankLoaded: Promise<void>;
   dispose(): void;
 }
 
@@ -70,6 +93,10 @@ interface TargetState {
   counts: Record<string, number>;
   formula: string;
   multiplets: MarkMultiplet[];
+  /** Mark's Ha, Hb, ... for each multiplet, from the predictor's atom refs (null: tied to no atom). */
+  assignments: (PeakAssignment | null)[];
+  /** Why no peak has a letter (targetAssignments.ts), or null. */
+  assignmentNote: string | null;
   state: PredictionState;
 }
 
@@ -89,7 +116,61 @@ function readFileText(file: File): Promise<string> {
   });
 }
 
-export function mountMarkGame(doc: Document = document, options: MarkGameOptions = {}): MarkGame {
+/** His cubic ease-in-out. */
+const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+/** His v17.7 solved animation: the target merges onto the prediction, then the panel grows for the structure card. */
+const MERGE_MS = 650;
+const EXPAND_MS = 580;
+/** His delay between filling the open valences with hydrogen fragments and the celebration. */
+const AUTO_FILL_CELEBRATION_MS = 380;
+/** His delay before the Next Problem button shows on the congratulations card. */
+const NEXT_BUTTON_DELAY_MS = 450;
+/** How long the first problem waits for ./structures.js before the built-in bank is dealt. */
+const BANK_WAIT_MS = 5000;
+/** At most this many bank notices are listed; the rest are counted. */
+const BANK_NOTICE_LINES = 40;
+/**
+ * Dealing a problem may spend this long reading targets the loader had no time for (and skipping the ones
+ * refused) before it deals the nearest problem already read instead, ms.
+ */
+const DEAL_READ_MS = 500;
+const START_NOW_TEXT = "Start Now →";
+const LOADING_PUZZLES_TEXT = "Loading puzzles… Skip →";
+
+/**
+ * His auto-load of ./structures.js beside the page, as a fetch (his <script src> could not read a JSON
+ * bank): the file's text, or null when there is none. An error response, or an HTML page (a server that
+ * answers every path with the page), counts as none; a network failure (a file:// page) rejects, and so
+ * does a file whose Content-Length (bytes) is over MAX_FILE_BYTES, unread, or whose text is over
+ * MAX_FILE_CHARS characters (StructuresFileError).
+ */
+export function fetchBankText(win: Window): (signal?: AbortSignal) => Promise<string | null> {
+  return async signal => {
+    const fetchImpl = (win as Window & { fetch?: typeof fetch }).fetch;
+    if (typeof fetchImpl !== "function") return null;
+    const url = new URL("./structures.js", win.document.baseURI).href;
+    const response = await fetchImpl.call(win, url, { cache: "no-cache", ...(signal ? { signal } : {}) });
+    if (!response.ok) return null;
+    if ((response.headers.get("content-type") ?? "").includes("text/html")) return null;
+    const length = Number(response.headers.get("content-length") ?? Number.NaN);
+    if (Number.isFinite(length) && length > MAX_FILE_BYTES) {
+      void response.body?.cancel().catch(() => undefined);
+      throw new StructuresFileError(`structures.js is ${(length / 1e6).toFixed(1)} MB, larger than the ${MAX_FILE_BYTES / 1e6} MB a question bank file may be; it was not read`);
+    }
+    const text = await response.text();
+    // A server that answers every path with the page itself has no structures.js.
+    if (/^\s*</.test(text)) return null;
+    if (text.length > MAX_FILE_CHARS) {
+      throw new StructuresFileError(`structures.js has ${(text.length / 1e6).toFixed(1)} million characters, more than the ${MAX_FILE_CHARS / 1e6} million a question bank may have; it was not read`);
+    }
+    return text;
+  };
+}
+
+const inBox = (box: Box, x: number, y: number) => x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
+
+export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame {
   const win = doc.defaultView ?? window;
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => byId<T>(doc, id);
   const drawCanvas = $<HTMLCanvasElement>("draw-canvas");
@@ -97,9 +178,9 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
   const fragmentViewport = $("fragment-viewport");
   const fragmentWorld = $("fragment-world");
   const fragmentOverlay = $<HTMLCanvasElement>("fragment-overlay");
-  const drawLayer = new MoleculeLayer($("draw-molecules"));
   const fragmentLayer = new MoleculeLayer($("fragment-molecules"));
   const nmrCanvas = $<HTMLCanvasElement>("nmr-canvas");
+  const structureCard = new StructureCard($("spectrum-structure"));
   const confettiCanvas = $<HTMLCanvasElement>("confetti-canvas");
   const spectrumPanel = $("spectrum-panel");
   // What Fragments mode's page layout places (fragmentLayout.ts).
@@ -117,6 +198,9 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     target.addEventListener(type, handler as EventListener, opts);
     cleanup.push(() => target.removeEventListener(type, handler as EventListener, opts));
   };
+  // First of all, before the drawing editor exists (its code loads after the page, deferredSurface.ts): the
+  // browser's close, reload and new-window chords never discard the game, in either mode, from the start.
+  cleanup.push(installGameBrowserGuard(win, options.shortcutPlatform ?? detectShortcutPlatform()));
 
   let levels: readonly MarkLevel[] = LEVELS;
   let defaultTimeSec = DEFAULT_PROBLEM_TIME_SEC;
@@ -131,7 +215,26 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
   let nextButtonTimer: ReturnType<typeof setTimeout> | undefined;
   let overlayAnimId: number | null = null;
   let overlayAnimProgress = 0;
+  let expandAnimProgress = 0;
+  /** How far the spectrum panel has grown for the structure card (his expandedPanelH - basePanelH), CSS px. */
+  let spectrumExpandPx = 0;
   let glowPulsePhase = 0;
+  /** The target peak under the pointer once solved (his hoveredMultipletIdx). */
+  let hoveredMultiplet: number | null = null;
+  let peakHits: SpectrumHits["peaks"] = [];
+  /** The celebration waiting for the hydrogens that filled the open valences to show (his 380 ms). */
+  let celebrationDelay: ReturnType<typeof setTimeout> | undefined;
+  /** A question bank was loaded from a file (the auto-load then never replaces it). */
+  let bankChosen = false;
+  /** ./structures.js is still being read: the first problem's clock waits for it (his boot order). */
+  let bankPending = options.loadBankText !== undefined;
+  /** The splash was dismissed while it was being read: dismiss once it has been. */
+  let dismissWanted = false;
+  /** Aborts the read of ./structures.js (Start Now while it is read, or the game is disposed). */
+  const bankRead = new AbortController();
+  /** The loaded bank's name and notices; a target refused when it comes to be dealt joins them. */
+  let bankSource: string | null = null;
+  let bankNotices: string[] = [];
   let disposed = false;
 
   let totalScore = 0;
@@ -146,9 +249,9 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
   let timerIntervalId: ReturnType<typeof setInterval> | null = null;
   let timerLastTickMs = 0;
 
-  // The drawing (a ChemDraft document) and its chemistry, read again after every edit.
-  const editor = new DrawingEditor(() => recomputeAndRenderAll());
-  let drawnRead: ReadMolecule = readMolecule(editor.document);
+  // The drawing (the document on ChemDraft's canvas) and its chemistry, read again after every edit.
+  const surface = options.createDrawSurface($("draw-editor"));
+  let drawnRead: ReadMolecule = readDrawing(surface.document);
   let drawnMolecule: OCL.Molecule = drawnRead.molecule;
   let drawnChiral = new Set<number>();
   let predicted: MarkMultiplet[] = [];
@@ -196,9 +299,8 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
 
   /** The page's drawing as the predictor and the answer check read it: Draw mode's page, or the primary cluster with its open valences as H (structureGraph). */
   const readActive = (): ReadMolecule => mode === "draw"
-    ? readMolecule(editor.document)
+    ? readDrawing(surface.document)
     : readAssembledGraph(assembly.structureGraph());
-  const activeDocument = (): ChemDraftDocument => (mode === "draw" ? editor.document : assembly.document);
 
   /* ------------------------------------------------------------------ */
   /* Model status: splash progress bar and the spectrum header chip      */
@@ -247,12 +349,21 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     current.state = "pending";
     predictor.predict({ format: "smiles", value: current.problem.smiles }, [], controller.signal).then(prediction => {
       if (controller.signal.aborted || current !== target) return;
-      current.multiplets = predictionToMultiplets(prediction.result);
+      // The predictor's atom refs number its own reading of the SMILES: they are only put on the answer's
+      // atoms once its readback and ChemDraft's depiction are both verified to be the game's reading of the
+      // target, atom for atom (targetAssignments.ts); otherwise no peak gets a letter.
+      const count = current.molecule.getAllAtoms();
+      current.multiplets = predictionToMultiplets(prediction.result, Array.from({ length: count }, (_, atom) => String(atom)));
+      const gated = targetAssignments(prediction.result, current.multiplets, current.molecule, depictTarget(current.problem.smiles));
+      current.assignments = gated.assignments;
+      current.assignmentNote = gated.note;
       current.state = "ready";
       afterPrediction();
     }, () => {
       if (controller.signal.aborted || current !== target) return;
       current.multiplets = [];
+      current.assignments = [];
+      current.assignmentNote = null;
       current.state = "failed";
       afterPrediction();
     });
@@ -318,9 +429,11 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
   /** Canvas positions of structure atoms (indices into drawnRead.atomIds). */
   function structureAtomPositions(indices: Iterable<number>): Point[] {
     const positions = new Map<string, Point>();
-    for (const molecule of pageMolecules(activeDocument())) {
+    const document: ChemDraftDocument | undefined = mode === "draw" ? surface.document : assembly.document;
+    for (const molecule of document ? pageMolecules(document) : []) {
       for (const atom of molecule.atoms) {
-        positions.set(combinedAtomId(molecule.id, atom.id), mode === "draw" ? toCanvas(atom) : assembly.toCanvas(atom));
+        const point = mode === "draw" ? surface.pageToHost(atom) : assembly.toCanvas(atom);
+        if (point) positions.set(combinedAtomId(molecule.id, atom.id), point);
       }
     }
     return [...indices].flatMap(index => {
@@ -345,11 +458,9 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
       renderFragmentOverlay(fragmentOverlay, assembly, state, scroll);
       return;
     }
-    renderDrawingCanvas(drawCanvas, editor, {
+    renderDrawBackdrop(drawCanvas, drawnRead.status === "empty", {
       chiralCenters: structureAtomPositions(drawnChiral), diastereotopic: structureAtomPositions(diastereotopicAtoms())
     }, spectrumPanel.offsetHeight);
-    const rect = drawCanvas.getBoundingClientRect();
-    drawLayer.render(editor.document, rect.width, rect.height);
   }
 
   function predictedEmptyText(): string {
@@ -358,16 +469,53 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     return mode === "draw" ? "Draw a molecule above to see live ¹H NMR prediction" : "Assemble fragments above to see live ¹H NMR prediction";
   }
 
+  /** Whether the solved spectrum shows the answer's assignments (pills and structure card). */
+  function showsAssignments(): boolean {
+    return isMatched && !!target && target.state === "ready";
+  }
+
   function renderSpectra(): void {
-    renderDualSpectra(nmrCanvas, {
+    const hits = renderDualSpectra(nmrCanvas, {
       target: target?.multiplets ?? [],
       predicted,
       targetEmptyText: target?.state === "failed" ? "Target spectrum unavailable" : "Loading target spectrum...",
       predictedEmptyText: predictedEmptyText(),
       overlayAnimProgress,
       glowPulsePhase,
-      hoverPpm
+      hoverPpm,
+      expandAnimProgress,
+      ...(showsAssignments() ? { assignments: target.assignments, hoveredMultiplet } : {})
     });
+    peakHits = hits.peaks;
+    renderStructureCard();
+  }
+
+  /** Text widths from the spectrum canvas's own font metrics (the card's pills), or the card's guess without a canvas. */
+  const measureText: TextMeasure | undefined = (() => {
+    const context = nmrCanvas.getContext("2d");
+    if (!context || typeof context.measureText !== "function") return undefined;
+    return (text: string, font: string) => {
+      context.save();
+      context.font = font;
+      const width = context.measureText(text).width;
+      context.restore();
+      return width;
+    };
+  })();
+
+  /** His drawAssignedStructureOnSpectrum, fading in once the panel starts to grow. */
+  function renderStructureCard(): void {
+    const rect = nmrCanvas.getBoundingClientRect();
+    if (!showsAssignments() || expandAnimProgress <= 0.12 || rect.width === 0 || rect.height === 0) {
+      structureCard.hide();
+      return;
+    }
+    structureCard.show({
+      width: rect.width, height: rect.height, midY: spectrumGeometry(rect.width, rect.height, expandAnimProgress).midY,
+      padLeft: PAD_LEFT, padRight: PAD_RIGHT, name: target.problem.name, depiction: depictTarget(target.problem.smiles),
+      multiplets: target.multiplets, assignments: target.assignments, note: target.assignmentNote, hovered: hoveredMultiplet,
+      measure: measureText
+    }, Math.min(1, (expandAnimProgress - 0.12) / 0.65));
   }
 
   function updateRemainingFormulaHUD(): void {
@@ -487,20 +635,62 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
   }
 
   /* ------------------------------------------------------------------ */
+  /* Leaving the page                                                    */
+  /* ------------------------------------------------------------------ */
+  // A page cannot cancel the browser's close-tab and close-window chords (Cmd/Ctrl+W, Ctrl+F4, Cmd+Q), nor
+  // its new-tab and new-window ones: installGameBrowserGuard cancels only what a page can (reload, save,
+  // print, …). So while a puzzle is in progress, with a drawing or a fragment join on it, leaving asks first
+  // (the browser's own "Leave site?" prompt). Nothing to lose, nothing asked: the handler is registered only
+  // then, so an untouched or solved puzzle closes at once and the page stays eligible for the back/forward cache.
+  let leaveGuardInstalled = false;
+  const askBeforeLeaving = (event: BeforeUnloadEvent) => {
+    event.preventDefault();
+    // Older browsers show the prompt only for a returnValue.
+    event.returnValue = "";
+  };
+  function puzzleInProgress(): boolean {
+    if (isMatched) return false;
+    const drawn = surface.document !== undefined && pageMolecules(surface.document).length > 0;
+    return drawn || assembly.hasJoinedBonds();
+  }
+  function syncLeaveGuard(): void {
+    const wanted = !disposed && puzzleInProgress();
+    if (wanted === leaveGuardInstalled) return;
+    leaveGuardInstalled = wanted;
+    if (wanted) win.addEventListener("beforeunload", askBeforeLeaving);
+    else win.removeEventListener("beforeunload", askBeforeLeaving);
+  }
+  cleanup.push(() => {
+    leaveGuardInstalled = false;
+    win.removeEventListener("beforeunload", askBeforeLeaving);
+  });
+
+  /* ------------------------------------------------------------------ */
   /* State synchronisation                                               */
   /* ------------------------------------------------------------------ */
-  function recomputeAndRenderAll(): void {
-    if (disposed) return;
+  function readCurrent(): void {
     drawnRead = readActive();
     drawnMolecule = drawnRead.molecule;
     drawnChiral = stereoCenters(drawnMolecule);
+  }
+
+  function recomputeAndRenderAll(): void {
+    if (disposed) return;
+    readCurrent();
+    let diag = evaluateMatchDiagnostics();
+    // His v17.7: a matched assembly with hydrogen fragments to spare gets them on its open valences, so the
+    // answer is drawn with its hydrogens (the structure is the same: an open valence already counts as H).
+    const filledHydrogens = diag.matched && mode === "fragments" && assembly.fillOpenValencesWithHydrogens(fragmentView());
+    if (filledHydrogens) {
+      readCurrent();
+      diag = evaluateMatchDiagnostics();
+    }
     scheduleLivePrediction();
 
     setFormula($("drawn-formula"), formulaFromCounts(elementCounts(drawnMolecule)));
     updateRemainingFormulaHUD();
     updateStereoBadge();
 
-    const diag = evaluateMatchDiagnostics();
     updateDebugPanel(diag);
     const matchPill = $("match-pill");
     const matchDot = $("match-dot");
@@ -513,28 +703,39 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
       matchText.textContent = mode === "fragments" ? "Spectrum Matched!" : "Matched!";
       if (!isMatched) {
         isMatched = true;
-        triggerMatchCelebration();
+        if (filledHydrogens) {
+          // His order: the clock stops now, the celebration follows once the hydrogens are drawn.
+          stopProblemTimer();
+          clearTimeout(celebrationDelay);
+          celebrationDelay = setTimeout(() => {
+            celebrationDelay = undefined;
+            if (isMatched && !disposed) triggerMatchCelebration();
+          }, AUTO_FILL_CELEBRATION_MS);
+        } else {
+          triggerMatchCelebration();
+        }
       }
     } else {
       isMatched = false;
       hideMatchCelebration();
       // A solve stopped the countdown; it resumes once the problem is unsolved again (edit, Undo, Reset,
       // mode switch). runTimer leaves it stopped when the timer is off or this problem's time is up.
-      if (splashDismissed && timerIntervalId === null) runTimer();
+      if (timerMayRun() && timerIntervalId === null) runTimer();
       if (isTimeExpired) {
         matchPill.className = "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-300 transition-colors";
         matchDot.className = "w-2 h-2 rounded-full bg-amber-500";
-        matchText.textContent = "Time's Up (250 pts)";
+        matchText.textContent = "Time's Up (500 pts)";
       } else {
         matchPill.className = "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200 transition-colors";
         matchDot.className = "w-2 h-2 rounded-full bg-slate-400";
-        matchText.textContent = mode === "draw" && editor.isEmpty ? "Ready" : "In Progress";
+        matchText.textContent = mode === "draw" && drawnRead.status === "empty" ? "Ready" : "In Progress";
       }
     }
     updateTimerDisplay();
     updateFragmentNotice();
     renderDrawing();
     renderSpectra();
+    syncLeaveGuard();
   }
 
   function updateFragmentNotice(): void {
@@ -558,32 +759,108 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     select.value = String(currentLevelIndex);
   }
 
-  function loadProblem(problemIdx: number, levelIdx = currentLevelIndex): void {
-    currentLevelIndex = ((levelIdx % levels.length) + levels.length) % levels.length;
+  /**
+   * The problem to deal for (levelIdx, problemIdx): that one, or, when its target is refused as it comes to be
+   * read (a loaded bank's target its loader had no time for: validateBeforeDeal), the next one in the
+   * direction `step` that can be dealt; null when none can. Only targets that have been read are dealt.
+   * Reading spends DEAL_READ_MS at most before the walk settles for a target already read; only when there
+   * is none does it read on.
+   */
+  function playableProblem(levelIdx: number, problemIdx: number, step: 1 | -1): [number, number] | null {
+    const wrap = (value: number, length: number) => ((value % length) + length) % length;
+    const total = levels.reduce((sum, level) => sum + level.problems.length, 0);
+    const deadline = win.performance.now() + DEAL_READ_MS;
+    for (const timed of [true, false]) {
+      let l = wrap(levelIdx, levels.length);
+      let p = wrap(problemIdx, levels[l].problems.length);
+      let leftUnread = false;
+      for (let tried = 0; tried < total; tried++) {
+        const problem = levels[l].problems[p];
+        if (problem.targetUnchecked && timed && win.performance.now() >= deadline) {
+          leftUnread = true;
+        } else {
+          const unread = problem.targetUnchecked === true;
+          const notices: string[] = [];
+          const refusal = validateBeforeDeal(problem, notices);
+          if (notices.length > 0) noteBankNotices(notices);
+          if (refusal === undefined) return [l, p];
+          if (unread) noteSkippedProblem(l, p, refusal);
+        }
+        p += step;
+        if (p >= levels[l].problems.length) {
+          l = wrap(l + 1, levels.length);
+          p = 0;
+        } else if (p < 0) {
+          l = wrap(l - 1, levels.length);
+          p = levels[l].problems.length - 1;
+        }
+      }
+      if (!leftUnread) break;
+    }
+    return null;
+  }
+
+  /** A loaded problem refused as it came to be dealt joins the bank's notices, named by its place in the file. */
+  function noteSkippedProblem(levelIdx: number, problemIdx: number, refusal: string): void {
+    noteBankNotices([`${problemEntryName(levels[levelIdx].problems[problemIdx], levelIdx, problemIdx)}: ${refusal}; skipped.`]);
+  }
+
+  /** Notices about a loaded problem made as it came to be dealt join the bank's notices. */
+  function noteBankNotices(notices: readonly string[]): void {
+    bankNotices = [...bankNotices, ...notices];
+    showBankNotices();
+  }
+
+  /** No problem of the loaded bank can be dealt: back to the built-in bank, with a notice. */
+  function useBuiltInBank(): void {
+    const source = bankSource ?? "The question bank";
+    levels = LEVELS;
+    defaultTimeSec = DEFAULT_PROBLEM_TIME_SEC;
+    gracePeriodSec = TIMER_GRACE_PERIOD_SEC;
+    const label = $("loaded-bank-label");
+    label.textContent = "Load structures.js";
+    label.title = "";
+    showBankNotice(`${source}: none of its problems can be played; the built-in problems are used.`, bankNotices);
+    bankSource = null;
+    bankNotices = [];
+    populateLevelDropdown();
+  }
+
+  function loadProblem(problemIdx: number, levelIdx = currentLevelIndex, step: 1 | -1 = 1): void {
+    let found = playableProblem(levelIdx, problemIdx, step);
+    if (!found) {
+      useBuiltInBank();
+      found = playableProblem(0, 0, 1)!;
+    }
+    [currentLevelIndex, currentProblemIndex] = found;
     const level = levels[currentLevelIndex];
-    currentProblemIndex = ((problemIdx % level.problems.length) + level.problems.length) % level.problems.length;
     const problem = level.problems[currentProblemIndex];
     $<HTMLSelectElement>("level-select").value = String(currentLevelIndex);
 
     const molecule = OCL.Molecule.fromSmiles(problem.smiles);
     const counts = elementCounts(molecule);
-    target = { problem, molecule, counts, formula: formulaFromCounts(counts), multiplets: [], state: "pending" };
+    target = { problem, molecule, counts, formula: formulaFromCounts(counts), multiplets: [], assignments: [], assignmentNote: null, state: "pending" };
     predictTarget();
 
     $("problem-counter").textContent = `Problem ${currentProblemIndex + 1} / ${level.problems.length}`;
     setFormula($("target-formula-badge"), target.formula);
     $("problem-hint-label").textContent = problem.hint || problem.name;
 
-    editor.reset();
+    surface.newProblem();
     if (mode === "fragments") dealFragments();
     else {
+      // Draw mode deals the fragments only when Fragments mode is next shown. Clear the previous
+      // puzzle's assembly now: its joins are not this puzzle's, so they must not count as progress
+      // (the leave prompt) on an untouched new one.
+      assembly.load([], fragmentView());
       assemblyProblem = null;
       fragmentNotice = null;
       fragmentInfo = null;
+      resetFragmentPointerState();
     }
     isMatched = false;
     hideMatchCelebration();
-    if (splashDismissed) startProblemTimer(problemTimeLimit(problem, defaultTimeSec));
+    if (timerMayRun()) startProblemTimer(problemTimeLimit(problem, defaultTimeSec));
     else resetTimerState(problemTimeLimit(problem, defaultTimeSec));
     recomputeAndRenderAll();
   }
@@ -609,13 +886,11 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
       earnedPoints = 500;
       breakdown = "+500 pts (timer off)";
     } else {
-      const timeFraction = problemTimeLimitSec > 0 ? Math.max(0, timeRemainingSec / problemTimeLimitSec) : 0;
-      const basePoints = isTimeExpired ? 250 : 500;
-      const speedBonus = isTimeExpired ? 0 : Math.round(500 * timeFraction);
+      // His v17.7 triggerCelebration: 500 base, plus the speed bonus of the time left (none once it is up).
+      const basePoints = 500;
+      const speedBonus = Math.round((Math.max(0, timeRemainingSec) / Math.max(1, problemTimeLimitSec)) * 500);
       earnedPoints = basePoints + speedBonus;
-      breakdown = isTimeExpired
-        ? `+${earnedPoints} pts (Solved after timer)`
-        : `+${earnedPoints} pts (${basePoints} base + ${speedBonus} speed bonus • ${timeRemainingSec.toFixed(1)}s left)`;
+      breakdown = `+${earnedPoints} pts (${basePoints} base + ${speedBonus} speed bonus)`;
     }
     totalScore += earnedPoints;
     scoredProblems.add(target.problem);
@@ -651,22 +926,46 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     nextButtonTimer = setTimeout(() => {
       ctaWrap.classList.remove("hidden");
       relayoutFragments();
-    }, 2400);
+    }, NEXT_BUTTON_DELAY_MS);
   }
 
+  /** The spectrum panel's own height (his v17.7 basePanelH: h-[290px] sm:h-[315px]). */
+  const baseSpectrumHeight = () => (win.innerWidth >= 640 ? 315 : 290);
+
+  /** Grow the spectrum panel by `px` (his expandedPanelH): its height in Draw mode, its laid-out height in Fragments mode. */
+  function setSpectrumExpansion(px: number): void {
+    const changed = px !== spectrumExpandPx;
+    spectrumExpandPx = px;
+    if (mode === "fragments") {
+      if (changed && applyFragmentLayout()) renderDrawing();
+    } else {
+      spectrumPanel.style.height = px > 0 ? `${Math.round(baseSpectrumHeight() + px)}px` : "";
+    }
+  }
+
+  /**
+   * His v17.7 startSpectrumOverlayAnimation: the target glides onto the prediction (650 ms), then the
+   * spectrum panel grows (580 ms, by 16% of the window's height, 95-130 px) and the structure card fades in.
+   */
   function startSpectrumOverlayAnimation(): void {
     if (overlayAnimId !== null) win.cancelAnimationFrame(overlayAnimId);
     const startTime = win.performance.now();
-    const durationMs = 750;
+    const maxExpandPx = Math.min(130, Math.max(95, Math.round(win.innerHeight * 0.16)));
     const animateOverlay = (now: number) => {
       if (!isMatched || disposed) {
         overlayAnimProgress = 0;
+        expandAnimProgress = 0;
         overlayAnimId = null;
-        if (!disposed) renderSpectra();
+        if (!disposed) {
+          setSpectrumExpansion(0);
+          renderSpectra();
+        }
         return;
       }
-      const rawT = Math.min(1, (now - startTime) / durationMs);
-      overlayAnimProgress = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
+      const elapsed = now - startTime;
+      overlayAnimProgress = easeInOutCubic(Math.min(1, elapsed / MERGE_MS));
+      expandAnimProgress = elapsed > MERGE_MS ? easeInOutCubic(Math.min(1, (elapsed - MERGE_MS) / EXPAND_MS)) : 0;
+      setSpectrumExpansion(Math.round(maxExpandPx * expandAnimProgress));
       glowPulsePhase += 0.08;
       renderSpectra();
       overlayAnimId = win.requestAnimationFrame(animateOverlay);
@@ -676,11 +975,18 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
 
   function hideMatchCelebration(): void {
     clearTimeout(nextButtonTimer);
+    clearTimeout(celebrationDelay);
+    celebrationDelay = undefined;
     if (overlayAnimId !== null) {
       win.cancelAnimationFrame(overlayAnimId);
       overlayAnimId = null;
     }
     overlayAnimProgress = 0;
+    expandAnimProgress = 0;
+    hoveredMultiplet = null;
+    peakHits = [];
+    structureCard.hide();
+    if (spectrumExpandPx !== 0 || spectrumPanel.style.height !== "") setSpectrumExpansion(0);
     glowPulsePhase = 0;
     const congrats = $("congrats-overlay");
     const wasShown = !congrats.classList.contains("hidden");
@@ -706,30 +1012,43 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
       pillEl.className = "flex items-center gap-1 font-mono-code text-xs font-bold text-slate-400";
       return;
     }
-    const isInGrace = graceRemainingSec > 0 && !isMatched && !isTimeExpired;
+    // His v17.7 clock: the problem's time counts down first, then the grace period shows ("Grace 4s").
     const clampedRemaining = Math.max(0, timeRemainingSec);
-    const ratio = isInGrace ? 1 : (problemTimeLimitSec > 0 ? Math.max(0, Math.min(1, clampedRemaining / problemTimeLimitSec)) : 0);
-    timerEl.textContent = isInGrace ? `Starts in ${Math.ceil(graceRemainingSec)}s` : `${clampedRemaining.toFixed(1)}s`;
+    const inGrace = clampedRemaining <= 0 && graceRemainingSec > 0 && !isTimeExpired;
+    const ratio = problemTimeLimitSec > 0 ? Math.max(0, Math.min(1, clampedRemaining / problemTimeLimitSec)) : 0;
+    timerEl.textContent = inGrace ? `Grace ${graceRemainingSec.toFixed(0)}s` : `${clampedRemaining.toFixed(1)}s`;
     barFillEl.style.width = `${(ratio * 100).toFixed(2)}%`;
     if (isMatched) {
       pillEl.className = "flex items-center gap-1 font-mono-code text-xs font-bold text-emerald-600";
       barFillEl.className = "h-full bg-emerald-500 transition-[width,background-color] duration-200 ease-out origin-left";
-    } else if (isInGrace) {
-      pillEl.className = "flex items-center gap-1 font-mono-code text-xs font-bold text-indigo-600";
-      barFillEl.className = "h-full bg-gradient-to-r from-indigo-500 to-blue-500 transition-[width,background-color] duration-150 ease-linear origin-left";
-    } else if (ratio <= 0) {
+    } else if (inGrace) {
+      pillEl.className = "flex items-center gap-1 font-mono-code text-xs font-bold text-amber-600";
+      barFillEl.className = "h-full bg-amber-500 transition-[width,background-color] duration-100 ease-linear origin-left";
+    } else if (clampedRemaining <= 0) {
       pillEl.className = "flex items-center gap-1 font-mono-code text-xs font-bold text-rose-600";
       barFillEl.className = "h-full bg-rose-600 transition-[width,background-color] duration-100 ease-linear origin-left";
-    } else if (ratio <= 0.25) {
+    } else if (ratio < 0.25) {
       pillEl.className = "flex items-center gap-1 font-mono-code text-xs font-bold text-rose-600 animate-pulse";
-      barFillEl.className = "h-full bg-gradient-to-r from-rose-600 to-red-500 transition-[width,background-color] duration-100 ease-linear origin-left animate-pulse";
-    } else if (ratio <= 0.5) {
-      pillEl.className = "flex items-center gap-1 font-mono-code text-xs font-bold text-amber-600";
-      barFillEl.className = "h-full bg-gradient-to-r from-amber-500 to-orange-500 transition-[width,background-color] duration-100 ease-linear origin-left";
+      barFillEl.className = "h-full bg-rose-600 transition-[width,background-color] duration-100 ease-linear origin-left";
     } else {
       pillEl.className = "flex items-center gap-1 font-mono-code text-xs font-bold text-blue-700";
       barFillEl.className = "h-full bg-gradient-to-r from-blue-500 to-emerald-500 transition-[width,background-color] duration-100 ease-linear origin-left";
     }
+  }
+
+  /**
+   * The countdown runs once the splash is gone and the player can play the current mode: Fragments at once,
+   * Draw once the drawing editor has loaded. A problem's time never runs while its tools cannot be used
+   * (Start Now pressed while the editor's code still loads, or the editor could not be loaded at all).
+   */
+  function timerMayRun(): boolean {
+    return splashDismissed && (mode === "fragments" || surface.ready);
+  }
+
+  /** Run the countdown when the current mode can be played, and hold it (time kept) when it cannot. */
+  function syncTimerToMode(): void {
+    if (!timerMayRun()) stopProblemTimer();
+    else if (timerIntervalId === null) runTimer();
   }
 
   function stopProblemTimer(): void {
@@ -758,24 +1077,17 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
         return;
       }
       const now = win.performance.now();
-      let dt = (now - timerLastTickMs) / 1000;
+      const dt = (now - timerLastTickMs) / 1000;
       timerLastTickMs = now;
-      if (graceRemainingSec > 0) {
-        if (dt <= graceRemainingSec) {
-          graceRemainingSec -= dt;
-          dt = 0;
-        } else {
-          dt -= graceRemainingSec;
-          graceRemainingSec = 0;
-        }
-      }
-      if (dt > 0) timeRemainingSec = Math.max(0, timeRemainingSec - dt);
-      if (timeRemainingSec <= 0 && !isTimeExpired) {
+      // His v17.7 tick: the problem's time first, then the grace period; the time is up once both are spent.
+      if (timeRemainingSec > 0) timeRemainingSec = Math.max(0, timeRemainingSec - dt);
+      else if (graceRemainingSec > 0) graceRemainingSec = Math.max(0, graceRemainingSec - dt);
+      if (timeRemainingSec <= 0 && graceRemainingSec <= 0 && !isTimeExpired) {
         isTimeExpired = true;
         stopProblemTimer();
         $("match-pill").className = "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-300 transition-colors";
         $("match-dot").className = "w-2 h-2 rounded-full bg-amber-500";
-        $("match-text").textContent = "Time's Up (Solve for 250 pts)";
+        $("match-text").textContent = "Time's Up (Solve for 500 pts)";
       }
       updateTimerDisplay();
     }, 100);
@@ -895,8 +1207,10 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
       modeSwitch: sizeOf(modeSwitch, { width: 142, height: 30 }),
       hud: hudSize(),
       ...(shownElement(congratsOverlay) && card ? { congrats: sizeOf(card, { width: Math.min(448, width - 32), height: 170 }) } : {}),
-      // His h-[300px] sm:h-[325px].
-      spectrumHeight: win.innerWidth >= 640 ? 325 : 300
+      // His h-[290px] sm:h-[315px], grown for the structure card once solved; while grown, the panel is never
+      // squeezed below its minimum plus the growth (the workspace scrolls instead), so the card has its room.
+      spectrumHeight: baseSpectrumHeight() + spectrumExpandPx,
+      ...(spectrumExpandPx > 0 ? { minSpectrumHeight: MIN_SPECTRUM_HEIGHT + spectrumExpandPx } : {})
     });
     const before = JSON.stringify(fragmentPage);
     fragmentPage = layout;
@@ -964,17 +1278,31 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
   function dealFragments(): void {
     let templates: ReturnType<typeof fragmentsForProblem> = [];
     const name = target.problem.name;
-    try {
-      templates = fragmentsForProblem(target.problem);
-      fragmentNotice = templates.length > 0 ? null : `No fragments could be made for ${name}. Switch to Draw mode to solve it.`;
-    } catch (err) {
-      templates = [];
-      fragmentNotice = `Fragments could not be made for ${name} (${(err as Error).message}). Switch to Draw mode to solve it.`;
+    if (target.problem.fragmentsError) {
+      // A loaded bank's fragment list that cannot give its target: kept as written, never dealt.
+      fragmentNotice = `The question bank's fragments for ${name} cannot be used: ${target.problem.fragmentsError}. Switch to Draw mode to solve it.`;
+    } else {
+      try {
+        templates = fragmentsForProblem(target.problem);
+        fragmentNotice = templates.length > 0 ? null : `No fragments could be made for ${name}. Switch to Draw mode to solve it.`;
+      } catch (err) {
+        templates = [];
+        fragmentNotice = `Fragments could not be made for ${name} (${(err as Error).message}). Switch to Draw mode to solve it.`;
+      }
     }
     if (fragmentNotice === null && !fragmentsSupportTarget(target.problem.smiles)) {
       // Fragments mode builds no stereochemistry, so a target that states some could never be matched.
       templates = [];
       fragmentNotice = `${name} states stereochemistry (an E/Z double bond or a stereocentre), which Fragments mode does not build. Switch to Draw mode to solve it.`;
+    }
+    if (fragmentNotice === null && templates.length > 0) {
+      // Every set is checked before it is dealt (generated sets, and a loaded bank's set its loader had no
+      // time to check): one that can never give the target is not dealt. An undecided one is.
+      const check = checkBeforeDeal(target.problem.smiles, templates);
+      if (check.status === "unbuildable") {
+        templates = [];
+        fragmentNotice = `The fragments for ${name} cannot be assembled into it (${check.reason}). Switch to Draw mode to solve it.`;
+      }
     }
     fragmentInfo = templates.some(template => template.statedStereo)
       ? "Stereo marks in this problem's fragments were ignored: Fragments mode builds no stereochemistry."
@@ -1030,7 +1358,7 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     const fragments = next === "fragments";
     $("draw-toolbar").classList.toggle("hidden", fragments);
     drawCanvas.classList.toggle("hidden", fragments);
-    $("draw-molecules").classList.toggle("hidden", fragments);
+    surface.setActive(!fragments);
     $("fragment-toolbar").classList.toggle("hidden", !fragments);
     fragmentCanvas.classList.toggle("hidden", !fragments);
     fragmentViewport.classList.toggle("hidden", !fragments);
@@ -1041,82 +1369,119 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     $("drawn-formula-label").textContent = fragments ? "Assembled:" : "Drawn:";
     $("debug-drawn-label").textContent = fragments ? "Assembled SMILES (per component):" : "Drawn SMILES (OpenChemLib):";
     setFormula($("target-formula-badge"), target.formula);
-    editor.cancelDrag();
     if (fragments) applyFragmentLayout();
     else clearFragmentLayout();
     if (fragments && assemblyProblem !== target.problem) dealFragments();
     else resetFragmentPointerState();
     recomputeAndRenderAll();
+    // Fragments plays at once; Draw only once its editor has loaded.
+    syncTimerToMode();
+    updateTimerDisplay();
     renderSpectra();
   }
 
   /* ------------------------------------------------------------------ */
   /* Pointer, toolbar and keyboard events                                */
   /* ------------------------------------------------------------------ */
-  function pointerPos(evt: MouseEvent | TouchEvent): Point {
-    const rect = drawCanvas.getBoundingClientRect();
-    const touch = "touches" in evt ? evt.touches[0] : undefined;
-    const clientX = touch ? touch.clientX : (evt as MouseEvent).clientX;
-    const clientY = touch ? touch.clientY : (evt as MouseEvent).clientY;
-    return { x: clientX - rect.left, y: clientY - rect.top };
-  }
-
-  function handleDrawPointerDown(evt: MouseEvent | TouchEvent): void {
-    if (mode !== "draw") return;
-    const specRect = spectrumPanel.getBoundingClientRect();
-    const touch = "touches" in evt ? evt.touches[0] : undefined;
-    const clientY = touch ? touch.clientY : (evt as MouseEvent).clientY;
-    if (clientY >= specRect.top - 4) return;
-    editor.pointerDown(pointerPos(evt));
-  }
-
-  function handleDrawPointerMove(evt: MouseEvent | TouchEvent): void {
-    if (mode !== "draw") return;
-    if ("touches" in evt && evt.touches.length === 0) return;
-    editor.pointerMove(pointerPos(evt));
-    renderDrawing();
-  }
-
-  listen(drawCanvas, "mousedown", (e: MouseEvent) => handleDrawPointerDown(e));
-  listen(win, "mousemove", (e: MouseEvent) => handleDrawPointerMove(e));
-  listen(win, "mouseup", () => editor.pointerUp());
-  listen(drawCanvas, "touchstart", (e: TouchEvent) => { e.preventDefault(); handleDrawPointerDown(e); }, { passive: false });
-  listen(drawCanvas, "touchmove", (e: TouchEvent) => { e.preventDefault(); handleDrawPointerMove(e); }, { passive: false });
-  listen(drawCanvas, "touchend", (e: TouchEvent) => { e.preventDefault(); editor.pointerUp(); }, { passive: false });
-
-  listen(nmrCanvas, "mousemove", (evt: MouseEvent) => {
-    const rect = nmrCanvas.getBoundingClientRect();
-    const ppm = ppmAtX(evt.clientX - rect.left, rect.width);
-    if (ppm >= 0 && ppm <= 12) {
-      hoverPpm = ppm;
-      $("hover-ppm-readout").textContent = `δ = ${ppm.toFixed(2)} ppm`;
-    } else {
-      hoverPpm = null;
+  /*
+   * Draw mode: every pointer and key event on the canvas is ChemDraft's (chemdraftSurface.tsx). The page
+   * follows the editor: its drawing (read again on every committed edit), its tool (his toolbar shows it,
+   * whichever way it was chosen) and its refusals (shown in his drawing hint).
+   */
+  const toolButtons = [...doc.querySelectorAll<HTMLButtonElement>(".tool-btn")];
+  const drawToolbar = $("draw-toolbar");
+  const undoButton = $<HTMLButtonElement>("btn-undo");
+  const clearButton = $<HTMLButtonElement>("btn-clear");
+  let seenDocument = surface.document;
+  let surfaceReady = surface.ready;
+  const drawHintText = $("draw-hint-text");
+  const drawHintDefault = drawHintText.textContent ?? "";
+  /** The toolbar follows the editor: its tool and armed element, and nothing to press until it has loaded. */
+  function updateToolbar(): void {
+    const ready = surface.ready;
+    const active = ready ? surface.tool : null;
+    for (const button of toolButtons) {
+      const on = button.dataset.tool === active;
+      button.classList.toggle("active", on);
+      for (const name of ["bg-blue-600", "text-white", "shadow-xs"]) button.classList.toggle(name, on);
+      button.setAttribute("aria-pressed", String(on));
+      button.disabled = !ready;
     }
+    undoButton.disabled = !ready;
+    clearButton.disabled = !surface.canClear;
+    drawToolbar.toggleAttribute("aria-busy", !ready);
+    drawToolbar.classList.toggle("mark-toolbar-loading", !ready);
+    drawHintText.textContent = surface.notice ?? (ready ? drawHintDefault : EDITOR_LOADING_HINT);
+  }
+  cleanup.push(surface.subscribe(() => {
+    if (disposed) return;
+    updateToolbar();
+    if (surface.ready && !surfaceReady) {
+      surfaceReady = true;
+      // Start Now was pressed while the editor loaded: the problem's time starts now.
+      if (timerMayRun() && timerIntervalId === null) runTimer();
+    }
+    if (surface.document === seenDocument) return;
+    seenDocument = surface.document;
+    if (mode === "draw") recomputeAndRenderAll();
+    else syncLeaveGuard();
+  }));
+  cleanup.push(surface.onViewChange(() => {
+    if (!disposed && mode === "draw") renderDrawing();
+  }));
+
+  /**
+   * His v17.7 hover once solved: a structure pill, else a peak pill, else (lower part) the nearest target
+   * peak within 0.22 ppm, shown only when it has an assignment: an unassigned peak never borrows a
+   * neighbour's.
+   */
+  function multipletAt(x: number, y: number, height: number, ppm: number): number | null {
+    if (!showsAssignments()) return null;
+    const onBadge = structureCard.hitTargets.find(hit => inBox(hit.box, x, y)) ?? peakHits.find(hit => inBox(hit.box, x, y));
+    if (onBadge) return onBadge.multiplet;
+    if (y <= height * 0.45) return null;
+    let nearest: number | null = null;
+    let bestDistance = 0.22;
+    target.multiplets.forEach((multiplet, index) => {
+      const distance = Math.abs(multiplet.shift - ppm);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        nearest = index;
+      }
+    });
+    return nearest !== null && target.assignments[nearest] ? nearest : null;
+  }
+
+  // His v17.7 pointer events (mouse, pen and touch alike).
+  listen(nmrCanvas, "pointermove", (evt: PointerEvent) => {
+    const rect = nmrCanvas.getBoundingClientRect();
+    const x = evt.clientX - rect.left;
+    const ppm = Math.max(0, Math.min(12, ppmAtX(x, rect.width)));
+    hoverPpm = ppm;
+    hoveredMultiplet = multipletAt(x, evt.clientY - rect.top, rect.height, ppm);
+    const assignment = hoveredMultiplet === null ? null : target.assignments[hoveredMultiplet];
+    $("hover-ppm-readout").textContent = assignment
+      ? assignmentReadout(assignment, target.multiplets[assignment.multiplet])
+      : `δ ${ppm.toFixed(2)} ppm`;
     renderSpectra();
   });
-  listen(nmrCanvas, "mouseleave", () => {
+  listen(nmrCanvas, "pointerleave", () => {
     hoverPpm = null;
+    hoveredMultiplet = null;
     $("hover-ppm-readout").textContent = "Hover spectrum for δ (ppm)";
     renderSpectra();
   });
 
-  const toolButtons = [...doc.querySelectorAll<HTMLButtonElement>(".tool-btn")];
-  for (const button of toolButtons) {
-    listen(button, "click", () => {
-      for (const other of toolButtons) other.classList.remove("active", "bg-blue-600", "text-white", "shadow-xs");
-      button.classList.add("active", "bg-blue-600", "text-white", "shadow-xs");
-      editor.activeTool = button.dataset.tool as DrawTool;
-    });
-  }
-  listen($("btn-undo"), "click", () => editor.undo());
-  listen($("btn-clear"), "click", () => editor.clear());
+  // His toolbar selects ChemDraft's tools (an element button arms ChemDraft's element); the highlight follows the editor.
+  for (const button of toolButtons) listen(button, "click", () => surface.selectTool(button.dataset.tool as DrawTool));
+  listen($("btn-undo"), "click", () => surface.undo());
+  listen($("btn-clear"), "click", () => surface.clear());
   listen($("btn-prev-problem"), "click", () => {
     if (currentProblemIndex > 0) {
-      loadProblem(currentProblemIndex - 1, currentLevelIndex);
+      loadProblem(currentProblemIndex - 1, currentLevelIndex, -1);
     } else {
       const prevLevelIdx = (currentLevelIndex - 1 + levels.length) % levels.length;
-      loadProblem(levels[prevLevelIdx].problems.length - 1, prevLevelIdx);
+      loadProblem(levels[prevLevelIdx].problems.length - 1, prevLevelIdx, -1);
     }
   });
   listen($("btn-next-problem"), "click", advanceToNextProblem);
@@ -1128,7 +1493,7 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
   });
   listen($("timer-toggle-checkbox"), "change", (e: Event) => {
     timerEnabled = (e.target as HTMLInputElement).checked;
-    if (timerEnabled && splashDismissed) runTimer();
+    if (timerEnabled && timerMayRun()) runTimer();
     else stopProblemTimer();
     updateTimerDisplay();
   });
@@ -1220,6 +1585,19 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
       renderDrawing();
       return;
     }
+    // His v17.7 rule: a join needs exactly one of the two open valences on the anchored (primary) cluster;
+    // otherwise the selection moves to the open valence just clicked. Kept from ChemDraft: two open valences
+    // both on the anchored cluster close a ring.
+    const anchored = (ref: PortRef) => assembly.isAnchored(assembly.cluster(ref.fragmentId));
+    const firstAnchored = anchored(selectedPort);
+    const secondAnchored = anchored(hit);
+    if (!firstAnchored && !secondAnchored) {
+      selectedPort = hit;
+      assembly.notice = null;
+      updateFragmentNotice();
+      renderDrawing();
+      return;
+    }
     if (assembly.join(selectedPort, hit, fragmentView())) {
       selectedPort = null;
       recomputeAndRenderAll();
@@ -1296,7 +1674,49 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     recomputeAndRenderAll();
   });
 
-  /* Load structures.js: read as data (structuresFile.ts), never executed. */
+  /* Question banks: read as data (structuresFile.ts), never executed. */
+  const bankNotice = $("bank-notice");
+  /** Show what a bank left out or flagged (or why it could not be read); hidden when there is nothing. */
+  function showBankNotice(title: string | null, lines: readonly string[] = []): void {
+    bankNotice.classList.toggle("hidden", title === null);
+    $("bank-notice-title").textContent = title ?? "";
+    const shown = lines.slice(0, BANK_NOTICE_LINES).map(line => {
+      const item = doc.createElement("li");
+      item.textContent = line;
+      return item;
+    });
+    if (lines.length > BANK_NOTICE_LINES) {
+      const more = doc.createElement("li");
+      more.textContent = `…and ${lines.length - BANK_NOTICE_LINES} more`;
+      shown.push(more);
+    }
+    $("bank-notice-list").replaceChildren(...shown);
+    relayoutFragments();
+  }
+  listen($("btn-dismiss-bank-notice"), "click", () => showBankNotice(null));
+
+  function showBankNotices(): void {
+    const count = bankNotices.length;
+    showBankNotice(count === 0 ? null : `${bankSource ?? "The question bank"}: ${count} entr${count === 1 ? "y" : "ies"} left out or flagged`, bankNotices);
+  }
+
+  /** His applyStructuresBankData: the bank's levels, default time limit and grace period, from its first problem. */
+  function applyBank(bank: StructuresBank, labelText: string, source: string): void {
+    levels = bank.levels;
+    defaultTimeSec = bank.defaultTimeSec ?? DEFAULT_PROBLEM_TIME_SEC;
+    gracePeriodSec = bank.gracePeriodSec ?? TIMER_GRACE_PERIOD_SEC;
+    // A long name is cut short with an ellipsis (markup.ts); the whole name is its tooltip.
+    const label = $("loaded-bank-label");
+    label.textContent = labelText;
+    label.title = source;
+    bankSource = source;
+    bankNotices = [...bank.notices];
+    showBankNotices();
+    currentLevelIndex = 0;
+    populateLevelDropdown();
+    loadProblem(0, 0);
+  }
+
   const fileInput = $<HTMLInputElement>("structures-file-input");
   listen($("btn-load-structures"), "click", () => fileInput.click());
   listen(fileInput, "change", async () => {
@@ -1305,48 +1725,87 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     try {
       const bank = parseStructuresFile(await readFileText(file));
       if (disposed) return;
-      levels = bank.levels;
-      defaultTimeSec = bank.defaultTimeSec ?? DEFAULT_PROBLEM_TIME_SEC;
-      gracePeriodSec = bank.gracePeriodSec ?? TIMER_GRACE_PERIOD_SEC;
-      // A long name is cut short with an ellipsis (markup.ts); the whole name is its tooltip.
-      const label = $("loaded-bank-label");
-      label.textContent = file.name;
-      label.title = file.name;
-      populateLevelDropdown();
-      loadProblem(0, 0);
+      bankChosen = true;
+      applyBank(bank, file.name, file.name);
     } catch (err) {
-      win.alert(`Failed to load structures.js: ${(err as Error).message}`);
+      win.alert(`Failed to load structures file: ${(err as Error).message}`);
     }
     fileInput.value = "";
   });
 
-  listen(win, "keydown", (e: KeyboardEvent) => {
-    const targetEl = e.target as HTMLElement | null;
-    if (targetEl && (targetEl.tagName === "SELECT" || targetEl.tagName === "INPUT" || targetEl.tagName === "TEXTAREA")) return;
-    if (mode === "fragments") {
-      // His v7 keys: Ctrl/Cmd+Z undoes the last bond action, Escape cancels a selection or Break a Bond.
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
-        e.preventDefault();
-        undoFragmentAction();
-      }
-      if (e.key === "Escape") {
-        selectedPort = null;
-        if (breakBondMode) {
-          breakBondMode = false;
-          updateBreakBondButtonUI();
-        }
-        renderDrawing();
+  /**
+   * His v17.7 boot: a structures.js beside the page replaces the built-in bank before the first problem
+   * starts. Read as data once the page is up; the splash screen holds the first problem's clock until it
+   * has been read (BANK_WAIT_MS at most: after that the built-in bank plays, and a late file is applied only
+   * over a puzzle not in progress). Never over a bank the player loaded.
+   */
+  async function autoLoadBank(): Promise<void> {
+    const load = options.loadBankText;
+    if (!load) return;
+    let text: string | null;
+    try {
+      text = await load(bankRead.signal);
+    } catch (err) {
+      // Skipped (Start Now) or disposed: nothing to say.
+      if (bankRead.signal.aborted) return;
+      // Too large to read: say so. Otherwise there is no structures.js to be had (offline, file:// page).
+      if (err instanceof StructuresFileError && !disposed && !bankChosen) {
+        showBankNotice("structures.js beside the page could not be loaded; the built-in problems are used.", [err.message]);
       }
       return;
     }
-    const click = (tool: string) => doc.querySelector<HTMLButtonElement>(`[data-tool="${tool}"]`)?.click();
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+    if (text === null || disposed || bankChosen || bankRead.signal.aborted) return;
+    let bank: StructuresBank;
+    try {
+      bank = parseStructuresFile(text);
+    } catch (err) {
+      showBankNotice("structures.js beside the page could not be loaded; the built-in problems are used.", [(err as Error).message]);
+      return;
+    }
+    if (puzzleInProgress()) {
+      showBankNotice("structures.js was found but not loaded, so as not to discard the puzzle in progress. Load it with Load structures.js.");
+      return;
+    }
+    applyBank(bank, "structures.js loaded", "structures.js");
+  }
+
+  // In Fragments mode no copy, cut or paste reaches the hidden editor (ChemDraft listens on the window):
+  // a capture listener on the window runs before every other listener. A text field keeps its own native
+  // paste (the default action is left alone).
+  for (const type of ["copy", "cut", "paste"]) {
+    listen(win, type, (e: Event) => {
+      if (mode === "fragments") e.stopImmediatePropagation();
+    }, { capture: true });
+  }
+
+  // Registered before the editor mounts, so it runs before ChemDraft's canvas keys: in Draw mode it takes
+  // Mark's tool keys (1, 2, 3, E: markToolForKey) and leaves every other key to ChemDraft (its tool keys,
+  // hover hotkeys, Cmd/Ctrl+Z); in Fragments mode it keeps every key from the hidden editor.
+  listen(win, "keydown", (e: KeyboardEvent) => {
+    if (mode === "draw") {
+      const tool = markToolForKey(e);
+      if (!tool) return;
       e.preventDefault();
-      editor.undo();
-    } else if (e.key === "1") click("bond-1");
-    else if (e.key === "2") click("bond-2");
-    else if (e.key === "3") click("bond-3");
-    else if (e.key.toLowerCase() === "e") click("erase");
+      e.stopImmediatePropagation();
+      surface.selectTool(tool);
+      return;
+    }
+    e.stopImmediatePropagation();
+    const targetEl = e.target as HTMLElement | null;
+    if (targetEl && (targetEl.tagName === "SELECT" || targetEl.tagName === "INPUT" || targetEl.tagName === "TEXTAREA")) return;
+    // His v7 keys: Ctrl/Cmd+Z undoes the last bond action, Escape cancels a selection or Break a Bond.
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      undoFragmentAction();
+    }
+    if (e.key === "Escape") {
+      selectedPort = null;
+      if (breakBondMode) {
+        breakBondMode = false;
+        updateBreakBondButtonUI();
+      }
+      renderDrawing();
+    }
   });
 
   // A resize never moves a fragment: the page is laid out again and the world scrolls in the new viewport.
@@ -1369,11 +1828,17 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
   function dismissSplashScreen(): void {
     const splash = $("splash-screen");
     if (splash.dataset.dismissed === "true") return;
+    // His page read structures.js before its first problem: the problem starts once it has been read.
+    if (bankPending) {
+      dismissWanted = true;
+      return;
+    }
     splash.dataset.dismissed = "true";
     splashDismissed = true;
     splash.classList.add("opacity-0", "pointer-events-none");
-    // The first problem's timer starts as the splash screen fades out.
-    startProblemTimer(problemTimeLimit(target.problem, defaultTimeSec));
+    // The first problem's timer starts as the splash screen fades out, or once the editor has loaded.
+    if (timerMayRun()) startProblemTimer(problemTimeLimit(target.problem, defaultTimeSec));
+    else resetTimerState(problemTimeLimit(target.problem, defaultTimeSec));
     setTimeout(() => splash.classList.add("hidden"), 500);
   }
 
@@ -1383,7 +1848,26 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
     const elapsed = win.performance.now() - shownAt;
     if (elapsed >= SPLASH_MAX_MS || (elapsed >= SPLASH_MIN_MS && modelStatus.state !== "loading")) dismissSplashScreen();
   }
-  listen($("btn-skip-splash"), "click", dismissSplashScreen);
+  /**
+   * Start Now. While ./structures.js is still being read the button says so ("Loading puzzles…"); pressed
+   * then, the read is abandoned and the built-in bank, already dealt, starts at once.
+   */
+  function skipSplash(): void {
+    if (bankPending) {
+      bankRead.abort();
+      bankPending = false;
+      dismissWanted = false;
+      showBankWaiting();
+    }
+    dismissSplashScreen();
+  }
+  function showBankWaiting(): void {
+    const button = $("btn-skip-splash");
+    button.textContent = bankPending ? LOADING_PUZZLES_TEXT : START_NOW_TEXT;
+    if (bankPending) button.setAttribute("aria-busy", "true");
+    else button.removeAttribute("aria-busy");
+  }
+  listen($("btn-skip-splash"), "click", skipSplash);
   if (options.autoDismissSplash !== false) {
     const splashTimers = [setTimeout(maybeAutoDismissSplash, SPLASH_MIN_MS), setTimeout(maybeAutoDismissSplash, SPLASH_MAX_MS)];
     cleanup.push(() => splashTimers.forEach(clearTimeout));
@@ -1392,24 +1876,42 @@ export function mountMarkGame(doc: Document = document, options: MarkGameOptions
   populateLevelDropdown();
   loadProblem(0, 0);
   renderModelStatus();
+  updateToolbar();
+  const releaseSplash = () => {
+    if (!bankPending) return;
+    bankPending = false;
+    if (disposed) return;
+    showBankWaiting();
+    if (dismissWanted) dismissSplashScreen();
+  };
+  showBankWaiting();
+  const autoLoaded = autoLoadBank().finally(releaseSplash);
+  if (bankPending) {
+    const bankWait = setTimeout(releaseSplash, BANK_WAIT_MS);
+    cleanup.push(() => clearTimeout(bankWait));
+  }
 
   return {
-    editor,
+    surface,
     assembly,
     loadProblem,
     setMode,
     dismissSplashScreen,
     refresh: recomputeAndRenderAll,
+    bankLoaded: autoLoaded,
     dispose() {
       disposed = true;
+      bankRead.abort();
       stopProblemTimer();
       clearTimeout(nextButtonTimer);
+      clearTimeout(celebrationDelay);
       if (liveTimer !== undefined) clearTimeout(liveTimer);
       liveAbort?.abort();
       targetAbort?.abort();
       if (overlayAnimId !== null) win.cancelAnimationFrame(overlayAnimId);
       if (confettiAnimId !== null) win.cancelAnimationFrame(confettiAnimId);
       for (const remove of cleanup) remove();
+      surface.dispose();
       predictor.close();
     }
   };

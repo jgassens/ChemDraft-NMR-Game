@@ -1,0 +1,40 @@
+/*
+ * ChemDraft's editor as Draw mode's canvas on Mark's page (chemdraftSurface.tsx). The editor fills the
+ * workspace under Mark's toolbar, cards and spectrum panel, with every surface of its own transparent so
+ * his grid (#draw-canvas, under it) shows through: no page sheet or border, no ChemDraft chrome. The
+ * classic game's tool card (ChemDraft's palette with the element bar) still renders, for its actions, but
+ * is never shown; ChemDraft's context menus are not shown either.
+ */
+.mark-editor-host .app-shell.game-shell {
+  height: 100%;
+  min-height: 0;
+  background: transparent;
+}
+.mark-editor-host .sm-pane {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.mark-editor-host .document-viewport,
+.mark-editor-host .canvas-region,
+.mark-editor-host .page-stage {
+  background: transparent;
+}
+.mark-editor-host .page {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.mark-editor-host .web-floating-palette,
+.mark-editor-host .object-context-menu,
+.mark-editor-host .sm-dialog,
+.mark-editor-host .sm-workspace-hint {
+  display: none !important;
+}
+/* Fragments mode: the editor keeps its drawing and view, but is neither seen nor reached. */
+.mark-editor-host.mark-editor-inactive {
+  visibility: hidden;
+  pointer-events: none;
+}

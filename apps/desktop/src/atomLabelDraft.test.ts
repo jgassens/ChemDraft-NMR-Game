@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { applyPatches, createDocumentHistory, moleculeToMolfileV2000, type ChemDraftDocument, type DocumentHistory, type MoleculeObject } from "@chemdraft/chem-core";
-import { atomDisplayLabel } from "@chemdraft/layout-engine";
+import { atomDisplayLabel, renderedDoubleBondSide } from "@chemdraft/layout-engine";
 import { testMoleculeFromSmiles } from "@chemdraft/layout-engine/testing";
-import { nativeBondOrderResolution, nativeSingleBondGraphMetadata, normalizeNativeMoleculeGeometry, tryNativeSingleBondGraphSmiles } from "@chemdraft/document-workflow-core";
+import { insertSmilesMolecule, nativeBondOrderResolution, nativeSingleBondGraphMetadata, normalizeNativeMoleculeGeometry, tryNativeSingleBondGraphSmiles } from "@chemdraft/document-workflow-core";
 import { atomLabelDraftChargeChangedOutside, atomLabelDraftDocumentUnchanged, createAtomLabelDraftRollback, recordAtomLabelDraftRollback, restoreAtomLabelDraft, type AtomLabelDraftState } from "./atomLabelDraft";
-import { applyColorToNativeMoleculePart, applyNativeAtomElementTarget, commitNativeAtomLabelTarget, convertNativeTextObjectToAtomLabel, createPhase4Document, insertNativeTemplateMolecule, insertNativeTextObject, moveNativeMoleculeParts, nativeMoleculeInvalidAtomStates } from "./documentWorkflow";
+import { applyColorToNativeMoleculePart, applyMoleculeDoubleBondPosition, applyNativeAtomElementTarget, applyNativeMoleculeBondOrderValueTarget, commitNativeAtomLabelTarget, convertNativeTextObjectToAtomLabel, createPhase4Document, insertNativeTemplateMolecule, insertNativeTextObject, moveNativeMoleculeParts, nativeMoleculeInvalidAtomStates } from "./documentWorkflow";
 
 function molecule(document: ChemDraftDocument): MoleculeObject {
   return document.pages[0].objects[0] as MoleculeObject;
@@ -237,6 +237,53 @@ describe("atom-label draft rollback", () => {
     expect(committed.bonds).toHaveLength(7);
     expect(committed.atoms[6]).toMatchObject({ element: "OMe", labelLiteral: true });
     expectDerivedFromGraph(committed);
+  });
+});
+
+describe("a label draft on a drawn C=C's end", () => {
+  /** Propene drawn as a paste draws it, its C=C made double with the bond-order edit (the drawing default's side). */
+  function propene() {
+    const start = insertSmilesMolecule(createPhase4Document("Draft"), { x: 300, y: 300 }, {
+      atoms: [{ element: "C", x: 0, y: 0, charge: 0 }, { element: "C", x: 0.866, y: 0.5, charge: 0 }, { element: "C", x: 1.732, y: 0, charge: 0 }],
+      bonds: [{ from: 0, to: 1, order: "single", wedge: null }, { from: 1, to: 2, order: "single", wedge: null }]
+    }, "CCC");
+    const object = molecule(start);
+    const bond = object.bonds[1]!;
+    const document = applyNativeMoleculeBondOrderValueTarget(start, {
+      kind: "bond", objectId: object.id, bondId: bond.id, fromAtomId: bond.fromAtomId, toAtomId: bond.toAtomId, distanceToPointer: 0
+    }, "double");
+    const before = molecule(document);
+    const terminal = before.atoms[2]!;
+    const state: AtomLabelDraftState = { objectId: before.id, atomId: terminal.id, draftBeforeAtom: terminal,
+      draftBeforeMolecule: before, draftRollback: createAtomLabelDraftRollback(before) };
+    return { document, before, state, bondId: bond.id };
+  }
+
+  it("writes no bond: typing O draws the C=O centred from the recorded default side, and Escape restores the molecule exactly", () => {
+    const { document, before, state, bondId } = propene();
+    const drawn = before.bonds.find(bond => bond.id === bondId)!;
+    expect(drawn.display?.doubleBondSide).toMatch(/^(left|right)$/);
+    expect(drawn.display?.doubleBondDefaultSide).toBe(drawn.display?.doubleBondSide);
+    expect(renderedDoubleBondSide(before, drawn)).toBe(drawn.display?.doubleBondSide);
+    const typed = molecule(draft(document, state, "O"));
+    // Every bond record is as it was before the draft (a relabel never rewrites bonds) ...
+    expect(typed.bonds).toEqual(before.bonds);
+    // ... and the C=O renders centred, because its stored side is the drawing default's.
+    expect(renderedDoubleBondSide(typed, typed.bonds.find(bond => bond.id === bondId)!)).toBe("center");
+    expect(molecule(restoreAtomLabelDraft(draft(document, state, "O"), state))).toBe(before);
+  });
+
+  it("keeps a side the user moved the line to while the draft was open, on Escape", () => {
+    const { document, state, bondId } = propene();
+    const typed = draft(document, state, "O");
+    const target = { objectId: state.objectId, bondId };
+    const current = molecule(typed).bonds.find(bond => bond.id === bondId)!;
+    const other = current.display?.doubleBondSide === "left" ? "right" : "left";
+    const moved = applyMoleculeDoubleBondPosition(typed, [target], other);
+    const cancelled = molecule(restoreAtomLabelDraft(moved, state));
+    const bond = cancelled.bonds.find(candidate => candidate.id === bondId)!;
+    expect(cancelled.atoms.find(atom => atom.id === state.atomId)!.element).toBe("C");
+    expect(bond.display).toEqual({ doubleBondSide: other, doubleBondSideSource: "user" });
   });
 });
 

@@ -15,6 +15,23 @@ export interface MarkProblem {
   timeLimit: number;
   /** Fragments mode: his fragment list (SMILES with '*' open valences); generated when absent. */
   fragments?: FragmentDefinition[];
+  /**
+   * Why a loaded bank's fragment list cannot be played (unreadable, or unable to give the target:
+   * structuresFile.ts); the problem is then Draw-only, its fragments kept as written.
+   */
+  fragmentsError?: string;
+  /**
+   * A loaded bank's target the loader had no time left to read with ChemDraft's SMILES import
+   * (structuresFile.ts): it is read before the problem is dealt (validateBeforeDeal), never dealt unread.
+   */
+  targetUnchecked?: boolean;
+  /** Why such a target was refused when it came to be dealt: the problem is skipped, never dealt. */
+  targetRefusal?: string;
+  /**
+   * Where a loaded bank's problem stands in its file ("Level 2, problem 3"), counting what was left out:
+   * notices made when it is dealt name it as the loader's notices do.
+   */
+  entry?: string;
 }
 
 export interface MarkLevel {
@@ -22,7 +39,8 @@ export interface MarkLevel {
   problems: MarkProblem[];
 }
 
-export const DEFAULT_PROBLEM_TIME_SEC = 20;
+/** His v17.7 FALLBACK_DEFAULT_TIME_SEC and FALLBACK_GRACE_PERIOD_SEC. */
+export const DEFAULT_PROBLEM_TIME_SEC = 25;
 export const TIMER_GRACE_PERIOD_SEC = 10;
 
 export const LEVELS: readonly MarkLevel[] = [

@@ -1,0 +1,439 @@
+/**
+ * Whether a problem's fragments can be assembled into its target in Fragments mode: the fixed fragment
+ * and any of the others, each used whole or not at all, joined open valence to open valence (equal bond
+ * orders; two open valences of one atom never), every open valence left over a hydrogen (assembly.ts's
+ * fixed hydrogen counts). A loaded question bank is checked with this so that a fragment list that can
+ * never give its target is flagged, never played and never changed.
+ *
+ * The search maps fragment atoms onto the target's atoms (element, charge and isotope equal; every bond
+ * inside a fragment a bond of the target of the same order) until every target atom is covered, then
+ * gives each remaining target bond to a pair of open valences of its order and checks each atom's
+ * hydrogens. An aromatic target bond may be met by either Kekulé order (searched bond by bond, each choice
+ * only where both atoms still have an open valence of that order). Whatever is found is confirmed exactly
+ * as the game judges an assembly (assembledGraphSolves, solved.ts): the assembly's nitro normalisation,
+ * readAssembledGraph's read-back, the formula and the identity check. Because the assembly writes a drawn
+ * neutral nitro group N(=O)=O charge-separated, a target's [N+](=O)[O-] is also searched for as N(=O)=O.
+ * Hydrogen fragments ([H]*) only stand for a hydrogen an open valence already gives, so they are not
+ * needed for any target. The search is bounded (a node budget); a list it cannot settle within it is
+ * "undecided", never "unbuildable".
+ */
+import * as OCL from "openchemlib";
+import type { AssembledGraph } from "./assembledStructure";
+import { isHydrogenTemplate, OPEN_VALENCE, type FragmentTemplate } from "./fragments";
+import { assembledGraphSolves } from "./solved";
+
+export type FragmentCheck = { status: "buildable" } | { status: "unbuildable"; reason: string } | { status: "undecided" };
+
+/** The default node budget of one check. */
+export const NODE_BUDGET = 200_000;
+/** Nodes one confirmation (a read-back and identity check, about a millisecond) counts for. */
+const CONFIRM_COST = 500;
+/** How long a check about to be dealt may take, ms; past it the set is dealt undecided. */
+export const DEAL_CHECK_MS = 1000;
+const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+
+interface TargetAtom {
+  element: string;
+  charge: number;
+  mass: number;
+  hydrogens: number;
+  /** Neighbour atom → bond index. */
+  bonds: Map<number, number>;
+}
+
+interface TargetBond {
+  a: number;
+  b: number;
+  order: number;
+  aromatic: boolean;
+}
+
+interface PieceAtom {
+  element: string;
+  charge: number;
+  mass: number;
+  hydrogens: number;
+  /** Orders of the open valences on this atom. */
+  ports: number[];
+  /** Neighbour piece atom → bond order. */
+  bonds: Map<number, number>;
+}
+
+interface Piece {
+  index: number;
+  smiles: string;
+  atoms: PieceAtom[];
+}
+
+function pieceOf(template: FragmentTemplate, index: number): Piece {
+  const real = new Map<number, number>();
+  template.atoms.forEach((atom, i) => {
+    if (atom.element !== OPEN_VALENCE) real.set(i, real.size);
+  });
+  const atoms: PieceAtom[] = [...real.keys()].map(i => {
+    const atom = template.atoms[i];
+    return { element: atom.element, charge: atom.charge, mass: atom.mass ?? 0, hydrogens: atom.hCount, ports: [], bonds: new Map() };
+  });
+  for (const bond of template.bonds) {
+    const a = real.get(bond.a1);
+    const b = real.get(bond.a2);
+    if (a !== undefined && b !== undefined) {
+      atoms[a].bonds.set(b, bond.order);
+      atoms[b].bonds.set(a, bond.order);
+    } else if (a !== undefined) atoms[a].ports.push(bond.order);
+    else if (b !== undefined) atoms[b].ports.push(bond.order);
+  }
+  return { index, smiles: template.smiles, atoms };
+}
+
+/** An atom's hydrogens that are not atoms of their own ([2H] stays an atom), as fragments.ts counts them. */
+function unrepresentedHydrogens(molecule: OCL.Molecule, atom: number): number {
+  let kept = 0;
+  for (let i = 0; i < molecule.getAllConnAtoms(atom); i++) {
+    const neighbour = molecule.getConnAtom(atom, i);
+    if (neighbour < molecule.getAtoms() && molecule.getAtomicNo(neighbour) === 1) kept++;
+  }
+  return Math.max(0, molecule.getAllHydrogens(atom) - kept);
+}
+
+interface Target {
+  atoms: TargetAtom[];
+  bonds: TargetBond[];
+  components: number;
+  /** Charge-separated nitro groups [N+](=O)[O-]: their N, the O⁻ and the bond to it. */
+  nitro: { n: number; o: number; bond: number }[];
+}
+
+function readTarget(smiles: string): Target {
+  const molecule = OCL.Molecule.fromSmiles(smiles);
+  molecule.removeExplicitHydrogens();
+  molecule.ensureHelperArrays(OCL.Molecule.cHelperRings);
+  const count = molecule.getAtoms();
+  const atoms: TargetAtom[] = Array.from({ length: count }, (_, i) => ({
+    element: molecule.getAtomLabel(i), charge: molecule.getAtomCharge(i), mass: molecule.getAtomMass(i),
+    hydrogens: unrepresentedHydrogens(molecule, i), bonds: new Map()
+  }));
+  const bonds: TargetBond[] = [];
+  for (let bond = 0; bond < molecule.getBonds(); bond++) {
+    const a = molecule.getBondAtom(0, bond);
+    const b = molecule.getBondAtom(1, bond);
+    if (a >= count || b >= count) continue;
+    atoms[a].bonds.set(b, bonds.length);
+    atoms[b].bonds.set(a, bonds.length);
+    bonds.push({ a, b, order: molecule.getBondOrder(bond), aromatic: molecule.isAromaticBond(bond) });
+  }
+  const components = count === 0 ? 0 : molecule.getFragmentNumbers(Array<number>(molecule.getAllAtoms()).fill(0), false, false);
+  const terminalOxygen = (atom: number, charge: number) =>
+    atoms[atom].element === "O" && atoms[atom].charge === charge && atoms[atom].mass === 0 && atoms[atom].bonds.size === 1;
+  const nitro = atoms.flatMap((atom, n) => {
+    if (atom.element !== "N" || atom.charge !== 1 || atom.bonds.size !== 3 || atom.hydrogens !== 0) return [];
+    const own = [...atom.bonds.entries()];
+    const minus = own.filter(([o, bond]) => terminalOxygen(o, -1) && bonds[bond].order === 1);
+    const double = own.filter(([o, bond]) => terminalOxygen(o, 0) && bonds[bond].order === 2);
+    return minus.length === 1 && double.length === 1 ? [{ n, o: minus[0][0], bond: minus[0][1] }] : [];
+  });
+  return { atoms, bonds, components, nitro };
+}
+
+/** The target with its charge-separated nitro groups written neutral, N(=O)=O, as a drawn one is before normalisation. */
+function withNeutralNitro(target: Target): Target {
+  const atoms = target.atoms.map(atom => ({ ...atom }));
+  const bonds = target.bonds.map(bond => ({ ...bond }));
+  for (const { n, o, bond } of target.nitro) {
+    atoms[n].charge = 0;
+    atoms[o].charge = 0;
+    bonds[bond].order = 2;
+  }
+  return { ...target, atoms, bonds, nitro: [] };
+}
+
+const orderFits = (bond: TargetBond, order: number) => bond.order === order || (bond.aromatic && (order === 1 || order === 2));
+
+/**
+ * Check a problem's fragments against its target SMILES (one that states no configuration). The first
+ * template is the fixed fragment and must be used.
+ */
+export function checkFragmentsBuildTarget(targetSmiles: string, templates: readonly FragmentTemplate[]): FragmentCheck {
+  return checkFragmentsWithin(targetSmiles, templates, NODE_BUDGET).check;
+}
+
+/**
+ * checkFragmentsBuildTarget with a node budget of its own and, optionally, a deadline (a performance.now()
+ * time); also says how many nodes it used and whether the deadline cut it short. Either limit gives
+ * "undecided", never "unbuildable".
+ */
+export function checkFragmentsWithin(
+  targetSmiles: string, templates: readonly FragmentTemplate[], nodeBudget: number, deadline = Infinity
+): { check: FragmentCheck; nodes: number; timedOut?: boolean } {
+  if (templates.length === 0) return { check: { status: "unbuildable", reason: "there are no fragments" }, nodes: 0 };
+  let target: Target;
+  try {
+    target = readTarget(targetSmiles);
+  } catch (error) {
+    return { check: { status: "unbuildable", reason: `the target SMILES cannot be read (${(error as Error).message})` }, nodes: 0 };
+  }
+  if (target.atoms.length === 0) return { check: { status: "unbuildable", reason: "the target has no atoms" }, nodes: 0 };
+  if (target.components !== 1) return { check: { status: "unbuildable", reason: "the target is not one connected molecule" }, nodes: 0 };
+  // Hydrogen fragments only stand for hydrogens: the fixed piece (index 0) always stays.
+  const pieces = templates.map(pieceOf).filter((piece, index) => index === 0 || !isHydrogenTemplate(templates[index]));
+
+  const counts = (atoms: readonly { element: string }[]) => {
+    const map = new Map<string, number>();
+    for (const atom of atoms) map.set(atom.element, (map.get(atom.element) ?? 0) + 1);
+    return map;
+  };
+  const need = counts(target.atoms);
+  const have = counts(pieces.flatMap(piece => piece.atoms));
+  for (const [element, n] of need) {
+    if ((have.get(element) ?? 0) < n) return { check: { status: "unbuildable", reason: `the fragments have too few ${element} atoms for the target` }, nodes: 0 };
+  }
+  for (const element of counts(pieces[0].atoms).keys()) {
+    if (!need.has(element)) return { check: { status: "unbuildable", reason: `the fixed fragment has ${element}, which the target does not` }, nodes: 0 };
+  }
+
+  const budget: Budget = { nodes: 0, exhausted: false, timedOut: false, deadline };
+  let found = search(targetSmiles, target, pieces, budget, nodeBudget);
+  if (!found && !budget.exhausted && target.nitro.length > 0) found = search(targetSmiles, withNeutralNitro(target), pieces, budget, nodeBudget);
+  const check: FragmentCheck = found
+    ? { status: "buildable" }
+    : budget.exhausted ? { status: "undecided" } : { status: "unbuildable", reason: "no way of joining them gives the target" };
+  return { check, nodes: budget.nodes, ...(budget.timedOut ? { timedOut: true } : {}) };
+}
+
+interface Budget {
+  nodes: number;
+  exhausted: boolean;
+  timedOut: boolean;
+  deadline: number;
+}
+
+/** Whether the pieces can be joined into `target` (as the game confirms it); sets `budget.exhausted` when it runs out. */
+function search(targetSmiles: string, target: Target, pieces: readonly Piece[], budget: Budget, nodeBudget: number): boolean {
+  const owner: (number | undefined)[] = Array(target.atoms.length).fill(undefined); // target atom → piece index
+  const image: (number | undefined)[] = Array(target.atoms.length).fill(undefined); // target atom → piece atom
+  const used = new Set<number>();
+  /** Count nodes; false (and exhausted) once the budget is spent or the deadline has passed (looked at every 64 nodes). */
+  let sinceClock = 0;
+  const step = (cost = 1) => {
+    budget.nodes += cost;
+    if (budget.nodes > nodeBudget) budget.exhausted = true;
+    sinceClock += cost;
+    if (!budget.exhausted && budget.deadline !== Infinity && sinceClock >= 64) {
+      sinceClock = 0;
+      if (now() > budget.deadline) {
+        budget.exhausted = true;
+        budget.timedOut = true;
+      }
+    }
+    return !budget.exhausted;
+  };
+
+  const compatible = (piece: PieceAtom, atom: TargetAtom) =>
+    piece.element === atom.element && piece.charge === atom.charge && piece.mass === atom.mass && piece.hydrogens <= atom.hydrogens;
+
+  /** Every embedding of a piece with its atom `start` on target atom `at`: piece atom → target atom. */
+  function* embeddings(piece: Piece, start: number, at: number): Generator<number[]> {
+    const map: number[] = Array(piece.atoms.length).fill(-1);
+    const taken = new Set<number>();
+    const order: number[] = [];
+    // Breadth-first order of the piece's atoms from `start` along its own bonds.
+    const queue = [start];
+    const seen = new Set([start]);
+    while (queue.length > 0) {
+      const next = queue.shift()!;
+      order.push(next);
+      for (const neighbour of piece.atoms[next].bonds.keys()) {
+        if (!seen.has(neighbour)) {
+          seen.add(neighbour);
+          queue.push(neighbour);
+        }
+      }
+    }
+    if (order.length !== piece.atoms.length) return; // A piece in two parts cannot be placed whole.
+    function* place(k: number): Generator<number[]> {
+      if (!step()) return;
+      if (k === order.length) {
+        yield map.slice();
+        return;
+      }
+      const atom = order[k];
+      const candidates = k === 0 ? [at] : (() => {
+        // Any target neighbour of an already placed piece neighbour.
+        const placed = [...piece.atoms[atom].bonds.keys()].find(neighbour => map[neighbour] >= 0)!;
+        return [...target.atoms[map[placed]].bonds.keys()];
+      })();
+      for (const candidate of candidates) {
+        if (taken.has(candidate) || owner[candidate] !== undefined) continue;
+        if (!compatible(piece.atoms[atom], target.atoms[candidate])) continue;
+        let fits = true;
+        for (const [neighbour, order] of piece.atoms[atom].bonds) {
+          if (map[neighbour] < 0) continue;
+          const bond = target.atoms[candidate].bonds.get(map[neighbour]);
+          if (bond === undefined || !orderFits(target.bonds[bond], order)) {
+            fits = false;
+            break;
+          }
+        }
+        if (!fits) continue;
+        map[atom] = candidate;
+        taken.add(candidate);
+        yield* place(k + 1);
+        map[atom] = -1;
+        taken.delete(candidate);
+        if (budget.exhausted) return;
+      }
+    }
+    yield* place(0);
+  }
+
+  /** Whether each placed atom's open valences can take its bonds to other atoms and leave its hydrogens. */
+  function locallyFeasible(piece: Piece, map: readonly number[]): boolean {
+    return piece.atoms.every((atom, i) => {
+      const t = map[i];
+      const external = [...target.atoms[t].bonds.entries()].filter(([neighbour]) => !map.includes(neighbour) || !atom.bonds.has(map.indexOf(neighbour)));
+      if (external.length > atom.ports.length) return false;
+      const portSum = atom.ports.reduce((sum, order) => sum + order, 0);
+      let low = 0;
+      let high = 0;
+      for (const [, bond] of external) {
+        const b = target.bonds[bond];
+        low += b.aromatic ? 1 : b.order;
+        high += b.aromatic ? 2 : b.order;
+      }
+      const left = portSum + atom.hydrogens - target.atoms[t].hydrogens;
+      return left >= low && left <= high;
+    });
+  }
+
+  /** The bonds not inside one piece: they must each be a join of two open valences. */
+  function joinBonds(): number[] {
+    return target.bonds.flatMap((bond, index) => {
+      const pa = owner[bond.a];
+      const pb = owner[bond.b];
+      if (pa === pb && pieces[pa!].atoms[image[bond.a]!].bonds.has(image[bond.b]!)) return [];
+      return [index];
+    });
+  }
+
+  const pieceAtom = (t: number) => pieces[owner[t]!].atoms[image[t]!];
+
+  /**
+   * Orders for the join bonds such that every atom's open valences and hydrogens work out, confirmed as the
+   * game judges it. Aromatic bonds are given an order one at a time, only where both atoms still have an
+   * open valence of it.
+   */
+  function joinsWork(): boolean {
+    const joins = joinBonds();
+    const ports = target.atoms.map((_, t) => [...pieceAtom(t).ports]);
+    const take = (t: number, order: number) => {
+      const at = ports[t].indexOf(order);
+      if (at < 0) return false;
+      ports[t].splice(at, 1);
+      return true;
+    };
+    const chosen = new Map<number, number>();
+    for (const index of joins) {
+      const bond = target.bonds[index];
+      if (bond.aromatic) continue;
+      if (!take(bond.a, bond.order) || !take(bond.b, bond.order)) return false;
+      chosen.set(index, bond.order);
+    }
+    const flexible = joins.filter(index => target.bonds[index].aromatic);
+    const assign = (k: number): boolean => {
+      if (!step()) return false;
+      if (k === flexible.length) {
+        const hydrogensFit = target.atoms.every((atom, t) => pieceAtom(t).hydrogens + ports[t].reduce((sum, order) => sum + order, 0) === atom.hydrogens);
+        return hydrogensFit && step(CONFIRM_COST) && confirm(chosen, ports);
+      }
+      const index = flexible[k];
+      const bond = target.bonds[index];
+      for (const order of [1, 2]) {
+        if (!take(bond.a, order)) continue;
+        if (!take(bond.b, order)) {
+          ports[bond.a].push(order);
+          continue;
+        }
+        chosen.set(index, order);
+        if (assign(k + 1)) return true;
+        chosen.delete(index);
+        ports[bond.a].push(order);
+        ports[bond.b].push(order);
+        if (budget.exhausted) return false;
+      }
+      return false;
+    };
+    return assign(0);
+  }
+
+  /** The assembly these joins make, judged by the game's own check (assembledGraphSolves). */
+  function confirm(joinOrders: ReadonlyMap<number, number>, leftOpen: readonly number[][]): boolean {
+    const graph: AssembledGraph = {
+      atoms: target.atoms.map((_, t) => {
+        const atom = pieceAtom(t);
+        return {
+          id: String(t), element: atom.element, charge: atom.charge, ...(atom.mass ? { mass: atom.mass } : {}),
+          hydrogens: atom.hydrogens + leftOpen[t].reduce((sum, order) => sum + order, 0)
+        };
+      }),
+      bonds: target.bonds.map((bond, index) => ({
+        a: bond.a, b: bond.b, order: joinOrders.get(index) ?? pieceAtom(bond.a).bonds.get(image[bond.b]!)!
+      }))
+    };
+    try {
+      return assembledGraphSolves(targetSmiles, graph);
+    } catch {
+      return false;
+    }
+  }
+
+  function place(): boolean {
+    if (budget.exhausted) return false;
+    const next = owner.findIndex(entry => entry === undefined);
+    if (next < 0) return used.has(0) && joinsWork();
+    const tried = new Set<string>();
+    for (const piece of pieces) {
+      if (used.has(piece.index)) continue;
+      // Two unused copies of one fragment are interchangeable: try the first only.
+      if (tried.has(piece.smiles)) continue;
+      tried.add(piece.smiles);
+      for (let start = 0; start < piece.atoms.length; start++) {
+        if (!compatible(piece.atoms[start], target.atoms[next])) continue;
+        for (const map of embeddings(piece, start, next)) {
+          if (!locallyFeasible(piece, map)) continue;
+          map.forEach((t, i) => {
+            owner[t] = pieces.indexOf(piece);
+            image[t] = i;
+          });
+          used.add(piece.index);
+          if (place()) return true;
+          used.delete(piece.index);
+          for (const t of map) {
+            owner[t] = undefined;
+            image[t] = undefined;
+          }
+          if (budget.exhausted) return false;
+        }
+      }
+    }
+    return false;
+  }
+
+  return place();
+}
+
+const dealChecks = new Map<string, FragmentCheck>();
+
+/**
+ * The check of a set about to be dealt (cached by target and fragment SMILES): a loaded bank's problem whose
+ * check did not fit in the file's budget, and every generated set, go through the same check before they
+ * are dealt. Undecided sets are dealt.
+ */
+export function checkBeforeDeal(targetSmiles: string, templates: readonly FragmentTemplate[]): FragmentCheck {
+  const key = JSON.stringify([targetSmiles, templates.map(template => template.smiles)]);
+  let check = dealChecks.get(key);
+  if (!check) {
+    check = checkFragmentsWithin(targetSmiles, templates, NODE_BUDGET, now() + DEAL_CHECK_MS).check;
+    dealChecks.set(key, check);
+  }
+  return check;
+}

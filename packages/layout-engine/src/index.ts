@@ -2730,6 +2730,8 @@ export function reconcileRingDoubleBondSides(
     if (nextSide === side) return;
     const display = { ...bond.display, doubleBondSide: nextSide };
     if (source === "imported") delete display.doubleBondSideSource;
+    // A default recorded for the old side no longer describes this one (ring bonds should carry none).
+    delete display.doubleBondDefaultSide;
     if (bonds === after.bonds) bonds = [...after.bonds];
     bonds[index] = { ...bond, display };
   });
@@ -9305,9 +9307,30 @@ export function isDefaultCenteredDoubleBond(
   return true;
 }
 
+/**
+ * Whether a double bond's stored side is automatic for rendering: unset, the explicit automatic
+ * spelling, or a left/right side the app stored as a drawing default and nothing has changed since
+ * (`doubleBondSide` still equal to `doubleBondDefaultSide`, with no `doubleBondSideSource`). Any other
+ * left/right side (a user's choice, a file's, or one of unknown provenance such as every side in a
+ * document saved before the default was recorded) is explicit and is drawn as stored. An explicit source
+ * wins over a matching default: ChemDraft 1.2.3 sets the default aside and writes it back on save, so a
+ * side its user chose there (recorded as "user") can come back beside a default equal to it.
+ *
+ * Known limit: a reader that does not know the default and writes a side with no source (1.2.3's ring
+ * repair, or any reader before 1.2.3) also gets the default written back. When that side happens to equal
+ * the default, nothing in the file tells the two apart and the side reads as automatic. No heuristic tries.
+ */
+export function doubleBondSideIsAutomatic(bond: CoreMoleculeBond): boolean {
+  const side = bond.display?.doubleBondSide;
+  return side === undefined || side === "automatic" ||
+    ((side === "left" || side === "right") && bond.display?.doubleBondDefaultSide === side &&
+      bond.display?.doubleBondSideSource === undefined);
+}
+
 /** The same symmetric rule used by the canvas, exports, joins and Spin 3D. Automatic is
- * stored as an unset side for new bonds (the explicit automatic spelling is also accepted).
- * Explicit display choices always win.
+ * stored as an unset side for new bonds (the explicit automatic spelling is also accepted), and a
+ * side flagged as a drawing default counts as automatic (`doubleBondSideIsAutomatic`), so an acyclic
+ * C=X centres however it was made. Explicit display choices always win.
  */
 export function doubleBondRendersSymmetric(
   _fromAtom: MoleculeAtom,
@@ -9317,8 +9340,7 @@ export function doubleBondRendersSymmetric(
   _ringInteriorSide: DoubleBondSide | undefined
 ): boolean {
   return bond.order === "double" && (bond.display?.doubleBondSide === "center" || (
-    (bond.display?.doubleBondSide === undefined || bond.display.doubleBondSide === "automatic") &&
-    isDefaultCenteredDoubleBond(object, bond)
+    doubleBondSideIsAutomatic(bond) && isDefaultCenteredDoubleBond(object, bond)
   ));
 }
 

@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { FragmentAssembly } from "./assembly";
 import { fragmentsForProblem } from "./fragments";
-import { CONGRATS_POP, MIN_VIEW_HEIGHT, MIN_VIEW_WIDTH, popExtent } from "./fragmentLayout";
+import { CONGRATS_POP, fragmentPageLayout, MIN_SPECTRUM_HEIGHT, MIN_VIEW_HEIGHT, MIN_VIEW_WIDTH, popExtent } from "./fragmentLayout";
 import { LEVELS } from "./levels";
 import { pageAt, PAGE_UI } from "./testMolecules";
 import { expectReachable, overlap, SIZES, uiBoxes } from "./testReachability";
@@ -70,10 +70,11 @@ describe("Mark's look at desktop sizes", () => {
   it("keeps his free area at 1280 x 800: right of the toolbar, under the mode switch, 12 px above the spectrum panel", () => {
     const { layout } = pageAt(1280, 800);
     const workspace = 800 - 72;
-    expect(layout.spectrum).toEqual({ minX: 12, minY: workspace - 12 - 325, maxX: 1268, maxY: workspace - 12 });
+    // His v17.7 panel: h-[315px] at this width.
+    expect(layout.spectrum).toEqual({ minX: 12, minY: workspace - 12 - 315, maxX: 1268, maxY: workspace - 12 });
     expect(layout.contentHeight).toBe(workspace);
     // The clusters keep 4 px inside the viewport, so their boxes span his 8 px from the toolbar to 12 px from the edges.
-    expect(layout.viewport).toEqual({ minX: 12 + 152 + 4, minY: 52, maxX: 1272, maxY: workspace - 12 - 325 - 8 });
+    expect(layout.viewport).toEqual({ minX: 12 + 152 + 4, minY: 52, maxX: 1272, maxY: workspace - 12 - 315 - 8 });
     expect(layout.modeSwitch.minX).toBe((1280 - 142) / 2);
   });
 });
@@ -132,5 +133,27 @@ describe("the congratulations card's pop-in", () => {
     // A small card is covered at its lowest too (scale 0.75, 16 px down, reaching below its resting box).
     const small = popExtent({ minX: 0, minY: 0, maxX: 40, maxY: 20 });
     expect(small.maxY).toBeGreaterThanOrEqual(10 + 0.75 * 16 + 0.75 * 10);
+  });
+});
+
+describe("the solved spectrum panel on a small screen", () => {
+  it("keeps the panel's growth for the structure card at 375 x 667 with the congratulations card (the workspace scrolls instead)", () => {
+    const grown = 107;
+    const input = {
+      width: 375, height: 667 - 88, toolbar: { width: 152, height: 136 }, modeSwitch: { width: 142, height: 30 }, hud: { width: 0, height: 0 },
+      congrats: { width: 343, height: 170 }, spectrumHeight: 290 + grown
+    };
+    const squeezed = fragmentPageLayout(input);
+    expect(squeezed.spectrum.maxY - squeezed.spectrum.minY).toBe(MIN_SPECTRUM_HEIGHT);
+    const kept = fragmentPageLayout({ ...input, minSpectrumHeight: MIN_SPECTRUM_HEIGHT + grown });
+    expect(kept.spectrum.maxY - kept.spectrum.minY).toBe(MIN_SPECTRUM_HEIGHT + grown);
+    expect(kept.contentHeight).toBeGreaterThan(input.height);
+    // Nothing covers the fragments either way.
+    const apart = (a: { minX: number; minY: number; maxX: number; maxY: number }, b: typeof a) =>
+      a.maxX <= b.minX || b.maxX <= a.minX || a.maxY <= b.minY || b.maxY <= a.minY;
+    for (const layout of [squeezed, kept]) {
+      expect(apart(layout.viewport, layout.spectrum)).toBe(true);
+      expect(apart(layout.viewport, layout.congratsExtent!)).toBe(true);
+    }
   });
 });

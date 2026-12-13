@@ -1,0 +1,326 @@
+/**
+ * Mark Elliott's assigned-structure card on the solved spectrum (v17.7 drawAssignedStructureOnSpectrum):
+ * a glass card in the upper track with "✓ <name> — ¹H Peak Assignments", his hover hint, a legend of the
+ * assigned peaks on the right, and the answer molecule with a colour-coded pill (Ha, Hb, ...) beside each
+ * atom whose protons a peak was assigned to, pointing away from its bonds. His geometry, fonts and colours.
+ *
+ * The molecule is ChemDraft's depiction of the answer (targetDepiction.ts) drawn by export-engine
+ * (moleculeLayer.ts), and the pills are the predictor's assignments (targetAssignments.ts); his own
+ * drawing and assignment code are not used. A target ChemDraft cannot depict faithfully shows a note in
+ * its place, and so does a card whose letters could not be verified. It is laid out here
+ * (structureCardLayout, pure) and shown as SVG and HTML over the spectrum canvas, in the canvas's own CSS
+ * pixel coordinates, fading in with his expansion.
+ *
+ * Differences from his card, so it never misleads or covers the spectrum: it ends 4 px above the divider
+ * (his kept at least 108 px tall and so covered the spectrum on a short canvas) and is not shown when less
+ * than MIN_CARD_H fits there; the legend shows only the lines that fit; pills are measured with the
+ * canvas's own font metrics and moved apart when two would overlap (with a leader line to their atom);
+ * and a pill of several peaks (Ha/Hb) has one hover region per peak.
+ */
+import { atomAssignments, legendLine, type PeakAssignment } from "./assignments";
+import { moleculeSvg } from "./moleculeLayer";
+import type { MarkMultiplet } from "./multiplets";
+import { monoWidth, type Box } from "./spectrumRenderer";
+import type { TargetDepiction, TargetDepictionDeclined } from "./targetDepiction";
+
+/** His local bond length (computeLocalLayout), which his scale of at most 1.05 is applied to. */
+const MARK_BOND_PX = 46;
+const LEGEND_LINES = 6;
+const LEGEND_STEP = 14.5;
+/** The smallest card shown, CSS px: below it there is no room above the divider, and nothing is shown. */
+export const MIN_CARD_H = 64;
+export const BADGE_FONT = "700 9.5px 'JetBrains Mono', monospace";
+export const NOTE_FONT = "500 9.5px 'Inter', sans-serif";
+const BADGE_H = 14;
+const BADGE_GAP = 2;
+
+/** Text width in a CSS font; the default guesses (monospace 0.6 em, Inter 0.55 em) where no canvas measures. */
+export type TextMeasure = (text: string, font: string) => number;
+export const guessWidth: TextMeasure = (text, font) => (font.includes("Mono") ? monoWidth(text, 9.5) : [...text].length * 9.5 * 0.55);
+
+export interface StructureCardInput {
+  /** The spectrum canvas, CSS px. */
+  width: number;
+  height: number;
+  /** The divider between the tracks (spectrumGeometry). */
+  midY: number;
+  padLeft: number;
+  padRight: number;
+  name: string;
+  depiction: TargetDepiction | TargetDepictionDeclined;
+  multiplets: readonly MarkMultiplet[];
+  assignments: readonly (PeakAssignment | null)[];
+  /** Why no peak has a letter (targetAssignments), shown on the card, or null. */
+  note?: string | null;
+  hovered: number | null;
+  measure?: TextMeasure;
+}
+
+export interface CardBadge {
+  /** Depiction atom index (the target's). */
+  atom: number;
+  text: string;
+  color: string;
+  /** The multiplets of the pill, in its text's order. */
+  multiplets: number[];
+  /** Centre and size. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** The atom's point: a pill moved off its place has a leader line to it. */
+  anchor: { x: number; y: number };
+  moved: boolean;
+  highlighted: boolean;
+}
+
+export interface StructureCardLayout {
+  card: Box;
+  title: string;
+  /** His hover hint, or the note saying why the structure or its letters are not shown. */
+  subtitle: string[];
+  legend: { text: string; color: string; x: number; y: number; highlighted: boolean; multiplet: number }[];
+  /** Where the molecule is drawn: its box, the zoom (CSS px per page unit) and the page point at the box's corner. */
+  molecule: { box: Box; zoom: number; origin: { x: number; y: number } } | null;
+  badges: CardBadge[];
+  /** His assignedAtomHitTargets: each badge's box grown by 3 px, split into one region per multiplet. */
+  hitTargets: { multiplet: number; box: Box }[];
+}
+
+const HINT = "Hover a proton label or peak to highlight";
+
+/** Words of `text` in lines no wider than `width`. */
+function wrap(text: string, width: number, measure: TextMeasure): string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && measure(next, NOTE_FONT) > width) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = next;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+const overlaps = (a: Box, b: Box, gap: number) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
+const badgeBox = (badge: { x: number; y: number; w: number; h: number }): Box => ({ x: badge.x - badge.w / 2, y: badge.y - badge.h / 2, w: badge.w, h: badge.h });
+
+/**
+ * The card, or null when it does not fit above the divider (less than MIN_CARD_H). Pure.
+ */
+export function structureCardLayout(input: StructureCardInput): StructureCardLayout | null {
+  const { width, midY, padLeft, padRight, depiction, multiplets, assignments, hovered } = input;
+  const measure = input.measure ?? guessWidth;
+  const card = { x: 0, y: 6, w: Math.min(width - padLeft - padRight, Math.max(420, width * 0.68)), h: midY - 10 };
+  if (card.h < MIN_CARD_H || card.w < 160) return null;
+  card.x = (width - card.w) / 2;
+  const assigned = assignments.filter((assignment): assignment is PeakAssignment => assignment !== null);
+  const legendX = card.x + card.w - 145;
+  const legendLines = Math.max(0, Math.min(LEGEND_LINES, Math.floor((card.h - 12) / LEGEND_STEP)));
+  const legend = card.w >= 380 ? assigned.slice(0, legendLines).map((assignment, line) => ({
+    text: legendLine(assignment, multiplets[assignment.multiplet]), color: assignment.color,
+    x: legendX, y: card.y + 9 + line * LEGEND_STEP, highlighted: hovered === assignment.multiplet, multiplet: assignment.multiplet
+  })) : [];
+  const textRight = (legend.length > 0 ? legendX - 8 : card.x + card.w - 12);
+  const declined = depiction.status === "declined";
+  const note = declined ? depiction.reason : input.note ?? null;
+  const subtitle = note ? wrap(note, textRight - card.x - 12, measure) : [HINT];
+  const layout: StructureCardLayout = {
+    card, title: `✓ ${input.name} — ¹H Peak Assignments`, subtitle, legend, molecule: null, badges: [], hitTargets: []
+  };
+  if (declined || depiction.molecule.atoms.length === 0) return layout;
+
+  const { molecule } = depiction;
+  const bondLength = typeof molecule.style.bondLengthPx === "number" && molecule.style.bondLengthPx > 0 ? molecule.style.bondLengthPx : 22;
+  const local = MARK_BOND_PX / bondLength;
+  const xs = molecule.atoms.map(atom => atom.x);
+  const ys = molecule.atoms.map(atom => atom.y);
+  const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const rawW = Math.max(40, (maxX - minX) * local);
+  const rawH = Math.max(30, (maxY - minY) * local);
+  const top = card.y + 20 + subtitle.length * 12;
+  const box = { x: card.x + 24, y: top, w: textRight - card.x - 24, h: card.y + card.h - 6 - top };
+  if (box.w < 40 || box.h < 24) return layout;
+  const scale = Math.min(1.05, Math.min(box.w / (rawW + 44), box.h / (rawH + 34)));
+  const zoom = local * scale;
+  const midLx = (minX + maxX) / 2;
+  const midLy = (minY + maxY) / 2;
+  const origin = { x: midLx - box.w / 2 / zoom, y: midLy - box.h / 2 / zoom };
+  layout.molecule = { box, zoom, origin };
+  const toPx = (atom: { x: number; y: number }) => ({ x: box.x + (atom.x - origin.x) * zoom, y: box.y + (atom.y - origin.y) * zoom });
+
+  const neighbours = new Map<string, string[]>();
+  for (const bond of molecule.bonds) {
+    neighbours.set(bond.fromAtomId, [...(neighbours.get(bond.fromAtomId) ?? []), bond.toAtomId]);
+    neighbours.set(bond.toAtomId, [...(neighbours.get(bond.toAtomId) ?? []), bond.fromAtomId]);
+  }
+  const byId = new Map(molecule.atoms.map(atom => [atom.id, atom]));
+  const placed: Box[] = [];
+  for (const [atomIndex, assigns] of [...atomAssignments(assignments)].sort((a, b) => a[0] - b[0])) {
+    const atom = molecule.atoms[atomIndex];
+    if (!atom) continue;
+    const point = toPx(atom);
+    // Away from the bonded neighbours, so the pill does not sit on a bond (straight up for a lone atom).
+    let vx = 0;
+    let vy = 0;
+    for (const id of neighbours.get(atom.id) ?? []) {
+      const other = toPx(byId.get(id)!);
+      vx += point.x - other.x;
+      vy += point.y - other.y;
+    }
+    const length = Math.hypot(vx, vy);
+    if (length < 0.01) {
+      vx = 0;
+      vy = -1;
+    } else {
+      vx /= length;
+      vy /= length;
+    }
+    const labelShown = atom.element !== "C" || atom.labelVisible === true;
+    const distance = labelShown ? 18 : 15;
+    const labels = assigns.map(assignment => assignment.label);
+    const text = labels.join("/");
+    const textW = measure(text, BADGE_FONT);
+    const w = textW + 8;
+    const h = BADGE_H;
+    // His place, then (only if it would overlap a pill already placed) the nearest free place on rings
+    // around it, so no two pills overlap.
+    let x = point.x + vx * distance;
+    let y = point.y + vy * distance;
+    let moved = false;
+    if (placed.some(other => overlaps(badgeBox({ x, y, w, h }), other, BADGE_GAP))) {
+      const startX = x;
+      const startY = y;
+      search: for (let radius = 3; ; radius += 3) {
+        const steps = Math.max(12, Math.round(radius));
+        for (let step = 0; step < steps; step++) {
+          const angle = Math.atan2(vy, vx) + (step % 2 === 0 ? 1 : -1) * Math.ceil(step / 2) * (2 * Math.PI / steps);
+          const cx = startX + Math.cos(angle) * radius;
+          const cy = startY + Math.sin(angle) * radius;
+          if (!placed.some(other => overlaps(badgeBox({ x: cx, y: cy, w, h }), other, BADGE_GAP))) {
+            x = cx;
+            y = cy;
+            moved = true;
+            break search;
+          }
+        }
+      }
+    }
+    placed.push(badgeBox({ x, y, w, h }));
+    const multipletIds = assigns.map(assignment => assignment.multiplet);
+    layout.badges.push({
+      atom: atomIndex, text, color: assigns[0].color, multiplets: multipletIds, x, y, w, h, anchor: point, moved,
+      highlighted: hovered !== null && multipletIds.includes(hovered)
+    });
+    // One hover region per peak of the pill: its label, split at the middle of each "/".
+    const textLeft = x - textW / 2;
+    let start = x - w / 2 - 3;
+    for (let k = 0; k < labels.length; k++) {
+      const end = k === labels.length - 1
+        ? x + w / 2 + 3
+        : textLeft + measure(labels.slice(0, k + 1).join("/"), BADGE_FONT) + measure("/", BADGE_FONT) / 2;
+      layout.hitTargets.push({ multiplet: multipletIds[k], box: { x: start, y: y - h / 2 - 3, w: end - start, h: h + 6 } });
+      start = end;
+    }
+  }
+  return layout;
+}
+
+const escapeXml = (text: string) => text.replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
+const n = (value: number) => Number(value.toFixed(2)).toString();
+
+/** Shows the card over the spectrum canvas (the host covers the canvas exactly). */
+export class StructureCard {
+  private moleculeKey = "";
+  private backHtml = "";
+  private frontHtml = "";
+  private readonly back: HTMLElement;
+  private readonly moleculeHost: HTMLElement;
+  private readonly front: HTMLElement;
+  /** The badges' hit regions as last shown (empty while hidden). */
+  hitTargets: StructureCardLayout["hitTargets"] = [];
+
+  constructor(readonly host: HTMLElement) {
+    const doc = host.ownerDocument;
+    this.back = doc.createElement("div");
+    this.moleculeHost = doc.createElement("div");
+    this.front = doc.createElement("div");
+    this.moleculeHost.className = "absolute";
+    this.moleculeHost.dataset.role = "answer-molecule";
+    this.back.className = "absolute inset-0";
+    this.front.className = "absolute inset-0";
+    host.replaceChildren(this.back, this.moleculeHost, this.front);
+  }
+
+  hide(): void {
+    if (!this.host.classList.contains("hidden")) this.host.classList.add("hidden");
+    if (this.host.style.opacity !== "0") this.host.style.opacity = "0";
+    this.hitTargets = [];
+  }
+
+  /** Show the card (or hide it when it does not fit, structureCardLayout). */
+  show(input: StructureCardInput, alpha: number): StructureCardLayout | null {
+    const layout = structureCardLayout(input);
+    if (!layout) {
+      this.hide();
+      return null;
+    }
+    const { card } = layout;
+    this.host.classList.remove("hidden");
+    this.host.style.opacity = n(Math.max(0, Math.min(1, alpha)));
+    const svg = (content: string) =>
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${n(input.width)}" height="${n(input.height)}" viewBox="0 0 ${n(input.width)} ${n(input.height)}" aria-hidden="true">${content}</svg>`;
+    const legend = layout.legend.map(line => (line.highlighted
+      ? `<rect x="${n(line.x - 4)}" y="${n(line.y - 2)}" width="138" height="13" rx="4" fill="${line.color}"/>`
+      : "") +
+      `<text x="${n(line.x)}" y="${n(line.y)}" dominant-baseline="hanging" font-family="'JetBrains Mono', monospace" font-size="9.5" font-weight="600" fill="${line.highlighted ? "#ffffff" : line.color}" data-multiplet="${line.multiplet}">${escapeXml(line.text)}</text>`).join("");
+    const subtitle = layout.subtitle.map((line, index) =>
+      `<text x="${n(card.x + 12)}" y="${n(card.y + 21 + index * 12)}" dominant-baseline="hanging" font-family="'Inter', sans-serif" font-size="9.5" font-weight="500" fill="#64748b" data-role="card-subtitle">${escapeXml(line)}</text>`).join("");
+    const back = svg(
+      `<rect x="${n(card.x)}" y="${n(card.y)}" width="${n(card.w)}" height="${n(card.h)}" rx="12" fill="rgba(255, 255, 255, 0.94)" stroke="#a7f3d0" stroke-width="1.4"/>` +
+      `<text x="${n(card.x + 12)}" y="${n(card.y + 8)}" dominant-baseline="hanging" font-family="'Inter', sans-serif" font-size="10" font-weight="700" fill="#047857">${escapeXml(layout.title)}</text>` +
+      subtitle + legend
+    );
+    // His animation repaints every frame: the DOM is only rewritten when what it shows changes.
+    if (back !== this.backHtml) {
+      this.backHtml = back;
+      this.back.innerHTML = back;
+    }
+    const placed = layout.molecule;
+    if (placed && input.depiction.status === "ready") {
+      const { box, zoom, origin } = placed;
+      // Keyed by the target itself: another target's drawing is never reused, whatever ids its document has.
+      const key = `${input.depiction.smiles}|${n(box.w)}|${n(box.h)}|${n(zoom)}|${n(origin.x)}|${n(origin.y)}`;
+      Object.assign(this.moleculeHost.style, { left: `${n(box.x)}px`, top: `${n(box.y)}px`, width: `${n(box.w)}px`, height: `${n(box.h)}px` });
+      if (key !== this.moleculeKey) {
+        this.moleculeKey = key;
+        this.moleculeHost.innerHTML = moleculeSvg(input.depiction.document, box.w, box.h, { zoom, origin });
+        this.moleculeHost.dataset.smiles = input.depiction.smiles;
+      }
+    } else if (this.moleculeKey !== "") {
+      this.moleculeKey = "";
+      this.moleculeHost.innerHTML = "";
+      delete this.moleculeHost.dataset.smiles;
+    }
+    const front = svg(layout.badges.map(badge => {
+      const x = badge.x - badge.w / 2;
+      const y = badge.y - badge.h / 2;
+      const leader = badge.moved
+        ? `<line x1="${n(badge.anchor.x)}" y1="${n(badge.anchor.y)}" x2="${n(badge.x)}" y2="${n(badge.y)}" stroke="${badge.color}" stroke-width="0.8" stroke-dasharray="2 2" opacity="0.6"/>`
+        : "";
+      return `<g data-atom="${badge.atom}" data-multiplets="${badge.multiplets.join(" ")}">${leader}` +
+        `<rect x="${n(x)}" y="${n(y)}" width="${n(badge.w)}" height="${n(badge.h)}" rx="5" fill="${badge.highlighted ? badge.color : "#ffffff"}" stroke="${badge.color}" stroke-width="${badge.highlighted ? 2 : 1.4}"/>` +
+        `<text x="${n(badge.x)}" y="${n(badge.y + 0.5)}" text-anchor="middle" dominant-baseline="central" font-family="'JetBrains Mono', monospace" font-size="9.5" font-weight="700" fill="${badge.highlighted ? "#ffffff" : badge.color}">${escapeXml(badge.text)}</text></g>`;
+    }).join(""));
+    if (front !== this.frontHtml) {
+      this.frontHtml = front;
+      this.front.innerHTML = front;
+    }
+    this.hitTargets = layout.hitTargets;
+    return layout;
+  }
+}

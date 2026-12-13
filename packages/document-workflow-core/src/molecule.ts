@@ -237,7 +237,7 @@ export function createSmilesMolecule(
     if (bond.order !== "double") return bond;
     const doubleBondSide = defaultDoubleBondSide(sideMolecule, bond);
     return doubleBondSide === undefined ? bond
-      : { ...bond, display: { ...bond.display, doubleBondSide } };
+      : { ...bond, display: displayWithDefaultDoubleBondSide(bond.display, doubleBondSide) };
   });
 
   // Stored-structure spelling: normally a standard molfile of the graph as built (a pasted
@@ -578,6 +578,24 @@ function ringInteriorSideForBond(molecule: MoleculeObject, bondId: string): Nati
     ringInteriorSideCache.set(molecule, sides);
   }
   return sides.get(bondId);
+}
+
+/**
+ * `display` with `side` stored as a side the app computed itself (`defaultDoubleBondSide`, a ring's
+ * interior, Clean Up): a left or right side is recorded as the default (`doubleBondDefaultSide`), so the
+ * renderer treats it as automatic while it stands, and a bond that is centred by default (an acyclic C=X)
+ * draws centred whatever side is stored. Any earlier provenance (`doubleBondSideSource`, a recorded
+ * default) is replaced; an undefined side clears the side and its provenance. Undefined when nothing is left.
+ */
+export function displayWithDefaultDoubleBondSide(
+  display: MoleculeBond["display"],
+  side: NativeDoubleBondSide
+): MoleculeBond["display"] {
+  const { doubleBondSide: _side, doubleBondSideSource: _source, doubleBondDefaultSide: _default, ...rest } = display ?? {};
+  const next: NonNullable<MoleculeBond["display"]> = side === undefined ? rest
+    : side === "left" || side === "right" ? { ...rest, doubleBondSide: side, doubleBondDefaultSide: side }
+      : { ...rest, doubleBondSide: side };
+  return Object.keys(next).length ? next : undefined;
 }
 
 export function defaultDoubleBondSide(molecule: MoleculeObject, bond: MoleculeBond): NativeDoubleBondSide {

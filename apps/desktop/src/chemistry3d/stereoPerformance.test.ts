@@ -47,7 +47,11 @@ it("keeps the complete PEG2 flatten result byte-identical to the eager stereo gu
     const flat = await flatten3dInWorker({ model: fixture.model, view: "auto" }, chemistry3dMethod(fixture.method.seed));
     // Captured before the optimization, with only random molecule ids made deterministic.
     // Includes every object field, molfile byte, depth, method field and warning in order.
+    // Was bc812e136619b9e0f0fdc92df49a3db196b1abb4428524eb3972aa391661b640. The one difference since: the TTF
+    // core's central C=C (bond_023, acyclic, S2C=CS2) keeps its recomputed side "left" and now also records
+    // it as the default (doubleBondDefaultSide: "left"), as the Spin 3D flatten does for every acyclic side
+    // it computes (projectedDoubleBondSides). Nothing else in the result changed.
     expect(createHash("sha256").update(JSON.stringify(flat)).digest("hex"))
-      .toBe("bc812e136619b9e0f0fdc92df49a3db196b1abb4428524eb3972aa391661b640");
+      .toBe("682a995d7fa5959ac76d7a74a7ff13ac03425b89fd6512daa88996677b4a819c");
   } finally { ids.mockRestore(); }
 });

@@ -121,6 +121,8 @@ import {
   isMetalSymbol,
   moleculeToMolfileV2000,
   clearChangedAtomHydrogenHints,
+  ringBondIds,
+  withRingDoubleBondDefaultSides,
   drawnLabelBondSide,
   moleculeToMolfileV3000,
   normalizeAtomIsotope,
@@ -260,6 +262,7 @@ import {
   createSmilesMolecule,
   insertSmilesMolecule,
   defaultDoubleBondSide,
+  displayWithDefaultDoubleBondSide,
   defaultNativeMoleculeTransform,
   distance,
   expandNativeMoleculeLabelGroups,
@@ -4414,6 +4417,7 @@ function nativeBondWithOrderAndDoubleSide(
   const display = { ...(bond.display ?? {}) };
   if (order !== "double" || doubleBondSide !== display.doubleBondSide) {
     delete display.doubleBondSideSource;
+    delete display.doubleBondDefaultSide;
   }
   if (doubleBondSide) {
     display.doubleBondSide = doubleBondSide;
@@ -7611,15 +7615,21 @@ export function nativeBondDisplayStyleReverses(bond: MoleculeBond, bondStyle: Na
   return bond.display?.bondStyle === bondStyle && (bondStyle === "wedge" || bondStyle === "hashed" || bondStyle === "wavy");
 }
 
-/** The same bond drawn from its other end; a left/right double-bond side is mirrored to stay put. */
+/**
+ * The same bond drawn from its other end; a left/right double-bond side is mirrored to stay put, and so is
+ * a recorded default side (`doubleBondDefaultSide`), which describes the same stroke.
+ */
 function reversedNativeBond(bond: MoleculeBond): MoleculeBond {
   const side = bond.display?.doubleBondSide;
+  const defaultSide = bond.display?.doubleBondDefaultSide;
+  const mirrored = (value: "left" | "right") => value === "left" ? "right" as const : "left" as const;
   return {
     ...bond,
     fromAtomId: bond.toAtomId,
     toAtomId: bond.fromAtomId,
     ...(bond.display && (side === "left" || side === "right")
-      ? { display: { ...bond.display, doubleBondSide: side === "left" ? "right" : "left" } }
+      ? { display: { ...bond.display, doubleBondSide: mirrored(side),
+          ...(defaultSide ? { doubleBondDefaultSide: mirrored(defaultSide) } : {}) } }
       : {})
   };
 }
@@ -10117,7 +10127,7 @@ export function applyMoleculeDoubleBondPosition(
     const bond = molecule?.bonds.find((candidate) => candidate.id === target.bondId);
     if (!molecule || !bond || bond.order !== "double") return current;
     const side = position === "automatic" ? undefined : position;
-    const updated = withUserDoubleBondSide(molecule, bond, side);
+    const updated = withUserDoubleBondSide(bond, side);
     if (updated === bond) return current;
     const bonds = molecule.bonds.map((candidate) => candidate.id === bond.id ? updated : candidate);
     return applyPatch(current, { op: "updateObject", objectId: molecule.id, changes: { bonds } }, { now: phase4Timestamp });
@@ -10145,7 +10155,7 @@ export function applyNativeDoubleBondSideTarget(
 
   const doubleBondSide = doubleBondSideForPoint(molecule, bond, point, hitTolerance);
   if (!doubleBondSide) return document;
-  const updated = withUserDoubleBondSide(molecule, bond, doubleBondSide);
+  const updated = withUserDoubleBondSide(bond, doubleBondSide);
   if (updated === bond) return document;
   const bonds = molecule.bonds.map((candidate) => candidate.id === bond.id ? updated : candidate);
 
@@ -10156,13 +10166,20 @@ export function applyNativeDoubleBondSideTarget(
   );
 }
 
-function withUserDoubleBondSide(
-  molecule: MoleculeObject, bond: MoleculeBond, side: NativeDoubleBondSide
-): MoleculeBond {
-  const authoredRingOffset = (side === "left" || side === "right") && smallestRingAtomIdsByBondId(molecule).has(bond.id);
-  const source = authoredRingOffset ? "user" : undefined;
-  if (bond.display?.doubleBondSide === side && bond.display?.doubleBondSideSource === source) return bond;
+/**
+ * A double bond's side as the user set it (the inspector's position, a repeated 2 press or Double Bond
+ * click, a side picked on the canvas). A left or right offset is recorded as the user's choice
+ * (`doubleBondSideSource: "user"`), on a ring bond (so ring redraws carry it) and on an acyclic one alike,
+ * and is no longer the app's default (`doubleBondDefaultSide` is dropped), so it is drawn as chosen even on
+ * a bond that is centred by default. The canvas's side hover preview stores its side the same way, so the
+ * preview draws what the commit will.
+ */
+export function withUserDoubleBondSide(bond: MoleculeBond, side: NativeDoubleBondSide): MoleculeBond {
+  const source = side === "left" || side === "right" ? "user" : undefined;
+  if (bond.display?.doubleBondSide === side && bond.display?.doubleBondSideSource === source &&
+      bond.display?.doubleBondDefaultSide === undefined) return bond;
   const display = { ...bond.display };
+  delete display.doubleBondDefaultSide;
   if (side === undefined) delete display.doubleBondSide;
   else display.doubleBondSide = side;
   if (source === undefined) delete display.doubleBondSideSource;
@@ -18004,10 +18021,8 @@ function buildNativeMoleculeEngineRelayout(
   const rings = smallestRingAtomIdsByBondId(sideMolecule);
   const sidedBonds = reconcileRingDoubleBondSides(molecule, sideMolecule, rings, { repairStationaryOffsets: true }).map((bond) => {
     if (bond.order !== "double" || rings.has(bond.id) || isDefaultCenteredDoubleBond(sideMolecule, bond)) return bond;
-    const doubleBondSide = defaultDoubleBondSide(sideMolecule, bond);
-    const { doubleBondSide: _side, doubleBondSideSource: _source, ...restDisplay } = bond.display ?? {};
-    const display = { ...restDisplay, ...(doubleBondSide !== undefined ? { doubleBondSide } : {}) };
-    return { ...bond, display: Object.keys(display).length ? display : undefined };
+    // A recomputed default (recorded as one, so a later relabel to C=X draws centred).
+    return { ...bond, display: displayWithDefaultDoubleBondSide(bond.display, defaultDoubleBondSide(sideMolecule, bond)) };
   });
 
   // Read-back stereo guard, the same one flatten uses. The wedges above carry the parities the
@@ -23437,12 +23452,28 @@ function nativeBondWithOrderAndDisplay(
   if (order === "double") {
     // This helper is used only by drawing/order edits. Imported and pasted graphs retain
     // their own display data; ring/template insertion also keeps its explicit placement.
-    const doubleBondSide = bond.display?.doubleBondSide ??
-      (useDrawingDefault && loadDrawingSettings().defaultDoubleBond === "centred"
-        ? "center" : defaultDoubleBondSide(molecule, { ...bond, order }));
+    // A side already stored keeps its provenance. One computed now is the drawing default's and is
+    // recorded as such (`doubleBondDefaultSide`), so a relabel that makes this an acyclic C=X draws it
+    // centred; the centred drawing setting stores Center, which is no default. A ring bond's computed side
+    // (its interior) records none: the ring's sourceless side is its provenance, and a default is recorded
+    // only if an edit later makes the bond acyclic (withRingDoubleBondDefaultSides). A default the bond
+    // already carries is kept.
+    const storedSide = bond.display?.doubleBondSide;
+    const computedSide = storedSide === undefined
+      ? useDrawingDefault && loadDrawingSettings().defaultDoubleBond === "centred"
+        ? "center" as const : defaultDoubleBondSide(molecule, { ...bond, order })
+      : undefined;
     const { doubleBondSide: _side, ...restDisplay } = bond.display ?? {};
     if (restDisplay.bondStyle === "wavy") delete restDisplay.bondStyle;
-    const display = { ...restDisplay, ...(doubleBondSide !== undefined ? { doubleBondSide } : {}) };
+    let display: NonNullable<MoleculeBond["display"]>;
+    if (storedSide !== undefined) {
+      display = { ...restDisplay, doubleBondSide: storedSide };
+    } else if ((computedSide === "left" || computedSide === "right") && ringBondIds(molecule.bonds).has(bond.id)) {
+      const { doubleBondSideSource: _source, ...rest } = restDisplay;
+      display = { ...rest, doubleBondSide: computedSide };
+    } else {
+      display = displayWithDefaultDoubleBondSide(restDisplay, computedSide) ?? {};
+    }
     return {
       ...bond,
       order,
@@ -23656,6 +23687,11 @@ export function refreshNativeSingleBondGraph(
   atoms: readonly MoleculeAtom[],
   bonds: readonly MoleculeBond[]
 ): MoleculeObject {
+  // A ring double bond this edit made acyclic (an erased ring bond or atom, a broken bond) records the side
+  // the ring code gave it as its default, so an end relabelled O draws the C=O centred
+  // (withRingDoubleBondDefaultSides says whose sides those are). No other bond changes: a default already
+  // recorded stays, on ring bonds too (the native writer drops those).
+  bonds = withRingDoubleBondDefaultSides(molecule, { bonds });
   // Clear import hints before deriving labels, formula, validation and the stored structure.
   atoms = clearChangedAtomHydrogenHints(molecule, atoms, bonds);
   // Every label and bond edit passes here, and no layout change does: record the side each

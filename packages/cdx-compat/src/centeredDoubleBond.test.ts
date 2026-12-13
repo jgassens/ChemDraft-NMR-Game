@@ -3,6 +3,7 @@ import { moleculeToMolfileV3000, type MoleculeObject } from "@chemdraft/chem-cor
 import { computeStructureIdentifiers } from "@chemdraft/rdkit-adapter/identifiers";
 import { installNodeRdkitModuleLoader } from "@chemdraft/rdkit-adapter/node";
 import { nativeSingleBondGraphSmiles } from "../../document-workflow-core/src/index";
+import { renderedDoubleBondSide } from "@chemdraft/layout-engine";
 import { canonicalVisibleCdxml, exportDocumentToCdxml, openChemDraftPayload } from "./index";
 
 describe("CDXML double bond position", () => {
@@ -29,6 +30,45 @@ describe("CDXML double bond position", () => {
       expect(nativeSingleBondGraphSmiles(restored.atoms, restored.bonds)).toBe(nativeSingleBondGraphSmiles(molecule.atoms, molecule.bonds));
     }
   );
+
+  it.each([["Left", "left"], ["Right", "right"]] as const)(
+    "imports an acyclic C=O's DoublePosition=%s as a stored side with no provenance, drawn and written back as stated", (position, side) => {
+      const fixture = `<CDXML><page id="p"><fragment id="m">
+        <n id="a" p="0 26"/><n id="b" p="15 0"/><n id="o" Element="8" p="45 0"/>
+        <b id="ab" B="a" E="b" Order="1"/>
+        <b id="bo" B="b" E="o" Order="2" DoublePosition="${position}"/>
+      </fragment></page></CDXML>`;
+      const document = openChemDraftPayload(fixture).document!;
+      const molecule = document.pages[0].objects[0] as MoleculeObject;
+      const carbonyl = molecule.bonds.find((bond) => bond.order === "double")!;
+      // Not a drawing default: the file's side is honoured exactly, on a C=O as on any bond.
+      expect(carbonyl.display).toEqual({ doubleBondSide: side });
+      expect(renderedDoubleBondSide(molecule, carbonyl)).toBe(side);
+      expect(canonicalVisibleCdxml(exportDocumentToCdxml(document).contents)).toContain(`DoublePosition="${position}"`);
+    }
+  );
+
+  it("writes no DoublePosition for a drawing-default side on a C=X (drawn centred), and keeps it on a C=C", () => {
+    const fixture = `<CDXML><page id="p"><fragment id="m">
+      <n id="a" p="0 26"/><n id="b" p="15 0"/><n id="o" Element="8" p="45 0"/>
+      <n id="c" p="0 80"/><n id="d" p="15 54"/><n id="e" p="45 54"/>
+      <b id="ab" B="a" E="b"/><b id="bo" B="b" E="o" Order="2"/>
+      <b id="cd" B="c" E="d"/><b id="de" B="d" E="e" Order="2"/>
+    </fragment></page></CDXML>`;
+    const document = openChemDraftPayload(fixture).document!;
+    const molecule = document.pages[0].objects[0] as MoleculeObject;
+    for (const bond of molecule.bonds) {
+      if (bond.order === "double") bond.display = { doubleBondSide: "right", doubleBondDefaultSide: "right" };
+    }
+    const [carbonyl, alkene] = molecule.bonds.filter((bond) => bond.order === "double");
+    expect(renderedDoubleBondSide(molecule, carbonyl!)).toBe("center");
+    expect(renderedDoubleBondSide(molecule, alkene!)).toBe("right");
+    const visible = canonicalVisibleCdxml(exportDocumentToCdxml(document).contents);
+    expect(visible.match(/DoublePosition="[A-Za-z]+"/g)).toEqual(['DoublePosition="Right"']);
+    const restored = openChemDraftPayload(visible).document!.pages[0].objects[0] as MoleculeObject;
+    const restoredDoubles = restored.bonds.filter((bond) => bond.order === "double");
+    expect(restoredDoubles.map((bond) => renderedDoubleBondSide(restored, bond)).sort()).toEqual(["center", "right"]);
+  });
 
   it.each([undefined, "automatic"] as const)("keeps a missing C=X DoublePosition automatic (native side: %s)", (side) => {
     const fixture = `<CDXML><page id="p"><fragment id="m">

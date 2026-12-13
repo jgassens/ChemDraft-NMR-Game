@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import type { ModelDownloadProgress } from "@nmr-game/core/predictor";
+import { markEditorBridge } from "../mark/editorBridge";
 import "./game.css";
 
 export function GameDialog({ title, children, onDismiss, fallbackFocus }: {
@@ -73,6 +74,8 @@ export function LoadingCard({ stage, progress, onStart, fallbackFocus }: {
   onStart?: () => void;
   fallbackFocus?: () => void;
 }) {
+  // NMR Match's page has its own splash screen; MainWindow shows this card while it loads the game layout.
+  if (markEditorBridge.hosted) return null;
   const downloading = stage === "model" && !progress?.finished;
   const value = downloadPercent(progress);
   const progressText = progress?.totalBytes
