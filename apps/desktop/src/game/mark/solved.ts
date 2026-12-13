@@ -1,7 +1,8 @@
 /**
  * Answer checking for Mark's front end, by the game's identity code: a drawing solves a problem when the
- * structure the ChemDraft predictor is given for it (predictionInputIdCode: OpenChemLib ID code of the
- * enantiomer-neutral structure, explicit hydrogens folded in) is the target's.
+ * structure the ChemDraft predictor is given for it (readGameDrawing's structure, see molecule.ts; then
+ * predictionInputIdCode: OpenChemLib ID code of the enantiomer-neutral structure, explicit hydrogens
+ * folded in) is the target's.
  */
 import type * as OCL from "openchemlib";
 import { predictionInputIdCode, type StructureSource } from "@nmr-game/core";
@@ -26,10 +27,10 @@ export function targetIdentity(smiles: string): string | undefined {
   return targetIdentities.get(smiles);
 }
 
-/** Whether the drawn molecule has the target's identity. An empty or unreadable drawing never does. */
-export function isSolved(targetSmiles: string, drawn: OCL.Molecule): boolean {
-  if (drawn.getAllAtoms() === 0) return false;
+/** Whether a drawn structure has the target's identity. No structure (empty or unreadable) never does. */
+export function isSolved(targetSmiles: string, drawn: StructureSource | undefined): boolean {
+  if (!drawn || !drawn.value.trim()) return false;
   const target = targetIdentity(targetSmiles);
   if (target === undefined) return false;
-  return identityOf(moleculeSource(drawn)) === target;
+  return identityOf(drawn) === target;
 }

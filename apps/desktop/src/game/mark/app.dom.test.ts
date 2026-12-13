@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
+import { ALREADY_BONDED_NOTICE, BOND_ORDER_NOTICE, defaultLayoutArea, type PortRef } from "./assembly";
+import { templateFromSmiles } from "./fragments";
 import { mountMarkGame, type MarkGame } from "./app";
 import { MARK_BODY_CLASS, MARK_BODY_HTML } from "./markup";
 import { createMarkPredictor, type MarkPredictor, type ModelStatus, type WorkerFactory } from "./predictor";
 import type { GamePredictorWorker, WorkerPrediction } from "../predictionProtocol";
+import { cutBondPairs, drawnDocument } from "./testMolecules";
 
 const ETHYL_ACETATE_PEAKS = [
   { ppm: 4.12, nH: 2, multiplicity: "q", jHz: [7.1] },
@@ -32,6 +35,12 @@ function fakePredictor(requests: string[]) {
 }
 
 const text = (id: string) => document.getElementById(id)?.textContent?.trim();
+
+/** Ethyl acetate and other drawings, committed to the Draw editor as one undoable ChemDraft edit. */
+const ETHYL_ACETATE: Parameters<typeof drawnDocument> = [["C", "C", "O", "C", "O", "C"], [[0, 1, 1], [1, 2, 1], [2, 3, 1], [3, 4, 2], [3, 5, 1]]];
+const draw = (game: MarkGame, ...[elements, bonds]: Parameters<typeof drawnDocument>) => {
+  game.editor.commit(drawnDocument(elements, bonds));
+};
 const settle = () => new Promise(resolve => setTimeout(resolve, 5));
 
 describe("NMR Match page", () => {
@@ -88,11 +97,7 @@ describe("NMR Match page", () => {
 
   it("predicts the drawing, solves by identity, celebrates and shows our data in the debug panel", async () => {
     game!.dismissSplashScreen();
-    const editor = game!.editor;
-    const at = (id: number, element: string) => ({ id, element, x: 100 + id * 40, y: 100 + (id % 2) * 23 });
-    editor.atoms = [at(0, "C"), at(1, "C"), at(2, "O"), at(3, "C"), at(4, "O"), at(5, "C")];
-    editor.bonds = [[0, 1, 1], [1, 2, 1], [2, 3, 1], [3, 4, 2], [3, 5, 1]].map(([a1, a2, order], id) => ({ id, a1, a2, order }));
-    game!.refresh();
+    draw(game!, ...ETHYL_ACETATE);
     expect(text("match-text")).toBe("Matched!");
     expect(document.getElementById("congrats-overlay")!.classList.contains("hidden")).toBe(false);
     expect(text("congrats-subtitle")).toBe("Spot on! You elucidated Ethyl Acetate (C4H8O2).");
@@ -115,10 +120,7 @@ describe("NMR Match page", () => {
   });
 
   it("reports an isomer as a different structure and refreshes both spectra when the GNN arrives", async () => {
-    const editor = game!.editor;
-    editor.atoms = ["C", "C", "C", "O", "O", "C"].map((element, id) => ({ id, element, x: id * 40, y: 0 }));
-    editor.bonds = [[0, 1, 1], [1, 2, 1], [2, 3, 2], [2, 4, 1], [4, 5, 1]].map(([a1, a2, order], id) => ({ id, a1, a2, order }));
-    game!.refresh();
+    draw(game!, ["C", "C", "C", "O", "O", "C"], [[0, 1, 1], [1, 2, 1], [2, 3, 2], [2, 4, 1], [4, 5, 1]]);
     (document.getElementById("debug-mode-checkbox") as HTMLInputElement).click();
     expect(text("debug-match-reason")).toBe("Same formula, different structure");
     expect(text("match-text")).toBe("In Progress");
@@ -173,7 +175,7 @@ describe("NMR Match Fragments mode", () => {
   };
   const portPoint = (fragmentId: number, index: number) => {
     const fragment = game!.assembly.fragments[fragmentId];
-    return game!.assembly.worldPos(fragment, fragment.ports[index].starAtomIdx);
+    return game!.assembly.portPosition({ fragmentId, portId: fragment.ports[index].id })!;
   };
   const clickPort = (fragmentId: number, index: number) => {
     const point = portPoint(fragmentId, index);
@@ -232,9 +234,9 @@ describe("NMR Match Fragments mode", () => {
     // Break a Bond, then Undo restores the match without scoring the problem twice.
     (document.getElementById("btn-break-bond") as HTMLButtonElement).click();
     expect(text("break-bond-label")).toBe("Cancel Break");
-    const { fragment, port, other, otherPort } = game!.assembly.joinedBonds()[0];
-    const a = game!.assembly.worldPos(fragment, port.hostAtomIdx);
-    const b = game!.assembly.worldPos(other, otherPort.hostAtomIdx);
+    const { port, otherPort } = game!.assembly.joinedBonds()[0];
+    const a = game!.assembly.atomPosition(port.hostAtomId)!;
+    const b = game!.assembly.atomPosition(otherPort.hostAtomId)!;
     pointer(canvas(), "pointerdown", (a.x + b.x) / 2, (a.y + b.y) / 2);
     expect(text("break-bond-label")).toBe("Break a Bond");
     expect(text("match-text")).not.toBe("Spectrum Matched!");
@@ -250,14 +252,92 @@ describe("NMR Match Fragments mode", () => {
 
   it("drags a fragment with the pointer", () => {
     const fragment = game!.assembly.fragments[2];
-    const start = { x: fragment.x, y: fragment.y };
-    const atom = game!.assembly.worldPos(fragment, 0);
+    const atomId = fragment.atomIds.find(id => !fragment.ports.some(port => port.starAtomId === id))!;
+    const atom = game!.assembly.atomPosition(atomId)!;
+    const other = game!.assembly.atomPosition(game!.assembly.fragments[3].atomIds[0])!;
     pointer(canvas(), "pointerdown", atom.x, atom.y);
     pointer(window, "pointermove", atom.x + 30, atom.y + 12);
     pointer(window, "pointerup", atom.x + 30, atom.y + 12);
     pointer(window, "pointermove", atom.x + 90, atom.y + 90);
-    expect(game!.assembly.fragments[2].x).toBeCloseTo(start.x + 30);
-    expect(game!.assembly.fragments[2].y).toBeCloseTo(start.y + 12);
+    const moved = game!.assembly.atomPosition(atomId)!;
+    expect(moved.x).toBeCloseTo(atom.x + 30);
+    expect(moved.y).toBeCloseTo(atom.y + 12);
+    expect(game!.assembly.atomPosition(game!.assembly.fragments[3].atomIds[0])).toEqual(other);
+  });
+
+  it("refuses a join of two atoms already bonded and says so on the page, keeping the drawing", () => {
+    // *CH2* (1) to *O* (2), then the other two valences of the same pair.
+    join([1, 1], [2, 0]);
+    expect(game!.assembly.joinedBonds()).toHaveLength(1);
+    const before = game!.assembly.document;
+    join([1, 0], [2, 1]);
+    expect(game!.assembly.document).toBe(before);
+    expect(game!.assembly.joinedBonds()).toHaveLength(1);
+    const notice = document.getElementById("fragment-notice")!;
+    expect(notice.classList.contains("hidden")).toBe(false);
+    expect(notice.textContent).toBe(ALREADY_BONDED_NOTICE);
+    // Undo of the first join clears it.
+    (document.getElementById("btn-frag-undo") as HTMLButtonElement).click();
+    expect(game!.assembly.hasJoinedBonds()).toBe(false);
+    expect(notice.classList.contains("hidden")).toBe(true);
+  });
+
+  it("shows the notice of the latest join attempt only: an already-bonded refusal, then one of mismatched orders", () => {
+    game!.assembly.load([templateFromSmiles("CH2", "C(*)*"), templateFromSmiles("CH2", "C(*)*"), templateFromSmiles("CH=", "C(=*)*")], defaultLayoutArea());
+    game!.refresh();
+    const notice = document.getElementById("fragment-notice")!;
+    join([0, 0], [1, 0]);
+    expect(game!.assembly.joinedBonds()).toHaveLength(1);
+    join([0, 1], [1, 1]);
+    expect(notice.textContent).toBe(ALREADY_BONDED_NOTICE);
+    join([0, 1], [2, 0]);
+    expect(notice.textContent).toBe(BOND_ORDER_NOTICE);
+    expect(notice.classList.contains("hidden")).toBe(false);
+    // An attempt that fails for no reason worth a notice (two valences of one fragment) clears it.
+    join([2, 0], [2, 1]);
+    expect(notice.classList.contains("hidden")).toBe(true);
+    expect(notice.textContent).toBe("");
+  });
+
+  it("places fragments in the free area the page measures, above the spectrum panel, and refits on resize", () => {
+    const rect = (left: number, top: number, width: number, height: number) => () =>
+      ({ left, top, right: left + width, bottom: top + height, width, height, x: left, y: top, toJSON: () => ({}) });
+    const fragmentCanvas = document.getElementById("fragment-canvas")!;
+    const define = (element: HTMLElement, value: () => unknown) => Object.defineProperty(element, "getBoundingClientRect", { configurable: true, value });
+    // The reviewers' window: a 680 x 550 canvas, the 325 px spectrum panel's top at y = 213.
+    define(fragmentCanvas, rect(0, 0, 680, 550));
+    define(document.getElementById("spectrum-panel")!, rect(12, 213, 656, 325));
+    define(document.getElementById("fragment-toolbar")!, rect(12, 16, 140, 180));
+    (document.getElementById("btn-frag-reset") as HTMLButtonElement).click();
+    const assembly = game!.assembly;
+    const notice = document.getElementById("fragment-notice")!;
+    const badgesAbovePanel = () => [...assembly.openValenceAtomIds()].every(id => assembly.atomPosition(id)!.y + assembly.badgeRadius <= 213);
+    expect(badgesAbovePanel() || notice.textContent !== "").toBe(true);
+    if (notice.classList.contains("hidden")) expect(badgesAbovePanel()).toBe(true);
+
+    // A narrower window: on resize every cluster moves inside it (or the page says they do not fit).
+    define(fragmentCanvas, rect(0, 0, 560, 900));
+    define(document.getElementById("spectrum-panel")!, rect(12, 563, 536, 325));
+    window.dispatchEvent(new Event("resize"));
+    const inside = assembly.molecules.every(molecule => {
+      const box = assembly.containerBox(molecule.id);
+      return box.maxX <= 548 + 0.001 && box.maxY <= 551 + 0.001 && box.minX >= 160 - 0.001;
+    });
+    expect(inside).toBe(true);
+    expect(notice.classList.contains("hidden")).toBe(true);
+  });
+
+  it("draws the fragments with ChemDraft, open valences as dashed stubs and O with two open valences as O", () => {
+    const host = document.getElementById("fragment-molecules")!;
+    // jsdom has no layout: give the canvas a size so the ChemDraft layer is drawn.
+    Object.defineProperty(document.getElementById("fragment-canvas")!, "getBoundingClientRect", {
+      configurable: true, value: () => ({ left: 0, top: 0, right: 960, bottom: 660, width: 960, height: 660, x: 0, y: 0, toJSON: () => ({}) })
+    });
+    game!.refresh();
+    const labels = [...host.innerHTML.matchAll(/data-atom-label="([^"]*)"/g)].map(match => match[1]);
+    expect(labels).not.toContain("OH2");
+    expect(labels.filter(label => /^(CH3|H3C)$/.test(label))).toHaveLength(3);
+    expect(host.innerHTML).toContain('data-open-valence="true"');
   });
 
   it("loads a structures.js as data and rejects one with code in it", async () => {
@@ -283,14 +363,9 @@ describe("NMR Match Fragments mode", () => {
   });
 });
 
-/** Ethyl acetate drawn on the editor, with an undo state before it so Undo clears it again. */
+/** Ethyl acetate drawn on the editor as one edit, so Undo clears it again. */
 function drawEthylAcetate(game: MarkGame): void {
-  const editor = game.editor;
-  editor.pushUndoState();
-  const at = (id: number, element: string) => ({ id, element, x: 100 + id * 40, y: 100 + (id % 2) * 23 });
-  editor.atoms = [at(0, "C"), at(1, "C"), at(2, "O"), at(3, "C"), at(4, "O"), at(5, "C")];
-  editor.bonds = [[0, 1, 1], [1, 2, 1], [2, 3, 1], [3, 4, 2], [3, 5, 1]].map(([a1, a2, order], id) => ({ id, a1, a2, order }));
-  game.refresh();
+  draw(game, ...ETHYL_ACETATE);
 }
 
 const score = () => Number(text("score-display")!.replace(/,/g, ""));
@@ -340,10 +415,7 @@ describe("NMR Match scoring and timer", () => {
 
     // Another problem still scores.
     click("btn-next-problem");
-    const editor = game!.editor;
-    editor.atoms = ["C", "C", "O", "C", "C"].map((element, id) => ({ id, element, x: 100 + id * 40, y: 100 + (id % 2) * 23 }));
-    editor.bonds = [[0, 1, 1], [1, 2, 1], [2, 3, 1], [3, 4, 1]].map(([a1, a2, order], id) => ({ id, a1, a2, order }));
-    game!.refresh();
+    draw(game!, ["C", "C", "O", "C", "C"], [[0, 1, 1], [1, 2, 1], [2, 3, 1], [3, 4, 1]]);
     expect(text("match-text")).toBe("Matched!");
     expect(score()).toBeGreaterThan(earned);
   });
@@ -391,9 +463,7 @@ describe("NMR Match scoring and timer", () => {
     click("btn-next-problem");
     (document.getElementById("timer-toggle-checkbox") as HTMLInputElement).click();
     expect(text("timer-display")).toBe("Off");
-    game!.editor.pushUndoState();
-    game!.editor.atoms = [{ id: 0, element: "C", x: 100, y: 100 }];
-    game!.refresh();
+    draw(game!, ["C"], []);
     vi.advanceTimersByTime(2_000);
     expect(text("timer-display")).toBe("Off");
   });
@@ -435,15 +505,10 @@ describe("NMR Match loaded banks in Fragments mode", () => {
     game!.setMode("fragments");
     expect(notice().classList.contains("hidden")).toBe(true);
     const assembly = game!.assembly;
-    expect(assembly.fragments.flatMap(fragment => fragment.atoms).filter(atom => atom.mass === 13)).toHaveLength(1);
-    const ports = assembly.fragments.flatMap(fragment => fragment.ports.map(port => ({
-      ref: { fragmentId: fragment.id, portId: port.id },
-      source: fragment.bonds.find(bond => bond.a1 === port.starAtomIdx || bond.a2 === port.starAtomIdx)!.source!
-    })));
-    for (const source of new Set(ports.map(port => port.source))) {
-      const [a, b] = ports.filter(port => port.source === source);
-      expect(assembly.join(a.ref, b.ref)).toBe(true);
-    }
+    expect(assembly.fragments.flatMap(fragment => fragment.template.atoms).filter(atom => atom.mass === 13)).toHaveLength(1);
+    const pairs: PortRef[][] = cutBondPairs(assembly);
+    expect(pairs.length).toBeGreaterThan(0);
+    for (const [a, b] of pairs) expect(assembly.join(a, b)).toBe(true);
     game!.refresh();
     expect(text("match-text")).toBe("Spectrum Matched!");
 
@@ -461,6 +526,45 @@ describe("NMR Match loaded banks in Fragments mode", () => {
     game!.loadProblem(0);
     expect(notice().classList.contains("hidden")).toBe(true);
     expect(game!.assembly.fragments.length).toBeGreaterThan(0);
+  });
+});
+
+describe("NMR Match live peaks", () => {
+  it("drops the previous drawing's peaks as soon as the drawing changes, before its own prediction arrives", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    document.body.className = MARK_BODY_CLASS;
+    document.body.innerHTML = MARK_BODY_HTML;
+    const pending: { atomIds: readonly string[]; resolve: (prediction: Awaited<ReturnType<MarkPredictor["predict"]>>) => void }[] = [];
+    const predictor: MarkPredictor = {
+      predict: (_structure, atomIds) => new Promise(resolve => pending.push({ atomIds, resolve })),
+      close: vi.fn()
+    };
+    const game = mountMarkGame(document, {
+      createPredictor: onStatus => {
+        onStatus({ state: "loaded" });
+        return predictor;
+      },
+      debounceMs: 0, autoDismissSplash: false
+    });
+    try {
+      (document.getElementById("debug-mode-checkbox") as HTMLInputElement).click();
+      const live = () => [...document.querySelectorAll("#debug-multiplet-diff div")].map(row => row.textContent ?? "").filter(line => line.startsWith("D:"));
+      draw(game, ...ETHYL_ACETATE);
+      await settle();
+      const peaks = { result: fakeResult([{ nucleus: "1H", peaks: ETHYL_ACETATE_PEAKS }]), atomIds: pending[pending.length - 1].atomIds as string[] };
+      for (const request of pending.splice(0)) request.resolve(peaks);
+      await settle();
+      expect(live()).toContain("D: 1.26 (t, 3H) J 7.1 Hz · GNN");
+      // A new drawing: the old peaks (and their atom indices) are gone at once, not after the new prediction.
+      draw(game, ["C", "C", "O"], [[0, 1, 1], [1, 2, 1]]);
+      expect(live()).toEqual(["D: predicting..."]);
+      await settle();
+      expect(live()).toEqual(["D: predicting..."]);
+    } finally {
+      game.dispose();
+      vi.restoreAllMocks();
+      document.body.innerHTML = "";
+    }
   });
 });
 

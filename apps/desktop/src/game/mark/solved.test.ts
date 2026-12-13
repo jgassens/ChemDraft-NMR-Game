@@ -1,14 +1,17 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { LEVELS } from "./levels";
-import { graphToMolecule, type DrawGraph } from "./molecule";
+import { readMolecule } from "./molecule";
 import { isSolved } from "./solved";
+import { drawnDocument, type TestAtom } from "./testMolecules";
 
-function chain(elements: string[], bonds: [number, number, number][]): DrawGraph {
-  return {
-    atoms: elements.map((element, id) => ({ id, element, x: id * 46, y: (id % 2) * 23 })),
-    bonds: bonds.map(([a1, a2, order], id) => ({ id, a1, a2, order }))
-  };
+interface Chain {
+  elements: TestAtom[];
+  bonds: [number, number, number][];
 }
+const chain = (elements: TestAtom[], bonds: [number, number, number][]): Chain => ({ elements, bonds });
+/** The structure the game reads from the chain drawn as one ChemDraft molecule. */
+const graphToMolecule = (drawing: Chain) => readMolecule(drawnDocument(drawing.elements, drawing.bonds)).structure;
 
 const problem = (name: string) => LEVELS.flatMap(level => level.problems).find(entry => entry.name === name)!;
 
@@ -26,8 +29,8 @@ describe("solved by identity", () => {
     const methylPropanoate = chain(["C", "C", "C", "O", "O", "C"], [[0, 1, 1], [1, 2, 1], [2, 3, 2], [2, 4, 1], [4, 5, 1]]);
     expect(isSolved(problem("Ethyl Acetate").smiles, graphToMolecule(methylPropanoate))).toBe(false);
     expect(isSolved(problem("Methyl Propanoate").smiles, graphToMolecule(methylPropanoate))).toBe(true);
-    expect(isSolved(problem("Ethyl Acetate").smiles, graphToMolecule({ atoms: [], bonds: [] }))).toBe(false);
-    const extra = { atoms: [...ethylAcetate.atoms, { id: 6, element: "O", x: 400, y: 0 }], bonds: ethylAcetate.bonds };
+    expect(isSolved(problem("Ethyl Acetate").smiles, graphToMolecule(chain([], [])))).toBe(false);
+    const extra = chain([...ethylAcetate.elements, "O"], ethylAcetate.bonds);
     expect(isSolved(problem("Ethyl Acetate").smiles, graphToMolecule(extra))).toBe(false);
   });
 
@@ -56,16 +59,10 @@ describe("solved by identity", () => {
   });
 
   it("still accepts the charge-separated nitro group [N+](=O)[O-]", () => {
-    const charged = {
-      atoms: [
-        ...["C", "O", "C", "C", "C", "C", "C", "C"].map((element, id) => ({ id, element, x: id * 46, y: (id % 2) * 23 })),
-        { id: 8, element: "N", charge: 1, x: 8 * 46, y: 0 },
-        { id: 9, element: "O", x: 9 * 46, y: 23 },
-        { id: 10, element: "O", charge: -1, x: 10 * 46, y: 0 }
-      ],
-      bonds: ([[0, 1, 1], [1, 2, 1], [2, 3, 2], [3, 4, 1], [4, 5, 2], [5, 6, 1], [6, 7, 2], [7, 2, 1], [5, 8, 1], [8, 9, 2], [8, 10, 1]] as const)
-        .map(([a1, a2, order], id) => ({ id, a1, a2, order }))
-    };
+    const charged = chain(
+      ["C", "O", "C", "C", "C", "C", "C", "C", { element: "N", charge: 1 }, "O", { element: "O", charge: -1 }],
+      [[0, 1, 1], [1, 2, 1], [2, 3, 2], [3, 4, 1], [4, 5, 2], [5, 6, 1], [6, 7, 2], [7, 2, 1], [5, 8, 1], [8, 9, 2], [8, 10, 1]]
+    );
     expect(isSolved(problem("4-Nitroanisole").smiles, graphToMolecule(charged))).toBe(true);
   });
 });

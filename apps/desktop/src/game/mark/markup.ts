@@ -6,8 +6,10 @@
  * in the spectrum header, the debug panel's labels (OpenChemLib SMILES, ChemDraft peaks), ids on the
  * labels Fragments mode changes, fragment-toolbar ids that do not clash with the drawing toolbar
  * (btn-frag-undo, btn-frag-reset), and a Fragments mode notice (#fragment-notice) for a problem whose
- * fragments cannot be dealt or cannot build its stereochemistry. The Vite game build inlines it into index.html (gameVite.ts) so the
- * first paint shows it; tests mount it directly.
+ * fragments cannot be dealt or cannot build its stereochemistry, and the layers that hold ChemDraft's
+ * drawing of the molecules over his canvases (#draw-molecules; #fragment-molecules with the '*' badges on
+ * #fragment-overlay above it). The Vite game build inlines it into index.html (gameVite.ts) so the first
+ * paint shows it; tests mount it directly.
  */
 export const MARK_BODY_CLASS = "bg-slate-100 text-slate-800 h-screen w-screen flex flex-col";
 
@@ -187,9 +189,13 @@ export const MARK_BODY_HTML = `
 
     <!-- Interactive 2D Molecule Drawing Canvas -->
     <canvas id="draw-canvas" class="absolute inset-0 w-full h-full cursor-crosshair block"></canvas>
+    <!-- The drawing itself: ChemDraft's rendering of the molecules (pointer events go to the canvas) -->
+    <div id="draw-molecules" class="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true"></div>
 
     <!-- Interactive 2D Fragment Assembly Canvas (Fragments mode) -->
     <canvas id="fragment-canvas" class="hidden absolute inset-0 w-full h-full block touch-none"></canvas>
+    <div id="fragment-molecules" class="hidden absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true"></div>
+    <canvas id="fragment-overlay" class="hidden absolute inset-0 w-full h-full block pointer-events-none"></canvas>
 
     <!-- Confetti Overlay Canvas (pointer-events-none) -->
     <canvas id="confetti-canvas" class="absolute inset-0 w-full h-full pointer-events-none z-40"></canvas>
