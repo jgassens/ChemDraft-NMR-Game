@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { ChemDraftDocument } from "@chemdraft/chem-core";
+import type { ChemDraftDocument, MoleculeObject } from "@chemdraft/chem-core";
 import { useGame } from "../useGame";
 import type { GameController } from "../GameController";
 import type { EditorNotice } from "../gameNotice";
@@ -58,6 +58,8 @@ interface GameLayoutProps {
   pane?: HTMLElement | null;
   /** A refusal from the drawing editor, whose own status row the game hides. */
   editorNotice?: EditorNotice;
+  /** NMR Match's Fragments -> Draw carry: the active page replaced by the molecule as one undoable edit. */
+  replaceDrawing?: (molecule: MoleculeObject, undoLabel: string) => boolean;
 }
 
 /**
@@ -73,13 +75,13 @@ export function GameLayout(props: GameLayoutProps) {
  * NMR Match's Draw mode: publish MainWindow's document and game actions to Mark's page, and render
  * nothing. There is no docked panel, so the starting view is centred once, now.
  */
-function MarkEditorEndpoint({ document, committedDocument, onDockReady, clearDrawing, newDrawing, editorNotice }: GameLayoutProps) {
+function MarkEditorEndpoint({ document, committedDocument, onDockReady, clearDrawing, newDrawing, editorNotice, replaceDrawing }: GameLayoutProps) {
   // Mark's page reads and scores committed edits only: a label being typed reaches it once committed.
   const published = committedDocument ?? document;
   const startProblem = newDrawing ?? clearDrawing;
   useLayoutEffect(() => {
-    markEditorBridge.publishEditor({ document: published, newDrawing: startProblem, editorNotice });
-  }, [published, startProblem, editorNotice]);
+    markEditorBridge.publishEditor({ document: published, newDrawing: startProblem, editorNotice, replaceDrawing });
+  }, [published, startProblem, editorNotice, replaceDrawing]);
   useLayoutEffect(() => () => markEditorBridge.publishEditor(undefined), []);
   const onDockReadyRef = useRef(onDockReady);
   onDockReadyRef.current = onDockReady;

@@ -1,6 +1,6 @@
 /**
- * The solved spectrum's letters (Ha, Hb, ...) are only given when every link in the chain from a peak to a
- * drawn atom is verified, never assumed:
+ * The solved spectrum's letters (Ha, Hb, ... for ¹H; Ca, Cb, ... on carbon atoms for ¹³C) are only given
+ * when every link in the chain from a peak to a drawn atom is verified, never assumed:
  *
  * 1. The predictor (its own OpenChemLib, inside the plugin) read the target SMILES as the game reads it:
  *    its structure readback (the result's `depiction`, one entry per atom in its own numbering, with its
@@ -57,11 +57,13 @@ export interface TargetAssignments {
 /** The letters of the target's peaks, or none with the reason (see the module comment). */
 export function targetAssignments(
   result: NmrPredictionResult, multiplets: readonly MarkMultiplet[], reference: OCL.Molecule,
-  depiction: TargetDepiction | TargetDepictionDeclined
+  depiction: TargetDepiction | TargetDepictionDeclined, nucleus: "1H" | "13C" = "1H"
 ): TargetAssignments {
   const none = (note: string): TargetAssignments => ({ assignments: multiplets.map(() => null), note });
   if (depiction.status !== "ready") return none(depiction.reason);
   if (!readbackMatches(result.depiction, reference)) return none(READBACK_NOTE);
   const count = reference.getAllAtoms();
+  // A ¹³C peak belongs to carbon atoms (Ca, Cb, ...); a ref to any other atom would be a numbering mismatch.
+  if (nucleus === "13C") return { assignments: assignPeaks(multiplets, count, atom => reference.getAtomicNo(atom) === 6, "C"), note: null };
   return { assignments: assignPeaks(multiplets, count, atom => reference.getAllHydrogens(atom) > 0), note: null };
 }

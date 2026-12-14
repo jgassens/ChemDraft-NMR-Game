@@ -259,6 +259,15 @@ describe("NMR Match Fragments mode", () => {
     expect(game!.assembly.joinedBonds()).toHaveLength(0);
   });
 
+  it("rewrites the congratulations line when the ¹H | ¹³C toggle switches while it is up", () => {
+    assembleEthylAcetate();
+    expect(text("congrats-subtitle")).toBe("You assembled Ethyl Acetate and matched its ¹H NMR spectrum!");
+    document.querySelector<HTMLButtonElement>('.nucleus-btn[data-nucleus="13C"]')!.click();
+    expect(text("congrats-subtitle")).toBe("You assembled Ethyl Acetate and matched its ¹³C NMR spectrum!");
+    document.querySelector<HTMLButtonElement>('.nucleus-btn[data-nucleus="1H"]')!.click();
+    expect(text("congrats-subtitle")).toBe("You assembled Ethyl Acetate and matched its ¹H NMR spectrum!");
+  });
+
   it("joins by clicking two open valences, solves by identity and predicts with ChemDraft", async () => {
     // Clicking the same open valence twice, or tapping empty space, cancels the selection.
     clickPort(0, 0);

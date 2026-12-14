@@ -6,7 +6,7 @@
  * Mark's toolbar buttons only select ChemDraft's tools (TOOL_COMMANDS): every press, drag, click and key on
  * the canvas is then handled by ChemDraft exactly as in the desktop app.
  */
-import type { ChemDraftDocument } from "@chemdraft/chem-core";
+import type { ChemDraftDocument, MoleculeObject } from "@chemdraft/chem-core";
 import { isBlockedByModalDialog, shouldIgnoreShortcutTarget } from "@chemdraft/shortcut-engine";
 import type { Point } from "./molecule";
 
@@ -56,6 +56,43 @@ export function drawToolForCommand(commandId: string | undefined): DrawTool | nu
   return (entry?.[0] as DrawTool | undefined) ?? null;
 }
 
+/** A box in client (CSS) pixels; a DOMRect is one. */
+export interface ClientBox {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/**
+ * Marks an element of Mark's page that lies over Draw's canvas (the spectrum panel, app.ts): the surface's
+ * viewCentre keeps clear of each marked element's box. A page attribute the surface reads itself, not an
+ * argument, so no wrapper of the surface (deferredSurface.ts) can drop it on the way to the editor.
+ */
+export const DRAW_COVER_ATTRIBUTE = "data-covers-draw";
+
+/**
+ * The part of `view` left visible by `covers` (each laid over it, as the spectrum panel over Draw's
+ * editor): for each cover that overlaps, the largest of the strips above, below, left and right of it.
+ * A view the covers hide entirely is returned as it is, so there is still somewhere to put a drawing.
+ */
+export function uncoveredBox(view: ClientBox, covers: readonly ClientBox[]): ClientBox {
+  const area = (box: ClientBox) => Math.max(0, box.right - box.left) * Math.max(0, box.bottom - box.top);
+  let box: ClientBox = view;
+  for (const cover of covers) {
+    if (cover.right <= box.left || cover.left >= box.right || cover.bottom <= box.top || cover.top >= box.bottom) continue;
+    const strips: ClientBox[] = [
+      { ...box, bottom: Math.min(box.bottom, cover.top) },
+      { ...box, top: Math.max(box.top, cover.bottom) },
+      { ...box, right: Math.min(box.right, cover.left) },
+      { ...box, left: Math.max(box.left, cover.right) }
+    ];
+    const largest = strips.reduce((best, strip) => (area(strip) > area(best) ? strip : best));
+    if (area(largest) > 0) box = { left: largest.left, top: largest.top, right: largest.right, bottom: largest.bottom };
+  }
+  return box;
+}
+
 export interface DrawSurface {
   /**
    * The editor has loaded and takes the toolbar's actions. Until then (its code is still loading) the page
@@ -74,6 +111,18 @@ export interface DrawSurface {
   readonly canClear: boolean;
   /** The toolbar's Clear: the drawing emptied as one undoable edit. */
   clear(): void;
+  /**
+   * Fragments -> Draw (fragmentCarry.ts): the drawing replaced by this molecule as one undoable edit of the
+   * editor (on an empty page, the molecule added), so Undo removes it. False when the editor cannot take it
+   * (still loading, or a build whose editor does not offer the edit); the drawing is then unchanged.
+   */
+  replaceDrawing(molecule: MoleculeObject, undoLabel: string): boolean;
+  /**
+   * The middle of the canvas's visible view, in the drawing's page units, if the canvas is laid out; the
+   * view less what the page's elements marked DRAW_COVER_ATTRIBUTE (the spectrum panel) hide of it
+   * (uncoveredBox), measured when called.
+   */
+  viewCentre(): Point | undefined;
   /** A new problem: the drawing emptied on a fresh undo history, and the starting view restored. */
   newProblem(): void;
   /** Draw mode shown (true) or Fragments mode (the surface hidden and inert). */

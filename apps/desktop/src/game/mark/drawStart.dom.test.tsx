@@ -6,11 +6,15 @@
  * through real DOM events on ChemDraft's editor (testCanvas.tsx).
  */
 import { act } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TUTORIAL_SEEN_KEY } from "./tutorial";
 import { DOM_COMMAND_EVENT } from "../../window-manager";
+import { mountMarkGame, type MarkGame } from "./app";
+import { createChemDraftSurface } from "./chemdraftSurface";
+import { createDeferredDrawSurface } from "./deferredSurface";
 import { markEditorBridge } from "./editorBridge";
-import { DRAWING_ZOOM, readDrawing } from "./molecule";
+import { DRAWING_ZOOM, pageMolecules, readDrawing } from "./molecule";
+import type { MarkPredictor } from "./predictor";
 import {
   activeTool, click, hover, key, molecules, mountCanvasGame, toolbar, typeKeys, typeLabel, useCanvasTestEnvironment
 } from "./testCanvas";
@@ -142,5 +146,93 @@ describe("Mark's tool keys in Draw mode", () => {
       expect(event.defaultPrevented, name).toBe(false);
       expect(activeTool(), name).toBe("tool.text");
     }
+  });
+});
+
+describe("Fragments -> Draw on the real page: the carried structure shows above the spectrum panel", () => {
+  // Measured in Chrome at 1024x768 (problem 1, ethoxy joined in Fragments mode, then Draw): the editor's host
+  // spans y 107-768, the spectrum panel y 445-756, and ChemDraft's page (816 x 1056 at DRAWING_ZOOM) starts
+  // 60 px below the host's top. The structure was drawn at y 452-527, under the panel: the page passed the
+  // panel's box to viewCentre, but the deferred surface the page really holds (main.ts) forwarded no argument.
+  const HOST = new DOMRect(0, 107, 1024, 661);
+  const DRAW_PANEL = new DOMRect(12, 445, 1000, 311);
+  const PAGE_TOP = 167;
+  let game: MarkGame | undefined;
+
+  afterEach(async () => {
+    await act(async () => game?.dispose());
+    game = undefined;
+  });
+
+  it("centres it in the strip above the panel, measured after Fragments' layout is cleared, scrolling nothing", async () => {
+    const silent: MarkPredictor = { predict: () => new Promise(() => undefined), close: () => undefined };
+    // As main.ts: the editor behind the deferred surface (painted at once here).
+    await act(async () => {
+      game = mountMarkGame(document, {
+        createDrawSurface: host => createDeferredDrawSurface(host, async () => editorHost => createChemDraftSurface(editorHost, {
+          mainWindowProps: { shortcutPlatform: "macos", tourMode: "suppress" }
+        }), { whenPainted: start => { start(); return () => undefined; } }),
+        createPredictor: () => silent, debounceMs: 0, autoDismissSplash: false, shortcutPlatform: "macos"
+      });
+    });
+    for (let wait = 0; wait < 600 && !game!.surface.ready; wait++) {
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+    }
+    expect(game!.surface.ready, "ChemDraft's editor loaded behind the deferred surface").toBe(true);
+    game!.dismissSplashScreen();
+
+    const host = document.getElementById("draw-editor")!;
+    const panel = document.getElementById("spectrum-panel")!;
+    const pageElement = host.querySelector<HTMLElement>(".page")!;
+    const page = markEditorBridge.editor!.document.pages[0];
+    vi.spyOn(host, "getBoundingClientRect").mockReturnValue(HOST);
+    vi.spyOn(pageElement, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, PAGE_TOP, page.width * DRAWING_ZOOM, page.height * DRAWING_ZOOM));
+    // The panel is where its inline style puts it: Fragments' layout (app.ts applyFragmentLayout) moves it
+    // up the page; Draw's box only once that layout is cleared.
+    vi.spyOn(panel, "getBoundingClientRect").mockImplementation(() => {
+      const top = parseFloat(panel.style.top);
+      return Number.isFinite(top) ? new DOMRect(12, HOST.top + top, 1000, parseFloat(panel.style.height) || 311) : DRAW_PANEL;
+    });
+
+    const button = (mode: string) => document.querySelector<HTMLButtonElement>(`.mode-btn[data-mode="${mode}"]`)!;
+    await act(async () => button("fragments").click());
+    expect(panel.style.top, "Fragments' layout placed the panel").not.toBe("");
+    const port = (fragmentId: number, index: number) => ({ fragmentId, portId: `port-${fragmentId}-${index}` });
+    // Problem 1 (ethyl acetate): CH3-CH2-O.
+    expect(game!.assembly.join(port(0, 0), port(1, 0))).toBe(true);
+    expect(game!.assembly.join(port(1, 1), port(2, 0))).toBe(true);
+    await act(async () => game!.refresh());
+
+    // The editor's ancestors up to <html> (the workspace, the body, the document's scroller), and its own view.
+    const scrollers: Element[] = [...host.querySelectorAll(".canvas-region")];
+    for (let element: Element | null = host; element; element = element.parentElement) scrollers.push(element);
+    const scrolled = () => scrollers.map(element => [element.scrollTop, element.scrollLeft]);
+    const before = scrolled();
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+
+    await act(async () => button("draw").click());
+    expect(panel.style.top, "Fragments' layout cleared").toBe("");
+    const [carried] = pageMolecules(markEditorBridge.editor!.document);
+    expect(carried?.atoms.length, "the structure was carried").toBeGreaterThan(0);
+
+    // Where the editor shows its atoms (client pixels), and the strip of the page above the panel.
+    const ys = carried.atoms.map(atom => PAGE_TOP + atom.y * DRAWING_ZOOM);
+    const xs = carried.atoms.map(atom => atom.x * DRAWING_ZOOM);
+    const label = 20;
+    expect(Math.min(...ys) - label).toBeGreaterThanOrEqual(PAGE_TOP);
+    expect(Math.max(...ys) + label).toBeLessThanOrEqual(DRAW_PANEL.top);
+    expect(Math.min(...xs) - label).toBeGreaterThanOrEqual(HOST.left);
+    expect(Math.max(...xs) + label).toBeLessThanOrEqual(HOST.right);
+    expect((Math.min(...ys) + Math.max(...ys)) / 2).toBeCloseTo((PAGE_TOP + DRAW_PANEL.top) / 2, 0);
+    expect((Math.min(...xs) + Math.max(...xs)) / 2).toBeCloseTo((HOST.left + HOST.right) / 2, 0);
+
+    // Nothing scrolled: not the document, an ancestor of the editor, nor the editor's own view.
+    expect(scrolled()).toEqual(before);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(scrollTo).not.toHaveBeenCalled();
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
   });
 });

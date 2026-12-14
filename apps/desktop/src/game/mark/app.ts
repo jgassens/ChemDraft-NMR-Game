@@ -22,11 +22,12 @@ import { readAssembledGraph } from "./assembledStructure";
 import { assignmentReadout, type PeakAssignment } from "./assignments";
 import { DEFAULT_VIEW, FragmentAssembly, type FragmentView, type JoinedBondRef, type PortRef } from "./assembly";
 import { renderDrawBackdrop } from "./drawBackdrop";
-import { markToolForKey, type DrawSurface, type DrawSurfaceFactory, type DrawTool } from "./drawSurface";
+import { DRAW_COVER_ATTRIBUTE, markToolForKey, type DrawSurface, type DrawSurfaceFactory, type DrawTool } from "./drawSurface";
 import { renderFragmentCanvas, renderFragmentOverlay } from "./fragmentCanvas";
 import { fragmentPageLayout, MIN_SPECTRUM_HEIGHT, type FragmentPageLayout, type Size } from "./fragmentLayout";
 import { checkBeforeDeal } from "./fragmentCheck";
 import { fragmentsForProblem, fragmentsSupportTarget } from "./fragments";
+import { createFragmentCarry } from "./fragmentCarry";
 import {
   DEFAULT_PROBLEM_TIME_SEC, LEVELS, problemTimeLimit, TIMER_GRACE_PERIOD_SEC, type MarkLevel, type MarkProblem
 } from "./levels";
@@ -35,7 +36,9 @@ import {
   type Point, type ReadMolecule
 } from "./molecule";
 import { MoleculeLayer } from "./moleculeLayer";
-import { multipletLabel, predictionToMultiplets, sourceLabel, type MarkMultiplet } from "./multiplets";
+import { multipletLabel, sourceLabel, type MarkMultiplet } from "./multiplets";
+import { predictionToNucleusMultiplets } from "./carbonSpectrum";
+import { bindNucleusToggle, loadNucleus, noPeaksText, nucleusLabel, renderNucleusTexts, saveNucleus, spectrumAxis, type Nucleus } from "./nucleus";
 import { createMarkPredictor, type MarkPredictor, type ModelStatus } from "./predictor";
 import { isSolved, targetIdentity } from "./solved";
 import { PAD_LEFT, PAD_RIGHT, ppmAtX, renderDualSpectra, spectrumGeometry, type Box, type SpectrumHits } from "./spectrumRenderer";
@@ -44,6 +47,8 @@ import { MAX_FILE_BYTES, MAX_FILE_CHARS, parseStructuresFile, problemEntryName, 
 import { targetAssignments } from "./targetAssignments";
 import { depictTarget } from "./targetDepiction";
 import { createTutorial } from "./tutorial";
+import { explainCarbonPeak, explainPeak } from "./peakExplanation";
+import { createPeakPopover } from "./peakPopover";
 
 export type GameMode = "draw" | "fragments";
 
@@ -223,6 +228,11 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   /** The target peak under the pointer once solved (his hoveredMultipletIdx). */
   let hoveredMultiplet: number | null = null;
   let peakHits: SpectrumHits["peaks"] = [];
+  let selectedPeak: number | null = null;
+  const peakPopover = createPeakPopover(doc, () => { selectedPeak = null; hoveredMultiplet = null; renderSpectra(); });
+  cleanup.push(() => peakPopover.dispose());
+  nmrCanvas.tabIndex = 0;
+  nmrCanvas.setAttribute("aria-label", "Spectrum. After solving, use arrow keys to select a peak and Enter to explain it.");
   /** The celebration waiting for the hydrogens that filled the open valences to show (his 380 ms). */
   let celebrationDelay: ReturnType<typeof setTimeout> | undefined;
   /** A question bank was loaded from a file (the auto-load then never replaces it). */
@@ -267,9 +277,18 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   let liveAbort: AbortController | undefined;
   let liveTimer: ReturnType<typeof setTimeout> | undefined;
   let targetAbort: AbortController | undefined;
+  /** The nucleus both spectra show (the ¹H | ¹³C toggle, nucleus.ts), remembered between visits. */
+  let nucleus: Nucleus = loadNucleus(win);
+  /** The congratulations card's subtitle for a nucleus (the ¹H | ¹³C toggle rewrites it while the card is up). */
+  let congratsSubtitle: ((shown: Nucleus) => string) | null = null;
 
   // Fragments mode (his v7 page): the assembly and its pointer state.
   const assembly = new FragmentAssembly();
+  // Fragments -> Draw: the Fragments structure taken along onto an empty Draw page (fragmentCarry.ts).
+  // The spectrum panel lies over Draw's canvas: the carried structure is centred clear of it (viewCentre).
+  spectrumPanel.setAttribute(DRAW_COVER_ATTRIBUTE, "");
+  const fragmentCarry = createFragmentCarry(doc, { surface, structure: () => assembly.structureGraph() });
+  cleanup.push(() => fragmentCarry.dispose());
   let assemblyProblem: MarkProblem | null = null;
   /** Why the current problem has no fragments to assemble (shown in Fragments mode), or null. */
   let fragmentNotice: string | null = null;
@@ -353,21 +372,22 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const controller = new AbortController();
     targetAbort = controller;
     const current = target;
+    const requested = nucleus;
     current.state = "pending";
-    predictor.predict({ format: "smiles", value: current.problem.smiles }, [], controller.signal).then(prediction => {
-      if (controller.signal.aborted || current !== target) return;
+    predictor.predict({ format: "smiles", value: current.problem.smiles }, [], controller.signal, requested).then(prediction => {
+      if (controller.signal.aborted || current !== target || requested !== nucleus) return;
       // The predictor's atom refs number its own reading of the SMILES: they are only put on the answer's
       // atoms once its readback and ChemDraft's depiction are both verified to be the game's reading of the
       // target, atom for atom (targetAssignments.ts); otherwise no peak gets a letter.
       const count = current.molecule.getAllAtoms();
-      current.multiplets = predictionToMultiplets(prediction.result, Array.from({ length: count }, (_, atom) => String(atom)));
-      const gated = targetAssignments(prediction.result, current.multiplets, current.molecule, depictTarget(current.problem.smiles));
+      current.multiplets = predictionToNucleusMultiplets(prediction.result, Array.from({ length: count }, (_, atom) => String(atom)), requested);
+      const gated = targetAssignments(prediction.result, current.multiplets, current.molecule, depictTarget(current.problem.smiles), requested);
       current.assignments = gated.assignments;
       current.assignmentNote = gated.note;
       current.state = "ready";
       afterPrediction();
     }, () => {
-      if (controller.signal.aborted || current !== target) return;
+      if (controller.signal.aborted || current !== target || requested !== nucleus) return;
       current.multiplets = [];
       current.assignments = [];
       current.assignmentNote = null;
@@ -400,17 +420,18 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const structure = drawnRead.structure;
     // Structure atom indices, so the multiplets point back at the drawing (drawnRead.atomIds).
     const atomIds = drawnRead.atomIds.map((_, index) => String(index));
+    const requested = nucleus;
     liveTimer = setTimeout(() => {
       liveTimer = undefined;
       const controller = new AbortController();
       liveAbort = controller;
-      predictor.predict(structure, atomIds, controller.signal).then(prediction => {
-        if (controller.signal.aborted || revision !== liveRevision) return;
-        predicted = predictionToMultiplets(prediction.result, prediction.atomIds);
+      predictor.predict(structure, atomIds, controller.signal, requested).then(prediction => {
+        if (controller.signal.aborted || revision !== liveRevision || requested !== nucleus) return;
+        predicted = predictionToNucleusMultiplets(prediction.result, prediction.atomIds, requested);
         liveState = "ready";
         afterPrediction();
       }, () => {
-        if (controller.signal.aborted || revision !== liveRevision) return;
+        if (controller.signal.aborted || revision !== liveRevision || requested !== nucleus) return;
         predicted = [];
         liveState = "failed";
         afterPrediction();
@@ -472,8 +493,46 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
   function predictedEmptyText(): string {
     if (liveState === "failed") return "No ChemDraft prediction for this structure (check valences)";
-    if (liveState === "pending") return "Predicting ¹H NMR...";
-    return mode === "draw" ? "Draw a molecule above to see live ¹H NMR prediction" : "Assemble fragments above to see live ¹H NMR prediction";
+    if (liveState === "pending") return `Predicting ${nucleusLabel(nucleus)} NMR...`;
+    // A finished prediction with no lines of this nucleus (water on ¹³C): said so, not taken for an empty canvas.
+    if (liveState === "ready") return noPeaksText(nucleus, elementCounts(drawnMolecule), mode === "draw" ? "your drawing" : "your assembly");
+    return mode === "draw"
+      ? `Draw a molecule above to see live ${nucleusLabel(nucleus)} NMR prediction`
+      : `Assemble fragments above to see live ${nucleusLabel(nucleus)} NMR prediction`;
+  }
+
+  function targetEmptyText(): string {
+    if (target?.state === "failed") return "Target spectrum unavailable";
+    // Predicted, with no lines of this nucleus (a carbon-free target on ¹³C): said so, not left "loading".
+    if (target?.state === "ready") return noPeaksText(nucleus, target.counts, "the target");
+    return "Loading target spectrum...";
+  }
+
+  /**
+   * The ¹H | ¹³C toggle: both spectra switch to `next` at once. The other nucleus's peaks are dropped now,
+   * never drawn on this nucleus's axis, and both spectra are asked again for it (stale answers for the
+   * other nucleus are ignored where they land). The drawing, the assembly, the timer, the score and a
+   * solved problem are not touched: the answer check is the structure's identity, whatever the nucleus.
+   */
+  function setNucleus(next: Nucleus): void {
+    peakPopover.close();
+    selectedPeak = null;
+    nucleus = next;
+    saveNucleus(win, next);
+    renderNucleusTexts(doc, next);
+    // A hover ppm belongs to the other axis: the next pointer move reads this one.
+    if (hoverPpm !== null) $("hover-ppm-readout").textContent = "Hover spectrum for δ (ppm)";
+    hoverPpm = null;
+    hoveredMultiplet = null;
+    // The congratulations card, if it is up, names the nucleus on screen.
+    if (congratsSubtitle && !congratsOverlay.classList.contains("hidden")) $("congrats-subtitle").textContent = congratsSubtitle(next);
+    scheduleLivePrediction(0);
+    if (!target) return renderSpectra();
+    target.multiplets = [];
+    target.assignments = [];
+    target.assignmentNote = null;
+    predictTarget();
+    afterPrediction();
   }
 
   /** Whether the solved spectrum shows the answer's assignments (pills and structure card). */
@@ -483,9 +542,10 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
   function renderSpectra(): void {
     const hits = renderDualSpectra(nmrCanvas, {
+      nucleus,
       target: target?.multiplets ?? [],
       predicted,
-      targetEmptyText: target?.state === "failed" ? "Target spectrum unavailable" : "Loading target spectrum...",
+      targetEmptyText: targetEmptyText(),
       predictedEmptyText: predictedEmptyText(),
       overlayAnimProgress,
       glowPulsePhase,
@@ -519,7 +579,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     }
     structureCard.show({
       width: rect.width, height: rect.height, midY: spectrumGeometry(rect.width, rect.height, expandAnimProgress).midY,
-      padLeft: PAD_LEFT, padRight: PAD_RIGHT, name: target.problem.name, depiction: depictTarget(target.problem.smiles),
+      padLeft: PAD_LEFT, padRight: PAD_RIGHT, name: target.problem.name, nucleus, depiction: depictTarget(target.problem.smiles),
       multiplets: target.multiplets, assignments: target.assignments, note: target.assignmentNote, hovered: hoveredMultiplet,
       measure: measureText
     }, Math.min(1, (expandAnimProgress - 0.12) / 0.65));
@@ -567,7 +627,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const stereoBadge = $("stereo-badge");
     if (mode === "draw" && (drawnChiral.size > 0 || predicted.some(m => m.isDiastereotopic))) {
       stereoBadge.classList.remove("hidden");
-      stereoBadge.textContent = "Chiral / Diastereotopic ¹H splitting active";
+      stereoBadge.textContent = nucleus === "13C" ? "Chiral centre in the drawing" : "Chiral / Diastereotopic ¹H splitting active";
     } else {
       stereoBadge.classList.add("hidden");
     }
@@ -854,6 +914,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     $("problem-hint-label").textContent = problem.hint || problem.name;
 
     surface.newProblem();
+    fragmentCarry.newProblem();
     if (mode === "fragments") dealFragments();
     else {
       // Draw mode deals the fragments only when Fragments mode is next shown. Clear the previous
@@ -910,19 +971,21 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const subtitle = $("congrats-subtitle");
     const nextBtnText = $("btn-congrats-next").querySelector("span")!;
     $("congrats-score-breakdown").textContent = breakdown;
+    const formula = target.formula;
     if (isLastInLevel && hasNextLevel) {
-      subtitle.textContent = `Level Complete! You solved ${problem.name} and mastered ${level.title}.`;
+      congratsSubtitle = () => `Level Complete! You solved ${problem.name} and mastered ${level.title}.`;
       nextBtnText.textContent = `Start ${levels[currentLevelIndex + 1].title}`;
     } else if (isLastInLevel && !hasNextLevel) {
-      subtitle.textContent = `Amazing! You solved ${problem.name} and completed all levels!`;
+      congratsSubtitle = () => `Amazing! You solved ${problem.name} and completed all levels!`;
       nextBtnText.textContent = "Restart Level 1";
     } else if (mode === "fragments") {
-      subtitle.textContent = `You assembled ${problem.name} and matched its ¹H NMR spectrum!`;
+      congratsSubtitle = shown => `You assembled ${problem.name} and matched its ${nucleusLabel(shown)} NMR spectrum!`;
       nextBtnText.textContent = "Next Problem";
     } else {
-      subtitle.textContent = `Spot on! You elucidated ${problem.name} (${target.formula}).`;
+      congratsSubtitle = () => `Spot on! You elucidated ${problem.name} (${formula}).`;
       nextBtnText.textContent = "Next Problem";
     }
+    subtitle.textContent = congratsSubtitle(nucleus);
     const ctaWrap = $("next-problem-cta-wrap");
     ctaWrap.classList.add("hidden");
     $("congrats-overlay").classList.remove("hidden");
@@ -990,6 +1053,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     }
     overlayAnimProgress = 0;
     expandAnimProgress = 0;
+    peakPopover.close();
     hoveredMultiplet = null;
     peakHits = [];
     structureCard.hide();
@@ -1356,6 +1420,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   /* Mode switch                                                         */
   /* ------------------------------------------------------------------ */
   function setMode(next: GameMode): void {
+    const leaving = mode;
     mode = next;
     for (const button of doc.querySelectorAll<HTMLButtonElement>(".mode-btn")) {
       const active = button.dataset.mode === next;
@@ -1387,6 +1452,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     syncTimerToMode();
     updateTimerDisplay();
     renderSpectra();
+    if (fragments) fragmentCarry.leaveDraw();
+    else if (leaving === "fragments") fragmentCarry.enterDraw();
   }
 
   /* ------------------------------------------------------------------ */
@@ -1450,7 +1517,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     if (onBadge) return onBadge.multiplet;
     if (y <= height * 0.45) return null;
     let nearest: number | null = null;
-    let bestDistance = 0.22;
+    let bestDistance = spectrumAxis(nucleus).hoverTolerance;
     target.multiplets.forEach((multiplet, index) => {
       const distance = Math.abs(multiplet.shift - ppm);
       if (distance < bestDistance) {
@@ -1465,9 +1532,12 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   listen(nmrCanvas, "pointermove", (evt: PointerEvent) => {
     const rect = nmrCanvas.getBoundingClientRect();
     const x = evt.clientX - rect.left;
-    const ppm = Math.max(0, Math.min(12, ppmAtX(x, rect.width)));
+    const axis = spectrumAxis(nucleus);
+    const ppm = Math.max(axis.ppmMin, Math.min(axis.ppmMax, ppmAtX(x, rect.width, axis)));
     hoverPpm = ppm;
-    hoveredMultiplet = multipletAt(x, evt.clientY - rect.top, rect.height, ppm);
+    const underPointer = multipletAt(x, evt.clientY - rect.top, rect.height, ppm);
+    nmrCanvas.style.cursor = underPointer === null ? "" : "pointer";
+    hoveredMultiplet = selectedPeak ?? underPointer;
     const assignment = hoveredMultiplet === null ? null : target.assignments[hoveredMultiplet];
     $("hover-ppm-readout").textContent = assignment
       ? assignmentReadout(assignment, target.multiplets[assignment.multiplet])
@@ -1476,9 +1546,45 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   });
   listen(nmrCanvas, "pointerleave", () => {
     hoverPpm = null;
-    hoveredMultiplet = null;
+    hoveredMultiplet = selectedPeak;
+    nmrCanvas.style.cursor = "";
     $("hover-ppm-readout").textContent = "Hover spectrum for δ (ppm)";
     renderSpectra();
+  });
+
+  function openPeak(index: number, x: number, y: number, keyboard = false): void {
+    if (!showsAssignments()) return;
+    const assignment = target.assignments[index];
+    if (!assignment || !target.multiplets[index]) return;
+    selectedPeak = index;
+    hoveredMultiplet = index;
+    peakPopover.show((nucleus === "13C" ? explainCarbonPeak : explainPeak)(target.molecule, assignment, target.multiplets[index]), x, y, keyboard);
+    renderSpectra();
+  }
+  listen(nmrCanvas, "click", (evt: MouseEvent) => {
+    const rect = nmrCanvas.getBoundingClientRect();
+    const x = evt.clientX - rect.left;
+    const index = multipletAt(x, evt.clientY - rect.top, rect.height, ppmAtX(x, rect.width, spectrumAxis(nucleus)));
+    if (index !== null) { evt.stopPropagation(); openPeak(index, evt.clientX, evt.clientY); }
+  });
+  listen(nmrCanvas, "keydown", (evt: KeyboardEvent) => {
+    if (!showsAssignments()) return;
+    const indices = target.assignments.flatMap((a, i) => a ? [i] : []);
+    if (!indices.length) return;
+    if (evt.key === "ArrowRight" || evt.key === "ArrowLeft") {
+      evt.preventDefault();
+      const previous = hoveredMultiplet;
+      peakPopover.close();
+      const current = indices.indexOf(previous ?? -1);
+      hoveredMultiplet = indices[current < 0 ? (evt.key === "ArrowRight" ? 0 : indices.length - 1) : (current + (evt.key === "ArrowRight" ? 1 : -1) + indices.length) % indices.length];
+      $("hover-ppm-readout").textContent = assignmentReadout(target.assignments[hoveredMultiplet]!, target.multiplets[hoveredMultiplet]);
+      renderSpectra();
+    } else if (evt.key === "Enter" && hoveredMultiplet !== null) {
+      evt.preventDefault();
+      const rect = nmrCanvas.getBoundingClientRect();
+      const hit = peakHits.find(h => h.multiplet === hoveredMultiplet);
+      openPeak(hoveredMultiplet, rect.left + (hit?.box.x ?? 0), rect.top + (hit?.box.y ?? 0), true);
+    }
   });
 
   // His toolbar selects ChemDraft's tools (an element button arms ChemDraft's element); the highlight follows the editor.
@@ -1883,6 +1989,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     cleanup.push(() => splashTimers.forEach(clearTimeout));
   }
 
+  renderNucleusTexts(doc, nucleus);
+  cleanup.push(bindNucleusToggle(doc, () => nucleus, setNucleus));
   populateLevelDropdown();
   loadProblem(0, 0);
   renderModelStatus();
