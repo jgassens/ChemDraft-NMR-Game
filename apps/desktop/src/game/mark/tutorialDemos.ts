@@ -9,6 +9,10 @@ import type { ShortcutPlatform } from "@chemdraft/shortcut-engine";
  *
  * With reducedMotion the SVG holds only the final frame (no <style>, no animation classes,
  * no cursor, no transient key caps or click pulses).
+ *
+ * An animated demo loops until paused: `createTutorialDemoToggle` makes the Pause/Play button
+ * that sets `data-paused` on the SVG, and the demo's own <style> then sets
+ * animation-play-state to paused on every animated part.
  */
 export type TutorialDemoId = "draw" | "ketone" | "elements" | "fragments";
 
@@ -147,7 +151,12 @@ class DemoBuilder {
       css.push(`.${name}{animation:${name} ${this.duration}s ease-in-out infinite}@keyframes ${name}{${frames.join("")}}`);
       svg.append(cursor);
     }
-    if (css.length) svg.prepend(this.node("style", {}, css.join("\n")));
+    if (css.length) {
+      // Pausing: data-paused on the SVG stops every animated part where it is. The selector
+      // outranks the single-class animation rules, so their shorthand cannot reset it.
+      css.push(`[data-tutorial-demo="${this.id}"][data-paused] [class^="${prefix}-"]{animation-play-state:paused}`);
+      svg.prepend(this.node("style", {}, css.join("\n")));
+    }
     return svg;
   }
 }
@@ -188,7 +197,7 @@ function ketoneDemo(doc: Document, reduced: boolean) {
 
 /** Card 5: element keys, the benzene tool, the eraser and undo. */
 function elementsDemo(doc: Document, reduced: boolean, platform: ShortcutPlatform) {
-  const d = new DemoBuilder(doc, "elements", 7);
+  const d = new DemoBuilder(doc, "elements", 7.5);
   const undo = platform === "macos" ? "Cmd+Z" : "Ctrl+Z";
   const hexButton: P = [21, 37], eraserButton: P = [21, 67];
   const p: P = [62, 86], q: P = [88, 71];
@@ -206,8 +215,8 @@ function elementsDemo(doc: Document, reduced: boolean, platform: ShortcutPlatfor
   // Toolbar: a hexagon button and an eraser button, each lit while selected.
   d.add(LAYER.back, d.node("rect", { x: 6, y: 22, width: 30, height: 60, rx: 6, fill: "#ffffff", stroke: PANEL_EDGE }));
   const button = (at: P) => d.node("rect", { x: at[0] - 11, y: at[1] - 11, width: 22, height: 22, rx: 4, fill: ACCENT_FILL, stroke: ACCENT, "stroke-width": 1.2 });
-  d.add(LAYER.back, button(hexButton), 2.65, 3.85);
-  d.add(LAYER.back, button(eraserButton), 3.85);
+  d.add(LAYER.back, button(hexButton), 2.6, 4.4);
+  d.add(LAYER.back, button(eraserButton), 4.4);
   const hexIcon = Array.from({ length: 6 }, (_, k) => {
     const angle = (-90 + 60 * k) * Math.PI / 180;
     return `${fmt(hexButton[0] + 7 * Math.cos(angle))},${fmt(hexButton[1] + 7 * Math.sin(angle))}`;
@@ -216,31 +225,35 @@ function elementsDemo(doc: Document, reduced: boolean, platform: ShortcutPlatfor
   d.add(LAYER.back, d.node("polygon", { points: "14,69 21,62 28,69 22,75 17,75", fill: "#fecdd3", stroke: INK, "stroke-width": 1.4, "stroke-linejoin": "round" }));
   d.add(LAYER.back, d.node("line", { x1: 17.5, y1: 65.5, x2: 24.5, y2: 72.5, stroke: INK, "stroke-width": 1.2 }));
 
-  d.cursor([0, START], [0.5, q], [2, q], [2.5, hexButton], [3.1, center], [3.7, eraserButton], [4.45, mid(ring[1], ring[2])], [7, mid(ring[1], ring[2])]);
+  // The cursor rests on each target from just before its click until after the click's
+  // visible result (button lit, ring placed, bond erased), then moves on.
+  const erased = mid(ring[1], ring[2]);
+  d.cursor([0, START], [0.5, q], [2, q], [2.45, hexButton], [3, hexButton], [3.45, center], [3.8, center],
+    [4.25, eraserButton], [4.8, eraserButton], [5.25, erased], [7.5, erased]);
   d.bond(p, q);
   d.key([q[0] + 18, q[1] + 24], "n", 0.7, 1.4);
   d.label(q, "N", PANEL, 0.9, 1.65);
   d.key([q[0] + 18, q[1] + 24], "l", 1.45, 2.1);
   d.label(q, "Cl", PANEL, 1.65);
-  d.click(hexButton, 2.6);
-  d.click(center, 3.2);
+  d.click(hexButton, 2.55);
+  d.click(center, 3.5);
   for (let k = 0; k < 6; k++) {
     const from = ring[k], to = ring[(k + 1) % 6];
     if (k === 1) {
       // The bond the eraser removes, and the same bond restored by undo.
-      d.bond(from, to, 3.25, 4.65);
-      d.bond(from, to, 5.3);
+      d.bond(from, to, 3.55, 5.4);
+      d.bond(from, to, 6);
     } else {
-      d.bond(from, to, 3.25);
+      d.bond(from, to, 3.55);
     }
     if (k % 2 === 0) {
       const [s, e] = inner(from, to);
-      d.bond(s, e, 3.25);
+      d.bond(s, e, 3.55);
     }
   }
-  d.click(eraserButton, 3.8);
-  d.click(mid(ring[1], ring[2]), 4.6);
-  d.key([226, 92], undo, 5, 7, false);
+  d.click(eraserButton, 4.35);
+  d.click(erased, 5.35);
+  d.key([226, 92], undo, 5.7, 7.5, false);
   return d.build(`Animation: pointing at an atom and pressing n makes it N, then l makes it Cl; the hexagon tool places a benzene ring; the eraser removes a ring bond; ${undo} brings it back.`, reduced);
 }
 
@@ -298,4 +311,42 @@ export function createTutorialDemo(doc: Document, id: TutorialDemoId, { platform
     case "elements": return elementsDemo(doc, reducedMotion, platform);
     case "fragments": return fragmentsDemo(doc, reducedMotion);
   }
+}
+
+const PAUSE_LABEL = "Pause animation";
+const PLAY_LABEL = "Play animation";
+
+/** Pauses or resumes an animated demo where it is (see the data-paused rule in its <style>). */
+export function setTutorialDemoPaused(svg: SVGSVGElement, paused: boolean) {
+  if (paused) svg.setAttribute("data-paused", "");
+  else svg.removeAttribute("data-paused");
+}
+
+/**
+ * A small Pause/Play button for an animated demo. Its accessible name says what a press does
+ * ("Pause animation" or "Play animation"); the glyph is hidden from assistive technology.
+ * `onChange` hears the new paused state after each press.
+ */
+export function createTutorialDemoToggle(doc: Document, svg: SVGSVGElement, paused: boolean, onChange?: (paused: boolean) => void): HTMLButtonElement {
+  const button = doc.createElement("button");
+  button.type = "button";
+  button.setAttribute("data-tutorial-demo-toggle", "");
+  button.style.cssText = "flex:none;box-sizing:border-box;width:26px;height:26px;padding:0;border:1px solid #94a3b8;border-radius:6px;background:#fff;color:#1e293b;font:600 10px/1 system-ui,sans-serif;cursor:pointer;";
+  const glyph = doc.createElement("span");
+  glyph.setAttribute("aria-hidden", "true");
+  button.append(glyph);
+  const show = () => {
+    setTutorialDemoPaused(svg, paused);
+    const label = paused ? PLAY_LABEL : PAUSE_LABEL;
+    button.setAttribute("aria-label", label);
+    button.title = label;
+    glyph.textContent = paused ? "\u25B6\uFE0E" : "\u275A\u275A";
+  };
+  show();
+  button.addEventListener("click", () => {
+    paused = !paused;
+    show();
+    onChange?.(paused);
+  });
+  return button;
 }

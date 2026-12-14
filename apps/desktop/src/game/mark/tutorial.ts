@@ -1,7 +1,7 @@
 import { detectShortcutPlatform, type ShortcutPlatform } from "@chemdraft/shortcut-engine";
 import { defaultHoverHotkeyCommand } from "../../keybindingScheme";
 import { MARK_TOOL_KEYS } from "./drawSurface";
-import { createTutorialDemo, type TutorialDemoId } from "./tutorialDemos";
+import { createTutorialDemo, createTutorialDemoToggle, type TutorialDemoId } from "./tutorialDemos";
 
 export const TUTORIAL_SEEN_KEY = "spectrumMatch.tutorialSeen.v1";
 
@@ -28,18 +28,42 @@ export function createTutorial(doc: Document, onChange: (open: boolean) => void,
     { text: "Use the < and > arrows next to Problem to skip puzzles. The level menu changes level. The ¹H | ¹³C toggle in the spectrum header switches both spectra between ¹H and proton-decoupled ¹³C NMR. Select the ? How to play button to reopen this guide.", target: "problem-counter" }
   ];
   // The mini-demo for cards 3-6 lives in a container of its own after the card text. It is a
-  // picture only (see tutorialDemos.ts); the card text stays the accessible description.
+  // picture only (see tutorialDemos.ts); the card text stays the accessible description. An
+  // animated demo has a small Pause/Play button beside it.
   const demoBox = doc.createElement("div");
   demoBox.id = "tutorial-demo";
-  demoBox.style.cssText = "margin:12px 0 0;max-height:min(130px,22vh);overflow:hidden;";
+  demoBox.style.cssText = "display:flex;align-items:flex-start;gap:6px;margin:12px 0 0;max-height:min(130px,22vh);overflow:hidden;";
   let demoKey = "";
+  let demoToggle: HTMLButtonElement | undefined;
+  // A press of Pause holds for later demos too, until the player presses Play.
+  let demoPaused = false;
+  const MOTION_QUERY = "(prefers-reduced-motion: reduce)";
   const reducedMotion = () => {
-    try { return !!win.matchMedia?.("(prefers-reduced-motion: reduce)").matches; } catch { return false; }
+    try { return !!win.matchMedia?.(MOTION_QUERY).matches; } catch { return false; }
   };
+  // While a demo is shown, follow live changes to the reduced-motion setting.
+  let motionQuery: MediaQueryList | undefined;
+  const motionChanged = () => { if (opened && steps[step].demo) renderDemo(); };
+  function watchMotion() {
+    unwatchMotion();
+    try { motionQuery = win.matchMedia?.(MOTION_QUERY); } catch { motionQuery = undefined; }
+    if (!motionQuery) return;
+    if (typeof motionQuery.addEventListener === "function") motionQuery.addEventListener("change", motionChanged);
+    else motionQuery.addListener?.(motionChanged);
+  }
+  function unwatchMotion() {
+    const query = motionQuery;
+    motionQuery = undefined;
+    if (!query) return;
+    if (typeof query.removeEventListener === "function") query.removeEventListener("change", motionChanged);
+    else query.removeListener?.(motionChanged);
+  }
   function clearDemo() {
+    unwatchMotion();
     demoBox.replaceChildren();
     demoBox.remove();
     demoKey = "";
+    demoToggle = undefined;
   }
   function renderDemo() {
     const id = steps[step].demo;
@@ -48,9 +72,18 @@ export function createTutorial(doc: Document, onChange: (open: boolean) => void,
     const key = `${step}:${reduced}`;
     // A resize re-renders the card; keep the running demo rather than restarting its loop.
     if (key === demoKey && demoBox.isConnected) return;
+    const stepChanged = !demoKey.startsWith(`${step}:`) || !demoBox.isConnected;
+    const hadFocus = demoBox.contains(doc.activeElement);
     demoKey = key;
-    demoBox.replaceChildren(createTutorialDemo(doc, id, { platform, reducedMotion: reduced }));
+    const svg = createTutorialDemo(doc, id, { platform, reducedMotion: reduced });
+    svg.style.flex = "1 1 0";
+    svg.style.minWidth = "0";
+    demoToggle = reduced ? undefined : createTutorialDemoToggle(doc, svg, demoPaused, paused => { demoPaused = paused; });
+    demoBox.replaceChildren(svg, ...(demoToggle ? [demoToggle] : []));
     if (!demoBox.isConnected) content.after(demoBox);
+    if (stepChanged) watchMotion();
+    // A live switch to reduced motion removes the button; keep focus inside the dialog.
+    if (hadFocus) (demoToggle ?? dialog).focus();
   }
   let step = 0;
   let opened = false;
@@ -108,7 +141,7 @@ export function createTutorial(doc: Document, onChange: (open: boolean) => void,
     }
     if (event.key === "Escape") { close(); return; }
     if (event.key === "Tab") {
-      const buttons = [back, skip, next].filter(button => !button.disabled);
+      const buttons = [demoToggle, back, skip, next].filter((button): button is HTMLButtonElement => !!button && button.isConnected && !button.disabled);
       const index = buttons.indexOf(doc.activeElement as HTMLButtonElement);
       if (index === -1 || (event.shiftKey && index === 0) || (!event.shiftKey && index === buttons.length - 1)) {
         event.preventDefault();

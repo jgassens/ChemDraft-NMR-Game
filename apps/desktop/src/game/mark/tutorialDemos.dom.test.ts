@@ -21,13 +21,28 @@ describe("How to play mini-demos", () => {
       element(current() < step ? "tutorial-next" : "tutorial-back").click();
     }
   };
+  // A fake prefers-reduced-motion setting whose value can change while the tutorial is open.
+  const motion = { reduce: false, listeners: new Set<() => void>() };
   const setReducedMotion = (reduce: boolean) => {
+    motion.reduce = reduce;
     Object.defineProperty(window, "matchMedia", {
       configurable: true, writable: true,
-      value: (query: string) => ({ matches: reduce && query.includes("prefers-reduced-motion: reduce"), media: query })
+      value: (query: string) => ({
+        get matches() { return motion.reduce && query.includes("prefers-reduced-motion: reduce"); },
+        media: query,
+        addEventListener: (type: string, listener: () => void) => { if (type === "change") motion.listeners.add(listener); },
+        removeEventListener: (type: string, listener: () => void) => { if (type === "change") motion.listeners.delete(listener); }
+      })
     });
   };
+  const changeReducedMotion = (reduce: boolean) => {
+    motion.reduce = reduce;
+    for (const listener of [...motion.listeners]) listener();
+  };
+  const toggle = () => document.querySelector<HTMLButtonElement>("#tutorial-demo [data-tutorial-demo-toggle]");
   beforeEach(() => {
+    motion.reduce = false;
+    motion.listeners.clear();
     localStorage.clear();
     document.body.innerHTML = MARK_BODY_HTML;
   });
@@ -77,7 +92,9 @@ describe("How to play mini-demos", () => {
     goTo(4);
     const shown = demos()[0];
     window.dispatchEvent(new Event("resize"));
-    expect(demos()).toEqual([shown]);
+    expect(demos()).toHaveLength(1);
+    expect(demos()[0]).toBe(shown);
+    expect(shown.isConnected).toBe(true);
   });
 
   it("removes the demo on close and on dispose", () => {
@@ -85,7 +102,12 @@ describe("How to play mini-demos", () => {
     goTo(5);
     element("tutorial-skip").click();
     expect(document.getElementById("tutorial-demo")).toBeNull();
-    element("btn-how-to-play").click();
+    // The game enables this button once it is ready; do the same so the click really reopens.
+    const opener = element("btn-how-to-play") as HTMLButtonElement;
+    opener.disabled = false;
+    opener.click();
+    expect(element("tutorial-overlay").hidden).toBe(false);
+    expect(element("tutorial-counter").textContent).toBe("Step 1 of 9");
     goTo(6);
     expect(demos()).toHaveLength(1);
     tutorial!.dispose();
@@ -156,5 +178,142 @@ describe("How to play mini-demos", () => {
     const svg = createTutorialDemo(document, "fragments", { platform: "windows", reducedMotion: false });
     expect(svg.querySelectorAll("[data-open-end]")).toHaveLength(2);
     expect(svg.getAttribute("aria-label")).toMatch(/joins the two pieces into one/);
+    const css = svg.querySelector("style")!.textContent!;
+    const keyframes = (node: Element) => {
+      const name = node.getAttribute("class")!;
+      return new RegExp(`@keyframes ${name}\\{(.*?\\})\\}`).exec(css)![1];
+    };
+    const line = (x1: number, y1: number, x2: number, y2: number) =>
+      svg.querySelector(`:scope > line[x1="${x1}"][y1="${y1}"][x2="${x2}"][y2="${y2}"]`);
+    // The bond that joins the pieces (the old open ends) is hidden at first and stays at the end.
+    const joining = line(117, 78, 143, 63)!;
+    expect(joining).not.toBeNull();
+    expect(keyframes(joining)).toMatch(/^0%\{opacity:0\}.*100%\{opacity:1\}$/);
+    // The open ends are gone by the end of the loop.
+    for (const end of svg.querySelectorAll("[data-open-end]")) expect(keyframes(end)).toMatch(/100%\{opacity:0\}$/);
+  });
+
+  it("ends the fragments card on one joined piece, C-C-C(=O)-C", () => {
+    const svg = createTutorialDemo(document, "fragments", { platform: "windows", reducedMotion: true });
+    expect(svg.querySelector("[data-open-end]")).toBeNull();
+    // One piece card (the outer panel aside), highlighted as the piece being built.
+    const cards = [...svg.querySelectorAll(":scope > rect")].slice(1);
+    expect(cards).toHaveLength(1);
+    expect(cards[0].getAttribute("fill")).toBe("#eef2ff");
+    // The single bonds form one chain j0-j1-j2-j3, with the C=O on j2.
+    const singles = [...svg.querySelectorAll(":scope > line")].map(node =>
+      ["x1", "y1", "x2", "y2"].map(name => node.getAttribute(name)).join(","));
+    expect(singles).toEqual(["91,63,117,78", "117,78,143,63", "143,63,169,78"]);
+    const double = [...svg.querySelectorAll(":scope > g")].filter(node => node.querySelectorAll("line").length === 2);
+    expect(double).toHaveLength(1);
+    expect([...svg.querySelectorAll("[data-atom-label]")].map(node => node.textContent)).toEqual(["O"]);
+  });
+
+  it("holds the card 5 cursor on each target through its click and visible response", () => {
+    const svg = createTutorialDemo(document, "elements", { platform: "windows", reducedMotion: false });
+    const css = svg.querySelector("style")!.textContent!;
+    const cursorFrames = /@keyframes smtd-elements-cursor\{(.*?)\}\}/.exec(css)![1];
+    const path = [...cursorFrames.matchAll(/([\d.]+)%\{transform:translate\(([\d.]+)px,([\d.]+)px\)/g)]
+      .map(([, pct, x, y]) => ({ t: Number(pct) / 100 * 7.5, x: Number(x), y: Number(y) }));
+    // The cursor rests at a target when the waypoints on both sides of the moment are that target.
+    const restsAt = (t: number, x: number, y: number) => {
+      const before = [...path].reverse().find(point => point.t <= t)!;
+      const after = path.find(point => point.t >= t)!;
+      for (const point of [before, after]) {
+        expect(point.x).toBeCloseTo(x, 1);
+        expect(point.y).toBeCloseTo(y, 1);
+      }
+    };
+    // Benzene centre, and the midpoint of the ring bond the eraser removes (ring atoms at -30° and 30°).
+    const center = [180, 62] as const;
+    const erasedMid = [180 + 24 * Math.cos(Math.PI / 6), 62] as const;
+    const hexLit = svg.querySelector<SVGRectElement>(":scope > rect[x=\"10\"][y=\"26\"]")!;
+    const eraserLit = svg.querySelector<SVGRectElement>(":scope > rect[x=\"10\"][y=\"56\"]")!;
+    const appears = (node: Element) => Number(/([\d.]+)%\{opacity:1\}/.exec(new RegExp(`@keyframes ${node.getAttribute("class")}\\{(.*?)\\}\\}`).exec(css)![1])![1]) / 100 * 7.5;
+    // Hexagon button: clicked, then lit, with the cursor on it the whole time.
+    const hexOn = appears(hexLit);
+    for (const t of [hexOn - 0.1, hexOn, hexOn + 0.1]) restsAt(t, 21, 37);
+    // Eraser button likewise.
+    const eraserOn = appears(eraserLit);
+    for (const t of [eraserOn - 0.1, eraserOn, eraserOn + 0.1]) restsAt(t, 21, 67);
+    // Benzene placed on the canvas, and the erased bond, with the cursor still there.
+    for (const t of [3.5, 3.6]) restsAt(t, center[0], center[1]);
+    for (const t of [5.35, 5.45]) restsAt(t, erasedMid[0], erasedMid[1]);
+  });
+
+  it("pauses and plays an animated demo with a labelled, keyboard-reachable button", () => {
+    open();
+    goTo(3);
+    const svg = demos()[0];
+    const button = toggle()!;
+    expect(button).not.toBeNull();
+    expect(button.tagName).toBe("BUTTON");
+    expect(button.type).toBe("button");
+    expect(button.closest("#tutorial-dialog")).not.toBeNull();
+    expect(button.previousElementSibling).toBe(svg);
+    expect(button.getAttribute("aria-label")).toBe("Pause animation");
+    expect(svg.hasAttribute("data-paused")).toBe(false);
+    const css = svg.querySelector("style")!.textContent!;
+    expect(css).toContain('[data-tutorial-demo="draw"][data-paused] [class^="smtd-draw-"]{animation-play-state:paused}');
+
+    button.click();
+    expect(svg.hasAttribute("data-paused")).toBe(true);
+    expect(button.getAttribute("aria-label")).toBe("Play animation");
+    button.click();
+    expect(svg.hasAttribute("data-paused")).toBe(false);
+    expect(button.getAttribute("aria-label")).toBe("Pause animation");
+
+    // Tab from the last dialog button wraps to the demo button first.
+    element("tutorial-next").focus();
+    const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    element("tutorial-next").dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(button);
+
+    // A pause carries to the next demo until Play is pressed.
+    button.click();
+    element("tutorial-next").click();
+    expect(demos()[0].hasAttribute("data-paused")).toBe(true);
+    expect(toggle()!.getAttribute("aria-label")).toBe("Play animation");
+  });
+
+  it("follows a live change to reduced motion and stops listening when the demo goes", () => {
+    setReducedMotion(false);
+    open();
+    expect(motion.listeners.size).toBe(0);
+    goTo(3);
+    expect(motion.listeners.size).toBe(1);
+    expect(demos()[0].getAttribute("data-motion")).toBe("animated");
+    toggle()!.focus();
+
+    changeReducedMotion(true);
+    expect(demos()).toHaveLength(1);
+    expect(demos()[0].getAttribute("data-motion")).toBe("static");
+    expect(demos()[0].querySelector("style")).toBeNull();
+    expect(toggle()).toBeNull();
+    expect(document.activeElement).toBe(element("tutorial-dialog"));
+
+    changeReducedMotion(false);
+    expect(demos()[0].getAttribute("data-motion")).toBe("animated");
+    expect(toggle()).not.toBeNull();
+
+    // Step changes swap the listener rather than adding another; a card with no demo drops it.
+    element("tutorial-next").click();
+    expect(motion.listeners.size).toBe(1);
+    goTo(7);
+    expect(motion.listeners.size).toBe(0);
+    goTo(6);
+    expect(motion.listeners.size).toBe(1);
+    element("tutorial-skip").click();
+    expect(motion.listeners.size).toBe(0);
+    (element("btn-how-to-play") as HTMLButtonElement).disabled = false;
+    element("btn-how-to-play").click();
+    goTo(5);
+    expect(motion.listeners.size).toBe(1);
+    tutorial!.dispose();
+    tutorial = undefined;
+    expect(motion.listeners.size).toBe(0);
+    changeReducedMotion(true);
+    expect(document.querySelector("svg[data-tutorial-demo]")).toBeNull();
   });
 });
