@@ -85,6 +85,8 @@ export async function mountCanvasGame(options: { shortcutPlatform?: ShortcutPlat
       createPredictor: () => silentPredictor, debounceMs: 0, autoDismissSplash: false,
       shortcutPlatform: options.shortcutPlatform ?? "macos"
     });
+    // The game starts in Fragments mode; the canvas tests begin in Draw.
+    harness.game.setMode("draw");
   });
   // The editor loads lazily: let React render between waits until MainWindow has published.
   for (let wait = 0; wait < 600 && !(markEditorBridge.editor && markEditorBridge.elementBar); wait++) {
