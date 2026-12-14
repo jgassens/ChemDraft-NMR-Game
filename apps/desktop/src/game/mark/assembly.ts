@@ -28,7 +28,10 @@
  * shows through a scrolling viewport nothing overlays (fragmentLayout.ts). The world is as wide as the
  * viewport and grows wherever the clusters need it to, so there is always room: packing puts each cluster
  * that has to move in a free spot (rows downwards, never overlapping another cluster's box), and the player
- * scrolls or drags the world to reach it. A join or break is refused only when ChemDraft cannot lay the
+ * scrolls or drags the world to reach it. A fresh deal is different: it puts the primary fragment at the
+ * centre of the viewport and the others around it, all in view, at a smaller scale when they do not fit at
+ * full size (fragmentDeal.ts), and deals them again when the viewport changes size before the player has
+ * moved anything (refit). A join or break is refused only when ChemDraft cannot lay the
  * changed molecule out without two of its own atoms on one spot (NO_LAYOUT_NOTICE; the previous state is
  * kept).
  *
@@ -39,10 +42,11 @@
  */
 import { applyPatch, applyPatches, type ChemDraftDocument, type DocumentPatch, type MoleculeAtom, type MoleculeBond, type MoleculeObject } from "@chemdraft/chem-core";
 import { atomicNumberForElementSymbol } from "@chemdraft/chem-core";
-import { atomImplicitHydrogenCount } from "@chemdraft/layout-engine";
+import { atomImplicitHydrogenCount, moleculeLayoutLabelBoxes } from "@chemdraft/layout-engine";
 import { relayoutMolfile2D } from "@chemdraft/ocl-adapter";
 import { applyNativeMoleculeEngineRelayout, cleanUpNativeMolecules2d } from "../../documentWorkflow";
 import type { AssembledGraph } from "./assembledStructure";
+import { dealCards } from "./fragmentDeal";
 import { isHydrogenTemplate, OPEN_VALENCE, type FragmentTemplate } from "./fragments";
 import {
   combinedAtomId, DRAWING_ZOOM, documentBondLength, emptyGameDocument, nativeMolecule, normalizedNitroGroups, pageMolecules, withGraph, type Point
@@ -91,7 +95,7 @@ export interface Box {
 
 /**
  * The viewport onto the fragment world, CSS pixels: its size, and where it sits on the workspace with the
- * workspace's size (his placement of a fresh deal is in proportions of the workspace).
+ * workspace's size (where a break puts the piece split off is in proportions of the workspace).
  */
 export interface FragmentView {
   width: number;
@@ -104,8 +108,13 @@ export interface FragmentView {
 /** The viewport fragmentLayout.ts gives his 960 x 660 workspace (160 px toolbar, 325 px spectrum panel) before the page has a size. */
 export const DEFAULT_VIEW: FragmentView = { width: 788, height: 263, pageLeft: 164, pageTop: 52, pageWidth: 960 };
 
-/** Padding of his cluster container box around the atoms, canvas pixels. */
+/** Padding of his cluster container box around the atoms, canvas pixels at full scale. */
 export const CLUSTER_PAD = 28;
+/**
+ * Room kept between an atom label (CH3, with its subscript) and the card's edge, canvas pixels at full
+ * scale: the card holds every label as well as every atom, so no label touches its border.
+ */
+export const LABEL_PAD = 16;
 /** Radius of his '*' badge on an open valence, canvas pixels (fragmentCanvas.ts draws it). */
 export const PORT_BADGE_RADIUS = 11;
 /** Atoms closer than this many bond lengths count as drawn on one spot. */
@@ -166,6 +175,22 @@ export function findFreeOffset(box: Box, occupied: readonly Box[], view: Fragmen
   return { x: WORLD_MARGIN - box.minX, y: below - height - box.minY };
 }
 
+/** Each molecule's atom labels' extent in page units (null without a label), by molecule: documents are immutable. */
+const labelExtents = new WeakMap<MoleculeObject, Box | null>();
+
+function labelExtent(molecule: MoleculeObject): Box | null {
+  let extent = labelExtents.get(molecule);
+  if (extent === undefined) {
+    const labels = moleculeLayoutLabelBoxes(molecule);
+    extent = labels.length === 0 ? null : {
+      minX: Math.min(...labels.map(label => label.x)), minY: Math.min(...labels.map(label => label.y)),
+      maxX: Math.max(...labels.map(label => label.x + label.width)), maxY: Math.max(...labels.map(label => label.y + label.height))
+    };
+    labelExtents.set(molecule, extent);
+  }
+  return extent;
+}
+
 const atomId = (fragmentId: number, index: number) => `f${fragmentId}a${index}`;
 const fragmentOfAtom = (id: string) => Number(/^f(\d+)a/.exec(id)?.[1] ?? NaN);
 const joinBondId = (a: PortRef, b: PortRef) => `join_${[`${a.fragmentId}-${a.portId}`, `${b.fragmentId}-${b.portId}`].sort().join("_")}`;
@@ -206,8 +231,16 @@ export class FragmentAssembly {
   document: ChemDraftDocument = emptyGameDocument("nmr-match-fragments");
   fragments: PlacedFragment[] = [];
   undoStack: Snapshot[] = [];
-  /** Canvas pixels per page unit: the drawing is never shrunk, the world grows instead. */
-  readonly zoom: number = DRAWING_ZOOM;
+  /**
+   * The world-to-canvas scale: 1, or less when a fresh deal does not fit the viewport at full size
+   * (fragmentDeal.ts). Set only by a deal; the drawing, the card padding and the badges all scale with it.
+   */
+  scale = 1;
+  /**
+   * Whether the clusters are still where the deal put them: nothing moved, joined or broken since. Only then
+   * does a new viewport size deal them again (refit).
+   */
+  untouched = false;
   /** Why the last join or break was refused, or why a fragment could not be laid out (shown on the page), or null. */
   notice: string | null = null;
   /** Hydrogen counts fragments' SMILES state where ChemDraft would derive another, by atom id. */
@@ -222,14 +255,19 @@ export class FragmentAssembly {
     return documentBondLength(this.document);
   }
 
-  /** Padding of the cluster container boxes: his 28 px. */
-  get clusterPad(): number {
-    return CLUSTER_PAD;
+  /** Canvas pixels per page unit: DRAWING_ZOOM at the world's scale. */
+  get zoom(): number {
+    return DRAWING_ZOOM * this.scale;
   }
 
-  /** Radius of the '*' badges: his 11 px. */
+  /** Padding of the cluster container boxes around the atoms: his 28 px, at the world's scale. */
+  get clusterPad(): number {
+    return CLUSTER_PAD * this.scale;
+  }
+
+  /** Radius of the '*' badges: his 11 px, at the world's scale. */
   get badgeRadius(): number {
-    return PORT_BADGE_RADIUS;
+    return PORT_BADGE_RADIUS * this.scale;
   }
 
   toCanvas(point: Point): Point {
@@ -238,6 +276,8 @@ export class FragmentAssembly {
 
   /** His loadProblem fragment set-up: each fragment a ChemDraft molecule in ChemDraft's layout, placed so that no two overlap. */
   load(templates: readonly FragmentTemplate[], view: FragmentView = DEFAULT_VIEW): void {
+    this.scale = 1;
+    this.untouched = false;
     this.undoStack = [];
     this.nextClusterId = 0;
     this.notice = null;
@@ -271,7 +311,7 @@ export class FragmentAssembly {
       else laidOutEverywhere = false;
     }
     if (this.fragments.length === 0) return;
-    this.packAll(view);
+    this.deal(view);
     if (!laidOutEverywhere) this.notice = NO_LAYOUT_NOTICE;
   }
 
@@ -527,6 +567,7 @@ export class FragmentAssembly {
   undo(): boolean {
     const previous = this.undoStack.pop();
     if (!previous) return false;
+    this.untouched = false;
     this.restore(previous);
     this.notice = null;
     return true;
@@ -718,6 +759,7 @@ export class FragmentAssembly {
 
   /** After a join or break: the state before it becomes an undo step. */
   private succeeded(before: Snapshot): true {
+    this.untouched = false;
     this.undoStack.push(before);
     if (this.undoStack.length > UNDO_LIMIT) this.undoStack.shift();
     this.notice = null;
@@ -785,28 +827,39 @@ export class FragmentAssembly {
   }
 
   /**
-   * Place every cluster afresh: the anchored one at his fixed spot (x = 34% of the workspace's width,
-   * y = max(135, 56% of the free height)) moved into view, then the others in fragment order in free
-   * places, rows from the top, starting in the right part of the workspace as his column at 68% does.
-   * Clusters that do not fit in view go below it, where the world grows to hold them.
+   * Deal every cluster afresh (fragmentDeal.ts): the anchored one at the centre of the viewport and the others
+   * around it, none overlapping, all inside the viewport; when they do not all fit at full size the world's
+   * scale goes down until they do.
    */
-  private packAll(view: FragmentView): void {
-    const occupied: Box[] = [];
-    const page = pageGeometry(view);
+  private deal(view: FragmentView): void {
+    this.scale = 1;
     const anchored = this.objectOfFragment(0);
-    const order = [...new Set(this.fragments.map(fragment => this.objectOfFragment(fragment.id)).filter((id): id is string => !!id))];
-    for (const objectId of order) {
-      if (objectId === anchored) {
-        const box = this.containerBox(objectId);
-        const x = page.width * 0.34 - page.left;
-        const y = Math.max(135, (page.top + view.height - WORLD_MARGIN) * 0.56) - page.top;
-        this.translateMolecule(objectId, x - (box.minX + box.maxX) / 2, y - (box.minY + box.maxY) / 2);
-        this.clampIntoView(objectId, view);
-      } else {
-        this.placeCluster(objectId, occupied, view, { x: page.width * 0.55 - page.left, y: WORLD_MARGIN });
-      }
-      occupied.push(this.containerBox(objectId));
-    }
+    const order = [...new Set(this.fragments.map(fragment => this.objectOfFragment(fragment.id)).filter((id): id is string => !!id))]
+      .sort((a, b) => Number(b === anchored) - Number(a === anchored));
+    const sizes = order.map(id => {
+      const box = this.containerBox(id);
+      return { width: box.maxX - box.minX, height: box.maxY - box.minY };
+    });
+    // Whole pixels, downwards: the page sizes the viewport element to rounded pixels, and a deal a fraction
+    // wider than its client area would give the world a scrollbar.
+    const dealt = dealCards(sizes, Math.floor(view.width), Math.floor(view.height));
+    this.scale = dealt.scale;
+    order.forEach((id, index) => {
+      const box = this.containerBox(id);
+      const centre = dealt.centres[index];
+      this.translateMolecule(id, centre.x - (box.minX + box.maxX) / 2, centre.y - (box.minY + box.maxY) / 2);
+    });
+    this.untouched = true;
+  }
+
+  /**
+   * Deal the clusters again for a viewport of a new size, when they are still where the deal put them
+   * (untouched); clusters the player has moved, joined or broken are never moved. Returns whether it dealt.
+   */
+  refit(view: FragmentView): boolean {
+    if (!this.untouched || this.molecules.length === 0) return false;
+    this.deal(view);
+    return true;
   }
 
   /**
@@ -841,7 +894,10 @@ export class FragmentAssembly {
     const objectId = this.objectOfFragment(fragmentId);
     if (!objectId) return;
     const box = this.containerBox(objectId);
-    this.translateMolecule(objectId, Math.max(dx, Math.min(0, WORLD_MARGIN - box.minX)), Math.max(dy, Math.min(0, WORLD_MARGIN - box.minY)));
+    const mx = Math.max(dx, Math.min(0, WORLD_MARGIN - box.minX));
+    const my = Math.max(dy, Math.min(0, WORLD_MARGIN - box.minY));
+    if (mx !== 0 || my !== 0) this.untouched = false;
+    this.translateMolecule(objectId, mx, my);
   }
 
   /** Bounding box of a molecule's atoms in canvas pixels, padded. */
@@ -852,15 +908,31 @@ export class FragmentAssembly {
     return { minX: Math.min(...xs) - pad, minY: Math.min(...ys) - pad, maxX: Math.max(...xs) + pad, maxY: Math.max(...ys) + pad };
   }
 
-  /** A molecule's container box as drawn (padded by clusterPad). */
+  /**
+   * A molecule's card as drawn: its atoms padded by clusterPad and its atom labels (with their subscripts
+   * and charges) padded by LABEL_PAD, at the world's scale.
+   */
   containerBox(objectId: string): Box {
-    return this.moleculeBox(objectId, this.clusterPad);
+    const atoms = this.moleculeBox(objectId, this.clusterPad);
+    const labels = labelExtent(this.moleculeById(objectId));
+    if (!labels) return atoms;
+    const pad = LABEL_PAD * this.scale;
+    return {
+      minX: Math.min(atoms.minX, labels.minX * this.zoom - pad), minY: Math.min(atoms.minY, labels.minY * this.zoom - pad),
+      maxX: Math.max(atoms.maxX, labels.maxX * this.zoom + pad), maxY: Math.max(atoms.maxY, labels.maxY * this.zoom + pad)
+    };
   }
 
   /** His cluster container box (the drawn rounded rectangle is this box padded by clusterPad). */
   clusterBox(cluster: ReadonlySet<number>, pad = 0): Box {
     const objectId = this.objectOfFragment([...cluster][0]);
     return objectId ? this.moleculeBox(objectId, pad) : { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+  }
+
+  /** A cluster's card as drawn (containerBox). */
+  cardBox(cluster: ReadonlySet<number>): Box {
+    const objectId = this.objectOfFragment([...cluster][0]);
+    return objectId ? this.containerBox(objectId) : { minX: 0, minY: 0, maxX: 0, maxY: 0 };
   }
 
   /** His joined bonds, each once, as [fragment, port, other fragment, other port]. */
@@ -881,10 +953,10 @@ export class FragmentAssembly {
     return joined;
   }
 
-  /** His hitTestOpenPort: the nearest open valence within 20 px. */
+  /** His hitTestOpenPort: the nearest open valence within 20 px (at the world's scale, never under 8 px). */
   hitTestOpenPort(mx: number, my: number): PortRef | null {
     let best: PortRef | null = null;
-    let bestDist = 20;
+    let bestDist = Math.max(8, 20 * this.scale);
     for (const fragment of this.fragments) {
       for (const port of fragment.ports) {
         if (port.connectedTo) continue;
@@ -900,10 +972,10 @@ export class FragmentAssembly {
     return best;
   }
 
-  /** His hitTestJoinedBond: the nearest joined bond within 16 px. */
+  /** His hitTestJoinedBond: the nearest joined bond within 16 px (at the world's scale, never under 6 px). */
   hitTestJoinedBond(mx: number, my: number): JoinedBondRef | null {
     let best: JoinedBondRef | null = null;
-    let bestDist = 16;
+    let bestDist = Math.max(6, 16 * this.scale);
     for (const { fragment, port, other, otherPort } of this.joinedBonds()) {
       const posA = this.atomPosition(port.hostAtomId);
       const posB = this.atomPosition(otherPort.hostAtomId);
@@ -926,7 +998,7 @@ export class FragmentAssembly {
   hitTestCluster(mx: number, my: number): number | null {
     const clusters = this.clusters();
     for (let i = clusters.length - 1; i >= 0; i--) {
-      const box = this.clusterBox(clusters[i], this.clusterPad);
+      const box = this.cardBox(clusters[i]);
       if (mx >= box.minX && mx <= box.maxX && my >= box.minY && my <= box.maxY) return [...clusters[i]][0];
     }
     return null;

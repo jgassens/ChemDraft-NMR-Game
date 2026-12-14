@@ -81,6 +81,8 @@ describe("Mark's v17.7 features", () => {
       createDrawSurface: () => new FakeDrawSurface(), createPredictor: predictor(options.readback), debounceMs: 0, autoDismissSplash: false,
       ...(loadBankText ? { loadBankText } : {})
     });
+    // Fragments is the starting mode; these tests begin in Draw.
+    game.setMode("draw");
     return game;
   };
 

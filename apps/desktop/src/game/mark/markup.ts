@@ -256,10 +256,10 @@ export const MARK_BODY_HTML = `
 
     <!-- Draw | Fragments Mode Switch -->
     <div id="mode-switch" role="group" aria-label="Game mode" class="absolute left-1/2 -translate-x-1/2 top-4 z-20 flex items-center gap-0.5 bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-xl p-0.5 shadow-md shadow-slate-200/50">
-      <button type="button" data-mode="draw" aria-pressed="true" title="Draw the structure freehand"
-        class="mode-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition active:scale-95 bg-blue-600 text-white border border-blue-600 shadow-sm">Draw</button>
-      <button type="button" data-mode="fragments" aria-pressed="false" title="Assemble the structure from fragments"
-        class="mode-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition active:scale-95 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-transparent">Fragments</button>
+      <button type="button" data-mode="draw" aria-pressed="false" title="Draw the structure freehand"
+        class="mode-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition active:scale-95 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-transparent">Draw</button>
+      <button type="button" data-mode="fragments" aria-pressed="true" title="Assemble the structure from fragments"
+        class="mode-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition active:scale-95 bg-blue-600 text-white border border-blue-600 shadow-sm">Fragments</button>
     </div>
 
     <!-- Draw mode: his grid, prompt and stereo rings, under ChemDraft's editor canvas, which takes the pointer -->

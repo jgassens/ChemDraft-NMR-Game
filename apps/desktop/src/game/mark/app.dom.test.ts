@@ -65,6 +65,8 @@ describe("NMR Match page", () => {
     requests = [];
     fake = fakePredictor(requests);
     game = mountMarkGame(document, { createDrawSurface: () => new FakeDrawSurface(), createPredictor: fake.create, debounceMs: 0, autoDismissSplash: false });
+    // Fragments is the starting mode; these tests begin in Draw.
+    game.setMode("draw");
   });
 
   afterEach(() => {
@@ -405,7 +407,7 @@ describe("NMR Match Fragments mode", () => {
     expect(document.getElementById("fragment-notice")!.classList.contains("hidden")).toBe(true);
   });
 
-  it("lays the page out so nothing covers the fragment viewport, and never moves a fragment on resize", () => {
+  it("lays the page out so nothing covers the fragment viewport, re-deals an untouched deal and never moves a moved fragment on resize", () => {
     const box = (element: HTMLElement) => {
       const left = parseFloat(element.style.left);
       const top = parseFloat(element.style.top);
@@ -427,8 +429,22 @@ describe("NMR Match Fragments mode", () => {
     expect(narrow.maxX).toBeLessThan(wide.maxX);
     expect(narrow.maxX).toBeLessThanOrEqual(window.innerWidth - 12 - 384 - 4);
 
-    // A resize lays the page out again but moves no fragment; Draw mode puts his page back.
+    // Untouched, the deal follows the viewport: every card inside the narrower one.
     const assembly = game!.assembly;
+    const inView = () => {
+      const { width, height } = { width: narrow.maxX - narrow.minX, height: narrow.maxY - narrow.minY };
+      return assembly.molecules.every(molecule => {
+        const card = assembly.containerBox(molecule.id);
+        return card.minX >= 0 && card.minY >= 0 && card.maxX <= width + 1 && card.maxY <= height + 1;
+      });
+    };
+    expect(assembly.untouched).toBe(true);
+    expect(inView()).toBe(true);
+
+    // Once the player has moved a fragment, a resize lays the page out again but moves no fragment; Draw
+    // mode puts his page back.
+    assembly.moveCluster(2, 10, 0);
+    expect(assembly.untouched).toBe(false);
     const before = assembly.document;
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 375 });
     Object.defineProperty(window, "innerHeight", { configurable: true, value: 667 });
@@ -613,6 +629,8 @@ describe("NMR Match scoring and timer", () => {
     document.body.className = MARK_BODY_CLASS;
     document.body.innerHTML = MARK_BODY_HTML;
     game = mountMarkGame(document, { createDrawSurface: () => new FakeDrawSurface(), createPredictor: fakePredictor([]).create, debounceMs: 0, autoDismissSplash: false });
+    // Fragments is the starting mode; these tests begin in Draw.
+    game.setMode("draw");
     game.dismissSplashScreen();
   });
 
@@ -718,6 +736,8 @@ describe("NMR Match loaded banks in Fragments mode", () => {
     document.body.className = MARK_BODY_CLASS;
     document.body.innerHTML = MARK_BODY_HTML;
     game = mountMarkGame(document, { createDrawSurface: () => new FakeDrawSurface(), createPredictor: fakePredictor([]).create, debounceMs: 0, autoDismissSplash: false });
+    // Fragments is the starting mode; these tests begin in Draw.
+    game.setMode("draw");
     game.dismissSplashScreen();
   });
 
@@ -754,11 +774,14 @@ describe("NMR Match loaded banks in Fragments mode", () => {
     expect(text("match-text")).toBe("Spectrum Matched!");
 
     game!.loadProblem(1);
+    // Nothing to deal: the problem starts in Draw, and Fragments mode says why when shown.
+    expect(game!.assembly.fragments).toHaveLength(0);
+    expect(notice().classList.contains("hidden")).toBe(true);
+    game!.setMode("fragments");
     expect(notice().classList.contains("hidden")).toBe(false);
     expect(notice().textContent).toBe(
       "trans-1,2-Difluoroethene states stereochemistry (an E/Z double bond or a stereocentre), which Fragments mode does not build. Switch to Draw mode to solve it."
     );
-    expect(game!.assembly.fragments).toHaveLength(0);
     game!.setMode("draw");
     expect(notice().classList.contains("hidden")).toBe(true);
     game!.setMode("fragments");
@@ -794,6 +817,8 @@ describe("NMR Match loaded banks in Fragments mode", () => {
     // A fixed fragment of nothing but hydrogen is flagged when the bank is read, and never dealt.
     game!.loadProblem(2);
     expect(game!.assembly.fragments).toHaveLength(0);
+    // It starts in Draw; Fragments mode says why.
+    game!.setMode("fragments");
     expect(notice().textContent).toBe(
       "The question bank's fragments for Hydrogen cannot be used: its fixed (first) fragment has no atom but hydrogen. Switch to Draw mode to solve it."
     );
@@ -818,6 +843,7 @@ describe("NMR Match live peaks", () => {
       },
       debounceMs: 0, autoDismissSplash: false
     });
+    game.setMode("draw");
     try {
       (document.getElementById("debug-mode-checkbox") as HTMLInputElement).click();
       const live = () => [...document.querySelectorAll("#debug-multiplet-diff div")].map(row => row.textContent ?? "").filter(line => line.startsWith("D:"));
@@ -868,6 +894,7 @@ describe("NMR Match after a predictor worker crash", () => {
       return worker;
     };
     const game = mountMarkGame(document, { createDrawSurface: () => new FakeDrawSurface(), createPredictor: onStatus => createMarkPredictor(onStatus, factory), debounceMs: 0, autoDismissSplash: false });
+    game.setMode("draw");
     try {
       game.dismissSplashScreen();
       drawEthylAcetate(game);

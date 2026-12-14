@@ -385,25 +385,28 @@ describe("the fragment world grows instead of refusing or overlapping", () => {
     expect(assembly.allPlacedSoundly(), label).toBe(true);
   };
 
-  it("deals at his proportions in a desktop window, inside the viewport as it was on his canvas", () => {
+  it("deals in a desktop window with the primary fragment at the viewport's centre, all inside it at full size", () => {
     const assembly = new FragmentAssembly();
     assembly.load(ethylAcetate(), area);
     expectInWorld(assembly, area, "1280");
     const world = assembly.worldSize(area);
     expect(world).toEqual({ width: Math.ceil(area.width), height: Math.ceil(area.height) });
-    // Fragment 1 at x = 34% of the page width, as on his page.
+    expect(assembly.scale).toBe(1);
+    expect(assembly.untouched).toBe(true);
     const primary = assembly.containerBox(assembly.objectOfFragment(0)!);
-    expect((primary.minX + primary.maxX) / 2 + area.pageLeft!).toBeCloseTo(1280 * 0.34, 0);
+    expect((primary.minX + primary.maxX) / 2).toBeCloseTo(area.width / 2, 5);
+    expect((primary.minY + primary.maxY) / 2).toBeCloseTo(area.height / 2, 5);
   });
 
-  it("puts what does not fit in a short viewport below it, where the world grows", () => {
+  it("scales a deal down to fit a small viewport rather than putting any card outside it", () => {
     for (const where of [pageAt(680, 400).view, pageAt(375, 667).view, { width: 206, height: 114 }]) {
       const label = `${where.width} x ${where.height}`;
       const assembly = new FragmentAssembly();
       assembly.load(Array.from({ length: 12 }, () => templateFromSmiles("CH3", "C*")), where);
       expect(assembly.notice, label).toBeNull();
       expectInWorld(assembly, where, label);
-      expect(assembly.worldSize(where).height, label).toBeGreaterThan(where.height);
+      expect(assembly.scale, label).toBeLessThan(1);
+      expect(assembly.worldSize(where), label).toEqual({ width: Math.ceil(where.width), height: Math.ceil(where.height) });
       expect(assembly.join(port(0, 0), port(1, 0), where), label).toBe(true);
       expect(assembly.breakBond(0, "port-0-0", where), label).toBe(true);
       expect(assembly.notice, label).toBeNull();

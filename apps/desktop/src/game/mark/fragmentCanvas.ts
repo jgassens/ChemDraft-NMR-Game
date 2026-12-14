@@ -72,12 +72,12 @@ export function renderFragmentCanvas(canvas: HTMLCanvasElement, assembly: Fragme
 
   // One container box per connected cluster (joined pieces read as one fragment)
   for (const cluster of assembly.clusters()) {
-    const box = assembly.clusterBox(cluster);
+    // The card holds every atom and every atom label with room to spare (assembly.containerBox).
+    const box = assembly.cardBox(cluster);
     const isPrimary = assembly.isAnchored(cluster);
-    const pad = assembly.clusterPad;
     ctx.save();
     ctx.beginPath();
-    ctx.roundRect(box.minX - pad, box.minY - pad, box.maxX - box.minX + pad * 2, box.maxY - box.minY + pad * 2, 18);
+    ctx.roundRect(box.minX, box.minY, box.maxX - box.minX, box.maxY - box.minY, 18 * assembly.scale);
     if (isPrimary) {
       ctx.fillStyle = "rgba(238, 242, 255, 0.72)";
       ctx.strokeStyle = "#818cf8";

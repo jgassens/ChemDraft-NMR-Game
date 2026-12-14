@@ -1,0 +1,185 @@
+import { describe, expect, it } from "vitest";
+import { moleculeLayoutLabelBoxes } from "@chemdraft/layout-engine";
+import { type Box, FragmentAssembly, LABEL_PAD } from "./assembly";
+import { DEAL_GAP, DEAL_MARGIN, dealCards, type DealSize } from "./fragmentDeal";
+import { fragmentsForProblem, templateFromSmiles } from "./fragments";
+import { LEVELS } from "./levels";
+import { pageAt } from "./testMolecules";
+
+const EPS = 1e-6;
+const overlap = (a: Box, b: Box, gap = 0) =>
+  a.minX < b.maxX + gap - EPS && b.minX < a.maxX + gap - EPS && a.minY < b.maxY + gap - EPS && b.minY < a.maxY + gap - EPS;
+
+/** Cards of the sizes fragments have (a CH3, a ring, a carbonyl ...), cycled. */
+const SIZES: DealSize[] = [
+  { width: 106, height: 76 }, { width: 124, height: 76 }, { width: 210, height: 190 }, { width: 124, height: 116 },
+  { width: 92, height: 92 }, { width: 150, height: 76 }, { width: 106, height: 76 }
+];
+const cards = (count: number, first = 0) => Array.from({ length: count }, (_, i) => SIZES[(i + first) % SIZES.length]);
+
+const VIEWS = [
+  { width: 160, height: 140 }, // the least fragmentLayout gives
+  { width: 359, height: 149 }, // a phone
+  { width: 788, height: 263 }, // his 960 x 660 page
+  { width: 1480, height: 380 }, // a desktop window
+  { width: 3500, height: 1500 } // a 4K monitor
+];
+
+function expectSound(cardSizes: readonly DealSize[], width: number, height: number) {
+  const label = `${cardSizes.length} cards in ${width} x ${height}`;
+  const deal = dealCards(cardSizes, width, height);
+  expect(deal.scale, label).toBeGreaterThan(0);
+  expect(deal.scale, label).toBeLessThanOrEqual(1);
+  expect(deal.boxes, label).toHaveLength(cardSizes.length);
+  deal.boxes.forEach((box, i) => {
+    // Every card wholly inside the viewport, at its size at the deal's scale.
+    expect(box.minX, label).toBeGreaterThanOrEqual(DEAL_MARGIN - EPS);
+    expect(box.minY, label).toBeGreaterThanOrEqual(DEAL_MARGIN - EPS);
+    expect(box.maxX, label).toBeLessThanOrEqual(width - DEAL_MARGIN + EPS);
+    expect(box.maxY, label).toBeLessThanOrEqual(height - DEAL_MARGIN + EPS);
+    expect(box.maxX - box.minX, label).toBeCloseTo(cardSizes[i].width * deal.scale, 6);
+    expect(box.maxY - box.minY, label).toBeCloseTo(cardSizes[i].height * deal.scale, 6);
+    // No two cards overlap, nor come closer than the gap.
+    for (let j = 0; j < i; j++) expect(overlap(box, deal.boxes[j], DEAL_GAP * deal.scale), `${label}: cards ${j} and ${i}`).toBe(false);
+  });
+  // The primary card at the centre.
+  expect(deal.centres[0].x, label).toBeCloseTo(width / 2, 6);
+  expect(deal.centres[0].y, label).toBeCloseTo(height / 2, 6);
+  return deal;
+}
+
+describe("dealCards: the primary card at the centre, the others around it", () => {
+  it("never overlaps and keeps every card inside the viewport, for 3 to 12 cards in small and large viewports", () => {
+    for (const view of VIEWS) {
+      for (let count = 3; count <= 12; count++) {
+        for (const first of [0, 2]) expectSound(cards(count, first), view.width, view.height);
+      }
+    }
+  });
+
+  it("deals at full size when the cards fit, and scales down only when they do not", () => {
+    expect(expectSound(cards(12), 3500, 1500).scale).toBe(1);
+    expect(expectSound(cards(3), 1480, 380).scale).toBe(1);
+    const small = expectSound(cards(12), 359, 149);
+    expect(small.scale).toBeLessThan(1);
+    // Not needlessly small: a deal at a noticeably larger scale would not fit the viewport's area.
+    const area = cards(12).reduce((sum, card) => sum + card.width * card.height, 0);
+    expect(small.scale).toBeLessThanOrEqual(Math.sqrt((359 * 149) / area) + EPS);
+    expect(small.scale).toBeGreaterThan(0.15);
+  });
+
+  it("puts the others around the primary card on both sides, not in one row off to the right", () => {
+    const deal = expectSound(cards(8), 1480, 380);
+    const cx = 1480 / 2;
+    const centres = deal.centres.slice(1);
+    expect(centres.some(centre => centre.x < cx)).toBe(true);
+    expect(centres.some(centre => centre.x > cx)).toBe(true);
+    // In a tall viewport the ring closes above and below as well.
+    const tall = expectSound(cards(8), 1200, 1000);
+    expect(tall.centres.slice(1).some(centre => centre.y < 500 - 76)).toBe(true);
+    expect(tall.centres.slice(1).some(centre => centre.y > 500 + 76)).toBe(true);
+  });
+
+  it("deals nothing for no cards and one card at the centre", () => {
+    expect(dealCards([], 500, 300)).toEqual({ scale: 1, centres: [], boxes: [] });
+    const one = expectSound([{ width: 100, height: 60 }], 500, 300);
+    expect(one.boxes[0]).toEqual({ minX: 200, minY: 120, maxX: 300, maxY: 180 });
+  });
+});
+
+describe("a fresh deal in the fragment world", () => {
+  const problems = LEVELS.flatMap(level => level.problems);
+  const level5 = LEVELS[4].problems;
+
+  const expectInView = (assembly: FragmentAssembly, view: { width: number; height: number }, label: string) => {
+    const boxes = assembly.molecules.map(molecule => assembly.containerBox(molecule.id));
+    boxes.forEach((box, i) => {
+      expect(box.minX, label).toBeGreaterThanOrEqual(DEAL_MARGIN - 1e-3);
+      expect(box.minY, label).toBeGreaterThanOrEqual(DEAL_MARGIN - 1e-3);
+      expect(box.maxX, label).toBeLessThanOrEqual(view.width - DEAL_MARGIN + 1e-3);
+      expect(box.maxY, label).toBeLessThanOrEqual(view.height - DEAL_MARGIN + 1e-3);
+      for (let j = 0; j < i; j++) expect(overlap(box, boxes[j]), `${label}: ${j} and ${i}`).toBe(false);
+    });
+    expect(assembly.worldSize(view), label).toEqual({ width: Math.ceil(view.width), height: Math.ceil(view.height) });
+    const primary = assembly.containerBox(assembly.objectOfFragment(0)!);
+    expect((primary.minX + primary.maxX) / 2, label).toBeCloseTo(view.width / 2, 3);
+    expect((primary.minY + primary.maxY) / 2, label).toBeCloseTo(view.height / 2, 3);
+  };
+
+  it("deals every level 5 problem inside the viewport, primary centred, at a phone and a desktop size", () => {
+    for (const view of [pageAt(375, 667).view, pageAt(1280, 800).view, pageAt(2560, 1300).view]) {
+      for (const problem of level5) {
+        const assembly = new FragmentAssembly();
+        assembly.load(fragmentsForProblem(problem), view);
+        expectInView(assembly, view, `${problem.name} in ${view.width} x ${view.height}`);
+      }
+    }
+  });
+
+  it("scales the drawing, the card padding and the badges together when it scales the world down", () => {
+    const view = pageAt(375, 667).view;
+    const assembly = new FragmentAssembly();
+    assembly.load(Array.from({ length: 12 }, () => templateFromSmiles("CH3", "C*")), view);
+    expect(assembly.scale).toBeLessThan(1);
+    expect(assembly.zoom).toBeCloseTo(1.75 * assembly.scale, 9);
+    expect(assembly.clusterPad).toBeCloseTo(28 * assembly.scale, 9);
+    expect(assembly.badgeRadius).toBeCloseTo(11 * assembly.scale, 9);
+    expectInView(assembly, view, "12 CH3");
+  });
+
+  it("gives each card room around its atom labels (CH3 with its subscript)", () => {
+    for (const problem of problems.slice(0, 20)) {
+      const assembly = new FragmentAssembly();
+      assembly.load(fragmentsForProblem(problem), pageAt(1280, 800).view);
+      for (const molecule of assembly.molecules) {
+        const card = assembly.containerBox(molecule.id);
+        const pad = LABEL_PAD * assembly.scale;
+        for (const label of moleculeLayoutLabelBoxes(molecule)) {
+          const z = assembly.zoom;
+          expect(label.x * z - card.minX, problem.name).toBeGreaterThanOrEqual(pad - 1e-6);
+          expect(label.y * z - card.minY, problem.name).toBeGreaterThanOrEqual(pad - 1e-6);
+          expect(card.maxX - (label.x + label.width) * z, problem.name).toBeGreaterThanOrEqual(pad - 1e-6);
+          expect(card.maxY - (label.y + label.height) * z, problem.name).toBeGreaterThanOrEqual(pad - 1e-6);
+        }
+      }
+    }
+  });
+
+  it("deals again for a new viewport size until the player moves, joins or breaks anything", () => {
+    const wide = pageAt(1280, 800).view;
+    const narrow = pageAt(375, 667).view;
+    const ethylAcetate = fragmentsForProblem(problems.find(problem => problem.name === "Ethyl Acetate")!);
+
+    const assembly = new FragmentAssembly();
+    assembly.load(ethylAcetate, wide);
+    expect(assembly.refit(narrow)).toBe(true);
+    expectInView(assembly, narrow, "refit to narrow");
+    expect(assembly.refit(wide)).toBe(true);
+    expectInView(assembly, wide, "refit to wide");
+
+    // Moved: never dealt again.
+    assembly.moveCluster(2, 30, 0);
+    const moved = assembly.document;
+    expect(assembly.refit(narrow)).toBe(false);
+    expect(assembly.document).toBe(moved);
+
+    // Joined, and still after Undo takes the join back: never dealt again.
+    const joined = new FragmentAssembly();
+    joined.load(ethylAcetate, wide);
+    expect(joined.join({ fragmentId: 0, portId: "port-0-0" }, { fragmentId: 1, portId: "port-1-0" }, wide)).toBe(true);
+    expect(joined.refit(narrow)).toBe(false);
+    expect(joined.undo()).toBe(true);
+    expect(joined.refit(narrow)).toBe(false);
+
+    // A drag that goes nowhere moves nothing, so the deal still follows the viewport.
+    const still = new FragmentAssembly();
+    still.load(ethylAcetate, wide);
+    still.moveCluster(2, 0, 0);
+    expect(still.refit(narrow)).toBe(true);
+
+    // Nothing dealt: nothing to refit.
+    const empty = new FragmentAssembly();
+    empty.load([], wide);
+    expect(empty.refit(narrow)).toBe(false);
+  });
+});
