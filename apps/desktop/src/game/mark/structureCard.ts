@@ -37,9 +37,9 @@ export const BADGE_FONT = "700 9.5px 'JetBrains Mono', monospace";
 export const NOTE_FONT = "500 9.5px 'Inter', sans-serif";
 const BADGE_H = 14;
 const BADGE_GAP = 2;
-/** The room a pill keeps from an atom label, and the farthest it is pushed out along its direction to find it, CSS px. */
+/** The room a pill keeps from an atom label, and its ordinary placement radius before a leader line is needed, CSS px. */
 const LABEL_GAP = 1;
-const LABEL_PUSH_MAX = 26;
+const LABEL_PUSH_MAX = 40;
 /** Atom label sizes tried, largest first, until no two labels overlap (a page-unit gap between them). */
 const LABEL_SCALES = [1, 0.92, 0.85, 0.78, 0.7, 0.62, 0.55];
 const LABEL_PAGE_GAP = 0.5;
@@ -80,7 +80,7 @@ export interface CardBadge {
   y: number;
   w: number;
   h: number;
-  /** The atom's point: a pill moved off its place has a leader line to it. */
+  /** The atom's point: a pill moved beyond its ordinary placement radius has a leader line to it. */
   anchor: { x: number; y: number };
   moved: boolean;
   highlighted: boolean;
@@ -166,25 +166,17 @@ const labelBoxes = (molecule: MoleculeObject): Box[] =>
 const cardMolecules = new WeakMap<TargetDepiction, CardMolecule>();
 
 /**
- * The depiction as the card draws it. Non-terminal carbons use ordinary skeletal vertices; terminal carbons
- * keep their condensed labels and heteroatoms are untouched. At the card's scale (a zoom of about 2) a bond
- * between two wide labels can be shorter than they are, and zooming scales labels and bonds alike, so any
- * remaining overlaps are resolved by drawing the labels smaller, at the largest of LABEL_SCALES where none
- * overlap (or, if none, the one with fewest overlaps, never worse than full size).
+ * The depiction as the card draws it. At the card's scale (a zoom of about 2) a bond between two wide labels
+ * can be shorter than they are, and zooming scales labels and bonds alike, so any overlaps are resolved by
+ * drawing the labels smaller, at the largest of LABEL_SCALES where none overlap (or, if none, the one with
+ * fewest overlaps, never worse than full size).
  */
 function cardMolecule(depiction: TargetDepiction): CardMolecule {
   let entry = cardMolecules.get(depiction);
   if (entry) return entry;
   const base = depiction.molecule;
-  const degree = new Map<string, number>();
-  for (const bond of base.bonds) {
-    for (const id of [bond.fromAtomId, bond.toAtomId]) degree.set(id, (degree.get(id) ?? 0) + 1);
-  }
-  const atoms = base.atoms.map(atom => atom.element === "C" && (degree.get(atom.id) ?? 0) > 1 && atom.labelVisible === true
-    ? { ...atom, labelVisible: false }
-    : atom);
-  const molecule = { ...base, atoms };
-  const document = applyPatch(depiction.document, { op: "updateObject", objectId: base.id, changes: { atoms } });
+  const molecule = base;
+  const document = depiction.document;
   const size = typeof base.style.atomLabelFontSizePx === "number" ? base.style.atomLabelFontSizePx : 15;
   entry = { document, molecule, labelScale: 1 };
   let fewest = overlapCount(labelBoxes(molecule));
@@ -290,7 +282,7 @@ export function structureCardLayout(input: StructureCardInput): StructureCardLay
     const hitsLabel = (px: number, py: number) => drawnLabels.some(label => overlaps(badgeBox({ x: px, y: py, w, h }), label, LABEL_GAP));
     const hitsBond = (px: number, py: number) => bondSegments.some(segment => segmentIntersectsBox(segment.a, segment.b, badgeBox({ x: px, y: py, w, h }), BADGE_GAP));
     let { x, y } = at(distance);
-    for (let d = distance; hitsLabel(x, y) && d < distance + LABEL_PUSH_MAX;) {
+    for (let d = distance; hitsLabel(x, y) && d < LABEL_PUSH_MAX;) {
       d += 1;
       ({ x, y } = at(d));
     }
@@ -311,7 +303,7 @@ export function structureCardLayout(input: StructureCardInput): StructureCardLay
           if (!blocked(cx, cy)) {
             x = cx;
             y = cy;
-            moved = true;
+            moved = Math.hypot(cx - point.x, cy - point.y) > LABEL_PUSH_MAX;
             break search;
           }
         }

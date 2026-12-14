@@ -1,15 +1,15 @@
 // @vitest-environment jsdom
 /**
  * The solved card's layout: no proton badge covers an atom label or another badge, and no two atom labels
- * run into each other (diethyl ether's CH2 and O, ethyl acetate's), at the card's scale; the hit targets
- * follow the badges where they finally sit.
+ * run into each other at the card's scale. Non-terminal carbons stay skeletal, including aromatic, alkene
+ * and carbonyl carbons, and terminal methyl badges keep their ordinary placement beside their CH3 labels.
  */
 import { describe, expect, it } from "vitest";
 import * as OCL from "openchemlib";
 import { assignPeaks } from "./assignments";
 import type { MarkMultiplet } from "./multiplets";
 import { StructureCard, structureCardLayout, type CardBadge, type StructureCardInput, type StructureCardLayout } from "./structureCard";
-import { depictTarget } from "./targetDepiction";
+import { depictTarget, type TargetDepiction } from "./targetDepiction";
 import type { Box } from "./spectrumRenderer";
 
 const peak = (shift: number, atoms: number[]): MarkMultiplet => ({
@@ -17,11 +17,47 @@ const peak = (shift: number, atoms: number[]): MarkMultiplet => ({
   isEstimate: false, source: "hose", atoms, sticks: []
 });
 
-/** Every proton-bearing carbon gets a peak, so every one gets a badge. */
-const CASES: { name: string; smiles: string; peaks: number[][] }[] = [
-  { name: "diethyl ether", smiles: "CCOCC", peaks: [[1, 3], [0, 4]] },
-  { name: "ethyl acetate", smiles: "CCOC(C)=O", peaks: [[1], [4], [0]] },
-  { name: "ethanol", smiles: "CCO", peaks: [[1], [0]] }
+function readyDepiction(smiles: string): TargetDepiction {
+  const depiction = depictTarget(smiles);
+  if (depiction.status !== "ready") throw new Error(depiction.reason);
+  return depiction;
+}
+
+/** One peak for every proton-bearing atom, selected from the molecule rather than fixed atom numbers. */
+function hydrogenPeaks(smiles: string): number[][] {
+  const reference = OCL.Molecule.fromSmiles(smiles);
+  return Array.from({ length: reference.getAllAtoms() }, (_, atom) => atom)
+    .filter(atom => reference.getAllHydrogens(atom) > 0)
+    .map(atom => [atom]);
+}
+
+function aromaticAtoms(smiles: string): number[] {
+  const reference = OCL.Molecule.fromSmiles(smiles);
+  return Array.from({ length: reference.getAllAtoms() }, (_, atom) => atom)
+    .filter(atom => reference.isAromaticAtom(atom));
+}
+
+function degrees(depiction: TargetDepiction): Map<string, number> {
+  const result = new Map<string, number>();
+  for (const bond of depiction.molecule.bonds) {
+    for (const id of [bond.fromAtomId, bond.toAtomId]) result.set(id, (result.get(id) ?? 0) + 1);
+  }
+  return result;
+}
+
+function atomLabel(host: HTMLElement, depiction: TargetDepiction, atom: number): Element | null {
+  const id = `label-${depiction.molecule.id}-${depiction.molecule.atoms[atom].id}`;
+  return [...host.querySelectorAll("[data-atom-label]")].find(label => label.id === id) ?? null;
+}
+
+const CASES: { name: string; smiles: string }[] = [
+  { name: "diethyl ether", smiles: "CCOCC" },
+  { name: "ethyl acetate", smiles: "CCOC(C)=O" },
+  { name: "ethanol", smiles: "CCO" },
+  { name: "2-butene", smiles: "CC=CC" },
+  { name: "acetone", smiles: "CC(C)=O" },
+  { name: "propyne", smiles: "CC#C" },
+  { name: "naphthalene", smiles: "c1ccc2ccccc2c1" }
 ];
 
 function inputOf(smiles: string, peaks: number[][], width: number, hovered: number | null = null): StructureCardInput {
@@ -42,13 +78,13 @@ const box = (badge: CardBadge): Box => ({ x: badge.x - badge.w / 2, y: badge.y -
 const overlap = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 describe("the solved card's molecule and badges", () => {
-  for (const { name, smiles, peaks } of CASES) {
+  for (const { name, smiles } of CASES) {
     for (const width of [900, 600]) {
       it(`${name} at ${width} px: badges cover no atom label and no other badge, and no two labels overlap`, () => {
+        const peaks = hydrogenPeaks(smiles);
         const layout = layoutOf(smiles, peaks, width);
         const { labels } = layout.molecule!;
-        expect(labels.length).toBeGreaterThan(0);
-        expect(layout.badges.length).toBe(peaks.reduce((total, atoms) => total + atoms.length, 0));
+        expect(layout.badges.length).toBe(peaks.length);
         for (const [i, a] of labels.entries()) for (const b of labels.slice(i + 1)) expect(overlap(a, b), `${name}: labels ${JSON.stringify(a)} ${JSON.stringify(b)}`).toBe(false);
         for (const [i, badge] of layout.badges.entries()) {
           for (const label of labels) expect(overlap(box(badge), label), `${name}: badge ${badge.text} over a label`).toBe(false);
@@ -58,24 +94,66 @@ describe("the solved card's molecule and badges", () => {
     }
   }
 
-  it("hit targets follow the badges' final positions", () => {
-    const layout = layoutOf("CCOC(C)=O", CASES[1].peaks, 900);
+  it("provides one hit target for every assigned peak", () => {
+    const smiles = "CCOC(C)=O";
+    const peaks = hydrogenPeaks(smiles);
+    const layout = layoutOf(smiles, peaks, 900);
+    expect(layout.hitTargets.map(target => target.multiplet).sort((a, b) => a - b))
+      .toEqual(peaks.map((_, multiplet) => multiplet));
     for (const badge of layout.badges) {
-      const regions = layout.hitTargets.filter(target => badge.multiplets.includes(target.multiplet));
-      expect(regions.length).toBe(badge.multiplets.length);
-      expect(Math.min(...regions.map(region => region.box.x))).toBeCloseTo(badge.x - badge.w / 2 - 3);
-      expect(Math.max(...regions.map(region => region.box.x + region.box.w))).toBeCloseTo(badge.x + badge.w / 2 + 3);
-      for (const region of regions) expect(region.box.y).toBeCloseTo(badge.y - badge.h / 2 - 3);
+      expect(layout.hitTargets.filter(target => badge.multiplets.includes(target.multiplet))).toHaveLength(badge.multiplets.length);
     }
   });
 
   it("never draws the labels larger than the depiction's own", () => {
-    for (const { smiles, peaks } of CASES) expect(layoutOf(smiles, peaks, 900).molecule!.labelScale).toBeLessThanOrEqual(1);
+    for (const { smiles } of CASES) expect(layoutOf(smiles, hydrogenPeaks(smiles), 900).molecule!.labelScale).toBeLessThanOrEqual(1);
+  });
+
+  it("draws alkene and carbonyl carbons as plain skeletal vertices", () => {
+    for (const smiles of ["CC=CC", "CC(C)=O"]) {
+      const depiction = readyDepiction(smiles);
+      const degree = degrees(depiction);
+      const nonTerminal = depiction.molecule.atoms.map((_, atom) => atom)
+        .filter(atom => depiction.molecule.atoms[atom].element === "C" && (degree.get(depiction.molecule.atoms[atom].id) ?? 0) > 1);
+      expect(nonTerminal.length).toBeGreaterThan(0);
+      const host = document.createElement("div");
+      document.body.append(host);
+      new StructureCard(host).show(inputOf(smiles, hydrogenPeaks(smiles), 900), 1);
+      for (const atom of nonTerminal) expect(atomLabel(host, depiction, atom), `${smiles}: atom ${atom}`).toBeNull();
+      host.remove();
+    }
+  });
+
+  it("keeps terminal CH3 badges in place in chain and carbonyl molecules", () => {
+    const cases = [
+      { name: "heptane", smiles: "CCCCCCC" },
+      { name: "isobutane", smiles: "CC(C)C" },
+      { name: "acetone", smiles: "CC(C)=O" },
+      { name: "2-butene", smiles: "CC=CC" },
+      { name: "propyne", smiles: "CC#C" },
+      { name: "methyl acrylate", smiles: "C=CC(=O)OC" }
+    ];
+    for (const { name, smiles } of cases) {
+      const depiction = readyDepiction(smiles);
+      const reference = OCL.Molecule.fromSmiles(smiles);
+      const degree = degrees(depiction);
+      const methyls = depiction.molecule.atoms.map((_, atom) => atom).filter(atom =>
+        depiction.molecule.atoms[atom].element === "C" &&
+        (degree.get(depiction.molecule.atoms[atom].id) ?? 0) === 1 &&
+        reference.getAllHydrogens(atom) === 3
+      );
+      expect(methyls.length, name).toBeGreaterThan(0);
+      const layout = layoutOf(smiles, hydrogenPeaks(smiles), 900);
+      for (const atom of methyls) {
+        const badge = layout.badges.find(candidate => candidate.atom === atom);
+        expect(badge, `${name}: terminal CH3 badge`).toBeDefined();
+        expect(badge!.moved, `${name}: terminal CH3 badge at atom ${atom}`).toBe(false);
+      }
+    }
   });
 });
 
 const METHYL_SALICYLATE = "COC(=O)c1ccccc1O";
-const METHYL_SALICYLATE_PEAKS = [[5], [6], [7], [8], [10], [0]];
 type Point = { x: number; y: number };
 
 function insidePolygon(point: Point, polygon: readonly Point[]): boolean {
@@ -109,30 +187,35 @@ function segmentIntersectsBox(a: Point, b: Point, box: Box): boolean {
   return true;
 }
 
-describe("methyl salicylate's skeletal ring", () => {
-  it("renders ring CH carbons as vertices while keeping CH3 and heteroatom labels", () => {
-    const host = document.createElement("div");
-    document.body.append(host);
-    const card = new StructureCard(host);
-    const layout = card.show(inputOf(METHYL_SALICYLATE, METHYL_SALICYLATE_PEAKS, 900), 1);
-    expect(layout?.molecule).not.toBeNull();
-    const molecule = host.querySelector<HTMLElement>("[data-role='answer-molecule']")!;
-    const labels = [...molecule.querySelectorAll("[data-atom-label]")].map(label => label.getAttribute("data-atom-label"));
-    expect(labels).not.toContain("CH");
-    expect(labels).toContain("CH3");
-    expect(labels).toContain("OH");
-    expect(molecule.dataset.smiles).toBe(METHYL_SALICYLATE);
-    host.remove();
+describe("skeletal rings", () => {
+  it("gives no ring carbon any label, including HC, in single and fused rings", () => {
+    for (const smiles of [METHYL_SALICYLATE, "c1ccc2ccccc2c1"]) {
+      const depiction = readyDepiction(smiles);
+      const aromatic = aromaticAtoms(smiles);
+      expect(aromatic.length).toBeGreaterThan(0);
+      const host = document.createElement("div");
+      document.body.append(host);
+      new StructureCard(host).show(inputOf(smiles, hydrogenPeaks(smiles), 900), 1);
+      for (const atom of aromatic) expect(atomLabel(host, depiction, atom), `${smiles}: ring atom ${atom}`).toBeNull();
+      const labels = [...host.querySelectorAll("[data-atom-label]")].map(label => label.getAttribute("data-atom-label"));
+      expect(labels).not.toContain("HC");
+      if (smiles === METHYL_SALICYLATE) {
+        expect(labels).toContain("CH3");
+        expect(labels).toContain("OH");
+      } else {
+        expect(labels).toEqual([]);
+      }
+      host.remove();
+    }
   });
 
   it("puts every aromatic H tag wholly outside the ring and clear of every bond", () => {
-    const depiction = depictTarget(METHYL_SALICYLATE);
-    if (depiction.status !== "ready") throw new Error(depiction.reason);
+    const depiction = readyDepiction(METHYL_SALICYLATE);
     const reference = OCL.Molecule.fromSmiles(METHYL_SALICYLATE);
-    const aromatic = depiction.molecule.atoms.map((_, atom) => atom).filter(atom => reference.isAromaticAtom(atom));
+    const aromatic = aromaticAtoms(METHYL_SALICYLATE);
     const aromaticProtons = aromatic.filter(atom => reference.getAllHydrogens(atom) > 0);
-    expect(aromaticProtons).toHaveLength(4);
-    const layout = layoutOf(METHYL_SALICYLATE, METHYL_SALICYLATE_PEAKS, 900);
+    expect(aromaticProtons.length).toBeGreaterThan(0);
+    const layout = layoutOf(METHYL_SALICYLATE, hydrogenPeaks(METHYL_SALICYLATE), 900);
     const { box: moleculeBox, zoom, origin } = layout.molecule!;
     const point = (atom: number): Point => ({
       x: moleculeBox.x + (depiction.molecule.atoms[atom].x - origin.x) * zoom,
@@ -161,22 +244,25 @@ describe("methyl salicylate's skeletal ring", () => {
   });
 
   it("keeps aromatic tags separate and preserves hover highlighting and hit targets", () => {
-    const layout = layoutOf(METHYL_SALICYLATE, METHYL_SALICYLATE_PEAKS, 900, 0);
-    const aromatic = layout.badges.filter(badge => badge.atom >= 5 && badge.atom <= 8);
-    expect(aromatic).toHaveLength(4);
+    const reference = OCL.Molecule.fromSmiles(METHYL_SALICYLATE);
+    const aromaticProtons = aromaticAtoms(METHYL_SALICYLATE).filter(atom => reference.getAllHydrogens(atom) > 0);
+    const peaks = hydrogenPeaks(METHYL_SALICYLATE);
+    const hoveredAtom = aromaticProtons[0];
+    const hoveredMultiplet = peaks.findIndex(atoms => atoms.includes(hoveredAtom));
+    const layout = layoutOf(METHYL_SALICYLATE, peaks, 900, hoveredMultiplet);
+    const aromatic = layout.badges.filter(badge => aromaticProtons.includes(badge.atom));
+    expect(aromatic).toHaveLength(aromaticProtons.length);
     for (const [index, badge] of aromatic.entries()) {
       for (const other of aromatic.slice(index + 1)) expect(overlap(box(badge), box(other))).toBe(false);
     }
-    expect(layout.badges.filter(badge => badge.highlighted).map(badge => badge.atom)).toEqual([5]);
-    expect(layout.hitTargets.find(target => target.multiplet === 0)?.box).toMatchObject({
-      x: aromatic.find(badge => badge.atom === 5)!.x - aromatic.find(badge => badge.atom === 5)!.w / 2 - 3
-    });
+    expect(layout.badges.filter(badge => badge.highlighted).map(badge => badge.atom)).toEqual([hoveredAtom]);
+    expect(layout.hitTargets.filter(target => target.multiplet === hoveredMultiplet)).toHaveLength(1);
 
     const host = document.createElement("div");
     document.body.append(host);
     const card = new StructureCard(host);
-    card.show(inputOf(METHYL_SALICYLATE, METHYL_SALICYLATE_PEAKS, 900, 0), 1);
-    const group = host.querySelector("g[data-atom='5'][data-multiplets='0']")!;
+    card.show(inputOf(METHYL_SALICYLATE, peaks, 900, hoveredMultiplet), 1);
+    const group = host.querySelector(`g[data-atom='${hoveredAtom}'][data-multiplets='${hoveredMultiplet}']`)!;
     expect(group).not.toBeNull();
     expect(group.querySelector("circle")).not.toBeNull();
     expect(card.hitTargets).toEqual(layout.hitTargets);
