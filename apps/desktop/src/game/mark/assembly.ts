@@ -117,6 +117,10 @@ export const CLUSTER_PAD = 28;
 export const LABEL_PAD = 16;
 /** Radius of his '*' badge on an open valence, canvas pixels (fragmentCanvas.ts draws it). */
 export const PORT_BADGE_RADIUS = 11;
+/** Radius of the Break a Bond scissors on a joined bond, canvas pixels at full scale (fragmentCanvas.ts). */
+export const SCISSORS_RADIUS = 10;
+/** The scissors never shrink below this radius, nor does the reach of a click on a joined bond. */
+export const MIN_SCISSORS_RADIUS = 6;
 /** Atoms closer than this many bond lengths count as drawn on one spot. */
 export const MIN_ATOM_SEPARATION = 0.6;
 /** Every cluster box keeps this far inside the world's edges (its outline is never cut off). */
@@ -268,6 +272,11 @@ export class FragmentAssembly {
   /** Radius of the '*' badges: his 11 px, at the world's scale. */
   get badgeRadius(): number {
     return PORT_BADGE_RADIUS * this.scale;
+  }
+
+  /** Radius of the Break a Bond scissors: 10 px at the world's scale, never under MIN_SCISSORS_RADIUS. */
+  get scissorsRadius(): number {
+    return Math.max(MIN_SCISSORS_RADIUS, SCISSORS_RADIUS * this.scale);
   }
 
   toCanvas(point: Point): Point {
@@ -874,7 +883,9 @@ export class FragmentAssembly {
       width = Math.max(width, box.maxX + WORLD_MARGIN);
       height = Math.max(height, box.maxY + WORLD_MARGIN);
     }
-    return { width: Math.ceil(width), height: Math.ceil(height) };
+    // Whole pixels, up, but never for floating-point error: a box edge at 165.00000000000003 in a 169 px
+    // viewport fits it exactly and must not grow the world by a pixel (and give it a scrollbar).
+    return { width: Math.ceil(width - EPSILON), height: Math.ceil(height - EPSILON) };
   }
 
   /** Move a molecule by a canvas offset. */
@@ -923,12 +934,6 @@ export class FragmentAssembly {
     };
   }
 
-  /** His cluster container box (the drawn rounded rectangle is this box padded by clusterPad). */
-  clusterBox(cluster: ReadonlySet<number>, pad = 0): Box {
-    const objectId = this.objectOfFragment([...cluster][0]);
-    return objectId ? this.moleculeBox(objectId, pad) : { minX: 0, minY: 0, maxX: 0, maxY: 0 };
-  }
-
   /** A cluster's card as drawn (containerBox). */
   cardBox(cluster: ReadonlySet<number>): Box {
     const objectId = this.objectOfFragment([...cluster][0]);
@@ -972,14 +977,26 @@ export class FragmentAssembly {
     return best;
   }
 
-  /** His hitTestJoinedBond: the nearest joined bond within 16 px (at the world's scale, never under 6 px). */
+  /**
+   * His hitTestJoinedBond: the joined bond whose scissors (at its midpoint, scissorsRadius) hold the point,
+   * the topmost drawn first; else the nearest joined bond within 16 px (at the world's scale, never under
+   * MIN_SCISSORS_RADIUS, so never less than the scissors' radius).
+   */
   hitTestJoinedBond(mx: number, my: number): JoinedBondRef | null {
-    let best: JoinedBondRef | null = null;
-    let bestDist = Math.max(6, 16 * this.scale);
-    for (const { fragment, port, other, otherPort } of this.joinedBonds()) {
+    const bonds = this.joinedBonds().flatMap(({ fragment, port, other, otherPort }) => {
       const posA = this.atomPosition(port.hostAtomId);
       const posB = this.atomPosition(otherPort.hostAtomId);
-      if (!posA || !posB) continue;
+      return posA && posB ? [{ ref: { fragAId: fragment.id, portAId: port.id, fragBId: other.id, portBId: otherPort.id }, posA, posB }] : [];
+    });
+    const radius = this.scissorsRadius;
+    // The scissors are drawn in this order, so a later pair covers an earlier one where they overlap.
+    for (let i = bonds.length - 1; i >= 0; i--) {
+      const { ref, posA, posB } = bonds[i];
+      if (Math.hypot(mx - (posA.x + posB.x) / 2, my - (posA.y + posB.y) / 2) <= radius) return ref;
+    }
+    let best: JoinedBondRef | null = null;
+    let bestDist = Math.max(MIN_SCISSORS_RADIUS, 16 * this.scale);
+    for (const { ref, posA, posB } of bonds) {
       const dx = posB.x - posA.x;
       const dy = posB.y - posA.y;
       const lenSq = dx * dx + dy * dy;
@@ -988,7 +1005,7 @@ export class FragmentAssembly {
       const d = Math.hypot(mx - (posA.x + t * dx), my - (posA.y + t * dy));
       if (d < bestDist) {
         bestDist = d;
-        best = { fragAId: fragment.id, portAId: port.id, fragBId: other.id, portBId: otherPort.id };
+        best = ref;
       }
     }
     return best;

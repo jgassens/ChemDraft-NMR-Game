@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as OCL from "openchemlib";
 import {
-  ALREADY_BONDED_NOTICE, BOND_ORDER_NOTICE, DEFAULT_VIEW, FragmentAssembly, MIN_ATOM_SEPARATION, SAME_ATOM_NOTICE, WORLD_MARGIN, type Box, type FragmentView,
-  type PortRef
+  ALREADY_BONDED_NOTICE, BOND_ORDER_NOTICE, DEFAULT_VIEW, FragmentAssembly, MIN_ATOM_SEPARATION, MIN_SCISSORS_RADIUS, SAME_ATOM_NOTICE, WORLD_MARGIN,
+  type Box, type FragmentView, type PortRef
 } from "./assembly";
+import { renderFragmentOverlay } from "./fragmentCanvas";
+import { fakeContext2d } from "./testContext2d";
 import { fragmentsForProblem, generateFragments, templateFromSmiles } from "./fragments";
 import { LEVELS } from "./levels";
 import { elementCounts, formulaFromCounts } from "./molecule";
@@ -57,7 +59,7 @@ describe("fragment assembly on ChemDraft molecules", () => {
       expect(closestAtoms(assembly)).toBeGreaterThanOrEqual(MIN_ATOM_SEPARATION);
       expect(assembly.fragments[0].isFixed).toBe(true);
       expect(assembly.fragments.slice(1).every(fragment => !fragment.isFixed)).toBe(true);
-      const boxes = assembly.clusters().map(cluster => assembly.clusterBox(cluster, assembly.clusterPad));
+      const boxes = assembly.clusters().map(cluster => assembly.cardBox(cluster));
       const world = assembly.worldSize(area);
       for (let i = 0; i < boxes.length; i++) {
         expect(boxes[i].minX).toBeGreaterThanOrEqual(WORLD_MARGIN - 0.001);
@@ -203,9 +205,9 @@ describe("fragment assembly on ChemDraft molecules", () => {
     expect(formula(assembly)).toBe("C2H6");
     expect(assembly.molecules).toHaveLength(4);
     expect(closestAtoms(assembly)).toBeGreaterThanOrEqual(MIN_ATOM_SEPARATION);
-    const loose = assembly.clusterBox(assembly.cluster(2), assembly.clusterPad);
+    const loose = assembly.cardBox(assembly.cluster(2));
     for (const cluster of assembly.clusters().filter(c => !c.has(2))) {
-      expect(overlaps(loose, assembly.clusterBox(cluster, assembly.clusterPad))).toBe(false);
+      expect(overlaps(loose, assembly.cardBox(cluster))).toBe(false);
     }
     expect(assembly.undo()).toBe(true);
     expect(formula(assembly)).toBe("C2H6O");
@@ -429,11 +431,69 @@ describe("the fragment world grows instead of refusing or overlapping", () => {
     expect(assembly.notice).toBeNull();
   });
 
+  it("draws the Break a Bond scissors the size a click on them reaches, at every scale, and a click inside one hits its bond", () => {
+    const assembly = ethylAcetatePieces();
+    expect(assembly.join(port(0, 0), port(1, 0), area)).toBe(true);
+    expect(assembly.join(port(1, 1), port(2, 0), area)).toBe(true);
+    expect(assembly.join(port(2, 1), port(3, 0), area)).toBe(true);
+    for (const scale of [1, 0.75, 0.6, 0.4, 0.25, 0.1, 0.02]) {
+      assembly.scale = scale;
+      const radius = assembly.scissorsRadius;
+      expect(radius, `scale ${scale}`).toBeCloseTo(Math.max(MIN_SCISSORS_RADIUS, 10 * scale), 9);
+      const bonds = assembly.joinedBonds().map(({ fragment, port: p, other, otherPort }) => {
+        const a = assembly.atomPosition(p.hostAtomId)!;
+        const b = assembly.atomPosition(otherPort.hostAtomId)!;
+        return { ref: { fragAId: fragment.id, portAId: p.id, fragBId: other.id, portBId: otherPort.id }, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+      });
+      expect(bonds).toHaveLength(3);
+
+      // The scissors as drawn: one circle of scissorsRadius on each joined bond's midpoint.
+      const recorder = fakeContext2d();
+      const canvas = document.createElement("canvas");
+      vi.spyOn(canvas, "getContext").mockReturnValue(recorder.context as never);
+      vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600, x: 0, y: 0, toJSON: () => ({}) });
+      renderFragmentOverlay(canvas, assembly, { selectedPort: null, hoverPort: null, breakBondMode: true, hoverJoinedBond: null }, { x: 0, y: 0 });
+      const arcs = recorder.calls.filter(call => call.name === "arc").map(call => call.args as number[]);
+      for (const { mid } of bonds) {
+        const drawn = arcs.filter(([x, y]) => Math.abs(x - mid.x) < 1e-9 && Math.abs(y - mid.y) < 1e-9);
+        expect(drawn.map(arc => arc[2]), `scale ${scale}`).toEqual([radius]);
+      }
+
+      // A click anywhere inside a visible pair of scissors (not under one drawn later) breaks that bond.
+      bonds.forEach(({ ref, mid }, i) => {
+        for (const r of [0, 0.5 * radius, 0.98 * radius]) {
+          for (let k = 0; k < 12; k++) {
+            const point = { x: mid.x + r * Math.cos((k * Math.PI) / 6), y: mid.y + r * Math.sin((k * Math.PI) / 6) };
+            if (bonds.slice(i + 1).some(later => Math.hypot(point.x - later.mid.x, point.y - later.mid.y) <= radius)) continue;
+            expect(assembly.hitTestJoinedBond(point.x, point.y), `scale ${scale}, bond ${i}, r ${r}, k ${k}`).toEqual(ref);
+          }
+        }
+      });
+    }
+  });
+
+  it("never grows the world by a pixel for floating-point error at an exact fit", () => {
+    const view: FragmentView = { width: 169, height: 300, pageLeft: 0, pageTop: 0, pageWidth: 169 };
+    const assembly = new FragmentAssembly();
+    assembly.load([templateFromSmiles("CH3", "C*")], view);
+    const id = assembly.objectOfFragment(0)!;
+    const box = assembly.containerBox(id);
+    // Right up to the margin, a hair past it as floating point lands it (165.00000000000003 in his report).
+    assembly.moveCluster(0, view.width - WORLD_MARGIN - box.maxX + 1e-9, 0);
+    const moved = assembly.containerBox(id);
+    expect(moved.maxX + WORLD_MARGIN).toBeGreaterThan(view.width);
+    expect(moved.maxX + WORLD_MARGIN).toBeLessThan(view.width + 1e-6);
+    expect(assembly.worldSize(view)).toEqual({ width: 169, height: 300 });
+    // A real overflow still grows it, to whole pixels.
+    assembly.moveCluster(0, 1.5, 0);
+    expect(assembly.worldSize(view).width).toBe(171);
+  });
+
   it("keeps a dragged cluster inside the world's top and left edges", () => {
     const assembly = new FragmentAssembly();
     assembly.load(ethylAcetate(), area);
     assembly.moveCluster(2, -5000, -5000);
-    const box = assembly.clusterBox(assembly.cluster(2), assembly.clusterPad);
+    const box = assembly.cardBox(assembly.cluster(2));
     expect(box.minX).toBeCloseTo(WORLD_MARGIN);
     expect(box.minY).toBeCloseTo(WORLD_MARGIN);
   });

@@ -5,7 +5,17 @@ import { createTutorialDemo, createTutorialDemoToggle, type TutorialDemoId } fro
 
 export const TUTORIAL_SEEN_KEY = "spectrumMatch.tutorialSeen.v1";
 
-export function createTutorial(doc: Document, onChange: (open: boolean) => void, platform: ShortcutPlatform = detectShortcutPlatform()) {
+export type TutorialMode = "draw" | "fragments";
+
+/** The game's mode, for the steps that show one mode's toolbar (app.ts passes its setMode). */
+export interface TutorialModeHook {
+  get(): TutorialMode;
+  set(mode: TutorialMode): void;
+}
+
+export function createTutorial(
+  doc: Document, onChange: (open: boolean) => void, platform: ShortcutPlatform = detectShortcutPlatform(), modes?: TutorialModeHook
+) {
   const win = doc.defaultView!;
   const get = <T extends HTMLElement>(id: string) => doc.getElementById(id) as T;
   const overlay = get<HTMLElement>("tutorial-overlay");
@@ -16,13 +26,14 @@ export function createTutorial(doc: Document, onChange: (open: boolean) => void,
   const next = get<HTMLButtonElement>("tutorial-next");
   const skip = get<HTMLButtonElement>("tutorial-skip");
   const openButton = get<HTMLButtonElement>("btn-how-to-play");
-  const steps: { text: string; target: string; demo?: TutorialDemoId }[] = [
+  // `mode`: the step points at an element only that mode shows, so the game switches to it for the step.
+  const steps: { text: string; target: string; demo?: TutorialDemoId; mode?: TutorialMode }[] = [
     { text: "The blue spectrum on top is the target; the green spectrum below updates as you build. Use the formula and Atoms remaining box to build a matching molecule. Carbons and other atoms get hydrogens automatically, and Atoms remaining counts them too: ‘Used too much H (+2)’ means your structure has more H than the formula, usually because it has too few bonds or rings (for example, a missing double bond).", target: "spectrum-panel" },
     { text: "Choose Draw or Fragments using the toggle at the top of the canvas. Switching from Fragments to an empty Draw canvas brings your Fragments structure along; otherwise each mode keeps its own work.", target: "mode-switch" },
-    { text: "In Draw, select the single bond tool. Click empty canvas to draw a C-C bond; click an atom to add a bonded carbon. To add an oxygen, first click an atom to add a carbon, then point at the new end atom and press lowercase o to change it to O. A letter changes the atom you point at; it does not add one. With the single bond tool, click a bond itself to cycle single → double → triple, making C=O or C=C.", target: "draw-toolbar", demo: "draw" },
-    { text: "To make the ketone C-C(=O)-C, select the single bond tool and click empty canvas. Click the right carbon to add another, then click the middle carbon to add a branch. Point at the branch end and press o, then click the C-O bond to make it double.", target: "draw-toolbar", demo: "ketone" },
-    { text: `Point at an atom and press n, l (Cl), f or b (Br) to change it; toolbar elements relabel the atom you click and stay selected until you pick another tool, press Clear, or press Escape. The hexagon places benzene, the eraser (or e) removes an atom or bond, and ${platform === "macos" ? "Cmd+Z" : "Ctrl+Z"} undoes.`, target: "draw-toolbar", demo: "elements" },
-    { text: "In Fragments, the highlighted piece is the one you are building. Click a red circled bond end on it, then click a red circled bond end on the piece you want to attach. Do not drag. Click Break a Bond, then a joined bond, to split a piece off; Undo and Reset are next to it.", target: "fragment-toolbar", demo: "fragments" },
+    { text: "In Draw, select the single bond tool. Click empty canvas to draw a C-C bond; click an atom to add a bonded carbon. To add an oxygen, first click an atom to add a carbon, then point at the new end atom and press lowercase o to change it to O. A letter changes the atom you point at; it does not add one. With the single bond tool, click a bond itself to cycle single → double → triple, making C=O or C=C.", target: "draw-toolbar", demo: "draw", mode: "draw" },
+    { text: "To make the ketone C-C(=O)-C, select the single bond tool and click empty canvas. Click the right carbon to add another, then click the middle carbon to add a branch. Point at the branch end and press o, then click the C-O bond to make it double.", target: "draw-toolbar", demo: "ketone", mode: "draw" },
+    { text: `Point at an atom and press n, l (Cl), f or b (Br) to change it; toolbar elements relabel the atom you click and stay selected until you pick another tool, press Clear, or press Escape. The hexagon places benzene, the eraser (or e) removes an atom or bond, and ${platform === "macos" ? "Cmd+Z" : "Ctrl+Z"} undoes.`, target: "draw-toolbar", demo: "elements", mode: "draw" },
+    { text: "In Fragments, the highlighted piece is the one you are building. Click a red circled bond end on it, then click a red circled bond end on the piece you want to attach. Do not drag. Click Break a Bond, then a joined bond, to split a piece off; Undo and Reset are next to it.", target: "fragment-toolbar", demo: "fragments", mode: "fragments" },
     { text: "When your structure matches, a Congratulations card appears with points and peak assignments. Click a lettered peak to see why it appears there.", target: "spectrum-panel" },
     { text: "The header checkbox turns the timer on or off. Before time runs out, a solve earns 500 base points plus a speed bonus of up to 500, proportional to time left. During Grace, after Time's Up, or with the timer off, a solve earns 500 points; each problem scores once per session.", target: "timer-pill" },
     { text: "Use the < and > arrows next to Problem to skip puzzles. The level menu changes level. The ¹H | ¹³C toggle in the spectrum header switches both spectra between ¹H and proton-decoupled ¹³C NMR. Select the ? How to play button to reopen this guide.", target: "problem-counter" }
@@ -87,7 +98,38 @@ export function createTutorial(doc: Document, onChange: (open: boolean) => void,
   }
   let step = 0;
   let opened = false;
+  // The student's mode when the tutorial first switched it, and the mode the tutorial last set: on close the
+  // student's mode comes back, unless the student switched modes themselves meanwhile.
+  let studentMode: TutorialMode | null = null;
+  let tutorialMode: TutorialMode | null = null;
+  // The step whose mode was last shown: a re-render of the same step (a resize) never switches again.
+  let modeStep = -1;
+  function showStepMode() {
+    if (modeStep === step) return;
+    modeStep = step;
+    const wanted = steps[step].mode;
+    if (!modes || !wanted) return;
+    const current = modes.get();
+    if (tutorialMode !== null && current !== tutorialMode) studentMode = null;
+    if (current === wanted) return;
+    if (studentMode === null) studentMode = current;
+    tutorialMode = wanted;
+    modes.set(wanted);
+  }
+  function restoreStudentMode() {
+    const back = studentMode;
+    const set = tutorialMode;
+    studentMode = null;
+    tutorialMode = null;
+    modeStep = -1;
+    if (!modes || back === null || set === null) return;
+    const current = modes.get();
+    // The student changed modes themselves while the guide was open: theirs stays.
+    if (current !== set || current === back) return;
+    modes.set(back);
+  }
   function render() {
+    showStepMode();
     get("tutorial-counter").textContent = `Step ${step + 1} of ${steps.length}`;
     content.textContent = steps[step].text;
     renderDemo();
@@ -117,6 +159,7 @@ export function createTutorial(doc: Document, onChange: (open: boolean) => void,
     overlay.hidden = true;
     dialog.hidden = true;
     clearDemo();
+    restoreStudentMode();
     try { win.localStorage.setItem(TUTORIAL_SEEN_KEY, "1"); } catch { /* Storage may be unavailable. */ }
     onChange(false);
     openButton.focus();

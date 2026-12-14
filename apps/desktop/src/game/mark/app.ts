@@ -258,7 +258,12 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   const tutorial = createTutorial(doc, open => {
     tutorialOpen = open;
     syncTimerToMode();
-  }, options.shortcutPlatform);
+  }, options.shortcutPlatform, {
+    // The tutorial shows Draw's toolbar and Fragments' toolbar on the steps about them (and puts the
+    // student's mode back when it closes): a switch of the game's, which carries no structure into Draw.
+    get: () => mode,
+    set: next => setMode(next, true, false)
+  });
   cleanup.push(() => tutorial.dispose());
   let problemTimeLimitSec = 0;
   let graceRemainingSec = gracePeriodSec;
@@ -646,6 +651,9 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     if (!drawnRead.structure) return { matched: false, reason: drawnRead.message ?? "This drawing cannot be read" };
     const drawnFormula = formulaFromCounts(elementCounts(drawnMolecule));
     if (mode === "fragments") {
+      // A deal the student has not touched yet never counts, even when its primary fragment alone is the
+      // target (a benzene problem dealt as benzene): a match needs a join, move or break first.
+      if (assembly.untouched) return { matched: false, reason: "Join, move or break a fragment to start" };
       // His v7 wording; solved still means the same identity, not a spectrum comparison.
       if (drawnFormula !== target.formula) {
         return { matched: false, reason: `Formula mismatch (Target ${target.formula} vs Assembled ${drawnFormula})` };
@@ -916,7 +924,10 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
     $("problem-counter").textContent = `Problem ${currentProblemIndex + 1} / ${level.problems.length}`;
     setFormula($("target-formula-badge"), target.formula);
-    $("problem-hint-label").textContent = problem.hint || problem.name;
+    const hintLabel = $("problem-hint-label");
+    hintLabel.textContent = problem.hint || problem.name;
+    // The label truncates; its title shows the whole hint.
+    hintLabel.title = hintLabel.textContent;
 
     surface.newProblem();
     fragmentCarry.newProblem();
@@ -1468,8 +1479,9 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   /**
    * Switch modes. `automatic`: the game switched (to Draw for a problem with no fragments to deal, and back
    * to Fragments on the next problem); a switch the player makes ends that, so their choice of Draw stays.
+   * `carry`: false for the tutorial's switches, which never draw the Fragments structure on Draw's page.
    */
-  function setMode(next: GameMode, automatic = false): void {
+  function setMode(next: GameMode, automatic = false, carry = true): void {
     const leaving = mode;
     mode = next;
     if (!automatic) fellBackToDraw = false;
@@ -1486,7 +1498,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     updateTimerDisplay();
     renderSpectra();
     if (fragments) fragmentCarry.leaveDraw();
-    else if (leaving === "fragments") fragmentCarry.enterDraw();
+    else if (leaving === "fragments" && carry) fragmentCarry.enterDraw();
   }
 
   /* ------------------------------------------------------------------ */

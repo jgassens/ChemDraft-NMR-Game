@@ -80,6 +80,8 @@ describe("NMR Match page", () => {
     expect(text("problem-counter")).toBe("Problem 1 / 12");
     expect(text("target-formula-badge")).toBe("C4H8O2");
     expect(text("problem-hint-label")).toBe("Target: Ester (IHD = 1)");
+    // The label truncates; its title always shows the whole hint.
+    expect(document.getElementById("problem-hint-label")!.title).toBe("Target: Ester (IHD = 1)");
     expect(document.querySelectorAll("#level-select option")).toHaveLength(5);
     const legend = document.getElementById("spectrum-panel")!.textContent!;
     expect(legend).toContain("TARGET ¹H NMR");
@@ -601,6 +603,7 @@ describe("NMR Match Fragments mode", () => {
     expect(text("loaded-bank-label")).toBe("structures.js");
     expect(text("problem-counter")).toBe("Problem 1 / 1");
     expect(text("problem-hint-label")).toBe("Target: Alcohol");
+    expect(document.getElementById("problem-hint-label")!.title).toBe("Target: Alcohol");
     // No time of its own and no bank default: his fallback default, 25 s.
     expect(text("timer-display")).toBe("25.0s");
     expect(game!.assembly.fragments.map(f => f.name).sort()).toEqual(["CH2 (2 open valencies)", "CH3 (1 open valency)", "HO (1 open valency)"]);

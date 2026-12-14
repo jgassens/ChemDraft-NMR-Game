@@ -7,7 +7,10 @@
  *
  * When the cards do not all fit at full size, the whole deal is scaled down (the world-to-canvas scale,
  * assembly.ts) until they do, so no card is ever dealt outside the viewport. Card sizes and the gap between
- * cards scale with it; the margin inside the viewport's edges does not.
+ * cards scale with it; the margin inside the viewport's edges does not. Should the ring not fit even at
+ * MIN_SCALE (a card far wider than the rest, say), the cards are dealt as a grid instead, row by row, at the
+ * largest scale at which the grid fits; only a viewport with no room inside its margins at all leaves the
+ * grid larger than the viewport, which then scrolls over it. Cards never overlap, whichever way they are dealt.
  *
  * Pure: sizes in, scale and card centres out (viewport coordinates, CSS pixels).
  */
@@ -33,8 +36,10 @@ export const DEAL_GAP = 16;
 export const DEAL_MARGIN = 4;
 /** Each try at a smaller scale is this much smaller than the last. */
 const SHRINK = 0.95;
-/** The smallest scale tried; a deal that does not fit even then is not expected (12 cards fit a 160 x 140 viewport at 0.1). */
+/** The smallest scale the ring is tried at (12 cards fit a 160 x 140 viewport at 0.1); below it the grid deals. */
 const MIN_SCALE = 0.02;
+/** The smallest scale the grid is tried at; a viewport the grid does not fit even then scrolls over it. */
+const MIN_GRID_SCALE = 1e-4;
 const EPSILON = 1e-6;
 
 const overlaps = (a: Box, b: Box, gap: number) =>
@@ -55,20 +60,66 @@ export function dealCards(cards: readonly DealSize[], width: number, height: num
     primary.width > 0 ? innerW / primary.width : 1,
     primary.height > 0 ? innerH / primary.height : 1,
     area > 0 ? Math.sqrt((innerW * innerH) / area) : 1);
+  const largest = scale;
   let last: Box[] | null = null;
   for (; scale >= MIN_SCALE; scale *= SHRINK) {
     last = tryDeal(cards, width, height, scale);
     if (last) break;
   }
-  if (!last) {
-    scale = MIN_SCALE;
-    last = tryDeal(cards, width, height, scale) ?? cards.map(card => centred(card, width, height, scale));
-  }
+  if (!last) return gridDeal(cards, width, height, largest);
   return {
     scale,
     boxes: last,
     centres: last.map(box => ({ x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 }))
   };
+}
+
+/**
+ * The fallback: the cards in the order given, left to right in rows from the top, DEAL_GAP (scaled) apart,
+ * the whole grid centred in the viewport, at the largest scale (up to `largest`) at which it fits. When it
+ * fits at no scale (no room inside the margins), it is dealt at MIN_SCALE from the top-left margin, still
+ * row by row and never overlapping, and the viewport scrolls over it.
+ */
+function gridDeal(cards: readonly DealSize[], width: number, height: number, largest: number): Deal {
+  const innerW = width - 2 * DEAL_MARGIN;
+  const innerH = height - 2 * DEAL_MARGIN;
+  for (let scale = Math.min(1, largest); scale >= MIN_GRID_SCALE; scale *= SHRINK) {
+    const grid = gridAt(cards, Math.max(0, innerW), scale);
+    if (grid.width <= innerW + EPSILON && grid.height <= innerH + EPSILON) {
+      return dealt(scale, grid.boxes, (width - grid.width) / 2, (height - grid.height) / 2);
+    }
+  }
+  const grid = gridAt(cards, Math.max(0, innerW), MIN_SCALE);
+  return dealt(MIN_SCALE, grid.boxes, DEAL_MARGIN, DEAL_MARGIN);
+}
+
+function dealt(scale: number, boxes: readonly Box[], dx: number, dy: number): Deal {
+  const moved = boxes.map(box => ({ minX: box.minX + dx, minY: box.minY + dy, maxX: box.maxX + dx, maxY: box.maxY + dy }));
+  return { scale, boxes: moved, centres: moved.map(box => ({ x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 })) };
+}
+
+/** Rows no wider than `rowWidth` (a card wider than that gets a row of its own), from (0, 0); with the grid's size. */
+function gridAt(cards: readonly DealSize[], rowWidth: number, scale: number): { boxes: Box[]; width: number; height: number } {
+  const gap = DEAL_GAP * scale;
+  const boxes: Box[] = [];
+  let x = 0;
+  let y = 0;
+  let rowHeight = 0;
+  let width = 0;
+  for (const card of cards) {
+    const w = card.width * scale;
+    const h = card.height * scale;
+    if (x > 0 && x + w > rowWidth + EPSILON) {
+      y += rowHeight + gap;
+      x = 0;
+      rowHeight = 0;
+    }
+    boxes.push({ minX: x, minY: y, maxX: x + w, maxY: y + h });
+    width = Math.max(width, x + w);
+    rowHeight = Math.max(rowHeight, h);
+    x += w + gap;
+  }
+  return { boxes, width, height: y + rowHeight };
 }
 
 function centred(card: DealSize, width: number, height: number, scale: number): Box {

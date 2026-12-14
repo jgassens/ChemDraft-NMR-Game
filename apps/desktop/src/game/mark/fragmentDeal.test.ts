@@ -80,6 +80,37 @@ describe("dealCards: the primary card at the centre, the others around it", () =
     expect(tall.centres.slice(1).some(centre => centre.y > 500 + 76)).toBe(true);
   });
 
+  it("deals a grid, never a stack, when even the smallest ring does not fit (a card far wider than the rest)", () => {
+    const expectGrid = (sizes: readonly DealSize[], width: number, height: number, inside: boolean) => {
+      const deal = dealCards(sizes, width, height);
+      const label = `${sizes.length} cards in ${width} x ${height}`;
+      expect(deal.scale, label).toBeGreaterThan(0);
+      deal.boxes.forEach((box, i) => {
+        expect(box.maxX - box.minX, label).toBeCloseTo(sizes[i].width * deal.scale, 9);
+        expect(box.maxY - box.minY, label).toBeCloseTo(sizes[i].height * deal.scale, 9);
+        expect(box.minX, label).toBeGreaterThanOrEqual(DEAL_MARGIN - EPS);
+        expect(box.minY, label).toBeGreaterThanOrEqual(DEAL_MARGIN - EPS);
+        if (inside) {
+          expect(box.maxX, label).toBeLessThanOrEqual(width - DEAL_MARGIN + EPS);
+          expect(box.maxY, label).toBeLessThanOrEqual(height - DEAL_MARGIN + EPS);
+        }
+        for (let j = 0; j < i; j++) expect(overlap(box, deal.boxes[j]), `${label}: cards ${j} and ${i}`).toBe(false);
+      });
+      expect(new Set(deal.centres.map(c => `${c.x},${c.y}`)).size, label).toBe(sizes.length);
+      return deal;
+    };
+    // Twelve CH3 cards and a 240-carbon chain, as the assembly measures them, in the least viewport.
+    const methyl = { width: 105.1744, height: 75.25 };
+    const chain = { width: 8024.7335, height: 75.25 };
+    const sizes = [...Array.from({ length: 12 }, () => methyl), chain];
+    const deal = expectGrid(sizes, 160, 140, true);
+    expect(deal.scale).toBeLessThan(0.02);
+    expectGrid([chain, ...Array.from({ length: 12 }, () => methyl)], 160, 140, true);
+    // No room inside the margins at all: still a grid, row by row, which the viewport scrolls over.
+    expectGrid(sizes, 6, 6, false);
+    expectGrid(sizes, 0, 0, false);
+  });
+
   it("deals nothing for no cards and one card at the centre", () => {
     expect(dealCards([], 500, 300)).toEqual({ scale: 1, centres: [], boxes: [] });
     const one = expectSound([{ width: 100, height: 60 }], 500, 300);
@@ -125,6 +156,22 @@ describe("a fresh deal in the fragment world", () => {
     expect(assembly.clusterPad).toBeCloseTo(28 * assembly.scale, 9);
     expect(assembly.badgeRadius).toBeCloseTo(11 * assembly.scale, 9);
     expectInView(assembly, view, "12 CH3");
+  });
+
+  it("deals twelve CH3 and a 240-carbon distractor into the least viewport without stacking them", () => {
+    const view = { width: 160, height: 140, pageLeft: 0, pageTop: 0, pageWidth: 160 };
+    const assembly = new FragmentAssembly();
+    assembly.load([...Array.from({ length: 12 }, () => templateFromSmiles("CH3", "C*")), templateFromSmiles("C240", "C".repeat(240))], view);
+    const boxes = assembly.molecules.map(molecule => assembly.containerBox(molecule.id));
+    expect(boxes).toHaveLength(13);
+    boxes.forEach((box, i) => {
+      expect(box.minX).toBeGreaterThanOrEqual(DEAL_MARGIN - 1e-3);
+      expect(box.minY).toBeGreaterThanOrEqual(DEAL_MARGIN - 1e-3);
+      expect(box.maxX).toBeLessThanOrEqual(view.width - DEAL_MARGIN + 1e-3);
+      expect(box.maxY).toBeLessThanOrEqual(view.height - DEAL_MARGIN + 1e-3);
+      for (let j = 0; j < i; j++) expect(overlap(box, boxes[j]), `${j} and ${i}`).toBe(false);
+    });
+    expect(assembly.worldSize(view)).toEqual({ width: 160, height: 140 });
   });
 
   it("gives each card room around its atom labels (CH3 with its subscript)", () => {

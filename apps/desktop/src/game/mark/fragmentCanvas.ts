@@ -9,7 +9,7 @@
  * drawn through the viewport (`frame`: where the viewport is on the workspace and how far it is scrolled)
  * and clipped to it, so it moves with the world when the player scrolls or drags it.
  */
-import { type Box, type FragmentAssembly, type JoinedBondRef, type PortRef } from "./assembly";
+import { type Box, type FragmentAssembly, type JoinedBondRef, type PortRef, SCISSORS_RADIUS } from "./assembly";
 import { prepareCanvas } from "./canvasSetup";
 import type { Point } from "./molecule";
 
@@ -94,12 +94,14 @@ export function renderFragmentCanvas(canvas: HTMLCanvasElement, assembly: Fragme
 
   // Break a Bond: the glow along each joined bond, under ChemDraft's drawing of the bond
   if (state.breakBondMode) {
+    // The glow is as wide as the scissors on it, at every scale.
+    const glow = assembly.scissorsRadius / SCISSORS_RADIUS;
     for (const { a, b, isHoverBreak } of joinedBondSegments(assembly, state)) {
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.strokeStyle = isHoverBreak ? "rgba(244, 63, 94, 0.5)" : "rgba(244, 63, 94, 0.25)";
-      ctx.lineWidth = isHoverBreak ? 14 : 10;
+      ctx.lineWidth = (isHoverBreak ? 14 : 10) * glow;
       ctx.lineCap = "round";
       ctx.stroke();
     }
@@ -115,21 +117,25 @@ export function renderFragmentOverlay(canvas: HTMLCanvasElement, assembly: Fragm
   ctx.translate(-scroll.x, -scroll.y);
 
   if (state.breakBondMode) {
+    // The scissors at the world's scale (assembly.scissorsRadius), the same circle a click hits
+    // (assembly.hitTestJoinedBond).
+    const radius = assembly.scissorsRadius;
+    const k = radius / SCISSORS_RADIUS;
     for (const { a, b, isHoverBreak } of joinedBondSegments(assembly, state)) {
       const mx = (a.x + b.x) / 2;
       const my = (a.y + b.y) / 2;
       ctx.beginPath();
-      ctx.arc(mx, my, 10, 0, Math.PI * 2);
+      ctx.arc(mx, my, radius, 0, Math.PI * 2);
       ctx.fillStyle = isHoverBreak ? "#e11d48" : "#fff1f2";
       ctx.fill();
       ctx.strokeStyle = "#e11d48";
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.6 * k;
       ctx.stroke();
       ctx.fillStyle = isHoverBreak ? "#ffffff" : "#be123c";
-      ctx.font = "700 11px 'Inter', sans-serif";
+      ctx.font = `700 ${(11 * k).toFixed(1)}px 'Inter', sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("✂", mx, my + 0.5);
+      ctx.fillText("✂", mx, my + 0.5 * k);
     }
   }
 
