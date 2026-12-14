@@ -43,6 +43,7 @@ import { StructureCard, type TextMeasure } from "./structureCard";
 import { MAX_FILE_BYTES, MAX_FILE_CHARS, parseStructuresFile, problemEntryName, StructuresFileError, validateBeforeDeal, type StructuresBank } from "./structuresFile";
 import { targetAssignments } from "./targetAssignments";
 import { depictTarget } from "./targetDepiction";
+import { createTutorial } from "./tutorial";
 
 export type GameMode = "draw" | "fragments";
 
@@ -240,6 +241,12 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   let totalScore = 0;
   let timerEnabled = true;
   let splashDismissed = false;
+  let tutorialOpen = false;
+  const tutorial = createTutorial(doc, open => {
+    tutorialOpen = open;
+    syncTimerToMode();
+  }, options.shortcutPlatform);
+  cleanup.push(() => tutorial.dispose());
   let problemTimeLimitSec = 0;
   let graceRemainingSec = gracePeriodSec;
   /** Problems scored this session: each scores once, however often it is solved, left and revisited. */
@@ -1042,7 +1049,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
    * (Start Now pressed while the editor's code still loads, or the editor could not be loaded at all).
    */
   function timerMayRun(): boolean {
-    return splashDismissed && (mode === "fragments" || surface.ready);
+    return splashDismissed && !tutorialOpen && (mode === "fragments" || surface.ready);
   }
 
   /** Run the countdown when the current mode can be played, and hold it (time kept) when it cannot. */
@@ -1069,7 +1076,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
   function runTimer(): void {
     stopProblemTimer();
-    if (!timerEnabled || isMatched || isTimeExpired) return;
+    if (!timerMayRun() || !timerEnabled || isMatched || isTimeExpired) return;
     timerLastTickMs = win.performance.now();
     timerIntervalId = setInterval(() => {
       if (isMatched) {
@@ -1837,10 +1844,11 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     }
     splash.dataset.dismissed = "true";
     splashDismissed = true;
+    ($("btn-how-to-play") as HTMLButtonElement).disabled = false;
     splash.classList.add("opacity-0", "pointer-events-none");
+    tutorial.showFirstRun();
     // The first problem's timer starts as the splash screen fades out, or once the editor has loaded.
-    if (timerMayRun()) startProblemTimer(problemTimeLimit(target.problem, defaultTimeSec));
-    else resetTimerState(problemTimeLimit(target.problem, defaultTimeSec));
+    startProblemTimer(problemTimeLimit(target.problem, defaultTimeSec));
     setTimeout(() => splash.classList.add("hidden"), 500);
   }
 

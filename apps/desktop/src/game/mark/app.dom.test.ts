@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TUTORIAL_SEEN_KEY } from "./tutorial";
 import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
 import { ALREADY_BONDED_NOTICE, BOND_ORDER_NOTICE, DEFAULT_VIEW, SAME_ATOM_NOTICE, type PortRef } from "./assembly";
 import { templateFromSmiles } from "./fragments";
@@ -49,6 +50,8 @@ const leavingAsks = () => {
   window.dispatchEvent(event);
   return event.defaultPrevented;
 };
+
+beforeEach(() => localStorage.setItem(TUTORIAL_SEEN_KEY, "1"));
 
 describe("NMR Match page", () => {
   let game: MarkGame | undefined;
@@ -242,6 +245,18 @@ describe("NMR Match Fragments mode", () => {
     expect(text("loaded-bank-label")).toBe("Load structures.js");
     expect(document.getElementById("remaining-formula-card")!.classList.contains("hidden")).toBe(true);
     expect(document.getElementById("draw-hint")!.classList.contains("hidden")).toBe(true);
+  });
+
+  it.each(["ctrlKey", "metaKey"] as const)("blocks %s undo while the tutorial is open", modifier => {
+    join([0, 0], [1, 0]);
+    expect(game!.assembly.joinedBonds()).toHaveLength(1);
+    document.getElementById("btn-how-to-play")!.click();
+    const key = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", [modifier]: true, bubbles: true, cancelable: true }));
+    key();
+    expect(game!.assembly.joinedBonds()).toHaveLength(1);
+    document.getElementById("tutorial-skip")!.click();
+    key();
+    expect(game!.assembly.joinedBonds()).toHaveLength(0);
   });
 
   it("joins by clicking two open valences, solves by identity and predicts with ChemDraft", async () => {

@@ -1,0 +1,106 @@
+import { detectShortcutPlatform, type ShortcutPlatform } from "@chemdraft/shortcut-engine";
+import { defaultHoverHotkeyCommand } from "../../keybindingScheme";
+import { MARK_TOOL_KEYS } from "./drawSurface";
+
+export const TUTORIAL_SEEN_KEY = "spectrumMatch.tutorialSeen.v1";
+
+export function createTutorial(doc: Document, onChange: (open: boolean) => void, platform: ShortcutPlatform = detectShortcutPlatform()) {
+  const win = doc.defaultView!;
+  const get = <T extends HTMLElement>(id: string) => doc.getElementById(id) as T;
+  const overlay = get<HTMLElement>("tutorial-overlay");
+  const dialog = get<HTMLElement>("tutorial-dialog");
+  const content = get<HTMLElement>("tutorial-content");
+  const ring = get<HTMLElement>("tutorial-ring");
+  const back = get<HTMLButtonElement>("tutorial-back");
+  const next = get<HTMLButtonElement>("tutorial-next");
+  const skip = get<HTMLButtonElement>("tutorial-skip");
+  const openButton = get<HTMLButtonElement>("btn-how-to-play");
+  const steps = [
+    { text: "The blue spectrum on top is the target; the green spectrum below updates as you build. Use the formula and Atoms remaining box to build a matching molecule. Carbons and other atoms get hydrogens automatically, and Atoms remaining counts them too: ‘Used too much H (+2)’ means your structure has more H than the formula, usually because it has too few bonds or rings (for example, a missing double bond).", target: "spectrum-panel" },
+    { text: "Choose Draw or Fragments using the toggle at the top of the canvas. Each mode keeps its own work when you switch.", target: "mode-switch" },
+    { text: "In Draw, select the single bond tool. Click empty canvas to draw a C-C bond; click an atom to add a bonded carbon. To add an oxygen, first click an atom to add a carbon, then point at the new end atom and press lowercase o to change it to O. A letter changes the atom you point at; it does not add one. With the single bond tool, click a bond itself to cycle single → double → triple, making C=O or C=C.", target: "draw-toolbar" },
+    { text: "To make the ketone C-C(=O)-C, select the single bond tool and click empty canvas. Click the right carbon to add another, then click the middle carbon to add a branch. Point at the branch end and press o, then click the C-O bond to make it double.", target: "draw-toolbar" },
+    { text: `Point at an atom and press n, l (Cl), f or b (Br) to change it; toolbar elements relabel the atom you click and stay selected until you pick another tool, press Clear, or press Escape. The hexagon places benzene, the eraser (or e) removes an atom or bond, and ${platform === "macos" ? "Cmd+Z" : "Ctrl+Z"} undoes.`, target: "draw-toolbar" },
+    { text: "In Fragments, the highlighted piece is the one you are building. Click a red circled bond end on it, then click a red circled bond end on the piece you want to attach. Do not drag. Click Break a Bond, then a joined bond, to split a piece off; Undo and Reset are next to it.", target: "fragment-toolbar" },
+    { text: "When your structure matches, a Congratulations card appears with points and peak assignments.", target: "spectrum-panel" },
+    { text: "The header checkbox turns the timer on or off. Before time runs out, a solve earns 500 base points plus a speed bonus of up to 500, proportional to time left. During Grace, after Time's Up, or with the timer off, a solve earns 500 points; each problem scores once per session.", target: "timer-pill" },
+    { text: "Use the < and > arrows next to Problem to skip puzzles. The level menu changes level. Select the ? How to play button to reopen this guide.", target: "problem-counter" }
+  ];
+  let step = 0;
+  let opened = false;
+  function render() {
+    get("tutorial-counter").textContent = `Step ${step + 1} of ${steps.length}`;
+    content.textContent = steps[step].text;
+    back.disabled = step === 0;
+    next.textContent = step === steps.length - 1 ? "Start playing" : "Next";
+    ring.hidden = true;
+    const target = doc.getElementById(steps[step].target);
+    if (!target || target.closest(".hidden")) return;
+    const rect = target.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0 || rect.right <= 0 || rect.bottom <= 0 || rect.left >= win.innerWidth || rect.top >= win.innerHeight) return;
+    Object.assign(ring.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
+    ring.hidden = false;
+  }
+  function open() {
+    if (opened) return;
+    opened = true;
+    step = 0;
+    overlay.hidden = false;
+    dialog.hidden = false;
+    onChange(true);
+    render();
+    dialog.focus();
+  }
+  function close() {
+    if (!opened) return;
+    opened = false;
+    overlay.hidden = true;
+    dialog.hidden = true;
+    try { win.localStorage.setItem(TUTORIAL_SEEN_KEY, "1"); } catch { /* Storage may be unavailable. */ }
+    onChange(false);
+    openButton.focus();
+  }
+  function showFirstRun() {
+    let seen = false;
+    try { seen = !!win.localStorage.getItem(TUTORIAL_SEEN_KEY); } catch { /* Show the guide if storage is unavailable. */ }
+    if (!seen) open();
+  }
+  const previous = () => { if (step > 0) { step--; render(); } };
+  const advance = () => { if (step === steps.length - 1) close(); else { step++; render(); } };
+  const keydown = (event: KeyboardEvent) => {
+    if (!opened) return;
+    const modified = event.ctrlKey || event.metaKey || event.altKey;
+    const history = (event.ctrlKey || event.metaKey) && !event.altKey && ["z", "y"].includes(event.key.toLowerCase());
+    const drawingKey = !modified && (Object.hasOwn(MARK_TOOL_KEYS, event.key) ||
+      !!defaultHoverHotkeyCommand("atom", event.key) || !!defaultHoverHotkeyCommand("bond", event.key) ||
+      event.key === "Delete" || event.key === "Backspace");
+    if (history || drawingKey || event.key === "Escape") {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+    if (event.key === "Escape") { close(); return; }
+    if (event.key === "Tab") {
+      const buttons = [back, skip, next].filter(button => !button.disabled);
+      const index = buttons.indexOf(doc.activeElement as HTMLButtonElement);
+      if (index === -1 || (event.shiftKey && index === 0) || (!event.shiftKey && index === buttons.length - 1)) {
+        event.preventDefault();
+        buttons[event.shiftKey ? buttons.length - 1 : 0].focus();
+      }
+    }
+  };
+  openButton.addEventListener("click", open);
+  back.addEventListener("click", previous);
+  next.addEventListener("click", advance);
+  skip.addEventListener("click", close);
+  win.addEventListener("keydown", keydown, true);
+  const resize = () => { if (opened) render(); };
+  win.addEventListener("resize", resize);
+  return { showFirstRun, dispose() {
+    openButton.removeEventListener("click", open);
+    back.removeEventListener("click", previous);
+    next.removeEventListener("click", advance);
+    skip.removeEventListener("click", close);
+    win.removeEventListener("keydown", keydown, true);
+    win.removeEventListener("resize", resize);
+  } };
+}

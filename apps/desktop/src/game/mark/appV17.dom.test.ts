@@ -6,7 +6,8 @@
  * refs on ChemDraft's depiction, his hover readout, his panel expansion), and his hydrogen auto-fill with
  * its delayed celebration.
  */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TUTORIAL_SEEN_KEY } from "./tutorial";
 import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
 import { fetchBankText, mountMarkGame, type MarkGame } from "./app";
 import { StructuresFileError } from "./structuresFile";
@@ -63,6 +64,8 @@ const BANK = JSON.stringify({
 }, null, 2);
 
 const settle = () => vi.advanceTimersByTimeAsync(0);
+
+beforeEach(() => localStorage.setItem(TUTORIAL_SEEN_KEY, "1"));
 
 describe("Mark's v17.7 features", () => {
   let game: MarkGame | undefined;

@@ -8,6 +8,7 @@
  * cannot be loaded. The browser's close and reload chords are cancelled from the start.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TUTORIAL_SEEN_KEY } from "./tutorial";
 import { mountMarkGame, EDITOR_LOADING_HINT, type MarkGame } from "./app";
 import { createDeferredDrawSurface, EDITOR_LOAD_FAILED_NOTICE } from "./deferredSurface";
 import type { DrawSurfaceFactory } from "./drawSurface";
@@ -32,6 +33,7 @@ describe("NMR Match while the drawing editor loads", () => {
   const paint = () => vi.advanceTimersByTimeAsync(50);
 
   beforeEach(() => {
+    localStorage.setItem(TUTORIAL_SEEN_KEY, "1");
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance", "Date", "requestAnimationFrame", "cancelAnimationFrame"] });
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
     document.body.className = MARK_BODY_CLASS;

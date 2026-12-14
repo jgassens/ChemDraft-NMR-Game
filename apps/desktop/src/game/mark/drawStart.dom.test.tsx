@@ -6,7 +6,8 @@
  * through real DOM events on ChemDraft's editor (testCanvas.tsx).
  */
 import { act } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { TUTORIAL_SEEN_KEY } from "./tutorial";
 import { DOM_COMMAND_EVENT } from "../../window-manager";
 import { markEditorBridge } from "./editorBridge";
 import { DRAWING_ZOOM, readDrawing } from "./molecule";
@@ -18,6 +19,7 @@ vi.hoisted(() => vi.stubEnv("CHEMDRAFT_TOOLBAR_PROFILE", "molecule-drawing"));
 vi.mock("@scena/react-ruler", () => ({ default: () => null }));
 
 useCanvasTestEnvironment();
+beforeEach(() => window.localStorage.setItem(TUTORIAL_SEEN_KEY, "1"));
 
 const formula = () => readDrawing(markEditorBridge.editor!.document).molecule.getMolecularFormula().formula;
 const pageScale = () => Number(document.querySelector<HTMLElement>("#draw-editor .page-stage")!.style.getPropertyValue("--page-scale"));

@@ -24,6 +24,35 @@ export const MARK_PAGE_TITLE = "NMR Match — Unified ¹H NMR Structure Elucidat
 
 export const MARK_BODY_HTML = `
 
+  <style>
+    .tutorial-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(15,23,42,.58); }
+    .tutorial-overlay[hidden] { display: none; }
+    .tutorial-card { position: relative; z-index: 2; box-sizing: border-box; width: min(100%, 520px); max-height: calc(100dvh - 32px); overflow-y: auto; padding: 24px; border-radius: 16px; background: white; color: #1e293b; box-shadow: 0 20px 60px #0005; }
+    .tutorial-card h2 { font-size: 1.3rem; font-weight: 700; margin: 0 0 8px; }
+    .tutorial-card p { margin: 12px 0; line-height: 1.5; }
+    .tutorial-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+    .tutorial-actions button, #btn-how-to-play { border: 1px solid #94a3b8; border-radius: 8px; padding: 8px 12px; background: white; color: #1e293b; cursor: pointer; }
+    .tutorial-actions button:focus-visible, #btn-how-to-play:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+    .tutorial-actions button:disabled, #btn-how-to-play:disabled { opacity: .45; cursor: default; }
+    .tutorial-actions #tutorial-next { background: #1d4ed8; color: white; margin-left: auto; }
+    .tutorial-ring { position: fixed; pointer-events: none; border: 3px solid #fbbf24; border-radius: 9px; box-shadow: 0 0 0 3px #fff; z-index: 1; }
+    #btn-how-to-play { white-space: nowrap; flex-shrink: 0; border-radius: 9999px; padding: 5px 9px; }
+    @media (max-width: 640px) { #btn-how-to-play { padding: 5px 7px; font-size: 12px; } #btn-how-to-play .how-label { display: none; } .tutorial-card { padding: 18px; } }
+  </style>
+  <div id="tutorial-overlay" class="tutorial-overlay" hidden>
+    <div id="tutorial-ring" class="tutorial-ring" hidden></div>
+    <section id="tutorial-dialog" class="tutorial-card" role="dialog" aria-modal="true" aria-labelledby="tutorial-title" tabindex="-1" hidden>
+      <div id="tutorial-counter" aria-live="polite"></div>
+      <h2 id="tutorial-title">How to play</h2>
+      <div id="tutorial-content" aria-live="polite"></div>
+      <div class="tutorial-actions">
+        <button type="button" id="tutorial-back">Back</button>
+        <button type="button" id="tutorial-skip">Skip tutorial</button>
+        <button type="button" id="tutorial-next">Next</button>
+      </div>
+    </section>
+  </div>
+
   <!-- ===================================================================== -->
   <!-- BRANDED SPLASH SCREEN OVERLAY                                         -->
   <!-- ===================================================================== -->
@@ -100,6 +129,8 @@ export const MARK_BODY_HTML = `
         </div>
       </div>
     </div>
+
+    <button id="btn-how-to-play" type="button" aria-label="How to play" title="How to play" disabled><span aria-hidden="true">?</span><span class="how-label" aria-hidden="true"> How to play</span></button>
 
     <!-- Problem Selector & Navigation -->
     <div class="flex items-center gap-1.5 sm:gap-2 bg-slate-50 border border-slate-200/90 rounded-xl px-2 py-1">
