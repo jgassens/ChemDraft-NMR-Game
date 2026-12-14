@@ -7,6 +7,7 @@
  * toolbar disabled and Draw's clock held meanwhile, app.ts). Then every call goes to the loaded surface. No
  * React and no ChemDraft UI imports: this is on the first paint.
  */
+import type { MoleculeObject } from "@chemdraft/chem-core";
 import type { DrawSurface, DrawSurfaceFactory, DrawTool } from "./drawSurface";
 import type { Point } from "./molecule";
 
@@ -76,6 +77,8 @@ export function createDeferredDrawSurface(
     selectTool(tool: DrawTool) { inner?.selectTool(tool); },
     undo() { inner?.undo(); },
     clear() { inner?.clear(); },
+    replaceDrawing(molecule: MoleculeObject, undoLabel: string) { return inner?.replaceDrawing(molecule, undoLabel) ?? false; },
+    viewCentre() { return inner?.viewCentre(); },
     newProblem() { inner?.newProblem(); },
     setActive(value: boolean) {
       active = value;

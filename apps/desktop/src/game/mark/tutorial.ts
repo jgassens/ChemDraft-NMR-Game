@@ -17,14 +17,14 @@ export function createTutorial(doc: Document, onChange: (open: boolean) => void,
   const openButton = get<HTMLButtonElement>("btn-how-to-play");
   const steps = [
     { text: "The blue spectrum on top is the target; the green spectrum below updates as you build. Use the formula and Atoms remaining box to build a matching molecule. Carbons and other atoms get hydrogens automatically, and Atoms remaining counts them too: ‘Used too much H (+2)’ means your structure has more H than the formula, usually because it has too few bonds or rings (for example, a missing double bond).", target: "spectrum-panel" },
-    { text: "Choose Draw or Fragments using the toggle at the top of the canvas. Each mode keeps its own work when you switch.", target: "mode-switch" },
+    { text: "Choose Draw or Fragments using the toggle at the top of the canvas. Switching from Fragments to an empty Draw canvas brings your Fragments structure along; otherwise each mode keeps its own work.", target: "mode-switch" },
     { text: "In Draw, select the single bond tool. Click empty canvas to draw a C-C bond; click an atom to add a bonded carbon. To add an oxygen, first click an atom to add a carbon, then point at the new end atom and press lowercase o to change it to O. A letter changes the atom you point at; it does not add one. With the single bond tool, click a bond itself to cycle single → double → triple, making C=O or C=C.", target: "draw-toolbar" },
     { text: "To make the ketone C-C(=O)-C, select the single bond tool and click empty canvas. Click the right carbon to add another, then click the middle carbon to add a branch. Point at the branch end and press o, then click the C-O bond to make it double.", target: "draw-toolbar" },
     { text: `Point at an atom and press n, l (Cl), f or b (Br) to change it; toolbar elements relabel the atom you click and stay selected until you pick another tool, press Clear, or press Escape. The hexagon places benzene, the eraser (or e) removes an atom or bond, and ${platform === "macos" ? "Cmd+Z" : "Ctrl+Z"} undoes.`, target: "draw-toolbar" },
     { text: "In Fragments, the highlighted piece is the one you are building. Click a red circled bond end on it, then click a red circled bond end on the piece you want to attach. Do not drag. Click Break a Bond, then a joined bond, to split a piece off; Undo and Reset are next to it.", target: "fragment-toolbar" },
-    { text: "When your structure matches, a Congratulations card appears with points and peak assignments.", target: "spectrum-panel" },
+    { text: "When your structure matches, a Congratulations card appears with points and peak assignments. Click a lettered peak to see why it appears there.", target: "spectrum-panel" },
     { text: "The header checkbox turns the timer on or off. Before time runs out, a solve earns 500 base points plus a speed bonus of up to 500, proportional to time left. During Grace, after Time's Up, or with the timer off, a solve earns 500 points; each problem scores once per session.", target: "timer-pill" },
-    { text: "Use the < and > arrows next to Problem to skip puzzles. The level menu changes level. Select the ? How to play button to reopen this guide.", target: "problem-counter" }
+    { text: "Use the < and > arrows next to Problem to skip puzzles. The level menu changes level. The ¹H | ¹³C toggle in the spectrum header switches both spectra between ¹H and proton-decoupled ¹³C NMR. Select the ? How to play button to reopen this guide.", target: "problem-counter" }
   ];
   let step = 0;
   let opened = false;

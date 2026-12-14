@@ -15,13 +15,15 @@
  * (his kept at least 108 px tall and so covered the spectrum on a short canvas) and is not shown when less
  * than MIN_CARD_H fits there; the legend shows only the lines that fit; pills are measured with the
  * canvas's own font metrics and moved apart when two would overlap (with a leader line to their atom);
- * and a pill of several peaks (Ha/Hb) has one hover region per peak.
+ * and a pill of several peaks (Ha/Hb) has one hover region per peak. With the ¹³C toggle (nucleus.ts) the
+ * card reads "¹³C Peak Assignments" and its pills (Ca, Cb, ...) sit beside the carbon atoms the peaks belong to.
  */
 import { applyPatch, type ChemDraftDocument, type MoleculeObject } from "@chemdraft/chem-core";
 import { moleculeLayoutLabelBoxes } from "@chemdraft/layout-engine";
 import { atomAssignments, legendLine, type PeakAssignment } from "./assignments";
 import { moleculeSvg } from "./moleculeLayer";
 import type { MarkMultiplet } from "./multiplets";
+import { nucleusLabel, type Nucleus } from "./nucleus";
 import { monoWidth, type Box } from "./spectrumRenderer";
 import type { TargetDepiction, TargetDepictionDeclined } from "./targetDepiction";
 
@@ -55,6 +57,8 @@ export interface StructureCardInput {
   padLeft: number;
   padRight: number;
   name: string;
+  /** The nucleus of the multiplets (the card's title and hint); absent means ¹H. */
+  nucleus?: Nucleus;
   depiction: TargetDepiction | TargetDepictionDeclined;
   multiplets: readonly MarkMultiplet[];
   assignments: readonly (PeakAssignment | null)[];
@@ -100,6 +104,7 @@ export interface StructureCardLayout {
 }
 
 const HINT = "Hover a proton label or peak to highlight";
+const CARBON_HINT = "Hover a carbon label or peak to highlight";
 
 /** Words of `text` in lines no wider than `width`. */
 function wrap(text: string, width: number, measure: TextMeasure): string[] {
@@ -185,9 +190,9 @@ export function structureCardLayout(input: StructureCardInput): StructureCardLay
   const textRight = (legend.length > 0 ? legendX - 8 : card.x + card.w - 12);
   const declined = depiction.status === "declined";
   const note = declined ? depiction.reason : input.note ?? null;
-  const subtitle = note ? wrap(note, textRight - card.x - 12, measure) : [HINT];
+  const subtitle = note ? wrap(note, textRight - card.x - 12, measure) : [input.nucleus === "13C" ? CARBON_HINT : HINT];
   const layout: StructureCardLayout = {
-    card, title: `✓ ${input.name} — ¹H Peak Assignments`, subtitle, legend, molecule: null, badges: [], hitTargets: []
+    card, title: `✓ ${input.name} — ${nucleusLabel(input.nucleus ?? "1H")} Peak Assignments`, subtitle, legend, molecule: null, badges: [], hitTargets: []
   };
   if (declined || depiction.molecule.atoms.length === 0) return layout;
 
@@ -381,7 +386,7 @@ export class StructureCard {
       const leader = badge.moved
         ? `<line x1="${n(badge.anchor.x)}" y1="${n(badge.anchor.y)}" x2="${n(badge.x)}" y2="${n(badge.y)}" stroke="${badge.color}" stroke-width="0.8" stroke-dasharray="2 2" opacity="0.6"/>`
         : "";
-      return `<g data-atom="${badge.atom}" data-multiplets="${badge.multiplets.join(" ")}">${leader}` +
+      return `<g data-atom="${badge.atom}" data-multiplets="${badge.multiplets.join(" ")}">${badge.highlighted ? `<circle cx="${n(badge.anchor.x)}" cy="${n(badge.anchor.y)}" r="8" fill="${badge.color}" fill-opacity="0.25" stroke="${badge.color}"/>` : ""}${leader}` +
         `<rect x="${n(x)}" y="${n(y)}" width="${n(badge.w)}" height="${n(badge.h)}" rx="5" fill="${badge.highlighted ? badge.color : "#ffffff"}" stroke="${badge.color}" stroke-width="${badge.highlighted ? 2 : 1.4}"/>` +
         `<text x="${n(badge.x)}" y="${n(badge.y + 0.5)}" text-anchor="middle" dominant-baseline="central" font-family="'JetBrains Mono', monospace" font-size="9.5" font-weight="700" fill="${badge.highlighted ? "#ffffff" : badge.color}">${escapeXml(badge.text)}</text></g>`;
     }).join(""));

@@ -4,8 +4,12 @@
  * worker scores with the HOSE lookup tables while the GNN model downloads, and keeps doing so if the
  * model cannot load. A crashed worker is replaced by a fresh one that uses the lookup tables, and every
  * prediction the crash cut short is asked again of the replacement (once), so it is not lost.
+ *
+ * Each request asks for one nucleus, the one the page shows (the ¹H | ¹³C toggle, nucleus.ts), not both:
+ * the live prediction runs after every edit, and asking for both would run the GNN twice per edit for a
+ * spectrum nobody is looking at. The toggle is pressed rarely, and pressing it asks again.
  */
-import type { StructureSource } from "@nmr-game/core";
+import type { Nucleus, StructureSource } from "@nmr-game/core";
 import type { ModelDownloadProgress } from "@nmr-game/core/predictor";
 import { createPredictionWorker } from "../predictionClient";
 import type { GamePredictorWorker, WorkerPrediction } from "../predictionProtocol";
@@ -18,8 +22,11 @@ export interface ModelStatus {
 }
 
 export interface MarkPredictor {
-  /** ¹H prediction of one structure. `atomIds` label the structure's atoms in connection-table order. */
-  predict(structure: StructureSource, atomIds: readonly string[], signal: AbortSignal): Promise<WorkerPrediction>;
+  /**
+   * Prediction of one structure for `nucleus` (¹H when not given). `atomIds` label the structure's atoms in
+   * connection-table order.
+   */
+  predict(structure: StructureSource, atomIds: readonly string[], signal: AbortSignal, nucleus?: Nucleus): Promise<WorkerPrediction>;
   close(): void;
 }
 
@@ -53,16 +60,18 @@ export function createMarkPredictor(
   };
   start(true);
   publish(status);
-  const predict = (structure: StructureSource, atomIds: readonly string[], signal: AbortSignal, retries: number): Promise<WorkerPrediction> => {
+  const predict = (
+    structure: StructureSource, atomIds: readonly string[], signal: AbortSignal, nucleus: Nucleus, retries: number
+  ): Promise<WorkerPrediction> => {
     const startedOn = generation;
-    return worker.predict({ structure, nuclei: ["1H"], atomIds }, signal).catch((error: unknown) => {
+    return worker.predict({ structure, nuclei: [nucleus], atomIds }, signal).catch((error: unknown) => {
       // The worker crashed under this request and a replacement started: ask the replacement.
-      if (retries > 0 && !signal.aborted && generation !== startedOn) return predict(structure, atomIds, signal, retries - 1);
+      if (retries > 0 && !signal.aborted && generation !== startedOn) return predict(structure, atomIds, signal, nucleus, retries - 1);
       throw error;
     });
   };
   return {
-    predict: (structure, atomIds, signal) => predict(structure, atomIds, signal, 1),
+    predict: (structure, atomIds, signal, nucleus = "1H") => predict(structure, atomIds, signal, nucleus, 1),
     close: () => worker.close()
   };
 }

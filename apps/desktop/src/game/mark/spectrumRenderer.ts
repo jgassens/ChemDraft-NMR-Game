@@ -3,10 +3,12 @@
  * grid and amber hover line, the target trace gliding onto the predicted one when solved, and his
  * assignment pills. The traces are 4,800-point Lorentzians of the multiplets it is given (multiplets.ts
  * builds them from the ChemDraft predictor's peaks) with ChemDraft's collision-avoiding peak labels (a
- * rule-estimate peak's label starts with ≈), its empty-track texts and its aligned badge.
+ * rule-estimate peak's label starts with ≈), its empty-track texts and its aligned badge. With the ¹³C
+ * toggle (nucleus.ts) the same tracks show proton-decoupled ¹³C singlets on a 220-0 ppm axis.
  */
 import type { PeakAssignment } from "./assignments";
-import { multipletLabel, type MarkMultiplet } from "./multiplets";
+import { multipletCount, multipletLabel, type MarkMultiplet } from "./multiplets";
+import { spectrumAxis, type Nucleus, type SpectrumAxis } from "./nucleus";
 
 export interface SpectrumView {
   target: readonly MarkMultiplet[];
@@ -22,6 +24,8 @@ export interface SpectrumView {
   assignments?: readonly (PeakAssignment | null)[];
   /** The target peak under the pointer (his hoveredMultipletIdx), highlighted. */
   hoveredMultiplet?: number | null;
+  /** The nucleus both traces show (its ppm axis and line widths, nucleus.ts); absent means ¹H. */
+  nucleus?: Nucleus;
 }
 
 export interface Box {
@@ -87,6 +91,71 @@ const AXIS_LABEL_GAP = 4;
 /** Width of `text` in the monospace font at `size` px when no canvas can measure it (JetBrains Mono: 0.6 em). */
 export const monoWidth = (text: string, size: number) => [...text].length * size * 0.6;
 
+/** Two empty-track messages closer than this (CSS px, about one 11 px line) are moved apart or merged. */
+const EMPTY_TEXT_LINE = 15;
+/** The least room between two peak shift labels, CSS px. */
+export const SHIFT_LABEL_GAP = 3;
+
+export interface ShiftLabel {
+  /** The peak's x and its label's width, CSS px. */
+  x: number;
+  width: number;
+  /** How tall the peak is drawn: when not every label fits, the smaller peaks' labels are the ones left out. */
+  height: number;
+}
+
+/**
+ * Where each peak's shift label is centred, in one row between `left` and `right`, or null for a label left
+ * out. No two labels drawn ever come closer than SHIFT_LABEL_GAP, however many crowd together: labels that
+ * would touch are joined into a block placed as near their peaks as the block allows (each pushed the least
+ * it can, then the block kept inside the plot), and blocks are joined again until none touch (pool adjacent
+ * violators, so it ends after at most one merge per label). When the labels cannot all fit side by side,
+ * the label of the smaller of the two closest peaks is left out, again until the rest fit; its peak is still
+ * drawn, and is still read out on hover and lettered once solved.
+ */
+export function placeShiftLabels(labels: readonly ShiftLabel[], left: number, right: number, gap = SHIFT_LABEL_GAP): (number | null)[] {
+  const order = labels.map((_, index) => index).sort((a, b) => labels[a].x - labels[b].x || a - b);
+  const kept = order.filter(index => labels[index].width <= right - left);
+  const needed = () => kept.reduce((sum, index) => sum + labels[index].width, 0) + gap * Math.max(0, kept.length - 1);
+  while (kept.length > 1 && needed() > right - left) {
+    let closest = 1;
+    for (let i = 2; i < kept.length; i++) {
+      if (labels[kept[i]].x - labels[kept[i - 1]].x < labels[kept[closest]].x - labels[kept[closest - 1]].x) closest = i;
+    }
+    const [a, b] = [kept[closest - 1], kept[closest]];
+    const drop = labels[a].height < labels[b].height || (labels[a].height === labels[b].height && a > b) ? closest - 1 : closest;
+    kept.splice(drop, 1);
+  }
+  // Each block: its members (in x order), their offsets from its left edge, and its width.
+  interface Block { members: number[]; offsets: number[]; width: number; leftX: number }
+  const place = (block: Block) => {
+    const mean = block.members.reduce((sum, index, i) => sum + labels[index].x - labels[index].width / 2 - block.offsets[i], 0) / block.members.length;
+    block.leftX = Math.max(left, Math.min(right - block.width, mean));
+  };
+  const blocks: Block[] = [];
+  for (const index of kept) {
+    let block: Block = { members: [index], offsets: [0], width: labels[index].width, leftX: 0 };
+    place(block);
+    while (blocks.length > 0) {
+      const prev = blocks[blocks.length - 1];
+      if (prev.leftX + prev.width + gap <= block.leftX) break;
+      blocks.pop();
+      const shift = prev.width + gap;
+      block = {
+        members: [...prev.members, ...block.members], offsets: [...prev.offsets, ...block.offsets.map(offset => offset + shift)],
+        width: prev.width + gap + block.width, leftX: 0
+      };
+      place(block);
+    }
+    blocks.push(block);
+  }
+  const centres: (number | null)[] = labels.map(() => null);
+  for (const block of blocks) {
+    block.members.forEach((index, i) => { centres[index] = block.leftX + block.offsets[i] + labels[index].width / 2; });
+  }
+  return centres;
+}
+
 export interface PillItem {
   multiplet: number;
   assignment: PeakAssignment;
@@ -128,7 +197,12 @@ export function layoutPeakPills(
     const multiplet = multiplets[index];
     if (!assignment || !multiplet) return [];
     const mx = ppmToX(multiplet.shift);
-    const text = `${assignment.label} · ${multiplet.integration}H (${multiplet.multiplicity})`;
+    // A ¹³C line is a decoupled singlet: "Ca · 2C", its carbon count and no multiplicity. Once solved the
+    // shift labels give way to the pills, and on a phone neither the legend nor the hover readout shows, so
+    // a rule-estimate carbon's pill carries the ≈ itself: "≈Ca · 1C".
+    const text = multiplet.nucleus === "13C"
+      ? `${multiplet.isEstimate ? "≈" : ""}${assignment.label} · ${multipletCount(multiplet)}`
+      : `${assignment.label} · ${multiplet.integration}H (${multiplet.multiplicity})`;
     const pw = measure(text) + 14;
     const item = { multiplet: index, assignment, mx, text, pw, x: 0, y: baseRowY - PILL_H / 2, tier: 0 };
     item.x = ideal(item);
@@ -211,16 +285,16 @@ export function layoutPeakPills(
   return items;
 }
 
-/** The ppm under a canvas x, as his mousemove handler computes it. */
-export function ppmAtX(x: number, width: number): number {
+/** The ppm under a canvas x, as his mousemove handler computes it (on the ¹H axis unless another is given). */
+export function ppmAtX(x: number, width: number, axis: Pick<SpectrumAxis, "ppmMax" | "ppmMin"> = { ppmMax: PPM_MAX, ppmMin: PPM_MIN }): number {
   const plotW = width - PAD_LEFT - PAD_RIGHT;
-  return PPM_MAX - ((x - PAD_LEFT) / plotW) * (PPM_MAX - PPM_MIN);
+  return axis.ppmMax - ((x - PAD_LEFT) / plotW) * (axis.ppmMax - axis.ppmMin);
 }
 
-/** Canvas x of a ppm (his ppmToX). */
-export function xAtPpm(ppm: number, width: number): number {
+/** Canvas x of a ppm (his ppmToX), on the ¹H axis unless another is given. */
+export function xAtPpm(ppm: number, width: number, axis: Pick<SpectrumAxis, "ppmMax" | "ppmMin"> = { ppmMax: PPM_MAX, ppmMin: PPM_MIN }): number {
   const plotW = width - PAD_LEFT - PAD_RIGHT;
-  return PAD_LEFT + ((PPM_MAX - ppm) / (PPM_MAX - PPM_MIN)) * plotW;
+  return PAD_LEFT + ((axis.ppmMax - ppm) / (axis.ppmMax - axis.ppmMin)) * plotW;
 }
 
 export interface PillRows {
@@ -263,26 +337,30 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
   const { padLeft, plotW, midY, topTrackH, botTrackH, topBaseY, bottomBaseY } = spectrumGeometry(W, H, expand);
   const assigned = (view.assignments ?? []).some(assignment => assignment !== null);
   const showPills = assigned && overlayAnimProgress > 0.45;
-  const ppmMax = PPM_MAX;
-  const ppmMin = PPM_MIN;
+  const axis = spectrumAxis(view.nucleus);
+  const { ppmMax, ppmMin } = axis;
   const ppmToX = (ppm: number) => padLeft + ((ppmMax - ppm) / (ppmMax - ppmMin)) * plotW;
 
-  // His grid: a line per ppm from 10 px to h - 22, labelled at h - 8. The labels are whole numbers, and
-  // only every 2nd, 3rd or 4th ppm where the lines are too close for each to have its own (a phone).
+  // His grid: a line per ppm (¹³C: per 10 ppm) from 10 px to h - 22, labelled at h - 8. The labels are
+  // whole numbers, and only every 2nd, 3rd or 4th line where the lines are too close for each to have its
+  // own (a phone).
   ctx.font = AXIS_LABEL_FONT;
-  const lineGap = Math.abs(ppmToX(0) - ppmToX(1));
-  const labelWidth = Math.max(...Array.from({ length: 13 }, (_, ppm) => ctx.measureText(String(ppm)).width));
+  const gridLines = Math.round((ppmMax - ppmMin) / axis.gridStep);
+  const gridPpm = (line: number) => ppmMin + line * axis.gridStep;
+  const lineGap = Math.abs(ppmToX(ppmMin) - ppmToX(ppmMin + axis.gridStep));
+  const labelWidth = Math.max(...Array.from({ length: gridLines + 1 }, (_, line) => ctx.measureText(String(gridPpm(line))).width));
   let labelEvery = 1;
-  while (labelEvery < 4 && lineGap * labelEvery < labelWidth + AXIS_LABEL_GAP) labelEvery++;
-  for (let ppm = 0; ppm <= 12; ppm++) {
+  while (labelEvery < axis.maxLabelEvery && lineGap * labelEvery < labelWidth + AXIS_LABEL_GAP) labelEvery++;
+  for (let line = 0; line <= gridLines; line++) {
+    const ppm = gridPpm(line);
     const gx = ppmToX(ppm);
     ctx.beginPath();
     ctx.moveTo(gx, 10);
     ctx.lineTo(gx, H - 22);
-    ctx.strokeStyle = ppm % 2 === 0 ? "rgba(203, 213, 225, 0.55)" : "rgba(226, 232, 240, 0.45)";
+    ctx.strokeStyle = line % 2 === 0 ? "rgba(203, 213, 225, 0.55)" : "rgba(226, 232, 240, 0.45)";
     ctx.lineWidth = 1;
     ctx.stroke();
-    if (ppm % labelEvery !== 0) continue;
+    if (line % labelEvery !== 0) continue;
     ctx.fillStyle = "#64748b";
     ctx.font = AXIS_LABEL_FONT;
     ctx.textAlign = "center";
@@ -299,15 +377,16 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
   /** One trace rising from `baseY` by at most `maxHeight` (his 82% of it for the tallest peak). */
   const drawSingleTrace = (
     multiplets: readonly MarkMultiplet[], baseY: number, maxHeight: number, strokeColor: string, fillGradTop: string,
-    emptyText: string, glowIntensity = 0, hideLabels = false
+    emptyText: string, glowIntensity = 0, hideLabels = false, emptyTextY = baseY - Math.max(0, maxHeight) / 2 + 4
   ) => {
     const height = Math.max(0, maxHeight);
     const topY = baseY - height;
     if (multiplets.length === 0) {
+      if (!emptyText) return;
       ctx.fillStyle = "#94a3b8";
       ctx.font = "500 11px 'Inter', sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText(emptyText, padLeft + plotW / 2, baseY - height / 2 + 4);
+      ctx.fillText(emptyText, padLeft + plotW / 2, emptyTextY);
       return;
     }
 
@@ -318,12 +397,12 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
       const ppm = ppmMax - (i / (N - 1)) * (ppmMax - ppmMin);
       let val = 0;
       for (const m of multiplets) {
-        const gamma = m.isExchangeable ? 0.018 : 0.0028;
+        const gamma = m.isExchangeable ? axis.broadGamma : axis.gamma;
         const gammaSq = gamma * gamma;
         const normFactor = gamma / Math.PI;
         for (const stick of m.sticks) {
           const diff = ppm - stick.ppm;
-          if (Math.abs(diff) < 0.35) val += stick.intensity * (normFactor / (diff * diff + gammaSq));
+          if (Math.abs(diff) < axis.window) val += stick.intensity * (normFactor / (diff * diff + gammaSq));
         }
       }
       intensities[i] = val;
@@ -370,17 +449,12 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
       return { x, drawX: x, peakTopY, text, width, isDiastereo: m.isDiastereotopic };
     });
     labels.sort((a, b) => a.x - b.x);
-    for (let i = 1; i < labels.length; i++) {
-      const prev = labels[i - 1];
-      const curr = labels[i];
-      const minGap = (prev.width + curr.width) / 2 + 3;
-      if (curr.drawX - prev.drawX < minGap) {
-        const shiftNeeded = minGap - (curr.drawX - prev.drawX);
-        prev.drawX = Math.max(padLeft + prev.width / 2, prev.drawX - shiftNeeded * 0.45);
-        curr.drawX = Math.min(padLeft + plotW - curr.width / 2, curr.drawX + shiftNeeded * 0.55);
-      }
-    }
+    // Every label clear of every other (placeShiftLabels): crowded ones slide aside on a leader line, and
+    // where even that cannot fit them all, the smaller peaks' labels are left out (their lines still drawn).
+    const placed = placeShiftLabels(labels.map(lbl => ({ x: lbl.x, width: lbl.width, height: baseY - lbl.peakTopY })), padLeft, padLeft + plotW);
+    labels.forEach((lbl, index) => { lbl.drawX = placed[index] ?? NaN; });
     for (const lbl of labels) {
+      if (Number.isNaN(lbl.drawX)) continue;
       const labelY = Math.max(topY + 2, lbl.peakTopY - 5);
       if (Math.abs(lbl.drawX - lbl.x) > 3) {
         ctx.beginPath();
@@ -397,23 +471,33 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
   };
 
   const pulse = overlayAnimProgress > 0.85 ? 0.75 + 0.25 * Math.sin(glowPulsePhase) : overlayAnimProgress;
+  // The target glides from the upper track onto the lower one (his baseline midY - 6 -> h - 24).
+  const targetBaseY = topBaseY + (bottomBaseY - topBaseY) * overlayAnimProgress;
+  const targetHeight = topTrackH + (botTrackH - topTrackH) * overlayAnimProgress;
+  // Both tracks empty (say, both still predicting after a ¹H | ¹³C switch once solved): as the target glides
+  // down, its message would land on the prediction's. The same message is written once; two different ones
+  // are kept a line apart, the target's above.
+  let targetEmptyY = targetBaseY - targetHeight / 2 + 4;
+  let targetEmptyText = view.targetEmptyText;
+  const predictedEmptyY = bottomBaseY - botTrackH / 2 + 4;
+  if (view.target.length === 0 && view.predicted.length === 0 && view.predictedEmptyText && Math.abs(targetEmptyY - predictedEmptyY) < EMPTY_TEXT_LINE) {
+    if (targetEmptyText === view.predictedEmptyText) targetEmptyText = "";
+    else targetEmptyY = Math.min(targetEmptyY, predictedEmptyY - EMPTY_TEXT_LINE);
+  }
   // His v17.7 hides the predicted labels once the assignment pills replace them; with the letters withheld
   // (no pills) the solved spectrum keeps them.
   drawSingleTrace(
     view.predicted, bottomBaseY, botTrackH, "#059669",
     overlayAnimProgress > 0.6 ? "rgba(16, 185, 129, 0.24)" : "rgba(16, 185, 129, 0.16)",
-    view.predictedEmptyText, pulse * 0.5, showPills
+    view.predictedEmptyText, pulse * 0.5, showPills, predictedEmptyY
   );
 
-  // The target glides from the upper track onto the lower one (his baseline midY - 6 -> h - 24).
-  const targetBaseY = topBaseY + (bottomBaseY - topBaseY) * overlayAnimProgress;
-  const targetHeight = topTrackH + (botTrackH - topTrackH) * overlayAnimProgress;
   const r = Math.round(37 + (16 - 37) * overlayAnimProgress);
   const g = Math.round(99 + (185 - 99) * overlayAnimProgress);
   const b = Math.round(235 + (129 - 235) * overlayAnimProgress);
   const targetStroke = overlayAnimProgress > 0.92 ? "#10b981" : `rgb(${r}, ${g}, ${b})`;
   const targetFill = overlayAnimProgress > 0.5 ? `rgba(250, 204, 21, ${(0.22 * pulse).toFixed(3)})` : "rgba(37, 99, 235, 0.14)";
-  drawSingleTrace(view.target, targetBaseY, targetHeight, targetStroke, targetFill, view.targetEmptyText, pulse, overlayAnimProgress > 0.55);
+  drawSingleTrace(view.target, targetBaseY, targetHeight, targetStroke, targetFill, targetEmptyText, pulse, overlayAnimProgress > 0.55, targetEmptyY);
 
   if (showPills) {
     // His assignment pills over the merged peaks, with elbow leader lines down to each peak.

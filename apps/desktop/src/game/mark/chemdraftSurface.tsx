@@ -15,7 +15,7 @@
  * (deferredSurface.ts, main.ts).
  */
 import { lazy, StrictMode, Suspense } from "react";
-import type { ChemDraftDocument } from "@chemdraft/chem-core";
+import type { ChemDraftDocument, MoleculeObject } from "@chemdraft/chem-core";
 import { createRoot } from "react-dom/client";
 import { isBlockedByModalDialog } from "@chemdraft/shortcut-engine";
 import "../../App.css";
@@ -29,7 +29,7 @@ import { runShortcutDefaultMigration } from "../../shortcutDefaultMigration";
 import { DOM_COMMAND_EVENT } from "../../window-manager";
 import type { GameElement } from "../ui/GameElementBar";
 import { markEditorBridge } from "./editorBridge";
-import { drawToolForCommand, TOOL_COMMANDS, type DrawSurface, type DrawTool } from "./drawSurface";
+import { DRAW_COVER_ATTRIBUTE, drawToolForCommand, TOOL_COMMANDS, uncoveredBox, type DrawSurface, type DrawTool } from "./drawSurface";
 import { DRAWING_ZOOM, type Point } from "./molecule";
 
 // As App.tsx loads it: after the one-time shortcut-default migration, so the first render uses its keys.
@@ -160,6 +160,33 @@ export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurf
     },
     clear() {
       if (canClear()) markEditorBridge.elementBar?.onClear();
+    },
+    replaceDrawing(molecule: MoleculeObject, undoLabel: string) {
+      const replace = ready() ? markEditorBridge.editor?.replaceDrawing : undefined;
+      return replace ? replace(molecule, undoLabel) : false;
+    },
+    viewCentre() {
+      // The part of the page the host shows and nothing covers (the page's marked elements: the spectrum
+      // panel), its middle mapped back to page units (pageToHost's inverse). All in client pixels, read now.
+      const document = markEditorBridge.editor?.document;
+      const pageElement = host.querySelector<HTMLElement>(".page");
+      const page = document ? activeMoleculePage(document) : undefined;
+      if (!page || !pageElement || !(page.width > 0) || !(page.height > 0)) return undefined;
+      const rect = pageElement.getBoundingClientRect();
+      const view = host.getBoundingClientRect();
+      if (!rect.width || !rect.height || !view.width || !view.height) return undefined;
+      const shown = {
+        left: Math.max(rect.left, view.left), right: Math.min(rect.right, view.right),
+        top: Math.max(rect.top, view.top), bottom: Math.min(rect.bottom, view.bottom)
+      };
+      if (shown.right <= shown.left || shown.bottom <= shown.top) return undefined;
+      const covered = [...host.ownerDocument.querySelectorAll(`[${DRAW_COVER_ATTRIBUTE}]`)]
+        .filter(element => !host.contains(element)).map(element => element.getBoundingClientRect());
+      const { left, right, top, bottom } = uncoveredBox(shown, covered);
+      return {
+        x: ((left + right) / 2 - rect.left) * page.width / rect.width,
+        y: ((top + bottom) / 2 - rect.top) * page.height / rect.height
+      };
     },
     newProblem() {
       const editor = markEditorBridge.editor;

@@ -1968,7 +1968,7 @@ function guardedClipboardPasteDecision(read: ClipboardReadPayload): GuardedClipb
   return { kind: "decided", payload, decision: tableClipboardDecisionBeforePicture(payload) };
 }
 
-const CURRENT_BUILD_STAMP = "12.14.00.30-codex";
+const CURRENT_BUILD_STAMP = "12.14.01.00-codex";
 /** The game build's starting zoom and centring (initialPageView.ts); undefined in every other build. */
 const buildInitialPageView = initialPageViewForProfile(desktopToolbarProfile);
 
@@ -5158,6 +5158,29 @@ export function MainWindow({
     }
     setStatus(cleared ? "Cleared the drawing" : "Nothing to clear");
   }, [assignHoveredNativeDeleteTarget, clearActiveGamePage, disarmGameElement, setSelectedNativeMoleculePart]);
+
+  /** NMR Match's Fragments -> Draw carry: the active page's molecules replaced by the molecule as one
+   *  undoable edit (text, arrows and other annotations stay); whether it changed. Pastes still being
+   *  prepared belonged to the replaced drawing. */
+  const replaceGamePage = useCallback((molecule: MoleculeObject, undoLabel: string) => {
+    disarmGameElement();
+    gameClearGenerationRef.current++;
+    smilesListPasteAbortRef.current?.abort();
+    const replaced = commitDocumentChange(current => {
+      const page = activeMoleculePage(current);
+      if (!page) return current;
+      const objectIds = page.objects.filter(object => object.type === "molecule").map(object => object.id);
+      const emptied = objectIds.length ? deleteSelectedDocumentObjects(current, objectIds) : current;
+      return applyPatches(emptied, [{ op: "addObject", pageId: page.id, object: molecule }]);
+    }, undoLabel, false, undefined, CHEMISTRY_EDIT);
+    if (replaced) {
+      setSelectedNativeMoleculePart(undefined);
+      assignHoveredNativeDeleteTarget(undefined);
+      setHoveredNativeAtom(undefined);
+      setFreeformNativeBond(undefined);
+    }
+    return replaced;
+  }, [assignHoveredNativeDeleteTarget, commitDocumentChange, disarmGameElement, setSelectedNativeMoleculePart]);
 
   /** The element bar: arm the element a clicked atom becomes, or disarm it when it is already armed.
    *  A tool that cannot take a click on an atom (eraser, text, …) gives way to the bond tool so the
@@ -24569,7 +24592,7 @@ export function MainWindow({
         <Suspense fallback={<LoadingCard stage="tools" />}>
           <GameLayout document={document} committedDocument={gameCommittedDocument} tabId={activeDocumentTabId}
             onDockReady={centreInitialPageView} clearDrawing={clearGameDrawing} newDrawing={startNewGameDrawing}
-            pane={gamePane} focusDrawing={focusDrawing} editorNotice={gameNotice} />
+            pane={gamePane} focusDrawing={focusDrawing} editorNotice={gameNotice} replaceDrawing={replaceGamePage} />
         </Suspense>
       )}
       {showAppMenuBar ? <MenuBar sections={appMenuSections} onInvoke={invoke} /> : null}

@@ -6,7 +6,7 @@
  */
 import {
   isRuleEstimatedResonance, MULTIPLET_LABEL, multiplicityPartners, resonanceToPeak, usableMultipletPartners,
-  type SpectrumPeak
+  type Nucleus, type SpectrumPeak
 } from "@nmr-game/core";
 import { isModelResonance, type NmrPredictionResult } from "@nmr-game/core/predictor";
 
@@ -20,7 +20,10 @@ export interface MultipletStick {
 
 /** One multiplet as Mark's renderer reads it, plus the provenance the page must keep visible. */
 export interface MarkMultiplet {
+  /** The nucleus; absent means ¹H. A ¹³C peak (carbonSpectrum.ts) is a proton-decoupled singlet. */
+  nucleus?: Nucleus;
   shift: number;
+  /** ¹H: the integration (proton count). ¹³C: the number of equivalent carbons (the line's height), not an integration. */
   integration: number;
   multiplicity: string;
   /** One J value per coupled partner (a triplet of 7 Hz is [7, 7]), as his stick builder expects. */
@@ -145,7 +148,15 @@ export function sourceLabel(source: PeakSource): string {
   return SOURCE_LABEL[source];
 }
 
-/** Mark's peak annotation, with ≈ in front of a rule estimate. */
+/** The peak's size as the page writes it: "2H" (integration) or, for ¹³C, "2C" (equivalent carbons). */
+export function multipletCount(multiplet: MarkMultiplet): string {
+  return `${multiplet.integration}${multiplet.nucleus === "13C" ? "C" : "H"}`;
+}
+
+/** Mark's peak annotation, with ≈ in front of a rule estimate. A ¹³C line: its shift to 0.1 ppm, and its carbon count when above one. */
 export function multipletLabel(multiplet: MarkMultiplet): string {
+  if (multiplet.nucleus === "13C") {
+    return `${multiplet.isEstimate ? "≈" : ""}${multiplet.shift.toFixed(1)}${multiplet.integration > 1 ? ` (${multiplet.integration}C)` : ""}`;
+  }
   return `${multiplet.isEstimate ? "≈" : ""}${multiplet.shift.toFixed(2)} (${multiplet.multiplicity}, ${multiplet.integration}H)`;
 }

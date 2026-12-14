@@ -20,7 +20,7 @@
  */
 export const MARK_BODY_CLASS = "bg-slate-100 text-slate-800 h-screen w-screen flex flex-col";
 
-export const MARK_PAGE_TITLE = "NMR Match — Unified ¹H NMR Structure Elucidation";
+export const MARK_PAGE_TITLE = "NMR Match — Unified ¹H and ¹³C NMR Structure Elucidation";
 
 export const MARK_BODY_HTML = `
 
@@ -81,7 +81,7 @@ export const MARK_BODY_HTML = `
         NMR Match
       </h1>
       <p class="mt-2 text-sm sm:text-base text-slate-300 font-medium">
-        Interactive ¹H NMR Structure Elucidation
+        Interactive ¹H &amp; ¹³C NMR Structure Elucidation
       </p>
       <p class="mt-1 text-xs text-slate-400">
         Sketch molecules • Analyze splitting &amp; diastereotopic shifts • Beat the clock
@@ -124,7 +124,7 @@ export const MARK_BODY_HTML = `
         <div class="flex items-center gap-2">
           <span class="font-bold text-slate-900 tracking-tight text-sm sm:text-base">NMR Match</span>
           <span class="hidden md:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-indigo-50 text-indigo-700 border border-indigo-200/70">
-            Stereochemistry &amp; Diastereotopic ¹H NMR
+            Stereochemistry &amp; ¹H / ¹³C NMR
           </span>
         </div>
       </div>
@@ -345,6 +345,14 @@ export const MARK_BODY_HTML = `
       </div>
       <!-- Fragments mode notice: a problem whose fragments cannot be dealt or whose target states stereochemistry -->
       <div id="fragment-notice" role="status" style="max-width: min(20rem, 100%)" class="hidden bg-amber-50/95 backdrop-blur-md border border-amber-300 rounded-xl px-3 py-2 shadow-md text-xs text-amber-800 font-semibold"></div>
+      <!-- Draw mode notice (fragmentCarry.ts): the Fragments structure was not brought into Draw mode, why, and the offer to replace the drawing with it -->
+      <div id="carry-notice" role="status" style="max-width: min(20rem, 100%)" class="hidden pointer-events-auto bg-blue-50/95 backdrop-blur-md border border-blue-300 rounded-xl px-3 py-2 shadow-md text-[11px] text-blue-900">
+        <div class="flex items-start justify-between gap-2">
+          <span id="carry-notice-text"></span>
+          <button id="btn-dismiss-carry-notice" type="button" aria-label="Dismiss" class="text-blue-700 hover:text-blue-900 font-bold leading-none cursor-pointer">×</button>
+        </div>
+        <button id="btn-carry-replace" type="button" class="hidden mt-1.5 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Replace with Fragments structure</button>
+      </div>
 
       <!-- Temporary Debug Inspector Panel (Visible when Debug checkbox is checked) -->
       <div id="debug-panel" style="max-width: 100%" class="hidden pointer-events-auto w-80 sm:w-96 max-h-[260px] overflow-y-auto bg-slate-900/95 text-slate-100 backdrop-blur-md border border-slate-700 rounded-2xl p-3 shadow-2xl text-[11px] font-mono-code">
@@ -362,7 +370,7 @@ export const MARK_BODY_HTML = `
             <div id="debug-drawn-smiles" class="text-emerald-300 break-all bg-slate-800/70 px-2 py-1 rounded mt-0.5">—</div>
           </div>
           <div>
-            <span class="text-slate-400">ChemDraft ¹H Peaks (Target vs Drawn):</span>
+            <span class="text-slate-400">ChemDraft <span data-nucleus-label>¹H</span> Peaks (Target vs Drawn):</span>
             <div id="debug-multiplet-diff" class="text-[10px] text-slate-300 bg-slate-800/70 px-2 py-1 rounded mt-0.5 space-y-0.5 max-h-24 overflow-y-auto">—</div>
           </div>
           <div>
@@ -454,24 +462,31 @@ export const MARK_BODY_HTML = `
       class="absolute left-3 right-3 bottom-3 h-[290px] sm:h-[315px] z-20 bg-white/95 backdrop-blur-md border border-slate-200/95 rounded-2xl shadow-xl shadow-slate-300/40 flex flex-col overflow-hidden">
 
       <!-- Spectrum Header Legend Strip -->
-      <div class="h-8 px-3.5 border-b border-slate-100 flex items-center justify-between text-[11px] shrink-0 bg-slate-50/70">
+      <div class="spectrum-header h-8 px-3.5 border-b border-slate-100 flex items-center justify-between text-[11px] shrink-0 bg-slate-50/70">
         <div class="flex items-center gap-4">
+          <!-- ¹H | ¹³C toggle (nucleus.ts): the nucleus both spectra show. On a phone the legends drop "NMR" to fit it. -->
+          <div id="nucleus-switch" role="group" aria-label="Nucleus" class="flex items-center gap-0.5 bg-white border border-slate-200/90 rounded-lg p-0.5 shrink-0">
+            <button type="button" data-nucleus="1H" aria-pressed="true" title="Show ¹H NMR spectra"
+              class="nucleus-btn px-1.5 py-0.5 rounded text-[10px] font-semibold transition active:scale-95 bg-blue-600 text-white border border-blue-600 shadow-sm">¹H</button>
+            <button type="button" data-nucleus="13C" aria-pressed="false" title="Show proton-decoupled ¹³C NMR spectra"
+              class="nucleus-btn px-1.5 py-0.5 rounded text-[10px] font-semibold transition active:scale-95 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-transparent">¹³C</button>
+          </div>
           <div class="flex items-center gap-1.5 font-semibold text-blue-700">
             <span class="w-2.5 h-2.5 rounded-xs bg-blue-600 inline-block"></span>
-            <span>TARGET ¹H NMR</span>
+            <span>TARGET <span data-nucleus-label>¹H</span><span class="hidden sm:inline"> NMR</span></span>
           </div>
           <div class="flex items-center gap-1.5 font-semibold text-emerald-700">
             <span class="w-2.5 h-2.5 rounded-xs bg-emerald-600 inline-block"></span>
-            <span>PREDICTED ¹H NMR (LIVE)</span>
+            <span>PREDICTED <span data-nucleus-label>¹H</span><span class="hidden sm:inline"> NMR (LIVE)</span></span>
           </div>
         </div>
         <div class="flex items-center gap-3">
           <span id="model-status" class="hidden font-mono-code text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200/70"></span>
-          <span class="text-slate-400 hidden lg:inline" title="Peaks marked ≈ are rule estimates (diastereotopic CH₂ split halves, exchangeable OH/NH protons), not GNN or HOSE predictions">≈ rule estimate</span>
-          <span id="hover-ppm-readout" class="font-mono-code text-slate-600 font-medium hidden sm:inline">
+          <span class="text-slate-400 hidden lg:inline" title="Peaks marked ≈ are rule estimates, not GNN or HOSE predictions: on ¹H, diastereotopic CH₂ split halves and exchangeable OH/NH protons; on ¹³C, carbons the predictor could only estimate by rule">≈ rule estimate</span>
+          <span id="hover-ppm-readout" aria-live="polite" aria-atomic="true" class="font-mono-code text-slate-600 font-medium">
             Hover spectrum for δ (ppm)
           </span>
-          <span class="text-slate-400 hidden md:inline">400 MHz • CDCl₃ • 12.0 → 0.0 ppm</span>
+          <span id="spectrum-conditions" class="text-slate-400 hidden md:inline">400 MHz • CDCl₃ • 12.0 → 0.0 ppm</span>
         </div>
       </div>
 

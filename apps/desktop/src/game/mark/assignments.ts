@@ -27,7 +27,9 @@ export interface PeakAssignment {
  * to the assigned peaks in order, as his predictProtonNMR gives them to every peak.
  */
 export function assignPeaks(
-  multiplets: readonly MarkMultiplet[], atomCount: number, carriesHydrogen: (atom: number) => boolean = () => true
+  multiplets: readonly MarkMultiplet[], atomCount: number, carriesHydrogen: (atom: number) => boolean = () => true,
+  /** "H" (Ha, Hb, ...) for ¹H; "C" (Ca, Cb, ...) for ¹³C, whose peaks belong to carbon atoms. */
+  prefix = "H"
 ): (PeakAssignment | null)[] {
   let next = 0;
   return multiplets.map((multiplet, index) => {
@@ -36,7 +38,7 @@ export function assignPeaks(
       .sort((a, b) => a - b);
     if (atoms.length === 0) return null;
     const n = next++;
-    return { multiplet: index, label: `H${letters(n)}`, color: ASSIGN_PALETTE[n % ASSIGN_PALETTE.length], atoms };
+    return { multiplet: index, label: `${prefix}${letters(n)}`, color: ASSIGN_PALETTE[n % ASSIGN_PALETTE.length], atoms };
   });
 }
 
@@ -63,9 +65,12 @@ export function atomAssignments(assignments: readonly (PeakAssignment | null)[])
 
 /** His hover readout and legend line: "Ha: δ 4.12 ppm (2H, q)", with ≈ before a rule estimate's shift. */
 export function assignmentReadout(assignment: PeakAssignment, multiplet: MarkMultiplet): string {
+  // A ¹³C line is a decoupled singlet: its carbon count (never called an integration), no multiplicity.
+  if (multiplet.nucleus === "13C") return `${assignment.label}: δ ${multiplet.isEstimate ? "≈" : ""}${multiplet.shift.toFixed(1)} ppm (${multiplet.integration}C)`;
   return `${assignment.label}: δ ${multiplet.isEstimate ? "≈" : ""}${multiplet.shift.toFixed(2)} ppm (${multiplet.integration}H, ${multiplet.multiplicity})`;
 }
 
 export function legendLine(assignment: PeakAssignment, multiplet: MarkMultiplet): string {
+  if (multiplet.nucleus === "13C") return `${assignment.label}: ${multiplet.isEstimate ? "≈" : ""}${multiplet.shift.toFixed(1)} ppm (${multiplet.integration}C)`;
   return `${assignment.label}: ${multiplet.isEstimate ? "≈" : ""}${multiplet.shift.toFixed(2)} ppm (${multiplet.integration}H, ${multiplet.multiplicity})`;
 }

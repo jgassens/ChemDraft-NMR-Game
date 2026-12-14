@@ -4,8 +4,9 @@
  * document as the editor would after an edit; Undo and Clear behave as the editor's history does. The
  * real canvas is tested in drawCanvas.dom.test.tsx.
  */
-import type { ChemDraftDocument } from "@chemdraft/chem-core";
-import type { DrawSurface, DrawTool } from "./drawSurface";
+import type { ChemDraftDocument, MoleculeObject } from "@chemdraft/chem-core";
+import type { ClientBox, DrawSurface, DrawTool } from "./drawSurface";
+import { documentWithDrawing } from "./fragmentsToDraw";
 import { emptyGameDocument, pageMolecules, type Point } from "./molecule";
 
 export class FakeDrawSurface implements DrawSurface {
@@ -51,6 +52,25 @@ export class FakeDrawSurface implements DrawSurface {
 
   clear(): void {
     this.commit(emptyGameDocument("nmr-match-draw"));
+  }
+
+  /** Edits made with replaceDrawing: their undo labels. */
+  readonly replaced: string[] = [];
+
+  /** As the editor: the page's drawing replaced by the molecule, one undo step. */
+  replaceDrawing(molecule: MoleculeObject, undoLabel: string): boolean {
+    if (!this.ready || !this.document) return false;
+    this.replaced.push(undoLabel);
+    this.commit(documentWithDrawing(this.document, molecule));
+    return true;
+  }
+
+  /** What viewCentre was last asked to keep clear of (client boxes). */
+  covered: readonly ClientBox[] | undefined;
+
+  viewCentre(covered?: readonly ClientBox[]): Point | undefined {
+    this.covered = covered;
+    return undefined;
   }
 
   /** A new problem: an empty drawing on a fresh history. */

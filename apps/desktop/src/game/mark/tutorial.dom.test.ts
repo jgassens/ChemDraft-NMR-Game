@@ -42,7 +42,9 @@ describe("How to play", () => {
     expect(element("tutorial-counter").textContent).toBe("Step 2 of 9");
     click("tutorial-back");
     expect(element("tutorial-counter").textContent).toBe("Step 1 of 9");
-    for (let i = 0; i < 8; i++) click("tutorial-next");
+    for (let i = 0; i < 6; i++) click("tutorial-next");
+    expect(element("tutorial-content").textContent).toContain("Click a lettered peak to see why it appears there.");
+    for (let i = 0; i < 2; i++) click("tutorial-next");
     expect(element("tutorial-next").textContent).toBe("Start playing");
     click("tutorial-next");
     expect(localStorage.getItem(TUTORIAL_SEEN_KEY)).toBe("1");
@@ -129,6 +131,12 @@ describe("How to play", () => {
     click("tutorial-skip");
     vi.advanceTimersByTime(1000);
     expect(element("timer-display").textContent).not.toBe(running);
+  });
+  it("says switching from Fragments to an empty Draw canvas brings the structure along", () => {
+    mount();
+    click("tutorial-next");
+    expect(element("tutorial-content").textContent).toContain("Switching from Fragments to an empty Draw canvas brings your Fragments structure along");
+    expect(element("tutorial-content").textContent).toContain("otherwise each mode keeps its own work");
   });
   it.each([["macos", "Cmd+Z"], ["windows", "Ctrl+Z"]] as const)("shows %s undo wording", (platform, shortcut) => {
     mount(platform);

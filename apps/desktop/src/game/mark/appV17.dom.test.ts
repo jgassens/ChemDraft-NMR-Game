@@ -226,6 +226,8 @@ describe("Mark's v17.7 features", () => {
     expect(panel.style.height).toBe("");
     expect(hidden("spectrum-structure")).toBe(true);
 
+    move(canvas, "click", 400, 200);
+    expect(document.querySelector<HTMLElement>('[aria-labelledby="peak-explanation-heading"]')!.hidden).toBe(true);
     solveEthylAcetate(loaded);
     expect(text("match-text")).toBe("Matched!");
     // His Next Problem button follows the card after 450 ms.
@@ -254,6 +256,19 @@ describe("Mark's v17.7 features", () => {
     expect([...card.querySelectorAll("text[data-multiplet]")].map(line => line.textContent)).toEqual([
       "Ha: ≈4.12 ppm (2H, q)", "Hb: 2.05 ppm (3H, s)", "Hc: 1.26 ppm (3H, t)"
     ]);
+    const readout = document.getElementById("hover-ppm-readout")!;
+    expect(readout.getAttribute("aria-live")).toBe("polite");
+    expect(readout.classList.contains("hidden")).toBe(false);
+    canvas.focus();
+    const key = (value: string) => canvas.dispatchEvent(new KeyboardEvent("keydown", { key: value, bubbles: true }));
+    key("ArrowLeft");
+    expect(readout.textContent).toContain("Hc:");
+    key("Enter");
+    expect(document.activeElement?.textContent).toBe("Close");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(document.activeElement).toBe(canvas);
+    key("ArrowRight");
+    expect(readout.textContent).toContain("Ha:");
     // The card ends above the divider: it never covers the spectrum.
     const cardRect = card.querySelector("svg rect")!;
     const height = canvas.getBoundingClientRect().height;
@@ -276,6 +291,13 @@ describe("Mark's v17.7 features", () => {
     }
     // Hovering a spectrum pill reads its peak out.
     const hb = pillTexts.find(call => call.args[0] === "Hb · 3H (s)")!;
+    move(canvas, "click", Number(hb.args[1]), Number(hb.args[2]));
+    const explanation = document.querySelector<HTMLElement>('[aria-labelledby="peak-explanation-heading"]')!;
+    expect(explanation.hidden).toBe(false);
+    expect(explanation.textContent).toContain("Predicted Hb:");
+    expect(card.querySelector("g[data-atom='5'] circle")).not.toBeNull();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(explanation.hidden).toBe(true);
     move(canvas, "pointermove", Number(hb.args[1]), Number(hb.args[2]));
     expect(text("hover-ppm-readout")).toBe("Hb: δ 2.05 ppm (3H, s)");
 

@@ -4,11 +4,12 @@
  * renders the game's layout (GameLayout) with the active document and the game's new-drawing action,
  * and puts the game's element bar (GameElementBar) on its tool card. On Mark's page those two
  * components render nothing of the classic game; they publish what MainWindow gives them here, and the
- * page (chemdraftSurface.tsx) reads it. Nothing here edits a document: every edit is MainWindow's own.
+ * page (chemdraftSurface.tsx) reads it. Nothing here edits a document: every edit is MainWindow's own (the
+ * Fragments -> Draw carry asks MainWindow to make it, through replaceDrawing).
  *
  * No React and no ChemDraft UI imports, so the classic layout can read `hosted` at no cost.
  */
-import type { ChemDraftDocument } from "@chemdraft/chem-core";
+import type { ChemDraftDocument, MoleculeObject } from "@chemdraft/chem-core";
 import type { EditorNotice } from "../gameNotice";
 import type { GameElement } from "../ui/GameElementBar";
 
@@ -20,6 +21,12 @@ export interface EditorEndpoint {
   newDrawing: () => ChemDraftDocument;
   /** The editor's latest refusal (its status row is hidden in the game). */
   editorNotice?: EditorNotice;
+  /**
+   * Replace everything on the active page with this molecule as one undoable edit labelled `undoLabel`
+   * (Fragments -> Draw); whether the edit was made. Left out by an editor that does not offer it: the page
+   * then carries nothing and says so.
+   */
+  replaceDrawing?: (molecule: MoleculeObject, undoLabel: string) => boolean;
 }
 
 /** What MainWindow hands the element bar on the game's tool card. */
