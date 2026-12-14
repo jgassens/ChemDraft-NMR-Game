@@ -39,16 +39,17 @@ export const MARK_BODY_HTML = `
     #btn-how-to-play { white-space: nowrap; flex-shrink: 0; border-radius: 9999px; padding: 5px 9px; }
     @media (max-width: 640px) { #btn-how-to-play { padding: 5px 7px; font-size: 12px; } #btn-how-to-play .how-label { display: none; } .tutorial-card { padding: 18px; } }
     /* Header bar (no page-level horizontal scroll). From 1024px the bar is one row and its lower-priority items give way:
-       the level select truncates (it shrinks first), the problem hint truncates, and the "Drawn:" pill and the "How to play"
-       label show only from 1280px, the subtitle badge from 1536px. Below 1024px the bar and its groups wrap, so every
-       control stays visible. No text is made smaller. */
+       the level select truncates first (capped only from 1024px to 1279px, natural width above), the problem hint keeps a
+       220px floor (a hover title carries the full text if it is cut off), the match pill keeps its text, and the "Drawn:"
+       pill shows only from 1440px, the "How to play" label from 1280px, the subtitle badge from 1536px. Below 1024px the
+       bar and its groups wrap, so every control stays visible. No text is made smaller. */
     .hdr-bar { flex-wrap: wrap; row-gap: 6px; min-width: 0; max-width: 100%; box-sizing: border-box; }
     .hdr-bar > * { min-width: 0; max-width: 100%; }
     .hdr-brand { flex: 0 0 auto; }
     .hdr-brand .hdr-badge { display: none; }
     .hdr-problem { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; row-gap: 4px; }
     .hdr-problem > button, .hdr-problem > div:not(.hdr-problem-info) { flex-shrink: 0; }
-    .hdr-problem .hdr-level { flex: 0 1 auto; min-width: 4.5rem; max-width: 9rem; text-overflow: ellipsis; }
+    .hdr-problem .hdr-level { flex: 0 1 auto; min-width: 4.5rem; max-width: 100%; text-overflow: ellipsis; }
     .hdr-problem .hdr-problem-info { flex: 0 1 auto; min-width: min-content; }
     .hdr-problem .hdr-problem-info > div:first-child { white-space: nowrap; }
     .hdr-problem #problem-hint-label { contain: inline-size; max-width: 240px; }
@@ -61,13 +62,18 @@ export const MARK_BODY_HTML = `
     @media (min-width: 1024px) {
       .hdr-bar { flex-wrap: nowrap; }
       .hdr-problem, .hdr-status { flex-wrap: nowrap; }
+      .hdr-status { flex-shrink: 0; }
       .hdr-bar .hdr-drawn { display: none; }
       #btn-how-to-play .how-label { display: none; }
+      .hdr-problem .hdr-level { max-width: 9rem; }
+      .hdr-problem .hdr-problem-info { min-width: calc(220px + 1rem); }
+      .hdr-problem #problem-hint-label { min-width: 220px; }
     }
     @media (min-width: 1280px) {
-      .hdr-bar .hdr-drawn { display: flex; }
       #btn-how-to-play .how-label { display: inline; }
+      .hdr-problem .hdr-level { max-width: none; }
     }
+    @media (min-width: 1440px) { .hdr-bar .hdr-drawn { display: flex; } }
     @media (min-width: 1536px) { .hdr-brand .hdr-badge { display: inline-flex; } }
   </style>
   <div id="tutorial-overlay" class="tutorial-overlay" hidden>
@@ -184,7 +190,7 @@ export const MARK_BODY_HTML = `
           <span id="problem-counter" class="text-[11px] font-semibold uppercase tracking-wider text-blue-600">Problem 1 / 10</span>
           <span id="target-formula-badge" class="font-mono-code text-xs font-semibold px-1.5 py-0.2 bg-blue-50 text-blue-700 rounded border border-blue-200/70">C4H8O2</span>
         </div>
-        <div id="problem-hint-label" class="text-[11px] text-slate-500 truncate max-w-[180px] sm:max-w-[240px]">
+        <div id="problem-hint-label" title="Target: Ester (IHD = 1)" class="text-[11px] text-slate-500 truncate max-w-[180px] sm:max-w-[240px]">
           Target: Ester (IHD = 1)
         </div>
       </div>
