@@ -7,7 +7,8 @@
  * bond orders with Mark's double and triple bond buttons clicked on the bond.
  */
 import { act } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { TUTORIAL_SEEN_KEY } from "./tutorial";
 import * as OCL from "openchemlib";
 import type { MoleculeAtom, MoleculeObject } from "@chemdraft/chem-core";
 import { closestAtomPair, MIN_ATOM_SEPARATION } from "./assembly";
@@ -21,6 +22,7 @@ vi.hoisted(() => vi.stubEnv("CHEMDRAFT_TOOLBAR_PROFILE", "molecule-drawing"));
 vi.mock("@scena/react-ruler", () => ({ default: () => null }));
 
 useCanvasTestEnvironment();
+beforeEach(() => window.localStorage.setItem(TUTORIAL_SEEN_KEY, "1"));
 
 /** The molecule holding an atom, and the atom (atom ids are kept through edits; molecules merge). */
 function find(atomId: string): { molecule: MoleculeObject; atom: MoleculeAtom } {

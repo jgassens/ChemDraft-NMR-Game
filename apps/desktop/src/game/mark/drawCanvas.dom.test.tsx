@@ -6,7 +6,8 @@
  * reads a drawing.
  */
 import { act } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { TUTORIAL_SEEN_KEY } from "./tutorial";
 import * as OCL from "openchemlib";
 import type { MoleculeObject } from "@chemdraft/chem-core";
 import { renderedDoubleBondSide } from "@chemdraft/layout-engine";
@@ -21,6 +22,7 @@ vi.hoisted(() => vi.stubEnv("CHEMDRAFT_TOOLBAR_PROFILE", "molecule-drawing"));
 vi.mock("@scena/react-ruler", () => ({ default: () => null }));
 
 useCanvasTestEnvironment();
+beforeEach(() => window.localStorage.setItem(TUTORIAL_SEEN_KEY, "1"));
 
 const drawing = () => readDrawing(markEditorBridge.editor!.document);
 const formula = () => drawing().molecule.getMolecularFormula().formula;

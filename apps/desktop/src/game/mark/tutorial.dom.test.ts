@@ -1,0 +1,153 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isBlockedByModalDialog } from "@chemdraft/shortcut-engine";
+import { mountMarkGame, type MarkGame } from "./app";
+import { MARK_BODY_HTML } from "./markup";
+import { FakeDrawSurface } from "./testSurface";
+import { createTutorial, TUTORIAL_SEEN_KEY } from "./tutorial";
+
+describe("How to play", () => {
+  let game: MarkGame | undefined;
+  const element = (id: string) => document.getElementById(id)!;
+  const click = (id: string) => element(id).click();
+  const mount = (platform: "macos" | "windows" = "windows") => {
+    game = mountMarkGame(document, {
+      createDrawSurface: () => new FakeDrawSurface(), autoDismissSplash: false, shortcutPlatform: platform,
+      createPredictor: onStatus => {
+        onStatus({ state: "unavailable" });
+        return { predict: async () => { throw new Error("unavailable"); }, close: () => {} };
+      }
+    });
+    game.dismissSplashScreen();
+  };
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    localStorage.clear();
+    document.body.innerHTML = MARK_BODY_HTML;
+  });
+  afterEach(() => {
+    game?.dispose();
+    game = undefined;
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+    document.body.innerHTML = "";
+  });
+  it("opens once after the splash, navigates and remembers completion", () => {
+    mount();
+    expect(element("tutorial-overlay").hidden).toBe(false);
+    expect(document.activeElement).toBe(element("tutorial-dialog"));
+    expect(element("tutorial-counter").textContent).toBe("Step 1 of 9");
+    click("tutorial-next");
+    expect(element("tutorial-counter").textContent).toBe("Step 2 of 9");
+    click("tutorial-back");
+    expect(element("tutorial-counter").textContent).toBe("Step 1 of 9");
+    for (let i = 0; i < 8; i++) click("tutorial-next");
+    expect(element("tutorial-next").textContent).toBe("Start playing");
+    click("tutorial-next");
+    expect(localStorage.getItem(TUTORIAL_SEEN_KEY)).toBe("1");
+    expect(document.activeElement).toBe(element("btn-how-to-play"));
+    click("btn-how-to-play");
+    expect(element("tutorial-overlay").hidden).toBe(false);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(element("tutorial-overlay").hidden).toBe(true);
+    expect(localStorage.getItem(TUTORIAL_SEEN_KEY)).toBe("1");
+  });
+  it("does not open automatically when already seen", () => {
+    localStorage.setItem(TUTORIAL_SEEN_KEY, "1");
+    mount();
+    expect(element("tutorial-overlay").hidden).toBe(true);
+    expect(isBlockedByModalDialog(document.body)).toBe(false);
+    click("btn-how-to-play");
+    expect(element("tutorial-overlay").hidden).toBe(false);
+    expect(isBlockedByModalDialog(document.body)).toBe(true);
+  });
+  it("blocks game keys while open and leaves them alone after closing", () => {
+    const tutorial = createTutorial(document, () => {});
+    tutorial.showFirstRun();
+    const listener = vi.fn();
+    document.addEventListener("keydown", listener);
+    const sendKey = (blocked: boolean) => {
+      const event = new KeyboardEvent("keydown", { key: "2", bubbles: true, cancelable: true });
+      document.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(blocked);
+    };
+    sendKey(true);
+    expect(listener).not.toHaveBeenCalled();
+    click("tutorial-skip");
+    expect(isBlockedByModalDialog(document.body)).toBe(false);
+    const focused = document.activeElement;
+    sendKey(false);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(focused);
+    document.removeEventListener("keydown", listener);
+    tutorial.dispose();
+  });
+  it("allows button activation and browser chords while blocking drawing and history keys", () => {
+    const tutorial = createTutorial(document, () => {});
+    tutorial.showFirstRun();
+    const next = element("tutorial-next");
+    next.focus();
+    const send = (key: string, options: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options });
+      next.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const received = vi.fn();
+    next.addEventListener("keydown", received);
+    for (const key of [" ", "Enter", "F5"]) expect(send(key)).toBe(false);
+    expect(send("Tab", { shiftKey: true })).toBe(false);
+    for (const key of ["r", "+", "-"]) expect(send(key, { ctrlKey: true })).toBe(false);
+    expect(received).toHaveBeenCalledTimes(7);
+    for (const key of ["1", "e", "o", "n", "+", "Delete"]) expect(send(key)).toBe(true);
+    for (const key of ["z", "y"]) expect(send(key, { ctrlKey: true })).toBe(true);
+    expect(send("Z", { metaKey: true, shiftKey: true })).toBe(true);
+    expect(received).toHaveBeenCalledTimes(7);
+    tutorial.dispose();
+  });
+  it.each(["macos", "windows"] as const)("keeps the reload guard active while the tutorial is open on %s", platform => {
+    mount(platform);
+    const chords = platform === "macos" ? [{ key: "r", metaKey: true }] : [{ key: "r", ctrlKey: true }, { key: "F5" }];
+    for (const options of chords) {
+      const event = new KeyboardEvent("keydown", { ...options, bubbles: true, cancelable: true });
+      element("tutorial-next").dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+    }
+  });
+  it("pauses and resumes the timer without resetting it", () => {
+    mount();
+    const initial = element("timer-display").textContent;
+    vi.advanceTimersByTime(2000);
+    expect(element("timer-display").textContent).toBe(initial);
+    click("tutorial-skip");
+    vi.advanceTimersByTime(1000);
+    const running = element("timer-display").textContent;
+    expect(running).not.toBe(initial);
+    click("btn-how-to-play");
+    vi.advanceTimersByTime(2000);
+    expect(element("timer-display").textContent).toBe(running);
+    click("tutorial-skip");
+    vi.advanceTimersByTime(1000);
+    expect(element("timer-display").textContent).not.toBe(running);
+  });
+  it.each([["macos", "Cmd+Z"], ["windows", "Ctrl+Z"]] as const)("shows %s undo wording", (platform, shortcut) => {
+    mount(platform);
+    click("tutorial-next");
+    click("tutorial-next");
+    expect(element("tutorial-content").textContent).toContain("Click empty canvas to draw a C-C bond");
+    expect(element("tutorial-content").textContent).toContain("press lowercase o");
+    click("tutorial-next");
+    expect(element("tutorial-content").textContent).toContain("ketone");
+    click("tutorial-next");
+    expect(element("tutorial-content").textContent).toContain(shortcut);
+    expect(element("tutorial-content").textContent).toContain("stay selected until you pick another tool, press Clear, or press Escape");
+  });
+  it("continues when storage throws", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("private"); });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("private"); });
+    mount();
+    expect(element("tutorial-overlay").hidden).toBe(false);
+    expect(() => click("tutorial-skip")).not.toThrow();
+    expect(element("tutorial-overlay").hidden).toBe(true);
+  });
+});

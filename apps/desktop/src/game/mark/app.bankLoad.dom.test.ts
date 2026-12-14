@@ -4,7 +4,8 @@
  * dealt, and a refused one is skipped with a notice, never dealt (the built-in bank plays when none can be);
  * and Start Now while ./structures.js is read says it is waiting, and abandons the read when pressed.
  */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TUTORIAL_SEEN_KEY } from "./tutorial";
 import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
 import { mountMarkGame, type MarkGame } from "./app";
 import { MARK_BODY_CLASS, MARK_BODY_HTML } from "./markup";
@@ -25,6 +26,8 @@ const text = (id: string) => document.getElementById(id)?.textContent?.trim();
 const bankOf = (problems: readonly [string, string][]) =>
   JSON.stringify({ levels: [{ title: "L", problems: problems.map(([name, smiles]) => ({ name, smiles, hint: name })) }] });
 const BUILT_IN_COUNTER = "Problem 1 / 12";
+
+beforeEach(() => localStorage.setItem(TUTORIAL_SEEN_KEY, "1"));
 
 describe("loading a bank whose targets are read when dealt", () => {
   let game: MarkGame | undefined;
