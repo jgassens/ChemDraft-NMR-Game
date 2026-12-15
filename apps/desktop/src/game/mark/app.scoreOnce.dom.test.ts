@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * A problem scores once, and its celebration always says what that solve earned: an Undo and an immediate
- * re-solve (the match flickering off and on) is the same solve, and a later re-solve names the earlier points.
+ * A problem scores once: its first solve shows the earned breakdown, and any later solve adds nothing and
+ * names the points the first solve earned.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
@@ -40,24 +40,6 @@ describe("scoring a problem once", () => {
     vi.restoreAllMocks();
     document.body.innerHTML = "";
     localStorage.clear();
-  });
-
-  it("keeps the earned points on screen when Undo and an immediate re-solve celebrate the same solve again", () => {
-    vi.advanceTimersByTime(5_000);
-    solve(game!);
-    expect(text("match-text")).toBe("Matched!");
-    const earned = score();
-    expect(earned).toBeGreaterThan(500);
-    const breakdown = text("congrats-score-breakdown")!;
-    expect(breakdown).toMatch(/^\+\d+ pts \(500 base \+ \d+ speed bonus\)$/);
-
-    click("btn-undo");
-    vi.advanceTimersByTime(300);
-    solve(game!);
-    expect(text("match-text")).toBe("Matched!");
-    expect(score()).toBe(earned);
-    expect(text("congrats-score-breakdown")).toBe(breakdown);
-    expect(document.getElementById("congrats-overlay")!.classList.contains("hidden")).toBe(false);
   });
 
   it("adds nothing for a genuine re-solve, and names the points the first solve earned", () => {

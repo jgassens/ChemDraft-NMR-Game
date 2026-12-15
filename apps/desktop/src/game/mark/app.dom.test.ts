@@ -188,8 +188,13 @@ describe("NMR Match page", () => {
 describe("NMR Match Fragments mode", () => {
   let game: MarkGame | undefined;
   let requests: string[];
+  // Tests here resize the window; each one gets the original size back so none leaks into the next.
+  let originalWidth = 0;
+  let originalHeight = 0;
 
   beforeEach(() => {
+    originalWidth = window.innerWidth;
+    originalHeight = window.innerHeight;
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
     document.body.className = MARK_BODY_CLASS;
     document.body.innerHTML = MARK_BODY_HTML;
@@ -204,6 +209,8 @@ describe("NMR Match Fragments mode", () => {
     game = undefined;
     vi.restoreAllMocks();
     document.body.innerHTML = "";
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: originalHeight });
   });
 
   /** The fragment viewport (jsdom has no layout: its client box is at 0, 0, so client points are world points while it is not scrolled). */
@@ -465,8 +472,14 @@ describe("NMR Match Fragments mode", () => {
     let top = 30;
     Object.defineProperty(viewport, "scrollLeft", { configurable: true, get: () => left, set: (value: number) => { left = Math.max(0, value); } });
     Object.defineProperty(viewport, "scrollTop", { configurable: true, get: () => top, set: (value: number) => { top = Math.max(0, value); } });
-    // Empty space far from every cluster.
-    const empty = { x: 2, y: 2 };
+    // Empty space: search the canvas (in world points, at the scroll shown) for a point no cluster covers.
+    let empty: { x: number; y: number } | undefined;
+    for (let y = 2; y < 1500 && !empty; y += 10) {
+      for (let x = 2; x < 2000; x += 10) {
+        if (game!.assembly.hitTestCluster(x + left, y + top) === null) { empty = { x, y }; break; }
+      }
+    }
+    if (!empty) throw new Error("no empty point on the canvas");
     expect(game!.assembly.hitTestCluster(empty.x + left, empty.y + top)).toBeNull();
     const before = game!.assembly.document;
     pointer(viewport, "pointerdown", empty.x, empty.y);
@@ -658,7 +671,7 @@ describe("NMR Match scoring and timer", () => {
     drawEthylAcetate(game!);
     expect(text("match-text")).toBe("Matched!");
     expect(score()).toBe(earned);
-    expect(text("congrats-score-breakdown")).toBe("Already scored for this problem");
+    expect(text("congrats-score-breakdown")).toBe(`Already scored: +${earned} pts earned on your first solve`);
 
     // Choosing the level again from the dropdown is navigation too.
     const select = document.getElementById("level-select") as HTMLSelectElement;
