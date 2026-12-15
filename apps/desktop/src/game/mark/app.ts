@@ -136,6 +136,8 @@ const NEXT_BUTTON_DELAY_MS = 450;
 const BANK_WAIT_MS = 5000;
 /** At most this many bank notices are listed; the rest are counted. */
 const BANK_NOTICE_LINES = 40;
+/** Shown (as the assembly's notice) when two open valences are clicked and neither is on the structure being built. */
+export const UNANCHORED_JOIN_NOTICE = "Join to the fragment in the Build here zone: every new bond needs one end on the structure you are building.";
 /**
  * Dealing a problem may spend this long reading targets the loader had no time for (and skipping the ones
  * refused) before it deals the nearest problem already read instead, ms.
@@ -1789,8 +1791,15 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       }
       return;
     }
+    // His v17.7 rule: a join needs exactly one of the two open valences on the anchored (primary) cluster.
+    const anchored = (ref: PortRef) => assembly.isAnchored(assembly.cluster(ref.fragmentId));
     if (!selectedPort) {
       selectedPort = hit;
+      // Selecting a valence on the structure being built answers the unanchored-join notice.
+      if (assembly.notice === UNANCHORED_JOIN_NOTICE && anchored(hit)) {
+        assembly.notice = null;
+        updateFragmentNotice();
+      }
       renderDrawing();
       return;
     }
@@ -1799,15 +1808,13 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       renderDrawing();
       return;
     }
-    // His v17.7 rule: a join needs exactly one of the two open valences on the anchored (primary) cluster;
-    // otherwise the selection moves to the open valence just clicked. Kept from ChemDraft: two open valences
-    // both on the anchored cluster close a ring.
-    const anchored = (ref: PortRef) => assembly.isAnchored(assembly.cluster(ref.fragmentId));
+    // Otherwise the selection moves to the open valence just clicked, with a notice saying why. Kept from
+    // ChemDraft: two open valences both on the anchored cluster close a ring.
     const firstAnchored = anchored(selectedPort);
     const secondAnchored = anchored(hit);
     if (!firstAnchored && !secondAnchored) {
       selectedPort = hit;
-      assembly.notice = null;
+      assembly.notice = UNANCHORED_JOIN_NOTICE;
       updateFragmentNotice();
       renderDrawing();
       return;

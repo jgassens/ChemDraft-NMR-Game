@@ -508,12 +508,20 @@ describe("NMR Match Fragments mode", () => {
       send(viewport, "pointerdown", point.x - left, point.y - top, pointerType);
       send(window, "pointerup", point.x - left, point.y - top, pointerType);
     };
-    const empty = { x: 2, y: 2 };
     for (const pointerType of ["mouse", "touch"]) {
       left = 0;
       top = 0;
       (document.getElementById("btn-frag-reset") as HTMLButtonElement).click();
       const assembly = game!.assembly;
+      // Empty space: search the canvas (unscrolled, so client points are world points) for a point no cluster covers.
+      let found: { x: number; y: number } | undefined;
+      for (let y = 2; y < 1500 && !found; y += 10) {
+        for (let x = 2; x < 2000; x += 10) {
+          if (assembly.hitTestCluster(x, y) === null && assembly.hitTestOpenPort(x, y) === null) { found = { x, y }; break; }
+        }
+      }
+      if (!found) throw new Error("no empty point on the canvas");
+      const empty = found;
       expect(assembly.hitTestCluster(empty.x, empty.y)).toBeNull();
       expect(assembly.hitTestOpenPort(empty.x, empty.y)).toBeNull();
       tapWorld(portPoint(0, 0), pointerType);
