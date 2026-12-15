@@ -178,4 +178,36 @@ describe("the tutorial's mode pages", () => {
     expect(hidden("next-problem-cta-wrap")).toBe(false);
     expect(element("spectrum-panel").style.height).toBe(spectrumHeight);
   });
+  it("counts Draw's empty canvas on Draw's page while the game is in Fragments mode, and restores the view", () => {
+    expect(pressed()).toEqual(["fragments"]);
+    expect(hidden("remaining-formula-card")).toBe(true);
+    tutorialStep(3);
+    expect(hidden("remaining-formula-card")).toBe(false);
+    expect(text("remaining-formula-display")).toBe("C4 H8 O2");
+    click("tutorial-skip");
+    expect(pressed()).toEqual(["fragments"]);
+    expect(hidden("remaining-formula-card")).toBe(true);
+  });
+
+  it("explains on Fragments' page why a Draw-only problem has no fragments, and hides it again after", async () => {
+    vi.spyOn(window, "alert").mockImplementation(() => undefined);
+    const input = element("structures-file-input") as HTMLInputElement;
+    const source = `const LEVELS = [{ title: "Custom", problems: [{ name: "trans-1,2-Difluoroethene", smiles: "F/C=C/F" }] }];`;
+    Object.defineProperty(input, "files", { configurable: true, value: [new File([source], "custom.js")] });
+    input.dispatchEvent(new Event("change"));
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(pressed()).toEqual(["draw"]);
+    expect(hidden("fragment-notice")).toBe(true);
+
+    tutorialStep(6);
+    expect(pressed()).toEqual(["fragments"]);
+    expect(hidden("fragment-notice")).toBe(false);
+    expect(text("fragment-notice")).toBe(
+      "trans-1,2-Difluoroethene states stereochemistry (an E/Z double bond or a stereocentre), which Fragments mode does not build. Switch to Draw mode to solve it."
+    );
+    click("tutorial-skip");
+    expect(pressed()).toEqual(["draw"]);
+    expect(hidden("fragment-notice")).toBe(true);
+    expect(game!.assembly.fragments).toHaveLength(0);
+  });
 });

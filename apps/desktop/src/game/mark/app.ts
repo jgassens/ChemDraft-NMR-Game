@@ -609,7 +609,9 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
   function updateRemainingFormulaHUD(): void {
     const targetCounts = target.counts;
-    const drawnCounts = elementCounts(drawnMolecule);
+    // The tutorial's preview of Draw's page counts Draw's canvas, not the assembly the game reads.
+    const counted = shownMode() === "draw" && mode !== "draw" ? readDrawing(surface.document).molecule : drawnMolecule;
+    const drawnCounts = elementCounts(counted);
     const remainingParts: string[] = [];
     const excessWarnings: string[] = [];
     for (const el of hillOrder([...Object.keys(targetCounts), ...Object.keys(drawnCounts)])) {
@@ -642,7 +644,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       warningEl.classList.add("hidden");
     }
     // His v7 page has no atoms-remaining card.
-    cardEl.classList.toggle("hidden", mode === "fragments");
+    cardEl.classList.toggle("hidden", shownMode() === "fragments");
   }
 
   function updateStereoBadge(): void {
@@ -833,7 +835,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   function updateFragmentNotice(): void {
     const notice = $("fragment-notice");
     // Why there are no fragments, else why the last deal, join or break could not be drawn as asked.
-    const text = mode === "fragments" ? fragmentNotice ?? assembly.notice ?? fragmentInfo : null;
+    const text = shownMode() === "fragments" ? fragmentNotice ?? assembly.notice ?? fragmentInfo : null;
     notice.textContent = text ?? "";
     notice.classList.toggle("hidden", text === null);
     // The notices sit beside or above the fragments, never over them.
@@ -1538,6 +1540,10 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     } else {
       clearFragmentLayout();
       applyDrawSpectrumHeight();
+    }
+    if (target as TargetState | undefined) {
+      updateRemainingFormulaHUD();
+      updateFragmentNotice();
     }
     renderDrawing();
     renderSpectra();
