@@ -1,0 +1,181 @@
+// @vitest-environment jsdom
+/**
+ * The tutorial shows Draw's page for its Draw-toolbar steps and Fragments' page for its Fragments step, and
+ * only shows them: the game's mode, the Fragments -> Draw carry, the score and the celebration are left as
+ * they are, and a mode the student picks while the guide is open is the one that stays.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
+import { mountMarkGame, type MarkGame } from "./app";
+import type { PortRef } from "./assembly";
+import { CARRY_OFFER_NOTICE } from "./fragmentCarry";
+import { CARRY_UNDO_LABEL } from "./fragmentsToDraw";
+import { MARK_BODY_CLASS, MARK_BODY_HTML } from "./markup";
+import type { MarkPredictor, ModelStatus } from "./predictor";
+import { drawnDocument } from "./testMolecules";
+import { FakeDrawSurface } from "./testSurface";
+import { TUTORIAL_SEEN_KEY } from "./tutorial";
+
+const ETHYL_ACETATE_PEAKS = [
+  { ppm: 4.12, nH: 2, multiplicity: "q", jHz: [7.1] },
+  { ppm: 2.05, nH: 3, multiplicity: "s" },
+  { ppm: 1.26, nH: 3, multiplicity: "t", jHz: [7.1] }
+];
+function predictor(onStatus: (status: ModelStatus) => void): MarkPredictor {
+  onStatus({ state: "unavailable" });
+  return {
+    predict: async () => ({ result: fakeResult([{ nucleus: "1H", peaks: ETHYL_ACETATE_PEAKS }]), atomIds: [] }),
+    close: vi.fn()
+  };
+}
+
+const element = (id: string) => document.getElementById(id)!;
+const text = (id: string) => element(id).textContent?.trim();
+const hidden = (id: string) => element(id).classList.contains("hidden");
+const click = (id: string) => (element(id) as HTMLButtonElement).click();
+const pickMode = (mode: "draw" | "fragments") => document.querySelector<HTMLButtonElement>(`.mode-btn[data-mode='${mode}']`)!.click();
+const pressed = () => [...document.querySelectorAll<HTMLButtonElement>(".mode-btn")]
+  .filter(button => button.getAttribute("aria-pressed") === "true").map(button => button.dataset.mode);
+const port = (fragmentId: number, index: number): PortRef => ({ fragmentId, portId: `port-${fragmentId}-${index}` });
+/** Open the guide and go to a step (1-based): 3-5 show Draw's page, 6 Fragments' page. */
+const tutorialStep = (step: number) => {
+  click("btn-how-to-play");
+  for (let i = 1; i < step; i++) click("tutorial-next");
+  expect(text("tutorial-counter")).toBe(`Step ${step} of 9`);
+};
+
+describe("the tutorial's mode pages", () => {
+  let game: MarkGame | undefined;
+  let surface: FakeDrawSurface;
+
+  beforeEach(() => {
+    localStorage.setItem(TUTORIAL_SEEN_KEY, "1");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance", "Date", "requestAnimationFrame", "cancelAnimationFrame"] });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    document.body.className = MARK_BODY_CLASS;
+    document.body.innerHTML = MARK_BODY_HTML;
+    surface = new FakeDrawSurface();
+    game = mountMarkGame(document, { createDrawSurface: () => surface, createPredictor: predictor, debounceMs: 0, autoDismissSplash: false });
+    game.dismissSplashScreen();
+  });
+
+  afterEach(() => {
+    game?.dispose();
+    game = undefined;
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    document.body.innerHTML = "";
+    localStorage.clear();
+  });
+
+  /** Problem 1 (ethyl acetate): CH3-CH2 joined in Fragments mode. */
+  const buildPartial = () => {
+    game!.setMode("fragments");
+    expect(game!.assembly.join(port(0, 0), port(1, 0))).toBe(true);
+    game!.refresh();
+  };
+
+  it("keeps an outstanding offer to replace the drawing through the Fragments step", () => {
+    surface.commit(drawnDocument(["C", "O"], [[0, 1, 1]]));
+    const drawing = surface.document;
+    buildPartial();
+    game!.setMode("draw");
+    expect(hidden("carry-notice")).toBe(false);
+    expect(text("carry-notice-text")).toBe(CARRY_OFFER_NOTICE);
+
+    tutorialStep(6);
+    expect(pressed()).toEqual(["fragments"]);
+    expect(hidden("fragment-toolbar")).toBe(false);
+    click("tutorial-skip");
+    expect(pressed()).toEqual(["draw"]);
+    expect(hidden("draw-toolbar")).toBe(false);
+    // The offer is still there, and still does what it offered.
+    expect(hidden("carry-notice")).toBe(false);
+    expect(text("carry-notice-text")).toBe(CARRY_OFFER_NOTICE);
+    expect(surface.document).toBe(drawing);
+    click("btn-carry-replace");
+    expect(surface.replaced).toEqual([CARRY_UNDO_LABEL]);
+  });
+
+  it("keeps a carry waiting for the editor through the Fragments step", () => {
+    buildPartial();
+    surface.ready = false;
+    game!.setMode("draw");
+    expect(surface.replaced).toEqual([]);
+
+    tutorialStep(6);
+    expect(pressed()).toEqual(["fragments"]);
+    click("tutorial-skip");
+    expect(pressed()).toEqual(["draw"]);
+    surface.load();
+    expect(surface.replaced).toEqual([CARRY_UNDO_LABEL]);
+  });
+
+  it("shows Draw's page without leaving Fragments mode: the deal and the structure are untouched", () => {
+    buildPartial();
+    const structure = JSON.stringify(game!.assembly.structureGraph());
+    tutorialStep(3);
+    expect(pressed()).toEqual(["draw"]);
+    expect(hidden("draw-toolbar")).toBe(false);
+    expect(hidden("fragment-toolbar")).toBe(true);
+    // Nothing was carried onto Draw's page, and the structure read is still the assembly's.
+    expect(surface.replaced).toEqual([]);
+    expect(text("drawn-formula-label")).toBe("Assembled:");
+    click("tutorial-skip");
+    expect(pressed()).toEqual(["fragments"]);
+    expect(hidden("fragment-toolbar")).toBe(false);
+    expect(JSON.stringify(game!.assembly.structureGraph())).toBe(structure);
+    expect(surface.replaced).toEqual([]);
+  });
+
+  it("keeps the mode the student picked during the guide, even one a step also shows", () => {
+    expect(pressed()).toEqual(["fragments"]);
+    tutorialStep(3);
+    expect(pressed()).toEqual(["draw"]);
+    // The student picks Draw themselves (the mode this step shows).
+    pickMode("draw");
+    expect(pressed()).toEqual(["draw"]);
+    click("tutorial-next");
+    click("tutorial-next");
+    click("tutorial-next");
+    expect(text("tutorial-counter")).toBe("Step 6 of 9");
+    expect(pressed()).toEqual(["fragments"]);
+    click("tutorial-skip");
+    expect(pressed()).toEqual(["draw"]);
+    expect(hidden("draw-toolbar")).toBe(false);
+
+    // And the other way: a student in Draw picks Fragments on the Fragments step.
+    tutorialStep(6);
+    expect(pressed()).toEqual(["fragments"]);
+    pickMode("fragments");
+    click("tutorial-back");
+    expect(pressed()).toEqual(["draw"]);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(pressed()).toEqual(["fragments"]);
+    expect(hidden("fragment-toolbar")).toBe(false);
+  });
+
+  it("leaves a solved Draw problem as it was: its points, its card and its Next Problem button", async () => {
+    game!.setMode("draw");
+    surface.commit(drawnDocument(["C", "C", "O", "C", "O", "C"], [[0, 1, 1], [1, 2, 1], [2, 3, 1], [3, 4, 2], [3, 5, 1]]));
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(text("match-text")).toBe("Matched!");
+    const breakdown = text("congrats-score-breakdown");
+    expect(breakdown).toMatch(/^\+\d+ pts/);
+    const score = text("score-display");
+    expect(hidden("congrats-overlay")).toBe(false);
+    expect(hidden("next-problem-cta-wrap")).toBe(false);
+    const spectrumHeight = element("spectrum-panel").style.height;
+
+    tutorialStep(6);
+    expect(pressed()).toEqual(["fragments"]);
+    click("tutorial-skip");
+    expect(pressed()).toEqual(["draw"]);
+    expect(text("match-text")).toBe("Matched!");
+    expect(text("congrats-score-breakdown")).toBe(breakdown);
+    expect(text("score-display")).toBe(score);
+    expect(hidden("congrats-overlay")).toBe(false);
+    expect(hidden("next-problem-cta-wrap")).toBe(false);
+    expect(element("spectrum-panel").style.height).toBe(spectrumHeight);
+  });
+});

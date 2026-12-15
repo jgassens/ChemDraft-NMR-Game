@@ -21,6 +21,13 @@ vi.mock("./structuresFile", async importOriginal => {
 });
 
 const text = (id: string) => document.getElementById(id)?.textContent?.trim();
+/** jsdom has no layout: the fragment viewport's client box is at 0, 0, so client points are world points. */
+const pointer = (target: EventTarget, type: string, x: number, y: number) => {
+  const Ctor = (window as unknown as { PointerEvent?: typeof MouseEvent }).PointerEvent ?? MouseEvent;
+  const event = new Ctor(type, { clientX: x, clientY: y, bubbles: true });
+  Object.defineProperty(event, "pointerId", { value: 1 });
+  target.dispatchEvent(event);
+};
 const bankOf = (problems: readonly [string, string][]) =>
   JSON.stringify({ levels: [{ title: "L", problems: problems.map(([name, smiles]) => ({ name, smiles, hint: name })) }] });
 
@@ -61,10 +68,16 @@ describe("an untouched deal", () => {
     expect(text("match-text")).not.toBe("Spectrum Matched!");
     expect(document.getElementById("congrats-overlay")!.classList.contains("hidden")).toBe(true);
 
-    // The student moves the benzene: now it is their answer, and it scores.
-    game.assembly.moveCluster(0, 12, 0);
+    // The student drags the benzene (the page's own pointer path, nothing else): now it is their answer, and
+    // it scores at once, with no other action to re-check it.
+    const fragment = game.assembly.fragments[0];
+    const atomId = fragment.atomIds.find(id => !fragment.ports.some(port => port.starAtomId === id))!;
+    const atom = game.assembly.atomPosition(atomId)!;
+    const viewport = document.getElementById("fragment-viewport")!;
+    pointer(viewport, "pointerdown", atom.x, atom.y);
+    pointer(window, "pointermove", atom.x + 12, atom.y);
+    pointer(window, "pointerup", atom.x + 12, atom.y);
     expect(game.assembly.untouched).toBe(false);
-    game.refresh();
     await vi.advanceTimersByTimeAsync(1000);
     expect(text("match-text")).toBe("Spectrum Matched!");
     expect(Number(text("score-display")!.replace(/,/g, ""))).toBeGreaterThanOrEqual(500);

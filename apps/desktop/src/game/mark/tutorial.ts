@@ -7,10 +7,13 @@ export const TUTORIAL_SEEN_KEY = "spectrumMatch.tutorialSeen.v1";
 
 export type TutorialMode = "draw" | "fragments";
 
-/** The game's mode, for the steps that show one mode's toolbar (app.ts passes its setMode). */
+/**
+ * The steps that point at one mode's toolbar show that mode's page (app.ts). Only shown: the game's mode, its
+ * drawing, its Fragments structure and its score stay as they are, and `preview(null)` shows the game's own
+ * mode again. A mode the student picks while the guide is open becomes the game's mode, so it is what stays.
+ */
 export interface TutorialModeHook {
-  get(): TutorialMode;
-  set(mode: TutorialMode): void;
+  preview(mode: TutorialMode | null): void;
 }
 
 export function createTutorial(
@@ -26,7 +29,7 @@ export function createTutorial(
   const next = get<HTMLButtonElement>("tutorial-next");
   const skip = get<HTMLButtonElement>("tutorial-skip");
   const openButton = get<HTMLButtonElement>("btn-how-to-play");
-  // `mode`: the step points at an element only that mode shows, so the game switches to it for the step.
+  // `mode`: the step points at an element only that mode shows, so the game shows that mode's page for the step.
   const steps: { text: string; target: string; demo?: TutorialDemoId; mode?: TutorialMode }[] = [
     { text: "The blue spectrum on top is the target; the green spectrum below updates as you build. Use the formula and Atoms remaining box to build a matching molecule. Carbons and other atoms get hydrogens automatically, and Atoms remaining counts them too: ‘Used too much H (+2)’ means your structure has more H than the formula, usually because it has too few bonds or rings (for example, a missing double bond).", target: "spectrum-panel" },
     { text: "Choose Draw or Fragments using the toggle at the top of the canvas. Switching from Fragments to an empty Draw canvas brings your Fragments structure along; otherwise each mode keeps its own work.", target: "mode-switch" },
@@ -98,35 +101,18 @@ export function createTutorial(
   }
   let step = 0;
   let opened = false;
-  // The student's mode when the tutorial first switched it, and the mode the tutorial last set: on close the
-  // student's mode comes back, unless the student switched modes themselves meanwhile.
-  let studentMode: TutorialMode | null = null;
-  let tutorialMode: TutorialMode | null = null;
-  // The step whose mode was last shown: a re-render of the same step (a resize) never switches again.
+  // The step whose mode was last shown: a re-render of the same step (a resize) never shows it again, so a mode
+  // the student picked on this step stays shown.
   let modeStep = -1;
   function showStepMode() {
     if (modeStep === step) return;
     modeStep = step;
-    const wanted = steps[step].mode;
-    if (!modes || !wanted) return;
-    const current = modes.get();
-    if (tutorialMode !== null && current !== tutorialMode) studentMode = null;
-    if (current === wanted) return;
-    if (studentMode === null) studentMode = current;
-    tutorialMode = wanted;
-    modes.set(wanted);
+    modes?.preview(steps[step].mode ?? null);
   }
-  function restoreStudentMode() {
-    const back = studentMode;
-    const set = tutorialMode;
-    studentMode = null;
-    tutorialMode = null;
+  function endModePreview() {
+    if (modeStep === -1) return;
     modeStep = -1;
-    if (!modes || back === null || set === null) return;
-    const current = modes.get();
-    // The student changed modes themselves while the guide was open: theirs stays.
-    if (current !== set || current === back) return;
-    modes.set(back);
+    modes?.preview(null);
   }
   function render() {
     showStepMode();
@@ -159,7 +145,7 @@ export function createTutorial(
     overlay.hidden = true;
     dialog.hidden = true;
     clearDemo();
-    restoreStudentMode();
+    endModePreview();
     try { win.localStorage.setItem(TUTORIAL_SEEN_KEY, "1"); } catch { /* Storage may be unavailable. */ }
     onChange(false);
     openButton.focus();
