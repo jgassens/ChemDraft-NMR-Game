@@ -130,6 +130,8 @@ const MERGE_MS = 650;
 const EXPAND_MS = 580;
 /** His delay between filling the open valences with hydrogen fragments and the celebration. */
 const AUTO_FILL_CELEBRATION_MS = 380;
+/** A second celebration of a problem this soon after it scored is the same solve (an Undo/redo flicker), not a re-solve. */
+const SAME_SOLVE_MS = 2500;
 /** His delay before the Next Problem button shows on the congratulations card. */
 const NEXT_BUTTON_DELAY_MS = 450;
 /** How long the first problem waits for ./structures.js before the built-in bank is dealt. */
@@ -275,6 +277,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   let graceRemainingSec = gracePeriodSec;
   /** Problems scored this session: each scores once, however often it is solved, left and revisited. */
   const scoredProblems = new WeakSet<MarkProblem>();
+  /** What each scored problem earned, and when: a later celebration of it still says so. */
+  const earnedProblems = new WeakMap<MarkProblem, { points: number; breakdown: string; at: number }>();
   let timeRemainingSec = 0;
   let isTimeExpired = false;
   let timerIntervalId: ReturnType<typeof setInterval> | null = null;
@@ -985,10 +989,13 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     stopProblemTimer();
     let earnedPoints: number;
     let breakdown: string;
+    const earlier = earnedProblems.get(target.problem);
     if (scoredProblems.has(target.problem)) {
-      // Switching modes or editing and re-solving the same problem scores it only once.
+      // Switching modes or editing and re-solving the same problem scores it only once. A repeat within the
+      // same solve (a transient unmatch and rematch) keeps the earned text; a later re-solve names the points.
       earnedPoints = 0;
-      breakdown = "Already scored for this problem";
+      if (earlier && win.performance.now() - earlier.at < SAME_SOLVE_MS) breakdown = earlier.breakdown;
+      else breakdown = earlier ? `Already scored: +${earlier.points} pts earned on your first solve` : "Already scored for this problem";
     } else if (!timerEnabled) {
       earnedPoints = 500;
       breakdown = "+500 pts (timer off)";
@@ -1000,7 +1007,10 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       breakdown = `+${earnedPoints} pts (${basePoints} base + ${speedBonus} speed bonus)`;
     }
     totalScore += earnedPoints;
-    scoredProblems.add(target.problem);
+    if (!scoredProblems.has(target.problem)) {
+      scoredProblems.add(target.problem);
+      earnedProblems.set(target.problem, { points: earnedPoints, breakdown, at: win.performance.now() });
+    }
     updateScoreDisplay();
 
     const level = levels[currentLevelIndex];
