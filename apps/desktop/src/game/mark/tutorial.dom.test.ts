@@ -150,6 +150,64 @@ describe("How to play", () => {
     expect(element("tutorial-content").textContent).toContain(shortcut);
     expect(element("tutorial-content").textContent).toContain("stay selected until you pick another tool, press Clear, or press Escape");
   });
+  it("shows Draw for the drawing steps and Fragments for the fragment step, then puts the student's mode back", () => {
+    const hidden = (id: string) => element(id).classList.contains("hidden");
+    const pressed = () => [...document.querySelectorAll<HTMLButtonElement>(".mode-btn")]
+      .filter(button => button.getAttribute("aria-pressed") === "true").map(button => button.dataset.mode);
+    mount();
+    expect(pressed()).toEqual(["fragments"]);
+    click("tutorial-next");
+    expect(pressed()).toEqual(["fragments"]);
+    // Steps 3-5 point at Draw's toolbar: the game shows Draw for them.
+    for (let i = 3; i <= 5; i++) {
+      click("tutorial-next");
+      expect(element("tutorial-counter").textContent).toBe(`Step ${i} of 9`);
+      expect(pressed()).toEqual(["draw"]);
+      expect(hidden("draw-toolbar")).toBe(false);
+    }
+    // Step 6 points at Fragments' toolbar.
+    click("tutorial-next");
+    expect(pressed()).toEqual(["fragments"]);
+    expect(hidden("fragment-toolbar")).toBe(false);
+    click("tutorial-back");
+    expect(pressed()).toEqual(["draw"]);
+    // Closed on a Draw step: back to Fragments, the mode the student was in, with the deal untouched.
+    click("tutorial-skip");
+    expect(pressed()).toEqual(["fragments"]);
+    expect(hidden("draw-toolbar")).toBe(true);
+    expect(game!.assembly.untouched).toBe(true);
+
+    // A student in Draw gets Draw back after the guide showed them Fragments.
+    game!.setMode("draw");
+    click("btn-how-to-play");
+    for (let i = 0; i < 5; i++) click("tutorial-next");
+    expect(pressed()).toEqual(["fragments"]);
+    click("tutorial-skip");
+    expect(pressed()).toEqual(["draw"]);
+
+    // A mode the student picked themselves while the guide was open stays.
+    game!.setMode("fragments");
+    click("btn-how-to-play");
+    for (let i = 0; i < 2; i++) click("tutorial-next");
+    expect(pressed()).toEqual(["draw"]);
+    (document.querySelector<HTMLButtonElement>(".mode-btn[data-mode='fragments']")!).click();
+    click("tutorial-next");
+    expect(pressed()).toEqual(["draw"]);
+    (document.querySelector<HTMLButtonElement>(".mode-btn[data-mode='fragments']")!).click();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(pressed()).toEqual(["fragments"]);
+  });
+  it("keeps a mode the student switched to themselves after the guide's last switch", () => {
+    const pressed = () => [...document.querySelectorAll<HTMLButtonElement>(".mode-btn")]
+      .filter(button => button.getAttribute("aria-pressed") === "true").map(button => button.dataset.mode);
+    mount();
+    for (let i = 0; i < 5; i++) click("tutorial-next");
+    expect(pressed()).toEqual(["fragments"]);
+    // The guide showed Draw, then Fragments; the student then chose Draw: Draw stays on close.
+    (document.querySelector<HTMLButtonElement>(".mode-btn[data-mode='draw']")!).click();
+    click("tutorial-skip");
+    expect(pressed()).toEqual(["draw"]);
+  });
   it("continues when storage throws", () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("private"); });
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("private"); });

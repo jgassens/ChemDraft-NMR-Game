@@ -81,6 +81,8 @@ describe("the ¹H | ¹³C toggle", () => {
       createDrawSurface: () => new FakeDrawSurface(), createPredictor: options.predictor ?? recordingPredictor(requests, options.hold), debounceMs: 0, autoDismissSplash: false,
       ...(options.bank === undefined ? {} : { loadBankText: async () => options.bank! })
     });
+    // Fragments is the starting mode; these tests begin in Draw.
+    game.setMode("draw");
     const canvas = document.getElementById("nmr-canvas")!;
     const panel = document.getElementById("spectrum-panel")!;
     vi.spyOn(canvas, "getBoundingClientRect").mockImplementation(() => {

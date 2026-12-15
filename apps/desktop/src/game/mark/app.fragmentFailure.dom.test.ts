@@ -32,6 +32,8 @@ describe("NMR Match Fragments mode when fragment generation fails", () => {
       close: () => undefined
     };
     game = mountMarkGame(document, { createDrawSurface: () => new FakeDrawSurface(), createPredictor: () => predictor, debounceMs: 0, autoDismissSplash: false });
+    // Fragments is the starting mode; these tests begin in Draw.
+    game.setMode("draw");
     game.dismissSplashScreen();
   });
 
@@ -44,11 +46,16 @@ describe("NMR Match Fragments mode when fragment generation fails", () => {
 
   it("shows a visible message instead of an empty canvas", () => {
     const notice = document.getElementById("fragment-notice")!;
+    const pressed = () => document.querySelector(".mode-btn[aria-pressed='true']")?.getAttribute("data-mode");
     game!.setMode("fragments");
     expect(notice.classList.contains("hidden")).toBe(true);
     game!.loadProblem(1); // Diethyl Ether, CCOCC: generation fails
     expect(text("problem-hint-label")).toContain("Ether");
     expect(game!.assembly.fragments).toHaveLength(0);
+    // Nothing to deal: the problem starts in Draw instead, and Fragments mode says why when shown.
+    expect(pressed()).toBe("draw");
+    expect(notice.classList.contains("hidden")).toBe(true);
+    game!.setMode("fragments");
     expect(notice.classList.contains("hidden")).toBe(false);
     expect(notice.textContent).toBe(
       "Fragments could not be made for Diethyl Ether (ring perception failed). Switch to Draw mode to solve it."
@@ -59,5 +66,22 @@ describe("NMR Match Fragments mode when fragment generation fails", () => {
     game!.loadProblem(0);
     expect(notice.classList.contains("hidden")).toBe(true);
     expect(game!.assembly.fragments.length).toBeGreaterThan(0);
+  });
+
+  it("falls back to Draw only for the problem with nothing to deal, and comes back to Fragments after it", () => {
+    const pressed = () => document.querySelector(".mode-btn[aria-pressed='true']")?.getAttribute("data-mode");
+    game!.setMode("fragments");
+    game!.loadProblem(1); // Diethyl Ether: no fragments
+    expect(pressed()).toBe("draw");
+    expect(document.getElementById("draw-toolbar")!.classList.contains("hidden")).toBe(false);
+    game!.loadProblem(0);
+    expect(pressed()).toBe("fragments");
+    expect(game!.assembly.fragments.length).toBeGreaterThan(0);
+    expect(document.getElementById("fragment-toolbar")!.classList.contains("hidden")).toBe(false);
+    // Draw chosen by the player stays chosen on the next problem.
+    game!.loadProblem(1);
+    game!.setMode("draw");
+    game!.loadProblem(0);
+    expect(pressed()).toBe("draw");
   });
 });

@@ -50,6 +50,8 @@ describe("NMR Match while the drawing editor loads", () => {
       }),
       createPredictor: () => silentPredictor, debounceMs: 0, autoDismissSplash: false, shortcutPlatform: "macos"
     });
+    // Fragments is the starting mode; these tests begin in Draw.
+    game.setMode("draw");
   });
 
   afterEach(() => {

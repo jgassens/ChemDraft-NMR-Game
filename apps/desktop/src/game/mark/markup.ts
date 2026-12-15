@@ -38,6 +38,43 @@ export const MARK_BODY_HTML = `
     .tutorial-ring { position: fixed; pointer-events: none; border: 3px solid #fbbf24; border-radius: 9px; box-shadow: 0 0 0 3px #fff; z-index: 1; }
     #btn-how-to-play { white-space: nowrap; flex-shrink: 0; border-radius: 9999px; padding: 5px 9px; }
     @media (max-width: 640px) { #btn-how-to-play { padding: 5px 7px; font-size: 12px; } #btn-how-to-play .how-label { display: none; } .tutorial-card { padding: 18px; } }
+    /* Header bar (no page-level horizontal scroll). From 1024px the bar is one row and its lower-priority items give way:
+       the level select truncates first (capped only from 1024px to 1279px, natural width above), the problem hint keeps a
+       220px floor (a hover title carries the full text if it is cut off), the match pill keeps its text, and the "Drawn:"
+       pill shows only from 1440px, the "How to play" label from 1280px, the subtitle badge from 1536px. Below 1024px the
+       bar and its groups wrap, so every control stays visible. No text is made smaller. */
+    .hdr-bar { flex-wrap: wrap; row-gap: 6px; min-width: 0; max-width: 100%; box-sizing: border-box; }
+    .hdr-bar > * { min-width: 0; max-width: 100%; }
+    .hdr-brand { flex: 0 0 auto; }
+    .hdr-brand .hdr-badge { display: none; }
+    .hdr-problem { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; row-gap: 4px; }
+    .hdr-problem > button, .hdr-problem > div:not(.hdr-problem-info) { flex-shrink: 0; }
+    .hdr-problem .hdr-level { flex: 0 1 auto; min-width: 4.5rem; max-width: 100%; text-overflow: ellipsis; }
+    .hdr-problem .hdr-problem-info { flex: 0 1 auto; min-width: min-content; }
+    .hdr-problem .hdr-problem-info > div:first-child { white-space: nowrap; }
+    .hdr-problem #problem-hint-label { contain: inline-size; max-width: 240px; }
+    .hdr-status { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; row-gap: 6px; justify-content: flex-end; }
+    .hdr-status > * { flex-shrink: 0; white-space: nowrap; }
+    .hdr-status > #match-pill { flex-shrink: 1; min-width: 5rem; }
+    #match-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .hdr-bar .hdr-drawn { display: none; }
+    @media (min-width: 640px) { .hdr-bar .hdr-drawn { display: flex; } }
+    @media (min-width: 1024px) {
+      .hdr-bar { flex-wrap: nowrap; }
+      .hdr-problem, .hdr-status { flex-wrap: nowrap; }
+      .hdr-status { flex-shrink: 0; }
+      .hdr-bar .hdr-drawn { display: none; }
+      #btn-how-to-play .how-label { display: none; }
+      .hdr-problem .hdr-level { max-width: 9rem; }
+      .hdr-problem .hdr-problem-info { min-width: calc(220px + 1rem); }
+      .hdr-problem #problem-hint-label { min-width: 220px; }
+    }
+    @media (min-width: 1280px) {
+      #btn-how-to-play .how-label { display: inline; }
+      .hdr-problem .hdr-level { max-width: none; }
+    }
+    @media (min-width: 1440px) { .hdr-bar .hdr-drawn { display: flex; } }
+    @media (min-width: 1536px) { .hdr-brand .hdr-badge { display: inline-flex; } }
   </style>
   <div id="tutorial-overlay" class="tutorial-overlay" hidden>
     <div id="tutorial-ring" class="tutorial-ring" hidden></div>
@@ -110,9 +147,9 @@ export const MARK_BODY_HTML = `
   <!-- ===================================================================== -->
   <!-- TOP HEADER BAR                                                        -->
   <!-- ===================================================================== -->
-  <header class="h-13 bg-white border-b border-slate-200/90 px-3 sm:px-5 py-2 flex items-center justify-between gap-2 z-20 shrink-0 shadow-xs">
+  <header class="hdr-bar h-13 bg-white border-b border-slate-200/90 px-3 sm:px-5 py-2 flex items-center justify-between gap-2 z-20 shrink-0 shadow-xs">
     <!-- Brand & Title -->
-    <div class="flex items-center gap-2.5">
+    <div class="hdr-brand flex items-center gap-2.5">
       <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-600 to-emerald-600 flex items-center justify-center text-white shadow-sm">
         <!-- Benzene / NMR Pulse SVG Icon -->
         <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -123,7 +160,7 @@ export const MARK_BODY_HTML = `
       <div>
         <div class="flex items-center gap-2">
           <span class="font-bold text-slate-900 tracking-tight text-sm sm:text-base">NMR Match</span>
-          <span class="hidden md:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-indigo-50 text-indigo-700 border border-indigo-200/70">
+          <span class="hdr-badge hidden items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-indigo-50 text-indigo-700 border border-indigo-200/70">
             Stereochemistry &amp; ¹H / ¹³C NMR
           </span>
         </div>
@@ -133,10 +170,10 @@ export const MARK_BODY_HTML = `
     <button id="btn-how-to-play" type="button" aria-label="How to play" title="How to play" disabled><span aria-hidden="true">?</span><span class="how-label" aria-hidden="true"> How to play</span></button>
 
     <!-- Problem Selector & Navigation -->
-    <div class="flex items-center gap-1.5 sm:gap-2 bg-slate-50 border border-slate-200/90 rounded-xl px-2 py-1">
+    <div class="hdr-problem flex items-center gap-1.5 sm:gap-2 bg-slate-50 border border-slate-200/90 rounded-xl px-2 py-1">
       <!-- Level Selector Dropdown -->
       <select id="level-select" title="Select Difficulty Level"
-        class="text-xs font-semibold bg-white text-indigo-700 border border-indigo-200/80 rounded-lg px-2 py-1 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500/30">
+        class="hdr-level text-xs font-semibold bg-white text-indigo-700 border border-indigo-200/80 rounded-lg px-2 py-1 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500/30">
       </select>
 
       <div class="h-5 w-px bg-slate-200 mx-0.5"></div>
@@ -148,12 +185,12 @@ export const MARK_BODY_HTML = `
         </svg>
       </button>
 
-      <div class="px-2 text-center min-w-[140px] sm:min-w-[210px]">
+      <div class="hdr-problem-info px-2 text-center min-w-[140px] sm:min-w-[210px]">
         <div class="flex items-center justify-center gap-1.5">
           <span id="problem-counter" class="text-[11px] font-semibold uppercase tracking-wider text-blue-600">Problem 1 / 10</span>
           <span id="target-formula-badge" class="font-mono-code text-xs font-semibold px-1.5 py-0.2 bg-blue-50 text-blue-700 rounded border border-blue-200/70">C4H8O2</span>
         </div>
-        <div id="problem-hint-label" class="text-[11px] text-slate-500 truncate max-w-[180px] sm:max-w-[240px]">
+        <div id="problem-hint-label" title="Target: Ester (IHD = 1)" class="text-[11px] text-slate-500 truncate max-w-[180px] sm:max-w-[240px]">
           Target: Ester (IHD = 1)
         </div>
       </div>
@@ -167,7 +204,7 @@ export const MARK_BODY_HTML = `
     </div>
 
     <!-- Live Drawn Formula & Status -->
-    <div class="flex items-center gap-2 sm:gap-3">
+    <div class="hdr-status flex items-center gap-2 sm:gap-3">
       <!-- Countdown Timer & Live Score Pill -->
       <div class="flex items-center gap-2 bg-slate-50 border border-slate-200/90 rounded-xl px-2.5 py-1">
         <label for="timer-toggle-checkbox" title="Timer on/off" class="flex items-center cursor-pointer">
@@ -194,7 +231,7 @@ export const MARK_BODY_HTML = `
         <span>Debug</span>
       </label>
 
-      <div class="hidden sm:flex items-center gap-2 bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-1">
+      <div id="drawn-formula-pill" class="hdr-drawn hidden items-center gap-2 bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-1">
         <span id="drawn-formula-label" class="text-xs text-slate-500">Drawn:</span>
         <span id="drawn-formula" class="font-mono-code text-xs font-semibold text-emerald-700">—</span>
       </div>
@@ -219,10 +256,10 @@ export const MARK_BODY_HTML = `
 
     <!-- Draw | Fragments Mode Switch -->
     <div id="mode-switch" role="group" aria-label="Game mode" class="absolute left-1/2 -translate-x-1/2 top-4 z-20 flex items-center gap-0.5 bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-xl p-0.5 shadow-md shadow-slate-200/50">
-      <button type="button" data-mode="draw" aria-pressed="true" title="Draw the structure freehand"
-        class="mode-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition active:scale-95 bg-blue-600 text-white border border-blue-600 shadow-sm">Draw</button>
-      <button type="button" data-mode="fragments" aria-pressed="false" title="Assemble the structure from fragments"
-        class="mode-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition active:scale-95 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-transparent">Fragments</button>
+      <button type="button" data-mode="draw" aria-pressed="false" title="Draw the structure freehand"
+        class="mode-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition active:scale-95 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-transparent">Draw</button>
+      <button type="button" data-mode="fragments" aria-pressed="true" title="Assemble the structure from fragments"
+        class="mode-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition active:scale-95 bg-blue-600 text-white border border-blue-600 shadow-sm">Fragments</button>
     </div>
 
     <!-- Draw mode: his grid, prompt and stereo rings, under ChemDraft's editor canvas, which takes the pointer -->

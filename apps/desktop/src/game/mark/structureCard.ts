@@ -37,7 +37,7 @@ export const BADGE_FONT = "700 9.5px 'JetBrains Mono', monospace";
 export const NOTE_FONT = "500 9.5px 'Inter', sans-serif";
 const BADGE_H = 14;
 const BADGE_GAP = 2;
-/** The room a pill keeps from an atom label, and the farthest it is pushed out along its direction to find it, CSS px. */
+/** The room a pill keeps from an atom label, and its ordinary placement radius before a leader line is needed, CSS px. */
 const LABEL_GAP = 1;
 const LABEL_PUSH_MAX = 40;
 /** Atom label sizes tried, largest first, until no two labels overlap (a page-unit gap between them). */
@@ -80,7 +80,7 @@ export interface CardBadge {
   y: number;
   w: number;
   h: number;
-  /** The atom's point: a pill moved off its place has a leader line to it. */
+  /** The atom's point: a pill moved beyond its ordinary placement radius has a leader line to it. */
   anchor: { x: number; y: number };
   moved: boolean;
   highlighted: boolean;
@@ -126,6 +126,27 @@ function wrap(text: string, width: number, measure: TextMeasure): string[] {
 const overlaps = (a: Box, b: Box, gap: number) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
 const badgeBox = (badge: { x: number; y: number; w: number; h: number }): Box => ({ x: badge.x - badge.w / 2, y: badge.y - badge.h / 2, w: badge.w, h: badge.h });
 
+function segmentIntersectsBox(a: { x: number; y: number }, b: { x: number; y: number }, box: Box, gap: number): boolean {
+  let enter = 0;
+  let leave = 1;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  for (const [start, delta, min, max] of [
+    [a.x, dx, box.x - gap, box.x + box.w + gap],
+    [a.y, dy, box.y - gap, box.y + box.h + gap]
+  ]) {
+    if (Math.abs(delta) < 1e-9) {
+      if (start < min || start > max) return false;
+      continue;
+    }
+    const first = (min - start) / delta;
+    const second = (max - start) / delta;
+    enter = Math.max(enter, Math.min(first, second));
+    leave = Math.min(leave, Math.max(first, second));
+    if (enter > leave) return false;
+  }
+  return true;
+}
 
 interface CardMolecule {
   document: ChemDraftDocument;
@@ -145,26 +166,28 @@ const labelBoxes = (molecule: MoleculeObject): Box[] =>
 const cardMolecules = new WeakMap<TargetDepiction, CardMolecule>();
 
 /**
- * The depiction as the card draws it. At the card's scale (a zoom of about 2) the bond between two atoms with
- * wide condensed labels (CH2 and O in diethyl ether) is shorter than their labels are wide, and zooming scales
- * labels and bonds alike, so no zoom separates them: the labels are drawn smaller instead, at the largest of
- * LABEL_SCALES where none overlap (or, if none, the one with fewest overlaps, never worse than full size).
+ * The depiction as the card draws it. At the card's scale (a zoom of about 2) a bond between two wide labels
+ * can be shorter than they are, and zooming scales labels and bonds alike, so any overlaps are resolved by
+ * drawing the labels smaller, at the largest of LABEL_SCALES where none overlap (or, if none, the one with
+ * fewest overlaps, never worse than full size).
  */
 function cardMolecule(depiction: TargetDepiction): CardMolecule {
   let entry = cardMolecules.get(depiction);
   if (entry) return entry;
   const base = depiction.molecule;
+  const molecule = base;
+  const document = depiction.document;
   const size = typeof base.style.atomLabelFontSizePx === "number" ? base.style.atomLabelFontSizePx : 15;
-  entry = { document: depiction.document, molecule: base, labelScale: 1 };
-  let fewest = overlapCount(labelBoxes(base));
+  entry = { document, molecule, labelScale: 1 };
+  let fewest = overlapCount(labelBoxes(molecule));
   for (const scale of LABEL_SCALES.slice(1)) {
     if (fewest === 0) break;
     const style = { ...base.style, atomLabelFontSizePx: size * scale };
-    const molecule = { ...base, style };
-    const count = overlapCount(labelBoxes(molecule));
+    const scaled = { ...molecule, style };
+    const count = overlapCount(labelBoxes(scaled));
     if (count < fewest) {
       fewest = count;
-      entry = { document: applyPatch(depiction.document, { op: "updateObject", objectId: base.id, changes: { style } }), molecule, labelScale: scale };
+      entry = { document: applyPatch(document, { op: "updateObject", objectId: base.id, changes: { style } }), molecule: scaled, labelScale: scale };
     }
   }
   cardMolecules.set(depiction, entry);
@@ -222,6 +245,7 @@ export function structureCardLayout(input: StructureCardInput): StructureCardLay
     neighbours.set(bond.toAtomId, [...(neighbours.get(bond.toAtomId) ?? []), bond.fromAtomId]);
   }
   const byId = new Map(molecule.atoms.map(atom => [atom.id, atom]));
+  const bondSegments = molecule.bonds.map(bond => ({ a: toPx(byId.get(bond.fromAtomId)!), b: toPx(byId.get(bond.toAtomId)!) }));
   const placed: Box[] = [];
   for (const [atomIndex, assigns] of [...atomAssignments(assignments)].sort((a, b) => a[0] - b[0])) {
     const atom = molecule.atoms[atomIndex];
@@ -256,16 +280,55 @@ export function structureCardLayout(input: StructureCardInput): StructureCardLay
     // Out along that direction, far enough that the pill covers no atom label (the atom's own, CH3 or H3C,
     // is wider than the 15 or 18 px his fixed distance allows for).
     const hitsLabel = (px: number, py: number) => drawnLabels.some(label => overlaps(badgeBox({ x: px, y: py, w, h }), label, LABEL_GAP));
+    const hitsBond = (px: number, py: number) => bondSegments.some(segment => segmentIntersectsBox(segment.a, segment.b, badgeBox({ x: px, y: py, w, h }), BADGE_GAP));
     let { x, y } = at(distance);
-    for (let d = distance; hitsLabel(x, y) && d < distance + LABEL_PUSH_MAX;) {
-      d += 1;
-      ({ x, y } = at(d));
+    const terminalCarbonLabel = labelShown && atom.element === "C" && (neighbours.get(atom.id)?.length ?? 0) === 1;
+    if (!terminalCarbonLabel) {
+      for (let d = distance; hitsLabel(x, y) && d < distance + LABEL_PUSH_MAX;) {
+        d += 1;
+        ({ x, y } = at(d));
+      }
+      if (hitsLabel(x, y)) ({ x, y } = at(distance));
     }
-    if (hitsLabel(x, y)) ({ x, y } = at(distance));
-    // His place, then (only if it would overlap a pill already placed, or no free place was found along the
-    // direction) the nearest free place on rings around it, so no two pills overlap and none covers a label.
-    const blocked = (px: number, py: number) => hitsLabel(px, py) || placed.some(other => overlaps(badgeBox({ x: px, y: py, w, h }), other, BADGE_GAP));
+    // His place, then (only if it would overlap a pill already placed, a bond, or no free place was found along
+    // the direction) the nearest free place on rings around it, so no two pills overlap and none covers a label.
+    const blocked = (px: number, py: number) => hitsLabel(px, py) || hitsBond(px, py) || placed.some(other => overlaps(badgeBox({ x: px, y: py, w, h }), other, BADGE_GAP));
     let moved = false;
+    if (terminalCarbonLabel && blocked(x, y)) {
+      const direction = Math.atan2(vy, vx);
+      for (let step = 1; step <= 72; step++) {
+        const angle = direction + (step % 2 === 0 ? 1 : -1) * Math.ceil(step / 2) * (2 * Math.PI / 72);
+        const cx = point.x + Math.cos(angle) * distance;
+        const cy = point.y + Math.sin(angle) * distance;
+        if (!blocked(cx, cy)) {
+          x = cx;
+          y = cy;
+          moved = true;
+          break;
+        }
+      }
+    }
+    if (terminalCarbonLabel && hitsLabel(x, y)) {
+      const direction = Math.atan2(vy, vx);
+      let bestDistance = Infinity;
+      for (let step = 0; step < 72; step++) {
+        const angle = direction + step * (2 * Math.PI / 72);
+        for (let d = distance + 1; d <= distance + LABEL_PUSH_MAX; d++) {
+          const cx = point.x + Math.cos(angle) * d;
+          const cy = point.y + Math.sin(angle) * d;
+          if (!hitsLabel(cx, cy)) {
+            if (d < bestDistance && !blocked(cx, cy)) {
+              x = cx;
+              y = cy;
+              bestDistance = d;
+            }
+            break;
+          }
+        }
+      }
+      if (bestDistance < Infinity) moved = true;
+      else ({ x, y } = at(distance));
+    }
     if (blocked(x, y)) {
       const startX = x;
       const startY = y;

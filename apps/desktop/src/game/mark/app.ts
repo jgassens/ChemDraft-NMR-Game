@@ -213,7 +213,17 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   let gracePeriodSec = TIMER_GRACE_PERIOD_SEC;
   let currentLevelIndex = 0;
   let currentProblemIndex = 0;
-  let mode: GameMode = "draw";
+  /** The game starts in Fragments mode (a problem with no fragments to deal falls back to Draw). */
+  let mode: GameMode = "fragments";
+  /** The game switched to Draw by itself because the problem had no fragments to deal (setMode). */
+  let fellBackToDraw = false;
+  /**
+   * The mode whose page the tutorial shows for its step (previewMode), null when the page is the game's own
+   * mode's. Shown only: `mode` stays the student's, and so do its structure, its carry and its score.
+   */
+  let previewedMode: GameMode | null = null;
+  /** The mode whose page is shown. */
+  const shownMode = (): GameMode => previewedMode ?? mode;
   let target!: TargetState;
   let hoverPpm: number | null = null;
   let isMatched = false;
@@ -255,7 +265,11 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   const tutorial = createTutorial(doc, open => {
     tutorialOpen = open;
     syncTimerToMode();
-  }, options.shortcutPlatform);
+  }, options.shortcutPlatform, {
+    // The tutorial shows Draw's page and Fragments' page on the steps about their toolbars: shown only, so
+    // nothing is carried, dealt work is kept and nothing is scored again; closing it shows the game's mode.
+    preview: previewMode
+  });
   cleanup.push(() => tutorial.dispose());
   let problemTimeLimitSec = 0;
   let graceRemainingSec = gracePeriodSec;
@@ -287,7 +301,9 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   // Fragments -> Draw: the Fragments structure taken along onto an empty Draw page (fragmentCarry.ts).
   // The spectrum panel lies over Draw's canvas: the carried structure is centred clear of it (viewCentre).
   spectrumPanel.setAttribute(DRAW_COVER_ATTRIBUTE, "");
-  const fragmentCarry = createFragmentCarry(doc, { surface, structure: () => assembly.structureGraph() });
+  // Only a structure the player has built is carried (something joined to the primary fragment): the primary
+  // fragment as dealt (Fragments is the starting mode) is not drawn on Draw's page.
+  const fragmentCarry = createFragmentCarry(doc, { surface, structure: () => (assembly.fragments[0]?.ports.some(port => port.connectedTo) ? assembly.structureGraph() : null) });
   cleanup.push(() => fragmentCarry.dispose());
   let assemblyProblem: MarkProblem | null = null;
   /** Why the current problem has no fragments to assemble (shown in Fragments mode), or null. */
@@ -471,7 +487,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   }
 
   function renderDrawing(): void {
-    if (mode === "fragments") {
+    if (shownMode() === "fragments") {
       const state = { selectedPort, hoverPort, breakBondMode, hoverJoinedBond };
       // The world fills the viewport's client area (inside any scrollbars) and grows to hold every cluster.
       const view = fragmentView();
@@ -484,6 +500,12 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       renderFragmentCanvas(fragmentCanvas, assembly, state, { viewport: fragmentPage?.viewport ?? { minX: 0, minY: 0, maxX: 0, maxY: 0 }, scroll });
       fragmentLayer.render(assembly.document, world.width, world.height, { zoom: assembly.zoom, openValenceBondIds: assembly.openValenceBondIds() });
       renderFragmentOverlay(fragmentOverlay, assembly, state, scroll);
+      return;
+    }
+    if (mode !== "draw") {
+      // The tutorial shows Draw's page in Fragments mode: the backdrop of Draw's drawing, without the marks
+      // of a structure that is read only in Draw mode.
+      renderDrawBackdrop(drawCanvas, readDrawing(surface.document).status === "empty", { chiralCenters: [], diastereotopic: [] }, spectrumPanel.offsetHeight);
       return;
     }
     renderDrawBackdrop(drawCanvas, drawnRead.status === "empty", {
@@ -587,7 +609,9 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
   function updateRemainingFormulaHUD(): void {
     const targetCounts = target.counts;
-    const drawnCounts = elementCounts(drawnMolecule);
+    // The tutorial's preview of Draw's page counts Draw's canvas, not the assembly the game reads.
+    const counted = shownMode() === "draw" && mode !== "draw" ? readDrawing(surface.document).molecule : drawnMolecule;
+    const drawnCounts = elementCounts(counted);
     const remainingParts: string[] = [];
     const excessWarnings: string[] = [];
     for (const el of hillOrder([...Object.keys(targetCounts), ...Object.keys(drawnCounts)])) {
@@ -620,7 +644,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       warningEl.classList.add("hidden");
     }
     // His v7 page has no atoms-remaining card.
-    cardEl.classList.toggle("hidden", mode === "fragments");
+    cardEl.classList.toggle("hidden", shownMode() === "fragments");
   }
 
   function updateStereoBadge(): void {
@@ -641,6 +665,9 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     if (!drawnRead.structure) return { matched: false, reason: drawnRead.message ?? "This drawing cannot be read" };
     const drawnFormula = formulaFromCounts(elementCounts(drawnMolecule));
     if (mode === "fragments") {
+      // A deal the student has not touched yet never counts, even when its primary fragment alone is the
+      // target (a benzene problem dealt as benzene): a match needs a join, move or break first.
+      if (assembly.untouched) return { matched: false, reason: "Join, move or break a fragment to start" };
       // His v7 wording; solved still means the same identity, not a spectrum comparison.
       if (drawnFormula !== target.formula) {
         return { matched: false, reason: `Formula mismatch (Target ${target.formula} vs Assembled ${drawnFormula})` };
@@ -808,7 +835,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   function updateFragmentNotice(): void {
     const notice = $("fragment-notice");
     // Why there are no fragments, else why the last deal, join or break could not be drawn as asked.
-    const text = mode === "fragments" ? fragmentNotice ?? assembly.notice ?? fragmentInfo : null;
+    const text = shownMode() === "fragments" ? fragmentNotice ?? assembly.notice ?? fragmentInfo : null;
     notice.textContent = text ?? "";
     notice.classList.toggle("hidden", text === null);
     // The notices sit beside or above the fragments, never over them.
@@ -911,12 +938,26 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
     $("problem-counter").textContent = `Problem ${currentProblemIndex + 1} / ${level.problems.length}`;
     setFormula($("target-formula-badge"), target.formula);
-    $("problem-hint-label").textContent = problem.hint || problem.name;
+    const hintLabel = $("problem-hint-label");
+    hintLabel.textContent = problem.hint || problem.name;
+    // The label truncates; its title shows the whole hint.
+    hintLabel.title = hintLabel.textContent;
 
     surface.newProblem();
     fragmentCarry.newProblem();
-    if (mode === "fragments") dealFragments();
-    else {
+    isMatched = false;
+    hideMatchCelebration();
+    if (mode === "fragments" || fellBackToDraw) {
+      // Fragments, the starting mode, unless the player chose Draw: back to it after an automatic fall-back.
+      if (mode === "fragments") dealFragments();
+      else setMode("fragments", true);
+      fellBackToDraw = false;
+      if (assembly.fragments.length === 0) {
+        // Nothing to deal (the fragment notice says why): the problem starts in Draw instead.
+        setMode("draw", true);
+        fellBackToDraw = true;
+      }
+    } else {
       // Draw mode deals the fragments only when Fragments mode is next shown. Clear the previous
       // puzzle's assembly now: its joins are not this puzzle's, so they must not count as progress
       // (the leave prompt) on an untouched new one.
@@ -926,8 +967,6 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       fragmentInfo = null;
       resetFragmentPointerState();
     }
-    isMatched = false;
-    hideMatchCelebration();
     if (timerMayRun()) startProblemTimer(problemTimeLimit(problem, defaultTimeSec));
     else resetTimerState(problemTimeLimit(problem, defaultTimeSec));
     recomputeAndRenderAll();
@@ -1006,11 +1045,16 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   function setSpectrumExpansion(px: number): void {
     const changed = px !== spectrumExpandPx;
     spectrumExpandPx = px;
-    if (mode === "fragments") {
+    if (shownMode() === "fragments") {
       if (changed && applyFragmentLayout()) renderDrawing();
     } else {
-      spectrumPanel.style.height = px > 0 ? `${Math.round(baseSpectrumHeight() + px)}px` : "";
+      applyDrawSpectrumHeight();
     }
+  }
+
+  /** The spectrum panel's height in Draw mode's page: its own, grown by spectrumExpandPx. */
+  function applyDrawSpectrumHeight(): void {
+    spectrumPanel.style.height = spectrumExpandPx > 0 ? `${Math.round(baseSpectrumHeight() + spectrumExpandPx)}px` : "";
   }
 
   /**
@@ -1270,7 +1314,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
    * apply it. Returns whether anything moved.
    */
   function applyFragmentLayout(): boolean {
-    if (mode !== "fragments") return false;
+    if (shownMode() !== "fragments") return false;
     const width = workspace.clientWidth || win.innerWidth;
     const height = workspace.clientHeight || Math.max(1, win.innerHeight - 52);
     const card = congratsOverlay.firstElementChild as HTMLElement | null;
@@ -1286,6 +1330,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       ...(spectrumExpandPx > 0 ? { minSpectrumHeight: MIN_SPECTRUM_HEIGHT + spectrumExpandPx } : {})
     });
     const before = JSON.stringify(fragmentPage);
+    const oldViewport = fragmentPage?.viewport;
     fragmentPage = layout;
     const px = (value: number) => `${Math.round(value)}px`;
     const place = (element: HTMLElement, box: { minX: number; minY: number; maxX: number; maxY: number }) => {
@@ -1307,6 +1352,13 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     fragmentCanvas.style.height = px(layout.contentHeight);
     // A window too small for the minimum viewport and spectrum scrolls rather than overlapping them.
     workspace.style.overflowY = layout.contentHeight > height ? "auto" : "";
+    const resized = !oldViewport || oldViewport.maxX - oldViewport.minX !== layout.viewport.maxX - layout.viewport.minX ||
+      oldViewport.maxY - oldViewport.minY !== layout.viewport.maxY - layout.viewport.minY;
+    // A deal nobody has touched yet is dealt again for the viewport's new size (never a moved fragment).
+    if (resized && assembly.refit(fragmentView())) {
+      fragmentViewport.scrollLeft = 0;
+      fragmentViewport.scrollTop = 0;
+    }
     return JSON.stringify(layout) !== before;
   }
 
@@ -1419,9 +1471,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   /* ------------------------------------------------------------------ */
   /* Mode switch                                                         */
   /* ------------------------------------------------------------------ */
-  function setMode(next: GameMode): void {
-    const leaving = mode;
-    mode = next;
+  /** Show the page of a mode: the switch's pressed button, the mode's toolbar, canvases and cards. */
+  function showMode(next: GameMode): void {
     for (const button of doc.querySelectorAll<HTMLButtonElement>(".mode-btn")) {
       const active = button.dataset.mode === next;
       button.setAttribute("aria-pressed", String(active));
@@ -1440,8 +1491,23 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     // His v7 page has neither the atoms-remaining card nor the drawing hint.
     $("remaining-formula-card").classList.toggle("hidden", fragments);
     $("draw-hint").classList.toggle("hidden", fragments);
-    $("drawn-formula-label").textContent = fragments ? "Assembled:" : "Drawn:";
-    $("debug-drawn-label").textContent = fragments ? "Assembled SMILES (per component):" : "Drawn SMILES (OpenChemLib):";
+    // The structure read is always the game's mode's, whichever page the tutorial shows.
+    $("drawn-formula-label").textContent = mode === "fragments" ? "Assembled:" : "Drawn:";
+    $("debug-drawn-label").textContent = mode === "fragments" ? "Assembled SMILES (per component):" : "Drawn SMILES (OpenChemLib):";
+  }
+
+  /**
+   * Switch modes. `automatic`: the game switched (to Draw for a problem with no fragments to deal, and back
+   * to Fragments on the next problem); a switch the player makes ends that, so their choice of Draw stays.
+   */
+  function setMode(next: GameMode, automatic = false): void {
+    const leaving = mode;
+    mode = next;
+    // A mode picked while the tutorial shows another's page is the game's mode now, and its page is shown.
+    previewedMode = null;
+    if (!automatic) fellBackToDraw = false;
+    showMode(next);
+    const fragments = next === "fragments";
     setFormula($("target-formula-badge"), target.formula);
     if (fragments) applyFragmentLayout();
     else clearFragmentLayout();
@@ -1454,6 +1520,33 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     renderSpectra();
     if (fragments) fragmentCarry.leaveDraw();
     else if (leaving === "fragments") fragmentCarry.enterDraw();
+  }
+
+  /**
+   * The tutorial shows the page of `view` (null: the game's own mode) for a step about that mode's toolbar.
+   * Shown only, never a switch: the game's mode, the drawing, the Fragments structure, the carry offer, the
+   * timer and the score are left as they are, so the page is as it was once the tutorial shows the game's
+   * mode again. Fragments' page shows this problem's deal (dealt now if it has not been yet).
+   */
+  function previewMode(view: GameMode | null): void {
+    const next = view === mode ? null : view;
+    if (next === previewedMode) return;
+    previewedMode = next;
+    const shown = shownMode();
+    showMode(shown);
+    if (shown === "fragments") {
+      if ((target as TargetState | undefined) && assemblyProblem !== target.problem) dealFragments();
+      else applyFragmentLayout();
+    } else {
+      clearFragmentLayout();
+      applyDrawSpectrumHeight();
+    }
+    if (target as TargetState | undefined) {
+      updateRemainingFormulaHUD();
+      updateFragmentNotice();
+    }
+    renderDrawing();
+    renderSpectra();
   }
 
   /* ------------------------------------------------------------------ */
@@ -1749,9 +1842,13 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const clientY = rect.height > 0 ? Math.max(rect.top, Math.min(rect.bottom, e.clientY)) : e.clientY;
     const x = clientX - rect.left + fragmentViewport.scrollLeft;
     const y = clientY - rect.top + fragmentViewport.scrollTop;
+    const wasUntouched = assembly.untouched;
     assembly.moveCluster(fragmentDrag.fragmentId, x - fragmentDrag.last.x, y - fragmentDrag.last.y);
     fragmentDrag.last = { x, y };
-    renderDrawing();
+    // The first move makes the deal the student's, and it may be their answer already (benzene dealt as
+    // benzene): check it now, not at the next action.
+    if (wasUntouched && !assembly.untouched) recomputeAndRenderAll();
+    else renderDrawing();
   };
   const endFragmentDrag = (e: PointerEvent) => {
     if (fragmentPan && e.pointerId === fragmentPan.pointerId) {
@@ -1772,7 +1869,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   listen(win, "pointercancel", endFragmentDrag);
   // The canvases under and over the viewport follow its scroll.
   listen(fragmentViewport, "scroll", () => {
-    if (mode === "fragments") renderDrawing();
+    if (shownMode() === "fragments") renderDrawing();
   });
 
   listen($("btn-break-bond"), "click", () => {
@@ -1923,7 +2020,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     }
   });
 
-  // A resize never moves a fragment: the page is laid out again and the world scrolls in the new viewport.
+  // A resize lays the page out again: fragments still where the deal put them are dealt again for the new
+  // viewport (applyFragmentLayout); any the player has moved, joined or broken stay put and the world scrolls.
   listen(win, "resize", () => {
     applyFragmentLayout();
     renderDrawing();
@@ -1992,6 +2090,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   renderNucleusTexts(doc, nucleus);
   cleanup.push(bindNucleusToggle(doc, () => nucleus, setNucleus));
   populateLevelDropdown();
+  showMode(mode);
   loadProblem(0, 0);
   renderModelStatus();
   updateToolbar();
