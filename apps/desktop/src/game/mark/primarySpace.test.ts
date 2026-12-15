@@ -115,9 +115,12 @@ describe("the build zone", () => {
     const assembly = new FragmentAssembly();
     assembly.load([templateFromSmiles("CH3", "C*"), templateFromSmiles("CH3", "C*")], view(1024, 700));
     const before = draw(assembly).find(call => call.name === "roundRect")!.args as number[];
-    assembly.moveCluster(0, 40, -20);
+    // Away from the other card, so its padding stays the same.
+    const [primary, other] = assembly.clusters().map(cluster => assembly.cardBox(cluster));
+    const dx = other.minX > primary.minX ? -40 : 40;
+    assembly.moveCluster(0, dx, -20);
     const after = draw(assembly).find(call => call.name === "roundRect")!.args as number[];
-    expect(after[0] - before[0]).toBeCloseTo(40, 6);
+    expect(after[0] - before[0]).toBeCloseTo(dx, 6);
     expect(after[1] - before[1]).toBeCloseTo(-20, 6);
   });
 

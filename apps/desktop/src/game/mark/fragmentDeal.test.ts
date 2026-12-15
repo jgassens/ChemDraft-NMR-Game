@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { moleculeLayoutLabelBoxes } from "@chemdraft/layout-engine";
 import { type Box, FragmentAssembly, LABEL_PAD } from "./assembly";
-import { DEAL_GAP, DEAL_MARGIN, dealCards, type DealSize, MIN_PRIMARY_MARGIN, PRIMARY_MARGIN, primaryMargin } from "./fragmentDeal";
+import { buildZoneReserve, DEAL_GAP, DEAL_MARGIN, dealCards, type DealSize, MIN_PRIMARY_MARGIN, PRIMARY_MARGIN, primaryMargin } from "./fragmentDeal";
 import { fragmentsForProblem, templateFromSmiles } from "./fragments";
 import { LEVELS } from "./levels";
 import { pageAt } from "./testMolecules";
@@ -138,6 +138,33 @@ describe("dealCards: the primary card at the centre, the others around it", () =
     const deal = expectSoundRing(sizes, 36, 36);
     expect(overlap(deal.boxes[1], deal.boxes[0], PRIMARY_MARGIN * deal.scale)).toBe(false);
     expect(PRIMARY_MARGIN * deal.scale).toBeGreaterThan(DEAL_GAP * deal.scale);
+  });
+
+  it("tries the smallest ring scale itself before giving up the primary margin's floor", () => {
+    // Two 100 x 60 cards in 78 x 60 fit with the 32 px floor only at scale 0.02 (MIN_SCALE), which stepping down
+    // by 0.95 from the largest scale steps past.
+    const deal = expectSound([{ width: 100, height: 60 }, { width: 100, height: 60 }], 78, 60);
+    expect(deal.scale).toBeCloseTo(0.02, 9);
+    expect(overlap(deal.boxes[1], deal.boxes[0], MIN_PRIMARY_MARGIN - 1e-3)).toBe(false);
+  });
+
+  it("keeps room for the build zone and its label between the primary card and the viewport's edges", () => {
+    for (const view of VIEWS) {
+      for (let count = 1; count <= 12; count++) {
+        const label = `${count} cards in ${view.width} x ${view.height}`;
+        const deal = dealCards(cards(count), view.width, view.height);
+        const reserve = buildZoneReserve(deal.scale);
+        const primary = deal.boxes[0];
+        expect(primary.minX, label).toBeGreaterThanOrEqual(DEAL_MARGIN + reserve.x - EPS);
+        expect(primary.minY, label).toBeGreaterThanOrEqual(DEAL_MARGIN + reserve.y - EPS);
+        expect(primary.maxX, label).toBeLessThanOrEqual(view.width - DEAL_MARGIN - reserve.x + EPS);
+        expect(primary.maxY, label).toBeLessThanOrEqual(view.height - DEAL_MARGIN - reserve.y + EPS);
+      }
+    }
+    // A primary card as tall as Methyl Salicylate's ring in a short viewport: scaled down to leave the room.
+    const deal = expectSound([{ width: 156, height: 133 }, { width: 105, height: 75 }, { width: 123, height: 75 }], 1024, 180);
+    expect(deal.scale).toBeLessThan(1);
+    expect(deal.boxes[0].minY).toBeGreaterThanOrEqual(DEAL_MARGIN + buildZoneReserve(deal.scale).y - EPS);
   });
 
   it("deals nothing for no cards and one card at the centre", () => {

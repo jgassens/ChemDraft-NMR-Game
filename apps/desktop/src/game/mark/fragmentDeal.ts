@@ -11,6 +11,11 @@
  * floor at any scale does the margin shrink with the scale, and even then it stays PRIMARY_MARGIN /
  * DEAL_GAP times the gap between the other cards.
  *
+ * The primary card also keeps buildZoneReserve(scale) from the viewport's edges, on top of DEAL_MARGIN: room for
+ * the build zone's panel on every side and its 'Build here' label above (and, the card being centred, below),
+ * so a fresh deal never pushes the label off the viewport. Only a deal that cannot keep that room at any scale
+ * goes without it.
+ *
  * When the cards do not all fit at full size, the whole deal is scaled down (the world-to-canvas scale,
  * assembly.ts) until they do, so no card is ever dealt outside the viewport. Card sizes and the gap between
  * cards scale with it; the margin inside the viewport's edges does not. Should the ring not fit even at
@@ -41,6 +46,24 @@ export interface Deal {
 export const DEAL_GAP = 16;
 /** Every other card keeps this far from the primary card at full size, CSS pixels. */
 export const PRIMARY_MARGIN = 48;
+/** How far the build zone (fragmentCanvas.ts) reaches beyond the primary card at full size, CSS pixels. */
+export const BUILD_ZONE_PAD = 14;
+/** The build zone's padding never goes below this (CSS pixels), unless another card is closer (fragmentCanvas.ts). */
+export const MIN_BUILD_ZONE_PAD = 6;
+/** The space between the build zone's panel and its 'Build here' label, CSS pixels. */
+export const BUILD_ZONE_LABEL_GAP = 3;
+/** The build zone's padding at `scale`, before fragmentCanvas.ts caps it against the nearest other card. */
+export const buildZonePad = (scale: number) => Math.max(MIN_BUILD_ZONE_PAD, BUILD_ZONE_PAD * scale);
+/** The 'Build here' label's font size at `scale`, CSS pixels. */
+export const buildZoneLabelSize = (scale: number) => Math.max(9, 12 * scale);
+/**
+ * The room a deal keeps between the primary card and the viewport's edges (inside DEAL_MARGIN) at `scale`: the
+ * build zone's padding at the sides, and above and below it the label too.
+ */
+export const buildZoneReserve = (scale: number) => {
+  const pad = buildZonePad(scale);
+  return { x: pad, y: pad + BUILD_ZONE_LABEL_GAP + buildZoneLabelSize(scale) };
+};
 /** The primary margin never goes below this (CSS pixels) while the cards can be dealt with it. */
 export const MIN_PRIMARY_MARGIN = 32;
 /** Every card keeps this far inside the viewport's edges (assembly.ts WORLD_MARGIN). */
@@ -57,6 +80,7 @@ const EPSILON = 1e-6;
 export const primaryMargin = (scale: number) => Math.max(PRIMARY_MARGIN * scale, MIN_PRIMARY_MARGIN);
 /** The fallback margin, when the cards do not fit with the floor: scaled with the cards, still above the gap. */
 const scaledPrimaryMargin = (scale: number) => PRIMARY_MARGIN * scale;
+const NO_RESERVE = () => ({ x: 0, y: 0 });
 
 const overlaps = (a: Box, b: Box, gap: number) =>
   a.minX < b.maxX + gap - EPSILON && b.minX < a.maxX + gap - EPSILON && a.minY < b.maxY + gap - EPSILON && b.minY < a.maxY + gap - EPSILON;
@@ -76,15 +100,31 @@ export function dealCards(cards: readonly DealSize[], width: number, height: num
     primary.width > 0 ? innerW / primary.width : 1,
     primary.height > 0 ? innerH / primary.height : 1,
     area > 0 ? Math.sqrt((innerW * innerH) / area) : 1);
-  // The full primary margin first; a margin that shrinks with the cards only when that does not fit at all.
-  const ring = ringDeal(cards, width, height, largest, primaryMargin) ?? ringDeal(cards, width, height, largest, scaledPrimaryMargin);
+  // The full primary margin and the build zone's room first; a margin that shrinks with the cards only when
+  // that does not fit at all, and no room for the zone only when even that does not.
+  const ring = ringDeal(cards, width, height, largest, primaryMargin, buildZoneReserve) ??
+    ringDeal(cards, width, height, largest, scaledPrimaryMargin, buildZoneReserve) ??
+    ringDeal(cards, width, height, largest, scaledPrimaryMargin, NO_RESERVE);
   return ring ?? gridDeal(cards, width, height, largest);
 }
 
+/**
+ * The scales to try from `largest` down: SHRINK times smaller each time, and MIN_SCALE itself last, so that a
+ * deal that fits only there is not missed by stepping past it.
+ */
+function scalesFrom(largest: number, least: number): number[] {
+  const scales: number[] = [];
+  let scale = largest;
+  for (; scale >= least; scale *= SHRINK) scales.push(scale);
+  if (largest >= least && scales[scales.length - 1] > least) scales.push(least);
+  return scales;
+}
+
 /** The ring at the largest scale (from `largest` down to MIN_SCALE) at which it fits, or null. */
-function ringDeal(cards: readonly DealSize[], width: number, height: number, largest: number, margin: (scale: number) => number): Deal | null {
-  for (let scale = largest; scale >= MIN_SCALE; scale *= SHRINK) {
-    const boxes = tryDeal(cards, width, height, scale, margin(scale));
+function ringDeal(cards: readonly DealSize[], width: number, height: number, largest: number,
+  margin: (scale: number) => number, reserve: (scale: number) => { x: number; y: number }): Deal | null {
+  for (const scale of scalesFrom(largest, MIN_SCALE)) {
+    const boxes = tryDeal(cards, width, height, scale, margin(scale), reserve(scale));
     if (boxes) return { scale, boxes, centres: boxes.map(box => ({ x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 })) };
   }
   return null;
@@ -100,7 +140,7 @@ function ringDeal(cards: readonly DealSize[], width: number, height: number, lar
 function gridDeal(cards: readonly DealSize[], width: number, height: number, largest: number): Deal {
   const innerW = width - 2 * DEAL_MARGIN;
   const innerH = height - 2 * DEAL_MARGIN;
-  for (let scale = Math.min(1, largest); scale >= MIN_GRID_SCALE; scale *= SHRINK) {
+  for (const scale of scalesFrom(Math.min(1, largest), MIN_GRID_SCALE)) {
     const grid = gridAt(cards, Math.max(0, innerW), scale);
     if (grid.width <= innerW + EPSILON && grid.height <= innerH + EPSILON) {
       return dealt(scale, grid.boxes, (width - grid.width) / 2, (height - grid.height) / 2);
@@ -155,17 +195,20 @@ function centred(card: DealSize, width: number, height: number, scale: number): 
 }
 
 /**
- * The deal at one scale, every other card at least `margin` from the primary card, or null when some card
- * has no place in the viewport.
+ * The deal at one scale, every other card at least `margin` from the primary card and the primary card at
+ * least `reserve` inside the viewport's margins, or null when some card has no place in the viewport.
  */
-function tryDeal(cards: readonly DealSize[], width: number, height: number, scale: number, margin: number): Box[] | null {
+function tryDeal(cards: readonly DealSize[], width: number, height: number, scale: number, margin: number,
+  reserve: { x: number; y: number }): Box[] | null {
   const gap = DEAL_GAP * scale;
   const lo = { x: DEAL_MARGIN, y: DEAL_MARGIN };
   const hi = { x: width - DEAL_MARGIN, y: height - DEAL_MARGIN };
   const inside = (box: Box) => box.minX >= lo.x - EPSILON && box.minY >= lo.y - EPSILON && box.maxX <= hi.x + EPSILON && box.maxY <= hi.y + EPSILON;
   const boxes: Box[] = new Array(cards.length);
   boxes[0] = centred(cards[0], width, height, scale);
-  if (!inside(boxes[0])) return null;
+  const primary = boxes[0];
+  if (primary.minX < lo.x + reserve.x - EPSILON || primary.minY < lo.y + reserve.y - EPSILON ||
+    primary.maxX > hi.x - reserve.x + EPSILON || primary.maxY > hi.y - reserve.y + EPSILON) return null;
   const placed = [boxes[0]];
   const cx = width / 2;
   const cy = height / 2;
