@@ -18,6 +18,14 @@ const peak = (shift: number, atoms: number[]): MarkMultiplet => ({
   isEstimate: false, source: "hose", atoms, sticks: []
 });
 
+function protonPeak(smiles: string, shift = 1): MarkMultiplet {
+  const reference = OCL.Molecule.fromSmiles(smiles);
+  const atom = Array.from({ length: reference.getAllAtoms() }, (_, index) => index)
+    .find(index => reference.getAllHydrogens(index) > 0);
+  if (atom === undefined) throw new Error(`no proton-bearing atom in ${smiles}`);
+  return peak(shift, [atom]);
+}
+
 const cardInput = (smiles: string, multiplets: MarkMultiplet[]) => ({
   width: 900, height: 420, midY: 260, padLeft: 24, padRight: 24, name: smiles, depiction: depictTarget(smiles),
   multiplets, assignments: assignPeaks(multiplets, OCL.Molecule.fromSmiles(smiles).getAllAtoms()), hovered: null
@@ -31,11 +39,25 @@ describe("the answer's depiction", () => {
     }
   });
 
+  it("labels terminal carbons and leaves non-terminal carbon label visibility automatic", () => {
+    for (const smiles of ["CC=CC", "CC(C)=O", "COC(=O)c1ccccc1O", "c1ccc2ccccc2c1"]) {
+      const depiction = depictTarget(smiles);
+      if (depiction.status !== "ready") throw new Error(depiction.reason);
+      const degree = new Map<string, number>();
+      for (const bond of depiction.molecule.bonds) {
+        for (const id of [bond.fromAtomId, bond.toAtomId]) degree.set(id, (degree.get(id) ?? 0) + 1);
+      }
+      for (const atom of depiction.molecule.atoms) {
+        if (atom.element === "C") expect(atom.labelVisible, `${smiles}: ${atom.id}`).toBe((degree.get(atom.id) ?? 0) <= 1 ? true : undefined);
+      }
+    }
+  });
+
   it("declines a target with an isotope label or a radical: no structure and no pills, with a note", () => {
     for (const smiles of ["[13CH3]CO", "[2H]C(Cl)Cl", "[CH3]", "C[CH2]"]) {
       const depiction = depictTarget(smiles);
       expect(depiction, smiles).toEqual({ status: "declined", smiles, reason: ISOTOPE_RADICAL_NOTE });
-      const layout = structureCardLayout(cardInput(smiles, [peak(1, [0])]))!;
+      const layout = structureCardLayout(cardInput(smiles, [protonPeak(smiles)]))!;
       expect(layout.molecule, smiles).toBeNull();
       expect(layout.badges, smiles).toEqual([]);
       expect(layout.subtitle.join(" "), smiles).toBe(ISOTOPE_RADICAL_NOTE);
@@ -54,12 +76,22 @@ describe("the answer's depiction", () => {
       const document = applyPatch(depiction.document, { op: "updateObject", objectId: molecule.id, changes: { atoms: molecule.atoms } });
       return depictsTarget(document, molecule, reference);
     };
+    const oxygen = depiction.molecule.atoms.findIndex(atom => atom.element === "O");
+    const carbons = depiction.molecule.atoms.map((atom, index) => ({ atom, index }))
+      .filter(({ atom }) => atom.element === "C").map(({ index }) => index);
+    expect(oxygen).toBeGreaterThanOrEqual(0);
+    expect(carbons.length).toBeGreaterThanOrEqual(2);
     // The O drawn as N.
-    expect(variant(atoms => atoms.map((atom, index) => (index === 2 ? { ...atom, element: "N" } : atom)))).toBe(false);
-    // The first two atoms (both C, different neighbours) swapped in order: the element-only check would pass.
-    expect(variant(atoms => [atoms[1], atoms[0], ...atoms.slice(2)])).toBe(false);
+    expect(variant(atoms => atoms.map((atom, index) => (index === oxygen ? { ...atom, element: "N" } : atom)))).toBe(false);
+    // Two carbons with different neighbours swapped in order: the element-only check would pass.
+    expect(variant(atoms => {
+      const swapped = [...atoms];
+      swapped[carbons[0]] = atoms[carbons[1]];
+      swapped[carbons[1]] = atoms[carbons[0]];
+      return swapped;
+    })).toBe(false);
     // A charge added.
-    expect(variant(atoms => atoms.map((atom, index) => (index === 2 ? { ...atom, formalCharge: -1 } : atom)))).toBe(false);
+    expect(variant(atoms => atoms.map((atom, index) => (index === oxygen ? { ...atom, formalCharge: -1 } : atom)))).toBe(false);
   });
 });
 
@@ -68,19 +100,19 @@ describe("the card's drawing", () => {
     const host = document.createElement("div");
     document.body.append(host);
     const card = new StructureCard(host);
-    card.show(cardInput("CCO", [peak(1.2, [0])]), 1);
+    card.show(cardInput("CCO", [protonPeak("CCO", 1.2)]), 1);
     const molecule = host.querySelector<HTMLElement>("[data-role='answer-molecule']")!;
     expect(molecule.dataset.smiles).toBe("CCO");
     const labels = () => [...molecule.innerHTML.matchAll(/data-atom-label="([^"]*)"/g)].map(match => match[1]);
     const ethanol = molecule.innerHTML;
     expect(labels().some(label => label.includes("O")), labels().join()).toBe(true);
-    card.show(cardInput("CCN", [peak(1.2, [0])]), 1);
+    card.show(cardInput("CCN", [protonPeak("CCN", 1.2)]), 1);
     expect(molecule.dataset.smiles).toBe("CCN");
     expect(molecule.innerHTML).not.toBe(ethanol);
     expect(labels().some(label => label.includes("N")), labels().join()).toBe(true);
     expect(labels().some(label => label.includes("O")), labels().join()).toBe(false);
     // A declined target clears the drawing and shows its note.
-    card.show(cardInput("[13CH3]CO", [peak(1.2, [0])]), 1);
+    card.show(cardInput("[13CH3]CO", [protonPeak("[13CH3]CO", 1.2)]), 1);
     expect(molecule.innerHTML).toBe("");
     expect(host.textContent).toContain(ISOTOPE_RADICAL_NOTE);
     host.remove();

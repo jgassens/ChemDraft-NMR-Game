@@ -11,9 +11,9 @@
  * with the same bonds. Anything else is declined with a short note. A target with an isotope label or a
  * radical is declined outright: the card does not draw those labels (TargetDepictionDeclined.reason).
  *
- * As on Mark's card, every carbon that carries a hydrogen, and every terminal carbon, shows its label
- * (CH3, CH2, CH): his showAtomText. ChemDraft draws the label, in its own placement (HO, H3C where the bond
- * comes from the right).
+ * Terminal carbons show their condensed labels (CH3, or H3C where the bond comes from the right), while
+ * non-terminal carbons use ordinary skeletal vertices. ChemDraft still shows a non-terminal carbon's label
+ * when its stated hydrogen count needs one; heteroatom labels keep their own placement (for example, HO).
  */
 import { applyPatch, type ChemDraftDocument, type MoleculeObject } from "@chemdraft/chem-core";
 import { depictSmiles2D } from "@chemdraft/ocl-adapter";
@@ -120,10 +120,9 @@ function build(smiles: string): TargetDepiction | TargetDepictionDeclined {
   for (const bond of object.bonds) {
     for (const end of [bond.fromAtomId, bond.toAtomId]) degree.set(end, (degree.get(end) ?? 0) + 1);
   }
-  const atoms = object.atoms.map((atom, index) => {
-    const show = atom.element === "C" && ((degree.get(atom.id) ?? 0) <= 1 || reference.getAllHydrogens(index) > 0);
-    return show ? { ...atom, labelVisible: true } : atom;
-  });
+  const atoms = object.atoms.map(atom => atom.element === "C"
+    ? { ...atom, labelVisible: (degree.get(atom.id) ?? 0) <= 1 ? true : undefined }
+    : atom);
   const labelled = withGraph(object, atoms, object.bonds);
   const document = applyPatch(blank, { op: "addObject", pageId: blank.pages[0].id, object: labelled });
   const molecule = pageMolecules(document)[0];
