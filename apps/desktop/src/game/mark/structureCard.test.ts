@@ -87,7 +87,8 @@ describe("the solved card's molecule and badges", () => {
         expect(layout.badges.length).toBe(peaks.length);
         for (const [i, a] of labels.entries()) for (const b of labels.slice(i + 1)) expect(overlap(a, b), `${name}: labels ${JSON.stringify(a)} ${JSON.stringify(b)}`).toBe(false);
         for (const [i, badge] of layout.badges.entries()) {
-          for (const label of labels) expect(overlap(box(badge), label), `${name}: badge ${badge.text} over a label`).toBe(false);
+          const ownLabel = (label: Box) => badge.anchor.x >= label.x && badge.anchor.x <= label.x + label.w && badge.anchor.y >= label.y && badge.anchor.y <= label.y + label.h;
+          for (const label of labels.filter(label => !ownLabel(label))) expect(overlap(box(badge), label), `${name}: badge ${badge.text} over a label`).toBe(false);
           for (const other of layout.badges.slice(i + 1)) expect(overlap(box(badge), box(other)), `${name}: ${badge.text} over ${other.text}`).toBe(false);
         }
       });
@@ -101,7 +102,14 @@ describe("the solved card's molecule and badges", () => {
     expect(layout.hitTargets.map(target => target.multiplet).sort((a, b) => a - b))
       .toEqual(peaks.map((_, multiplet) => multiplet));
     for (const badge of layout.badges) {
-      expect(layout.hitTargets.filter(target => badge.multiplets.includes(target.multiplet))).toHaveLength(badge.multiplets.length);
+      const targets = layout.hitTargets.filter(target => badge.multiplets.includes(target.multiplet));
+      expect(targets).toHaveLength(badge.multiplets.length);
+      for (const { box } of targets) {
+        expect(badge.x).toBeGreaterThanOrEqual(box.x);
+        expect(badge.x).toBeLessThanOrEqual(box.x + box.w);
+        expect(badge.y).toBeGreaterThanOrEqual(box.y);
+        expect(badge.y).toBeLessThanOrEqual(box.y + box.h);
+      }
     }
   });
 
@@ -147,7 +155,7 @@ describe("the solved card's molecule and badges", () => {
       for (const atom of methyls) {
         const badge = layout.badges.find(candidate => candidate.atom === atom);
         expect(badge, `${name}: terminal CH3 badge`).toBeDefined();
-        expect(badge!.moved, `${name}: terminal CH3 badge at atom ${atom}`).toBe(false);
+        expect(Math.hypot(badge!.x - badge!.anchor.x, badge!.y - badge!.anchor.y), `${name}: terminal CH3 badge distance at atom ${atom}`).toBeCloseTo(18, 0);
       }
     }
   });

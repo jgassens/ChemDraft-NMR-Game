@@ -282,16 +282,33 @@ export function structureCardLayout(input: StructureCardInput): StructureCardLay
     const hitsLabel = (px: number, py: number) => drawnLabels.some(label => overlaps(badgeBox({ x: px, y: py, w, h }), label, LABEL_GAP));
     const hitsBond = (px: number, py: number) => bondSegments.some(segment => segmentIntersectsBox(segment.a, segment.b, badgeBox({ x: px, y: py, w, h }), BADGE_GAP));
     let { x, y } = at(distance);
-    for (let d = distance; hitsLabel(x, y) && d < LABEL_PUSH_MAX;) {
-      d += 1;
-      ({ x, y } = at(d));
+    const terminalCarbonLabel = labelShown && atom.element === "C" && (neighbours.get(atom.id)?.length ?? 0) === 1;
+    if (!terminalCarbonLabel) {
+      for (let d = distance; hitsLabel(x, y) && d < distance + LABEL_PUSH_MAX;) {
+        d += 1;
+        ({ x, y } = at(d));
+      }
+      if (hitsLabel(x, y)) ({ x, y } = at(distance));
     }
-    if (hitsLabel(x, y)) ({ x, y } = at(distance));
     // His place, then (only if it would overlap a pill already placed, a bond, or no free place was found along
     // the direction) the nearest free place on rings around it, so no two pills overlap and none covers a label.
     const blocked = (px: number, py: number) => hitsLabel(px, py) || hitsBond(px, py) || placed.some(other => overlaps(badgeBox({ x: px, y: py, w, h }), other, BADGE_GAP));
     let moved = false;
-    if (blocked(x, y)) {
+    if (terminalCarbonLabel && blocked(x, y)) {
+      const direction = Math.atan2(vy, vx);
+      for (let step = 1; step < 72; step++) {
+        const angle = direction + (step % 2 === 0 ? 1 : -1) * Math.ceil(step / 2) * (2 * Math.PI / 72);
+        const cx = point.x + Math.cos(angle) * distance;
+        const cy = point.y + Math.sin(angle) * distance;
+        if (!blocked(cx, cy)) {
+          x = cx;
+          y = cy;
+          moved = true;
+          break;
+        }
+      }
+    }
+    if (!terminalCarbonLabel && blocked(x, y)) {
       const startX = x;
       const startY = y;
       search: for (let radius = 3; ; radius += 3) {
@@ -303,7 +320,7 @@ export function structureCardLayout(input: StructureCardInput): StructureCardLay
           if (!blocked(cx, cy)) {
             x = cx;
             y = cy;
-            moved = Math.hypot(cx - point.x, cy - point.y) > LABEL_PUSH_MAX;
+            moved = true;
             break search;
           }
         }
