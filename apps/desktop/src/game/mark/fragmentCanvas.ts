@@ -1,8 +1,9 @@
 /**
  * Mark Elliott's fragment canvas from v7 around the molecules, in two layers either side of ChemDraft's
  * drawing of the clusters (moleculeLayer.ts):
- * - below it (renderFragmentCanvas): the laboratory grid, one container box per connected cluster (indigo
- *   for the primary cluster) and, in Break a Bond mode, the rose glow along each joined bond;
+ * - below it (renderFragmentCanvas): the laboratory grid, the build zone (a soft dashed panel labelled
+ *   'Build here' around the primary cluster, while other cards are left to join to it), one container box
+ *   per connected cluster (indigo for the primary cluster) and, in Break a Bond mode, the rose glow along each joined bond;
  * - above it (renderFragmentOverlay): his red circled '*' badge on every open valence (blue when
  *   selected, a halo on hover) and, in Break a Bond mode, the scissors on each joined bond.
  * The grid covers the whole workspace, as on his page; everything else is in fragment-world coordinates,
@@ -70,8 +71,11 @@ export function renderFragmentCanvas(canvas: HTMLCanvasElement, assembly: Fragme
   ctx.clip();
   ctx.translate(viewport.minX - scroll.x, viewport.minY - scroll.y);
 
+  const clusters = assembly.clusters();
+  drawBuildZone(ctx, assembly, clusters);
+
   // One container box per connected cluster (joined pieces read as one fragment)
-  for (const cluster of assembly.clusters()) {
+  for (const cluster of clusters) {
     // The card holds every atom and every atom label with room to spare (assembly.containerBox).
     const box = assembly.cardBox(cluster);
     const isPrimary = assembly.isAnchored(cluster);
@@ -106,6 +110,42 @@ export function renderFragmentCanvas(canvas: HTMLCanvasElement, assembly: Fragme
       ctx.stroke();
     }
   }
+  ctx.restore();
+}
+
+/** How far the build zone reaches beyond the primary card at full size, CSS pixels (inside fragmentDeal's PRIMARY_MARGIN). */
+const BUILD_ZONE_PAD = 14;
+
+/**
+ * The build zone: a soft indigo panel, dashed at its edge, a little larger than the primary cluster's card
+ * and following it as it grows or moves, with 'Build here' above it. Drawn only while some other cluster is
+ * left to join (none once everything is one molecule), under every card; it is paint only, so it takes no
+ * part in hit-testing.
+ */
+function drawBuildZone(ctx: CanvasRenderingContext2D, assembly: FragmentAssembly, clusters: readonly Set<number>[]): void {
+  if (clusters.length < 2) return;
+  const primary = clusters.find(cluster => assembly.isAnchored(cluster));
+  if (!primary) return;
+  const card = assembly.cardBox(primary);
+  const scale = assembly.scale;
+  const pad = Math.max(6, BUILD_ZONE_PAD * scale);
+  const zone = { minX: card.minX - pad, minY: card.minY - pad, maxX: card.maxX + pad, maxY: card.maxY + pad };
+  const radius = 18 * scale + pad;
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(zone.minX, zone.minY, zone.maxX - zone.minX, zone.maxY - zone.minY, radius);
+  ctx.fillStyle = "rgba(224, 231, 255, 0.55)";
+  ctx.fill();
+  ctx.setLineDash([6, 5]);
+  ctx.strokeStyle = "rgba(129, 140, 248, 0.85)";
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = "#6366f1";
+  ctx.font = `600 ${Math.max(9, 12 * scale).toFixed(1)}px 'Inter', sans-serif`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "bottom";
+  ctx.fillText("Build here", zone.minX + Math.min(radius, (zone.maxX - zone.minX) / 4), zone.minY - 3);
   ctx.restore();
 }
 
