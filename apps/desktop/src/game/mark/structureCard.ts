@@ -296,7 +296,7 @@ export function structureCardLayout(input: StructureCardInput): StructureCardLay
     let moved = false;
     if (terminalCarbonLabel && blocked(x, y)) {
       const direction = Math.atan2(vy, vx);
-      for (let step = 1; step < 72; step++) {
+      for (let step = 1; step <= 72; step++) {
         const angle = direction + (step % 2 === 0 ? 1 : -1) * Math.ceil(step / 2) * (2 * Math.PI / 72);
         const cx = point.x + Math.cos(angle) * distance;
         const cy = point.y + Math.sin(angle) * distance;
@@ -308,7 +308,28 @@ export function structureCardLayout(input: StructureCardInput): StructureCardLay
         }
       }
     }
-    if (!terminalCarbonLabel && blocked(x, y)) {
+    if (terminalCarbonLabel && hitsLabel(x, y)) {
+      const direction = Math.atan2(vy, vx);
+      let bestDistance = Infinity;
+      for (let step = 0; step < 72; step++) {
+        const angle = direction + step * (2 * Math.PI / 72);
+        for (let d = distance + 1; d <= distance + LABEL_PUSH_MAX; d++) {
+          const cx = point.x + Math.cos(angle) * d;
+          const cy = point.y + Math.sin(angle) * d;
+          if (!hitsLabel(cx, cy)) {
+            if (d < bestDistance && !blocked(cx, cy)) {
+              x = cx;
+              y = cy;
+              bestDistance = d;
+            }
+            break;
+          }
+        }
+      }
+      if (bestDistance < Infinity) moved = true;
+      else ({ x, y } = at(distance));
+    }
+    if (blocked(x, y)) {
       const startX = x;
       const startY = y;
       search: for (let radius = 3; ; radius += 3) {
