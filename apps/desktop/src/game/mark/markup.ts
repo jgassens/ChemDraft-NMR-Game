@@ -25,7 +25,8 @@ export const MARK_PAGE_TITLE = "NMR Match — Unified ¹H and ¹³C NMR Structur
 export const MARK_BODY_HTML = `
 
   <style>
-    body.h-screen { height: 100vh; height: 100dvh; }
+    html:root:not(#root) { height: 100vh; height: 100dvh; min-height: 0; }
+    body.h-screen:not(#root) { height: 100vh; height: 100dvh; min-height: 0; }
     .tutorial-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(15,23,42,.58); }
     .tutorial-overlay[hidden] { display: none; }
     .tutorial-card { position: relative; z-index: 2; box-sizing: border-box; width: min(100%, 520px); max-height: calc(100dvh - 32px); overflow-y: auto; padding: 24px; border-radius: 16px; background: white; color: #1e293b; box-shadow: 0 20px 60px #0005; }
