@@ -2,7 +2,8 @@
  * The loader's check that a bank's fragments can be assembled into their target (fragmentCheck.ts):
  * buildable sets of every kind the game deals (Mark's lists, generated sets, distractors, rings closed
  * within a fragment, a ring fragment in the other Kekulé form, hydrogen fragments), and sets that can never
- * give their target (missing atoms, wrong bond orders, wrong substitution pattern, a foreign fixed piece).
+ * give their target (missing atoms, wrong bond orders, wrong substitution pattern). No fragment is fixed: a foreign
+ * piece, first or not, is a distractor.
  */
 import { describe, expect, it } from "vitest";
 import { checkFragmentsBuildTarget, checkFragmentsWithin } from "./fragmentCheck";
@@ -24,6 +25,9 @@ describe("fragments that can give their target", () => {
     const buildable: [string, string[]][] = [
       ["C(CBr)Cl", ["C(*)(*)", "C(*)(*)", "Br(*)", "Cl(*)", "Cl(*)", "Br(*)"]],
       ["C1CCCCC1", ["*CCCCCC*"]],
+      // No fragment is fixed: a distractor first, and a hydrogen first, are left out.
+      ["CCO", ["N(*)*", "C*", "C(*)*", "O*"]],
+      ["C", ["[H]*", "C(*)(*)(*)*"]],
       ["c1ccc2ccccc2c1", ["*c1ccccc1*", "*C=CC=C*"]],
       ["Cc1ccccc1", ["C1(*)=CC=CC=C1", "C*"]],
       ["Cc1ccccc1", ["C1(*)C=CC=CC=1", "C*"]],
@@ -44,7 +48,8 @@ describe("fragments that can never give their target", () => {
       ["CC(=O)C", ["C(*)(*)*", "O*", "C*", "C*"], /no way of joining them gives the target/],
       // A para target from an ortho ring piece.
       ["Cc1ccc(C)cc1", ["*c1ccccc1*", "C*", "C*"], /no way of joining them gives the target/],
-      ["CCO", ["N(*)*", "C*", "C*", "O*"], /fixed fragment has N, which the target does not/],
+      // A foreign piece first is only a distractor, but C*, C* and O* cannot make ethanol.
+      ["CCO", ["N(*)*", "C*", "C*", "O*"], /no way of joining them gives the target/],
       ["C.C", ["C*", "C*"], /not one connected molecule/],
       // A piece's hydrogens are its own: a CH3 cannot sit where the target has a CH2 with nothing left to join.
       ["CCC", ["C*", "C*", "C*"], /too few|no way/],

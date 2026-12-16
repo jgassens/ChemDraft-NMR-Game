@@ -23,7 +23,7 @@ import { assignmentReadout, type PeakAssignment } from "./assignments";
 import { DEFAULT_VIEW, FragmentAssembly, type Box as WorldBox, type FragmentView, type JoinedBondRef, type PortRef } from "./assembly";
 import { renderDrawBackdrop } from "./drawBackdrop";
 import { DRAW_COVER_ATTRIBUTE, markToolForKey, type DrawSurface, type DrawSurfaceFactory, type DrawTool } from "./drawSurface";
-import { buildZoneBox, renderFragmentCanvas, renderFragmentOverlay } from "./fragmentCanvas";
+import { renderFragmentCanvas, renderFragmentOverlay } from "./fragmentCanvas";
 import { fragmentPageLayout, isLandscapePhoneSize, MIN_SPECTRUM_HEIGHT, type FragmentPageLayout, type Size } from "./fragmentLayout";
 import { checkBeforeDeal } from "./fragmentCheck";
 import { fragmentsForProblem, fragmentsSupportTarget } from "./fragments";
@@ -137,18 +137,14 @@ const BANK_WAIT_MS = 5000;
 /** At most this many bank notices are listed; the rest are counted. */
 const BANK_NOTICE_LINES = 40;
 /**
- * The click notice when two open valences are clicked and neither is on the structure being built. (The zone's
- * 'Build here' label is left out where it does not fit, so the notice never names it.)
+ * The dead end, shown from the first click on an open valence: no two open valences anywhere can be joined (each
+ * pair is of different bond orders, on one atom, or on atoms already bonded), and neither Break a Bond nor Undo
+ * frees anything (nothing is joined and there is nothing to undo), while the problem is not matched. Any valence
+ * can be joined to any other, so this happens only in a deal that can never join (a custom bank's fragments).
  */
-export const UNANCHORED_JOIN_NOTICE = "Join to the highlighted fragment: every new bond needs one end on the structure you are building.";
-/**
- * Shown instead, from the first click on a loose card's open valence, when the structure being built has no open
- * valence left to join to (a join or a ring closure used them all up) and the problem is not matched, while a
- * bond can be broken or an action undone.
- */
-export const DEAD_END_NOTICE = "Your structure has no open bonds left. Use Break a Bond or Undo to free one.";
-/** The dead end when neither Break a Bond nor Undo can free a valence (a primary dealt with none open). */
-export const DEAD_END_STUCK_NOTICE = "Your structure has no open bonds left.";
+export const DEAD_END_NOTICE = "None of these open bonds can be joined to another, and there is nothing to break or undo.";
+/** The predicted spectrum's hint in Fragments mode while there is no current piece (a fresh deal). */
+export const JOIN_TO_PREDICT_TEXT = "Join fragments to see the predicted spectrum";
 /**
  * Dealing a problem may spend this long reading targets the loader had no time for (and skipping the ones
  * refused) before it deals the nearest problem already read instead, ms.
@@ -212,7 +208,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   const hudRight = $("hud-right");
   const congratsOverlay = $("congrats-overlay");
   const fragmentToolbar = $("fragment-toolbar");
-  /** The click notice (refused join or break, unanchored join, dead end): floats over the page, outside the layout (see updateFragmentNotice). */
+  /** The click notice (refused join or break, dead end): floats over the page, outside the layout (see updateFragmentNotice). */
   const clickNotice = $("fragment-click-notice");
   const LAID_OUT = [modeSwitch, hudRight, congratsOverlay, spectrumPanel, fragmentViewport, fragmentOverlay, fragmentCanvas, clickNotice];
   const debounceMs = options.debounceMs ?? 250;
@@ -322,9 +318,9 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   // Fragments -> Draw: the Fragments structure taken along onto an empty Draw page (fragmentCarry.ts).
   // The spectrum panel lies over Draw's canvas: the carried structure is centred clear of it (viewCentre).
   spectrumPanel.setAttribute(DRAW_COVER_ATTRIBUTE, "");
-  // Only a structure the player has built is carried (something joined to the primary fragment): the primary
-  // fragment as dealt (Fragments is the starting mode) is not drawn on Draw's page.
-  const fragmentCarry = createFragmentCarry(doc, { surface, structure: () => (assembly.fragments[0]?.ports.some(port => port.connectedTo) ? assembly.structureGraph() : null) });
+  // Only a structure the player has built is carried: the current piece, once it holds a join. A card as dealt
+  // (Fragments is the starting mode) is not drawn on Draw's page.
+  const fragmentCarry = createFragmentCarry(doc, { surface, structure: () => (assembly.currentHasJoin() ? assembly.structureGraph() : null) });
   cleanup.push(() => fragmentCarry.dispose());
   let assemblyProblem: MarkProblem | null = null;
   /** Why the current problem has no fragments to assemble (shown in Fragments mode), or null. */
@@ -332,8 +328,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   /** That the current problem's fragments wrote stereo marks, which were ignored (shown while nothing else is), or null. */
   let fragmentInfo: string | null = null;
   /**
-   * The click notice: why the player's last action in Fragments mode did nothing (a refused join or break, a join
-   * with neither end on the structure, a dead end), or null. One rule keeps it from going stale: it lives until
+   * The click notice: why the player's last action in Fragments mode did nothing (a refused join or break, a dead
+   * end), or null. One rule keeps it from going stale: it lives until
    * the player's next action. Any press on the page, a click on a control, Escape, Ctrl/Cmd+Z, a key on a select,
    * or Enter/Space on a button or checkbox clears it before the action's own handler runs (capture-phase listeners,
    * see clearClickNotice), as do setMode
@@ -371,7 +367,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     }
   });
 
-  /** The page's drawing as the predictor and the answer check read it: Draw mode's page, or the primary cluster with its open valences as H (structureGraph). */
+  /** The page's drawing as the predictor and the answer check read it: Draw mode's page, or the current piece with its open valences as H (structureGraph; empty while there is none). */
   const readActive = (): ReadMolecule => mode === "draw"
     ? readDrawing(surface.document)
     : readAssembledGraph(assembly.structureGraph());
@@ -520,12 +516,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
   function renderDrawing(): void {
     if (shownMode() === "fragments") {
-      // A tutorial preview reads the assembly's own match, without scoring it or changing the game's state.
-      const matched = previewedMode === "fragments"
-        ? evaluateMatchDiagnostics("fragments", readAssembledGraph(assembly.structureGraph())).matched
-        : isMatched;
-      // The build zone follows the match itself: shown until the problem is matched, hidden once it is.
-      const state = { selectedPort, hoverPort, breakBondMode, hoverJoinedBond, matched };
+      const state = { selectedPort, hoverPort, breakBondMode, hoverJoinedBond };
       // The world fills the viewport's client area (inside any scrollbars) and grows to hold every cluster.
       const view = fragmentView();
       const world = assembly.worldSize({
@@ -562,7 +553,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     if (liveState === "ready") return noPeaksText(nucleus, elementCounts(drawnMolecule), mode === "draw" ? "your drawing" : "your assembly");
     return mode === "draw"
       ? `Draw a molecule above to see live ${nucleusLabel(nucleus)} NMR prediction`
-      : `Assemble fragments above to see live ${nucleusLabel(nucleus)} NMR prediction`;
+      : JOIN_TO_PREDICT_TEXT;
   }
 
   function targetEmptyText(): string {
@@ -703,13 +694,13 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   /* Match diagnostics and debug panel                                   */
   /* ------------------------------------------------------------------ */
   function evaluateMatchDiagnostics(forMode: GameMode = mode, read: ReadMolecule = drawnRead): { matched: boolean; reason: string } {
+    // A fresh deal has no current piece, so it is never checked, even when one card alone is the target (a
+    // benzene problem dealt as benzene): a match needs a join, break, drag or tap first.
+    if (forMode === "fragments" && assembly.current === null) return { matched: false, reason: "Join, drag or tap a fragment to start" };
     if (read.status === "empty") return { matched: false, reason: "Canvas is empty" };
     if (!read.structure) return { matched: false, reason: read.message ?? "This drawing cannot be read" };
     const drawnFormula = formulaFromCounts(elementCounts(read.molecule));
     if (forMode === "fragments") {
-      // A deal the student has not touched yet never counts, even when its primary fragment alone is the
-      // target (a benzene problem dealt as benzene): a match needs a join, move or break first.
-      if (assembly.untouched) return { matched: false, reason: "Join, move or break a fragment to start" };
       // His v7 wording; solved still means the same identity, not a spectrum comparison.
       if (drawnFormula !== target.formula) {
         return { matched: false, reason: `Formula mismatch (Target ${target.formula} vs Assembled ${drawnFormula})` };
@@ -904,9 +895,9 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
    * kept wholly inside the part of the workspace seen now (a short window scrolls it), and one rule to pick:
    * the first of the list with the best (rank, valences covered, cards covered).
    *   rank 0: in the fragment viewport's client area (inside any scrollbars), at its top, else its bottom, as
-   *           wide as its text, covering no card (every cluster's card as drawn, scroll included, and the build
-   *           zone's panel; only what the viewport shows counts) and no open valence of the structure being
-   *           built (with the reach of a click on it);
+   *           wide as its text, covering no card (every cluster's card as drawn, scroll included; only what
+   *           the viewport shows counts) and no open valence (with the reach of a click on it: any valence can
+   *           be joined to any other, so every one counts);
    *   rank 1: over the top of the spectrum panel, just below or beside the viewport (as wide as 20rem and the
    *           panel allow), where no card or valence can be, when seen whole there; where it would be pushed over
    *           the viewport it is not a place at all;
@@ -929,9 +920,9 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     };
     const reach = Math.max(8, 20 * assembly.scale);
     const toPage = (point: Point): Point => ({ x: view.minX + point.x - fragmentViewport.scrollLeft, y: view.minY + point.y - fragmentViewport.scrollTop });
-    // What a click on each open valence of the structure being built reaches, clipped to the viewport's client area:
-    // only that part can be clicked, so only that part counts against a place (none of it, when it is scrolled out).
-    const valences = [...assembly.cluster(0)].flatMap(id => (assembly.fragment(id)?.ports ?? [])
+    // What a click on each open valence reaches, clipped to the viewport's client area: only that part can be
+    // clicked, so only that part counts against a place (none of it, when it is scrolled out).
+    const valences = assembly.fragments.flatMap(fragment => fragment.ports
       .filter(port => !port.connectedTo)
       .map(port => assembly.atomPosition(port.starAtomId))
       .filter((point): point is Point => !!point)
@@ -941,13 +932,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
         maxX: Math.min(view.maxX, point.x + reach), maxY: Math.min(view.maxY, point.y + reach)
       }))
       .filter(box => box.minX < box.maxX && box.minY < box.maxY));
-    // Every card and the build zone's panel, as seen through the viewport's client area (the part of each the
-    // player sees), in page coordinates.
-    const clusters = assembly.clusters();
-    const seen: WorldBox = { minX: fragmentViewport.scrollLeft, minY: fragmentViewport.scrollTop,
-      maxX: fragmentViewport.scrollLeft + view.maxX - view.minX, maxY: fragmentViewport.scrollTop + view.maxY - view.minY };
-    const cards = [...clusters.map(cluster => assembly.cardBox(cluster)), ...(isMatched ? [] : [buildZoneBox(assembly, clusters, seen)])]
-      .filter((box): box is WorldBox => !!box)
+    // Every card, as seen through the viewport's client area (the part of each the player sees), in page coordinates.
+    const cards = assembly.clusters().map(cluster => assembly.cardBox(cluster))
       .map(box => ({
         minX: Math.max(view.minX, view.minX + box.minX - fragmentViewport.scrollLeft), minY: Math.max(view.minY, view.minY + box.minY - fragmentViewport.scrollTop),
         maxX: Math.min(view.maxX, view.minX + box.maxX - fragmentViewport.scrollLeft), maxY: Math.min(view.maxY, view.minY + box.maxY - fragmentViewport.scrollTop)
@@ -1002,14 +988,12 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     clickNotice.style.top = `${top}px`;
   }
 
-  /** The structure being built has no open valence left while the problem is unmatched (DEAD_END_NOTICE). */
+  /**
+   * No join is possible anywhere and neither Break a Bond nor Undo frees anything, while the problem is unmatched
+   * (DEAD_END_NOTICE).
+   */
   function deadEnd(): boolean {
-    return !isMatched && assembly.openValencesOnPrimary() === 0;
-  }
-
-  /** The dead end's notice: how to go on, when a bond can be broken or an action undone. */
-  function deadEndNotice(): string {
-    return assembly.hasJoinedBonds() || assembly.undoStack.length > 0 ? DEAD_END_NOTICE : DEAD_END_STUCK_NOTICE;
+    return !isMatched && !assembly.hasJoinedBonds() && assembly.undoStack.length === 0 && !assembly.canJoinAny();
   }
 
   /** The start of a player action: the click notice answered the previous one, so it goes (see clickNoticeText). */
@@ -1640,12 +1624,6 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     assembly.load(templates, fragmentView());
     // What the deal itself did (a fragment ChemDraft could not lay out) belongs with the deal, never in the click notice.
     if (assembly.notice !== null) fragmentInfo = fragmentInfo === null ? assembly.notice : `${assembly.notice} ${fragmentInfo}`;
-    if (templates.length > 0 && readAssembledGraph(assembly.structureGraph()).status === "unreadable") {
-      // Never offer a deal whose structure cannot be read back (and so never predicted or checked).
-      fragmentNotice = `The fixed fragment of ${name} cannot be written as a structure. Switch to Draw mode to solve it.`;
-      fragmentInfo = null;
-      assembly.load([], fragmentView());
-    }
     fragmentViewport.scrollLeft = 0;
     fragmentViewport.scrollTop = 0;
     assemblyProblem = target.problem;
@@ -1989,19 +1967,20 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
         fragmentDrag = { fragmentId, pointerId: e.pointerId, last: { x: mx, y: my }, start: { x: e.clientX, y: e.clientY }, moved: false };
         capturePointer(e);
         fragmentViewport.style.cursor = "grabbing";
+        // A tap or a drag makes the piece under the pointer the current one: it is predicted and checked now
+        // (it may be the answer already: benzene dealt as benzene).
+        if (assembly.makeCurrent(fragmentId)) recomputeAndRenderAll();
       } else {
         startPan();
       }
       return;
     }
-    // His v17.7 rule: a join needs exactly one of the two open valences on the anchored (primary) cluster.
-    const anchored = (ref: PortRef) => assembly.isAnchored(assembly.cluster(ref.fragmentId));
-    // Nothing on the structure being built is left to join a loose card to: say so at once, and how to go on
+    // Any open valence joins any other. Nothing anywhere can be joined, broken or undone: say so at once
     // (clicking the selected valence again still cancels it).
     const again = !!selectedPort && selectedPort.fragmentId === hit.fragmentId && selectedPort.portId === hit.portId;
-    if (!again && !anchored(hit) && deadEnd()) {
+    if (!again && deadEnd()) {
       selectedPort = hit;
-      showClickNotice(deadEndNotice());
+      showClickNotice(DEAD_END_NOTICE);
       renderDrawing();
       return;
     }
@@ -2015,16 +1994,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       renderDrawing();
       return;
     }
-    // Otherwise the selection moves to the open valence just clicked, with a notice saying why. Kept from
-    // ChemDraft: two open valences both on the anchored cluster close a ring.
-    const firstAnchored = anchored(selectedPort);
-    const secondAnchored = anchored(hit);
-    if (!firstAnchored && !secondAnchored) {
-      selectedPort = hit;
-      showClickNotice(UNANCHORED_JOIN_NOTICE);
-      renderDrawing();
-      return;
-    }
+    // Card to card, piece to piece, or two valences of one piece (a ring closes): the joined piece becomes the
+    // current one.
     if (assembly.join(selectedPort, hit, fragmentView())) {
       selectedPort = null;
       recomputeAndRenderAll();
@@ -2066,13 +2037,9 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const clientY = rect.height > 0 ? Math.max(rect.top, Math.min(rect.bottom, e.clientY)) : e.clientY;
     const x = clientX - rect.left + fragmentViewport.scrollLeft;
     const y = clientY - rect.top + fragmentViewport.scrollTop;
-    const wasUntouched = assembly.untouched;
     assembly.moveCluster(fragmentDrag.fragmentId, x - fragmentDrag.last.x, y - fragmentDrag.last.y);
     fragmentDrag.last = { x, y };
-    // The first move makes the deal the student's, and it may be their answer already (benzene dealt as
-    // benzene): check it now, not at the next action.
-    if (wasUntouched && !assembly.untouched) recomputeAndRenderAll();
-    else renderDrawing();
+    renderDrawing();
   };
   const endFragmentDrag = (e: PointerEvent, released = e.type === "pointerup") => {
     if (fragmentPan && e.pointerId === fragmentPan.pointerId) {

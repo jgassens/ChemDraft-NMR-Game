@@ -1,7 +1,7 @@
 /**
  * Test helper (imported by tests only): the oracle for Fragments mode's assembled structure, built from the
  * fragments' SMILES text alone, independently of assembly.ts and assembledStructure.ts. The fragments of
- * the primary cluster are written side by side ('.'), each joined pair of open valences becomes one
+ * the current piece are written side by side ('.'), each joined pair of open valences becomes one
  * ring-closure bond (the '*' of each side replaced by the same ring number, its bond symbol kept; both
  * '*' may be in one fragment, a ring closed within it), and each
  * remaining '*' becomes [H] atoms, one per unit of its bond order. OpenChemLib reads the result
@@ -150,7 +150,7 @@ function starsInPortOrder(tokens: readonly Token[]): number[] {
 }
 
 /**
- * The oracle SMILES of a primary cluster: `fragments` (by fragment id) in the cluster, `joins` as pairs of
+ * The oracle SMILES of a piece (the current one): `fragments` (by fragment id) in the cluster, `joins` as pairs of
  * [fragment id, port index of the '*' in that fragment].
  */
 export function oracleSmiles(

@@ -1,18 +1,18 @@
 // @vitest-environment jsdom
 /**
- * Fragments mode's click notice (#fragment-click-notice: a refused join or break, an unanchored join, a dead end)
+ * Fragments mode's click notice (#fragment-click-notice: a refused join or break, a dead end)
  * follows one rule: it lives until the player's next action. Any press anywhere on the page (a second finger's
  * too), a bare click on a control, a key on a select, Escape, Ctrl/Cmd+Z, or Enter/Space on a button or checkbox
  * clears it before the action's own handler runs, and so do a mode switch and a new problem; the action may then set a new one. Hovering never clears it, and it is
  * never shown while the problem is matched. It floats over the top or the bottom of the fragment viewport where it
- * covers no open valence of the structure being built, else over the top of the spectrum panel, and never moves a
+ * covers no open valence (any of them can be joined), else over the top of the spectrum panel, and never moves a
  * card or the viewport.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyPatch } from "@chemdraft/chem-core";
 import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
 import { SAME_ATOM_NOTICE } from "./assembly";
-import { DEAD_END_NOTICE, DEAD_END_STUCK_NOTICE, mountMarkGame, UNANCHORED_JOIN_NOTICE, type MarkGame } from "./app";
+import { DEAD_END_NOTICE, mountMarkGame, type MarkGame } from "./app";
 import { MARK_BODY_CLASS, MARK_BODY_HTML } from "./markup";
 import type { MarkPredictor } from "./predictor";
 import { FakeDrawSurface } from "./testSurface";
@@ -93,33 +93,32 @@ const matchText = () => document.getElementById("match-text")!.textContent;
 const escape = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
 
 describe("the click notice lives until the player's next action", () => {
-  it("a. Ethyl Acetate: a mode switch, or a click on the mode already shown, clears it, also from a dead end", async () => {
+  it("a. Ethyl Acetate: a mode switch, or a click on the mode already shown, clears it", async () => {
     await mount();
     game!.loadProblem(0, 0);
     game!.setMode("fragments");
-    // Loose CH2, then loose CO.
-    clickPort(1);
-    clickPort(3);
-    expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+    // Both valences of the CH2: one atom, refused.
+    clickPort(1, 0);
+    clickPort(1, 1);
+    expect(shown()).toBe(SAME_ATOM_NOTICE);
     modeButton("draw").click();
     expect(shown()).toBeNull();
     modeButton("fragments").click();
     expect(shown()).toBeNull();
 
-    clickPort(1);
-    clickPort(3);
-    expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+    clickPort(1, 0);
+    clickPort(1, 1);
+    expect(shown()).toBe(SAME_ATOM_NOTICE);
     modeButton("fragments").click();
     expect(shown()).toBeNull();
 
-    // A dead end: the primary CH3 joined to the other CH3, then a loose valence clicked. Break or Undo can free one.
+    // No dead end once the CH3 is joined to the other CH3 (a piece with no open valence left): any other valence
+    // still joins any other.
     clickPort(0);
     clickPort(4);
-    expect(game!.assembly.openValencesOnPrimary()).toBe(0);
+    expect(game!.assembly.openValencesOnCurrent()).toBe(0);
     expect(matchText()).not.toMatch(/Matched/);
     clickPort(1);
-    expect(shown()).toBe(DEAD_END_NOTICE);
-    modeButton("fragments").click();
     expect(shown()).toBeNull();
   });
 
@@ -137,16 +136,16 @@ describe("the click notice lives until the player's next action", () => {
     expect(matchText()).toBe("Spectrum Matched!");
   });
 
-  it("c. a drag that solves the deal clears a notice showing; the stuck dead end says only that", async () => {
+  it("c. a drag that solves the deal clears a notice showing; a deal where nothing can join is a dead end", async () => {
     await mount(bank({ name: "Ethane", smiles: "CC", fragments: ["CC", "O*"] }));
     expect(document.getElementById("problem-hint-label")!.textContent).toBe("Ethane");
     expect(game!.assembly.untouched).toBe(true);
     expect(matchText()).not.toMatch(/Matched/);
-    // Untouched: nothing to break, nothing to undo.
+    // The lone O* valence has nothing to join; nothing to break, nothing to undo.
     clickPort(1);
-    expect(shown()).toBe(DEAD_END_STUCK_NOTICE);
+    expect(shown()).toBe(DEAD_END_NOTICE);
 
-    // Drag the primary CC card: the deal becomes the player's, and is ethane.
+    // Drag the CC card: it becomes the current piece, and is ethane.
     const box = game!.assembly.containerBox(game!.assembly.objectOfFragment(0)!);
     const at = { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 };
     expect(game!.assembly.hitTestCluster(at.x, at.y)).toBe(0);
@@ -158,7 +157,7 @@ describe("the click notice lives until the player's next action", () => {
     expect(shown()).toBeNull();
   });
 
-  it("d. propane: the same-atom refusal goes when a loose valence is selected, and Escape shows nothing", async () => {
+  it("d. propane: the same-atom refusal goes when another valence is selected, and Escape shows nothing", async () => {
     await mount(bank({ name: "Propane", smiles: "CCC", fragments: ["C(*)*", "C*", "C*"] }));
     expect(document.getElementById("problem-hint-label")!.textContent).toBe("Propane");
     clickPort(0, 0);
@@ -391,11 +390,11 @@ describe("where the click notice floats", () => {
     const [w, h] = size ?? [px(width), px(height)];
     return { minX: px(left), minY: px(top), maxX: px(left) + w, maxY: px(top) + h };
   };
-  /** The primary's open valences, where the page shows them. */
+  /** Every open valence, where the page shows it. */
   const valences = () => {
     const { assembly } = game!;
     const view = boxOf(viewport());
-    return [...assembly.cluster(0)].flatMap(id => assembly.fragments[id].ports.filter(port => !port.connectedTo)
+    return assembly.fragments.flatMap(fragment => fragment.ports.filter(port => !port.connectedTo)
       .map(port => assembly.atomPosition(port.starAtomId)!)
       .map(point => ({ x: view.minX + point.x - viewport().scrollLeft, y: view.minY + point.y - viewport().scrollTop })));
   };
@@ -410,16 +409,16 @@ describe("where the click notice floats", () => {
   };
 
   for (const [width, height] of [[360, 568], [375, 568], [350, 600], [390, 550], [320, 568], [1024, 600], [1440, 900]]) {
-    it(`at ${width} x ${height}: Ethyl Acetate's unanchored-join notice covers no open valence of the primary, on screen`, async () => {
+    it(`at ${width} x ${height}: Ethyl Acetate's refused-join notice covers no open valence, on screen`, async () => {
       await mount();
       resizeTo(width, height);
       game!.loadProblem(0, 0);
       game!.setMode("fragments");
       const before = snapshot();
-      // Loose CH2, then loose CO.
-      clickPort(1);
-      clickPort(3);
-      expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+      // Both valences of the CH2: refused.
+      clickPort(1, 0);
+      clickPort(1, 1);
+      expect(shown()).toBe(SAME_ATOM_NOTICE);
       expect(snapshot()).toBe(before);
 
       const notice = byId("fragment-click-notice");
@@ -460,9 +459,9 @@ describe("where the click notice floats", () => {
     game!.setMode("fragments");
     // The Debug panel open in the notices column: too tall a page for the window, so the workspace scrolls.
     byId("debug-mode-checkbox").click();
-    clickPort(1);
-    clickPort(3);
-    expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+    clickPort(1, 0);
+    clickPort(1, 1);
+    expect(shown()).toBe(SAME_ATOM_NOTICE);
     const workspace = byId("workspace-container");
     // jsdom has no scrolling: the workspace's seen height is the window's less the 52 px header, as the page takes it.
     const seen = 420 - 52;
@@ -474,7 +473,7 @@ describe("where the click notice floats", () => {
     for (const at of [0, Math.round((contentHeight - seen) / 2), contentHeight - seen]) {
       scrollTop = at;
       workspace.dispatchEvent(new Event("scroll"));
-      expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+      expect(shown()).toBe(SAME_ATOM_NOTICE);
       const box = noticeBox();
       expect(box.minY, `scrolled to ${at}`).toBeGreaterThanOrEqual(at);
       expect(box.maxY, `scrolled to ${at}`).toBeLessThanOrEqual(at + seen);
@@ -489,9 +488,9 @@ describe("where the click notice floats", () => {
     resizeTo(1440, 900);
     game!.loadProblem(0, 0);
     game!.setMode("fragments");
-    clickPort(1);
-    clickPort(3);
-    expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+    clickPort(1, 0);
+    clickPort(1, 1);
+    expect(shown()).toBe(SAME_ATOM_NOTICE);
     const view = boxOf(viewport());
     const clientHeight = view.maxY - view.minY - 17;
     vi.spyOn(viewport(), "clientWidth", "get").mockReturnValue(300);
@@ -514,9 +513,9 @@ describe("where the click notice floats", () => {
     resizeTo(1440, 900);
     game!.loadProblem(0, 0);
     game!.setMode("fragments");
-    clickPort(1);
-    clickPort(2);
-    expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+    clickPort(0, 0);
+    clickPort(0, 1);
+    expect(shown()).toBe(SAME_ATOM_NOTICE);
     const view = boxOf(viewport());
     const clientHeight = view.maxY - view.minY - 17;
     vi.spyOn(viewport(), "clientHeight", "get").mockReturnValue(clientHeight);
@@ -550,9 +549,9 @@ describe("where the click notice floats", () => {
     resizeTo(360, 420);
     game!.loadProblem(0, 0);
     game!.setMode("fragments");
-    clickPort(1);
-    clickPort(2);
-    expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+    clickPort(0, 0);
+    clickPort(0, 1);
+    expect(shown()).toBe(SAME_ATOM_NOTICE);
     const view = boxOf(viewport());
     const { assembly } = game!;
     const ports = assembly.fragments[0].ports;
@@ -597,9 +596,9 @@ describe("where the click notice floats", () => {
     resizeTo(390, 699);
     game!.loadProblem(0, 0);
     game!.setMode("fragments");
-    clickPort(1);
-    clickPort(3);
-    expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+    clickPort(1, 0);
+    clickPort(1, 1);
+    expect(shown()).toBe(SAME_ATOM_NOTICE);
     const box = noticeBox();
     const cards = cardBoxes();
     // Every card of the deal is seen, the CH2 card just tapped among them, and none is under the notice.
@@ -620,8 +619,8 @@ describe("where the click notice floats", () => {
     resizeTo(1440, 900);
     game!.loadProblem(0, 0);
     game!.setMode("fragments");
-    clickPort(1);
-    clickPort(3);
+    clickPort(1, 0);
+    clickPort(1, 1);
     const view = boxOf(viewport());
     const noticeHeight = noticeBox().maxY - noticeBox().minY;
     // Park two cards over the viewport's top and bottom strips: neither is free.
@@ -658,7 +657,7 @@ describe("where the click notice floats", () => {
     place(2, strips[1]);
     return view;
   };
-  /** Slide the primary so that its first open valence is at page height y (and across from the notice). */
+  /** Slide fragment 0's piece so that its first open valence is at page height y (and across from the notice). */
   const putValenceAt = (y: number) => {
     const view = boxOf(viewport());
     const [point] = valences();
@@ -670,8 +669,8 @@ describe("where the click notice floats", () => {
     resizeTo(1440, 900);
     game!.loadProblem(0, 0);
     game!.setMode("fragments");
-    clickPort(1);
-    clickPort(3);
+    clickPort(1, 0);
+    clickPort(1, 1);
     const view = occupyStrips();
     putValenceAt(view.maxY - 4);
     viewport().dispatchEvent(new Event("scroll"));
@@ -684,8 +683,8 @@ describe("where the click notice floats", () => {
     resizeTo(1440, 900);
     game!.loadProblem(0, 0);
     game!.setMode("fragments");
-    clickPort(1);
-    clickPort(3);
+    clickPort(1, 0);
+    clickPort(1, 1);
     const view = occupyStrips();
     // Well below the viewport (its click reach does not touch it), but over where the spectrum panel's place is.
     putValenceAt(view.maxY + 30);
@@ -698,8 +697,8 @@ describe("where the click notice floats", () => {
     resizeTo(750, height);
     game!.loadProblem(0, 0);
     game!.setMode("fragments");
-    clickPort(1);
-    clickPort(3);
+    clickPort(1, 0);
+    clickPort(1, 1);
     occupyStrips();
     viewport().dispatchEvent(new Event("scroll"));
     const box = noticeBox();
@@ -717,8 +716,8 @@ describe("where the click notice floats", () => {
     resizeTo(width, 900);
     game!.loadProblem(0, 0);
     game!.setMode("fragments");
-    clickPort(1);
-    clickPort(3);
+    clickPort(1, 0);
+    clickPort(1, 1);
     const view = boxOf(viewport());
     const noticeWidth = noticeBox().maxX - noticeBox().minX;
     // Needs a half pixel in the notice's centred left edge, which rounding moves.
@@ -744,9 +743,9 @@ describe("where the click notice floats", () => {
     resizeTo(300, 360);
     game!.loadProblem(0, 0);
     game!.setMode("fragments");
-    clickPort(1);
-    clickPort(3);
-    expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+    clickPort(1, 0);
+    clickPort(1, 1);
+    expect(shown()).toBe(SAME_ATOM_NOTICE);
     const workspace = byId("workspace-container");
     const seen = 360 - 52;
     let scrollTop = 0;
@@ -777,11 +776,11 @@ describe("where the click notice floats", () => {
     resizeTo(1440, 900);
     game!.loadProblem(0, 0);
     game!.setMode("fragments");
-    clickPort(1);
-    clickPort(3);
-    expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+    clickPort(1, 0);
+    clickPort(1, 1);
+    expect(shown()).toBe(SAME_ATOM_NOTICE);
     const old = noticeBox();
-    // Slide the primary's open valence to the middle of where the notice is.
+    // Slide an open valence to the middle of where the notice is.
     const [point] = valences();
     expect(covers(old, point)).toBe(false);
     const { assembly } = game!;
@@ -789,7 +788,7 @@ describe("where the click notice floats", () => {
     expect(valences().some(moved => covers(old, moved))).toBe(true);
     // Redrawn (as a drag or a scroll redraws): placed again, clear of every valence.
     viewport().dispatchEvent(new Event("scroll"));
-    expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+    expect(shown()).toBe(SAME_ATOM_NOTICE);
     const box = noticeBox();
     for (const moved of valences()) expect(covers(box, moved), `${JSON.stringify(moved)} under ${JSON.stringify(box)}`).toBe(false);
   });

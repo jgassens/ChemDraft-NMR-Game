@@ -1,7 +1,9 @@
 /**
  * Fragments mode (Mark Elliott's v7 page, section 5): fragments placed on the canvas, their open valences
- * ("ports"), click-to-join, bond cleavage and undo. Fragment 1 is fixed (the primary fragment); only the
- * cluster joined to it is the assembled structure, and its open valences become H.
+ * ("ports"), click-to-join, bond cleavage and undo. No fragment is special: any open valence can be joined to
+ * any other of the same bond order, card to card, piece to piece, or two of one piece to close a ring. The
+ * assembled structure is the current piece (the cluster the player last joined into, broke, dragged or
+ * tapped: `current`), and its open valences become H.
  *
  * Every fragment and every joined cluster is a ChemDraft molecule: one chem-core MoleculeObject per
  * cluster on the page of a ChemDraft document, changed only by chem-core patches. An open valence is an
@@ -13,7 +15,7 @@
  * one heavy atom shows its label (CH3, OH) while nothing is joined to it.
  *
  * The structure that is predicted and checked (structureGraph, assembledStructure.ts) is not read from the
- * drawing: the open-valence atoms are left out and every atom of the primary cluster gets a fixed total
+ * drawing: the open-valence atoms are left out and every atom of the current piece gets a fixed total
  * hydrogen count, the hydrogens it had in its fragment (counted once, from the fragment's SMILES, with each
  * '*' as a bond) plus one per unit of order of each of its open valences. It has no stereochemistry: no
  * E/Z and no configured stereocentre, whatever the drawing or a fragment's SMILES.
@@ -28,12 +30,13 @@
  * shows through a scrolling viewport nothing overlays (fragmentLayout.ts). The world is as wide as the
  * viewport and grows wherever the clusters need it to, so there is always room: packing puts each cluster
  * that has to move in a free spot (rows downwards, never overlapping another cluster's box), and the player
- * scrolls or drags the world to reach it. A fresh deal is different: it puts the primary fragment at the
- * centre of the viewport and the others around it, all in view, at a smaller scale when they do not fit at
- * full size (fragmentDeal.ts), and deals them again when the viewport changes size before the player has
- * moved anything (refit). A join or break is refused only when ChemDraft cannot lay the
- * changed molecule out without two of its own atoms on one spot (NO_LAYOUT_NOTICE; the previous state is
- * kept).
+ * scrolls or drags the world to reach it. A fresh deal is different: it lays every card out together,
+ * centred in the viewport, all in view, at a smaller scale when they do not fit at full size
+ * (fragmentDeal.ts), and deals them again when the viewport changes size before the player has moved
+ * anything (refit). On a join the larger piece stays where it is and the smaller one moves to it; on a break
+ * the larger part stays and the smaller moves off. Besides the chemistry (same atom, already bonded,
+ * different bond orders), a join or break is refused only when ChemDraft cannot lay the changed molecule out
+ * without two of its own atoms on one spot (NO_LAYOUT_NOTICE; the previous state is kept).
  *
  * Additions to his logic: a ring-closing join between two open valences already in one cluster, of two
  * fragments or of one fragment (a chain closing on itself): the bond is made and ChemDraft lays the
@@ -72,7 +75,6 @@ export interface PlacedFragment {
   id: number;
   name: string;
   smiles: string;
-  isFixed: boolean;
   template: FragmentTemplate;
   /** The fragment's atoms (open valences included), by template atom index. */
   atomIds: string[];
@@ -215,6 +217,7 @@ export function closestAtomPair(molecule: MoleculeObject, bondLength: number): n
 interface Snapshot {
   document: ChemDraftDocument;
   fragments: PlacedFragment[];
+  current: number | null;
 }
 
 function cloneFragments(fragments: readonly PlacedFragment[]): PlacedFragment[] {
@@ -247,6 +250,14 @@ export class FragmentAssembly {
   untouched = false;
   /** Why the last join or break was refused, or why a fragment could not be laid out (shown on the page), or null. */
   notice: string | null = null;
+  /**
+   * A fragment of the current piece: the piece the player last changed (joined into, broke, dragged or
+   * tapped), which is predicted, checked and carried to Draw; null after a deal, until the first such action.
+   * A fragment id rather than a molecule, so it survives the merges and splits that renumber clusters. Set by
+   * join (the joined piece), breakBond (the part that stayed in place) and makeCurrent (a drag or a tap);
+   * undo puts back the one before the undone change.
+   */
+  current: number | null = null;
   /** Hydrogen counts fragments' SMILES state where ChemDraft would derive another, by atom id. */
   private statedHydrogens = new Map<string, number>();
   private nextClusterId = 0;
@@ -290,6 +301,7 @@ export class FragmentAssembly {
     this.undoStack = [];
     this.nextClusterId = 0;
     this.notice = null;
+    this.current = null;
     this.statedHydrogens = new Map();
     this.document = emptyGameDocument("nmr-match-fragments");
     this.fragments = templates.map((template, idx) => {
@@ -308,7 +320,7 @@ export class FragmentAssembly {
           connectedTo: null
         });
       });
-      return { id: idx, name: template.name, smiles: template.smiles, isFixed: idx === 0, template, atomIds: ids, ports };
+      return { id: idx, name: template.name, smiles: template.smiles, template, atomIds: ids, ports };
     });
     const pageId = this.document.pages[0].id;
     let laidOutEverywhere = true;
@@ -535,7 +547,7 @@ export class FragmentAssembly {
     return molecule ? this.fragmentsOf(molecule) : new Set([startFragId]);
   }
 
-  /** The connected clusters, each in fragment order, starting with the primary one. */
+  /** The connected clusters, each in fragment order, in the order of their lowest fragment. */
   clusters(): Set<number>[] {
     const seen = new Set<number>();
     const clusters: Set<number>[] = [];
@@ -548,21 +560,76 @@ export class FragmentAssembly {
     return clusters;
   }
 
-  isAnchored(cluster: ReadonlySet<number>): boolean {
-    return [...cluster].some(id => this.fragment(id)?.isFixed);
-  }
-
   hasJoinedBonds(): boolean {
     return this.fragments.some(fragment => fragment.ports.some(port => port.connectedTo !== null));
   }
 
+  /** The current piece's fragments (see `current`), or null when there is none. */
+  currentCluster(): Set<number> | null {
+    return this.current === null || !this.fragment(this.current) ? null : this.cluster(this.current);
+  }
+
+  /** Whether the current piece holds at least one joined bond (what Fragments -> Draw carries). */
+  currentHasJoin(): boolean {
+    const cluster = this.currentCluster();
+    return !!cluster && [...cluster].some(id => this.fragment(id)?.ports.some(port => port.connectedTo !== null));
+  }
+
+  /**
+   * Make the piece holding a fragment the current one (the player dragged or tapped it). Returns whether the
+   * current piece changed.
+   */
+  makeCurrent(fragmentId: number): boolean {
+    if (!this.fragment(fragmentId) || this.bareHydrogen(this.cluster(fragmentId))) return false;
+    if (this.current !== null && this.fragment(this.current) && this.cluster(this.current).has(fragmentId)) return false;
+    this.current = fragmentId;
+    return true;
+  }
+
+  /**
+   * Whether a piece is nothing but hydrogen atoms (a lone H or [2H] card, or two of them joined): no structure
+   * can be written for it (an open valence would make a hydrogen carry a hydrogen, and H-H is not read as
+   * written), so such a piece is never the current one.
+   */
+  private bareHydrogen(fragmentIds: Iterable<number>): boolean {
+    const fragments = [...fragmentIds].map(id => this.fragment(id)).filter((fragment): fragment is PlacedFragment => !!fragment);
+    return fragments.length > 0 &&
+      fragments.every(fragment => fragment.template.atoms.every(atom => atom.element === OPEN_VALENCE || atom.element === "H" || atom.element === "D"));
+  }
+
+  /**
+   * Whether any two open valences could be joined as far as the chemistry goes: of one bond order, on two
+   * atoms that are not bonded already. (Whether ChemDraft can lay the result out is known only by trying.)
+   */
+  canJoinAny(): boolean {
+    const open = this.fragments.flatMap(fragment => fragment.ports.filter(port => !port.connectedTo));
+    for (let i = 0; i < open.length; i++) {
+      for (let j = i + 1; j < open.length; j++) {
+        const a = open[i];
+        const b = open[j];
+        if (a.bondOrder !== b.bondOrder || a.hostAtomId === b.hostAtomId) continue;
+        const molecule = this.objectOfAtom(a.hostAtomId);
+        const bonded = !!molecule && molecule.bonds.some(bond =>
+          (bond.fromAtomId === a.hostAtomId && bond.toAtomId === b.hostAtomId) || (bond.fromAtomId === b.hostAtomId && bond.toAtomId === a.hostAtomId));
+        if (!bonded) return true;
+      }
+    }
+    return false;
+  }
+
   private snapshot(): Snapshot {
-    return { document: this.document, fragments: cloneFragments(this.fragments) };
+    return { document: this.document, fragments: cloneFragments(this.fragments), current: this.current };
   }
 
   private restore(snapshot: Snapshot): void {
     this.document = snapshot.document;
     this.fragments = snapshot.fragments;
+    this.current = snapshot.current;
+  }
+
+  /** A piece's size for a join or a break: its atoms, open valences left out. */
+  private pieceSize(atoms: readonly MoleculeAtom[]): number {
+    return atoms.filter(atom => !this.isStarAtom(atom.id)).length;
   }
 
   /** Put back the state before a refused change and say why. Returns false (the change did not happen). */
@@ -601,12 +668,13 @@ export class FragmentAssembly {
   }
 
   /**
-   * His joinTwoPorts: join two open valences of equal bond order. Two clusters become one molecule (the
-   * anchored one's, or the first's), first docked so that the moving host sits on the anchor's open
-   * valence facing it; two open valences already in one cluster (of two fragments, or of one) close a
-   * ring. Refused with a notice: two open valences of one atom, and atoms already bonded (the ports would
-   * be used up without a new bond). The joined molecule then gets ChemDraft's layout and a sound place.
-   * Returns whether they joined.
+   * His joinTwoPorts: join any two open valences of equal bond order. Two clusters become one molecule:
+   * the larger one (more atoms; on a tie the one of `refA`, the valence clicked first) stays where it is and
+   * the smaller is docked to it, its host on the staying piece's open valence facing it; two open valences
+   * already in one cluster (of two fragments, or of one) close a ring. Refused with a notice: two open
+   * valences of one atom, different bond orders, and atoms already bonded (the ports would be used up
+   * without a new bond). The joined molecule then gets ChemDraft's layout and a sound place, and becomes the
+   * current piece (unless it is nothing but hydrogens: bareHydrogen). Returns whether they joined.
    */
   join(refA: PortRef, refB: PortRef, view: FragmentView = DEFAULT_VIEW): boolean {
     this.notice = null;
@@ -643,32 +711,31 @@ export class FragmentAssembly {
     if (objectA.id === objectB.id) {
       this.update(objectA.id, keepAtoms(objectA.atoms), [...keepBonds(objectA.bonds), joined]);
     } else {
-      let anchor = { port: portA, molecule: objectA };
+      let staying = { port: portA, molecule: objectA };
       let moving = { port: portB, molecule: objectB };
-      if (!this.isAnchored(this.fragmentsOf(objectA)) && this.isAnchored(this.fragmentsOf(objectB))) {
-        [anchor, moving] = [moving, anchor];
-      }
+      // The larger piece stays in place; the smaller one moves to it.
+      if (this.pieceSize(objectB.atoms) > this.pieceSize(objectA.atoms)) [staying, moving] = [moving, staying];
       const position = (molecule: MoleculeObject, id: string) => molecule.atoms.find(atom => atom.id === id)!;
-      const anchorHost = position(anchor.molecule, anchor.port.hostAtomId);
-      const anchorStar = position(anchor.molecule, anchor.port.starAtomId);
+      const stayingHost = position(staying.molecule, staying.port.hostAtomId);
+      const stayingStar = position(staying.molecule, staying.port.starAtomId);
       const movingHost = position(moving.molecule, moving.port.hostAtomId);
       const movingStar = position(moving.molecule, moving.port.starAtomId);
-      // Dock: turn the moving cluster so its open valence points back at the anchor's host, and put its host
-      // where the anchor's open valence was. Only a starting point: the layout below decides the drawing.
-      const turn = Math.atan2(anchorHost.y - anchorStar.y, anchorHost.x - anchorStar.x) -
+      // Dock: turn the moving cluster so its open valence points back at the staying host, and put its host
+      // where the staying open valence was. Only a starting point: the layout below decides the drawing.
+      const turn = Math.atan2(stayingHost.y - stayingStar.y, stayingHost.x - stayingStar.x) -
         Math.atan2(movingStar.y - movingHost.y, movingStar.x - movingHost.x);
       const cos = Math.cos(turn);
       const sin = Math.sin(turn);
       const docked = moving.molecule.atoms.map(atom => {
         const dx = atom.x - movingHost.x;
         const dy = atom.y - movingHost.y;
-        return { ...atom, x: anchorStar.x + dx * cos - dy * sin, y: anchorStar.y + dx * sin + dy * cos };
+        return { ...atom, x: stayingStar.x + dx * cos - dy * sin, y: stayingStar.y + dx * sin + dy * cos };
       });
-      survivor = anchor.molecule.id;
+      survivor = staying.molecule.id;
       this.update(
         survivor,
-        [...keepAtoms(anchor.molecule.atoms), ...keepAtoms(docked)],
-        [...keepBonds(anchor.molecule.bonds), ...keepBonds(moving.molecule.bonds), joined],
+        [...keepAtoms(staying.molecule.atoms), ...keepAtoms(docked)],
+        [...keepBonds(staying.molecule.bonds), ...keepBonds(moving.molecule.bonds), joined],
         [{ op: "removeObject", objectId: moving.molecule.id }]
       );
     }
@@ -677,15 +744,20 @@ export class FragmentAssembly {
     const laid = this.laidOut(this.document, survivor);
     if (!laid) return this.refuse(before, NO_LAYOUT_NOTICE);
     this.document = laid;
-    this.settle([survivor], view);
+    this.settle([survivor], view, new Map(), survivor);
+    // The joined piece becomes the current one, unless it is nothing but hydrogens (then the current one stays).
+    if (!this.bareHydrogen(this.cluster(portA.fragmentId))) this.current = portA.fragmentId;
     return this.succeeded(before);
   }
 
   /**
-   * His breakJoinedBond: cut a joined bond and give both hosts their open valence back, each along the cut
-   * bond. When the molecule comes apart, the unanchored part becomes a molecule of its own and moves to
-   * a free place on the right (his x of at least 72% of the width); a ring bond leaves one molecule, which
-   * gets ChemDraft's layout again. Refused with a notice, the previous state kept, only when ChemDraft
+   * His breakJoinedBond, on any joined bond: cut it and give both hosts their open valence back, each along
+   * the cut bond. When the molecule comes apart, the smaller part (a bare hydrogen whenever the other part is
+   * not one; else fewer atoms; on a tie, the part without the current piece's fragment, else the part of
+   * `fragAId`'s port) becomes a molecule of its own and moves to a free place on the right (his x of at least
+   * 72% of the width), and the larger part stays where it is and becomes the current piece (the part that
+   * moved, should the one that stayed be a bare hydrogen; none, should both be); a ring bond leaves one
+   * molecule, which gets ChemDraft's layout again and becomes the current piece. Refused with a notice, the previous state kept, only when ChemDraft
    * cannot lay a part out soundly.
    */
   breakBond(fragAId: number, portAId: string, view: FragmentView = DEFAULT_VIEW): boolean {
@@ -741,13 +813,21 @@ export class FragmentAssembly {
       const laid = this.laidOut(this.document, molecule.id);
       if (!laid) return this.refuse(before, NO_LAYOUT_NOTICE);
       this.document = laid;
-      this.settle([molecule.id], view);
+      this.settle([molecule.id], view, new Map(), molecule.id);
+      this.current = portA.fragmentId;
       return this.succeeded(before);
     }
     const inB = (id: string) => sideB.has(id);
+    // The smaller part moves (a bare hydrogen always does, when the other part is not one); on a tie the part
+    // without the current piece's fragment, else A's side (his choice).
+    const sizeA = this.pieceSize(atoms.filter(atom => !inB(atom.id)));
+    const sizeB = this.pieceSize(atoms.filter(atom => inB(atom.id)));
     const fragmentsA = new Set(atoms.filter(atom => !inB(atom.id)).map(atom => fragmentOfAtom(atom.id)));
-    // His choice of the part that moves: A's side unless it is anchored, else B's side.
-    const moveA = !this.isAnchored(fragmentsA);
+    const fragmentsB = new Set(atoms.filter(atom => inB(atom.id)).map(atom => fragmentOfAtom(atom.id)));
+    const bareA = this.bareHydrogen(fragmentsA);
+    const bareB = this.bareHydrogen(fragmentsB);
+    const currentInA = this.current !== null && fragmentsA.has(this.current);
+    const moveA = bareA !== bareB ? bareA : sizeA !== sizeB ? sizeA < sizeB : !currentInA;
     const splitId = this.newClusterId();
     const stays = (id: string) => (moveA ? inB(id) : !inB(id));
     const split = nativeMolecule(this.document, splitId, this.labelled(atoms.filter(atom => !stays(atom.id)), bonds),
@@ -762,7 +842,12 @@ export class FragmentAssembly {
     }
     const page = pageGeometry(view);
     const prefer = { x: Math.max(460, page.width * 0.72) - page.left, y: this.containerBox(splitId).minY - 24 };
-    this.settle([splitId, molecule.id], view, new Map([[splitId, prefer]]));
+    this.settle([splitId, molecule.id], view, new Map([[splitId, prefer]]), molecule.id);
+    // The part that stayed in place is the current piece; the part that moved, should the one that stayed be a
+    // bare hydrogen (both were: none).
+    const stayed = moveA ? portB.fragmentId : portA.fragmentId;
+    const went = moveA ? portA.fragmentId : portB.fragmentId;
+    this.current = !this.bareHydrogen(this.cluster(stayed)) ? stayed : !this.bareHydrogen(this.cluster(went)) ? went : null;
     return this.succeeded(before);
   }
 
@@ -793,32 +878,24 @@ export class FragmentAssembly {
     this.translateMolecule(objectId, offset.x, offset.y);
   }
 
-  /**
-   * Move a cluster by the least that puts its box inside the world and, when it fits there, inside the
-   * viewport (the anchored cluster stays in view).
-   */
-  private clampIntoView(objectId: string, view: FragmentView): void {
+  /** Move a cluster by the least that puts its box inside the world's top and left edges (the world grows to the right and down). */
+  private clampIntoWorld(objectId: string): void {
     const box = this.containerBox(objectId);
-    const axis = (min: number, max: number, size: number) => {
-      if (min < WORLD_MARGIN) return WORLD_MARGIN - min;
-      if (max > size - WORLD_MARGIN && max - min <= size - 2 * WORLD_MARGIN) return size - WORLD_MARGIN - max;
-      return 0;
-    };
-    this.translateMolecule(objectId, axis(box.minX, box.maxX, view.width), axis(box.minY, box.maxY, view.height));
+    this.translateMolecule(objectId, Math.max(0, WORLD_MARGIN - box.minX), Math.max(0, WORLD_MARGIN - box.minY));
   }
 
   /**
-   * Make the changed clusters (`focus`) sound in the world: the anchored one moved (by the least) into
-   * view, a loose one that is out of the world, on another box or given a preferred spot moved to a free
-   * place, and every cluster one of them now covers moved off it to a free place. Never fails: the world
-   * grows to hold whatever does not fit in view.
+   * Make the changed clusters (`focus`) sound in the world: the one that stays (`stay`: the larger piece of a
+   * join, the part of a break that did not move) only moved (by the least) inside the world's edges, any
+   * other that is out of the world, on another box or given a preferred spot moved to a free place, and every
+   * cluster one of them now covers moved off it to a free place. Never fails: the world grows to hold
+   * whatever does not fit in view.
    */
-  private settle(focus: readonly string[], view: FragmentView, prefer = new Map<string, Point>()): void {
-    const anchored = this.objectOfFragment(0);
-    const changed = [...focus].sort((a, b) => Number(b === anchored) - Number(a === anchored));
+  private settle(focus: readonly string[], view: FragmentView, prefer = new Map<string, Point>(), stay?: string): void {
+    const changed = [...focus].sort((a, b) => Number(b === stay) - Number(a === stay));
     for (const id of changed) {
-      if (id === anchored) {
-        this.clampIntoView(id, view);
+      if (id === stay) {
+        this.clampIntoWorld(id);
         continue;
       }
       const preferred = prefer.get(id);
@@ -828,7 +905,7 @@ export class FragmentAssembly {
       }
     }
     for (const molecule of this.molecules) {
-      if (changed.includes(molecule.id) || molecule.id === anchored) continue;
+      if (changed.includes(molecule.id)) continue;
       const box = this.containerBox(molecule.id);
       if (!changed.some(id => boxesOverlap(box, this.containerBox(id), PLACEMENT_GAP))) continue;
       this.placeCluster(molecule.id, this.boxesExcept(molecule.id), view, { x: box.minX, y: box.minY });
@@ -836,15 +913,13 @@ export class FragmentAssembly {
   }
 
   /**
-   * Deal every cluster afresh (fragmentDeal.ts): the anchored one at the centre of the viewport and the others
-   * around it, none overlapping, all inside the viewport; when they do not all fit at full size the world's
-   * scale goes down until they do.
+   * Deal every cluster afresh (fragmentDeal.ts): all of them together, centred in the viewport, none
+   * overlapping, all inside the viewport; when they do not all fit at full size the world's scale goes down
+   * until they do.
    */
   private deal(view: FragmentView): void {
     this.scale = 1;
-    const anchored = this.objectOfFragment(0);
-    const order = [...new Set(this.fragments.map(fragment => this.objectOfFragment(fragment.id)).filter((id): id is string => !!id))]
-      .sort((a, b) => Number(b === anchored) - Number(a === anchored));
+    const order = [...new Set(this.fragments.map(fragment => this.objectOfFragment(fragment.id)).filter((id): id is string => !!id))];
     const sizes = order.map(id => {
       const box = this.containerBox(id);
       return { width: box.maxX - box.minX, height: box.maxY - box.minY };
@@ -1021,14 +1096,14 @@ export class FragmentAssembly {
     return null;
   }
 
-  /** Open valences left on the primary cluster (they count as H). */
-  openValencesOnPrimary(): number {
-    return [...this.cluster(0)].reduce((sum, id) => sum + (this.fragment(id)?.ports.filter(port => !port.connectedTo).length ?? 0), 0);
+  /** Open valences left on the current piece (they count as H); 0 when there is none. */
+  openValencesOnCurrent(): number {
+    return [...(this.currentCluster() ?? [])].reduce((sum, id) => sum + (this.fragment(id)?.ports.filter(port => !port.connectedTo).length ?? 0), 0);
   }
 
-  /** Fragments that are not part of the primary cluster (his "distractor fragments unused"). */
+  /** Fragments that are not part of the current piece (his "distractor fragments unused"). */
   unusedFragments(): number {
-    return this.fragments.length - this.cluster(0).size;
+    return this.fragments.length - (this.currentCluster()?.size ?? 0);
   }
 
   /** The open-valence atoms currently on the page. */
@@ -1044,16 +1119,16 @@ export class FragmentAssembly {
   }
 
   /**
-   * His buildCombinedAssembledGraph: the primary cluster as the structure that is predicted and checked
-   * (assembledStructure.ts), or null before a deal. Its open-valence atoms are left out; every atom gets a
+   * His buildCombinedAssembledGraph: the current piece as the structure that is predicted and checked
+   * (assembledStructure.ts), or null while there is none (a fresh deal). Its open-valence atoms are left out; every atom gets a
    * fixed total hydrogen count, the hydrogens it had in its fragment (FragmentAtom.hCount, each '*' counted
    * as a bond) plus one per unit of order of each of its open valences, so no reader infers any; a drawn
    * neutral nitro group is written charge-separated, as the target's is (normalizedNitroGroups). No
    * configuration is carried: Fragments mode builds no stereochemistry.
    */
   structureGraph(): AssembledGraph | null {
-    const primary = this.objectOfFragment(0);
-    const molecule = this.molecules.find(entry => entry.id === primary);
+    const currentId = this.current === null ? undefined : this.objectOfFragment(this.current);
+    const molecule = this.molecules.find(entry => entry.id === currentId);
     if (!molecule) return null;
     const stars = this.openValenceAtomIds();
     const openOrders = new Map<string, number>();
@@ -1101,7 +1176,7 @@ export class FragmentAssembly {
   }
 
   /**
-   * Mark's autoFillRemainingValencesWithHydrogens (v17.7): when the primary cluster matches, join each of
+   * Mark's autoFillRemainingValencesWithHydrogens (v17.7): when the current piece matches, join each of
    * its open single valences to a hydrogen fragment (isHydrogenTemplate) that is not part of it, in
    * fragment and port order, so the answer is drawn with its hydrogens; only when there are enough free
    * hydrogen fragments for all of them. The chemistry does not change (an open valence already counts as
@@ -1110,15 +1185,16 @@ export class FragmentAssembly {
    * whether it filled.
    */
   fillOpenValencesWithHydrogens(view: FragmentView = DEFAULT_VIEW): boolean {
-    const primary = this.cluster(0);
+    const piece = this.currentCluster();
+    if (!piece) return false;
     const open: PortRef[] = [];
     const free: PortRef[] = [];
     for (const fragment of this.fragments) {
-      const inPrimary = primary.has(fragment.id);
-      if (!inPrimary && !isHydrogenTemplate(fragment.template)) continue;
+      const inPiece = piece.has(fragment.id);
+      if (!inPiece && !isHydrogenTemplate(fragment.template)) continue;
       for (const port of fragment.ports) {
         if (port.connectedTo || port.bondOrder !== 1) continue;
-        (inPrimary ? open : free).push({ fragmentId: fragment.id, portId: port.id });
+        (inPiece ? open : free).push({ fragmentId: fragment.id, portId: port.id });
       }
     }
     if (open.length === 0 || free.length < open.length) return false;

@@ -1,5 +1,5 @@
 /**
- * The structure Fragments mode predicts and checks: the primary cluster, its open valences as hydrogens.
+ * The structure Fragments mode predicts and checks: the current piece (assembly.ts), its open valences as hydrogens.
  *
  * Nothing here infers a hydrogen. Every atom carries a fixed total hydrogen count (assembly.ts: the
  * hydrogens it had in its fragment plus one per unit of order of each of its open valences), and the

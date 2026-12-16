@@ -481,9 +481,9 @@ function checkFragments(
       notices.push(`${where}: fragment ${index + 1} (${definition.smiles}) says formula ${stated.formula}; its SMILES gives ${template.formula}, which is what is used.`);
     }
   }
-  const first = templates[0];
-  if (first && first.atoms.every(atom => atom.element === "*" || atom.element === "H")) {
-    return "its fixed (first) fragment has no atom but hydrogen";
+  // No fragment is special, but a set of nothing but hydrogen has no structure to build.
+  if (templates.length > 0 && templates.every(template => template.atoms.every(atom => atom.element === "*" || atom.element === "H"))) {
+    return "its fragments have no atom but hydrogen";
   }
   // A target that states stereochemistry is Draw-only anyway (fragmentsSupportTarget): nothing to check.
   if (!fragmentsSupportTarget(smiles)) return undefined;

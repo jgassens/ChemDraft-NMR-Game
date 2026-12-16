@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
 import { mountMarkGame, type MarkGame } from "./app";
 import type { PortRef } from "./assembly";
-import type { FragmentCanvasState } from "./fragmentCanvas";
 import { CARRY_OFFER_NOTICE } from "./fragmentCarry";
 import { CARRY_UNDO_LABEL } from "./fragmentsToDraw";
 import { MARK_BODY_CLASS, MARK_BODY_HTML } from "./markup";
@@ -16,19 +15,6 @@ import type { MarkPredictor, ModelStatus } from "./predictor";
 import { drawnDocument } from "./testMolecules";
 import { FakeDrawSurface } from "./testSurface";
 import { TUTORIAL_SEEN_KEY } from "./tutorial";
-
-/** What each render of the fragment canvas was told: the previewed build zone's match state among it. */
-const canvasStates: FragmentCanvasState[] = [];
-vi.mock("./fragmentCanvas", async importOriginal => {
-  const actual = await importOriginal<typeof import("./fragmentCanvas")>();
-  return {
-    ...actual,
-    renderFragmentCanvas: (...args: Parameters<typeof actual.renderFragmentCanvas>) => {
-      canvasStates.push({ ...args[2] });
-      actual.renderFragmentCanvas(...args);
-    }
-  };
-});
 
 const ETHYL_ACETATE_PEAKS = [
   { ppm: 4.12, nH: 2, multiplicity: "q", jHz: [7.1] },
@@ -50,7 +36,6 @@ const click = (id: string) => (element(id) as HTMLButtonElement).click();
 const pickMode = (mode: "draw" | "fragments") => document.querySelector<HTMLButtonElement>(`.mode-btn[data-mode='${mode}']`)!.click();
 const pressed = () => [...document.querySelectorAll<HTMLButtonElement>(".mode-btn")]
   .filter(button => button.getAttribute("aria-pressed") === "true").map(button => button.dataset.mode);
-const lastState = () => canvasStates.at(-1)!;
 const port = (fragmentId: number, index: number): PortRef => ({ fragmentId, portId: `port-${fragmentId}-${index}` });
 /** Open the guide and go to a step (1-based): 3-5 show Draw's page, 6 Fragments' page. */
 const tutorialStep = (step: number) => {
@@ -69,7 +54,6 @@ describe("the tutorial's mode pages", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
     document.body.className = MARK_BODY_CLASS;
     document.body.innerHTML = MARK_BODY_HTML;
-    canvasStates.length = 0;
     surface = new FakeDrawSurface();
     game = mountMarkGame(document, { createDrawSurface: () => surface, createPredictor: predictor, debounceMs: 0, autoDismissSplash: false });
     game.dismissSplashScreen();
@@ -185,8 +169,8 @@ describe("the tutorial's mode pages", () => {
 
     tutorialStep(6);
     expect(pressed()).toEqual(["fragments"]);
-    // Draw is solved, but the previewed assembly is untouched and unsolved: its build zone stays.
-    expect(lastState().matched).toBe(false);
+    // Draw is solved; the previewed assembly is untouched, with no current piece, and is not checked.
+    expect(game!.assembly.current).toBeNull();
     click("tutorial-skip");
     expect(pressed()).toEqual(["draw"]);
     expect(text("match-text")).toBe("Matched!");
@@ -196,7 +180,7 @@ describe("the tutorial's mode pages", () => {
     expect(hidden("next-problem-cta-wrap")).toBe(false);
     expect(element("spectrum-panel").style.height).toBe(spectrumHeight);
   });
-  it("previews a solved assembly without its zone while Draw is unsolved, without scoring or changing state", () => {
+  it("previews a solved assembly while Draw is unsolved, without scoring or changing state", () => {
     game!.setMode("fragments");
     for (const [a, b] of [[[0, 0], [1, 0]], [[1, 1], [2, 0]], [[2, 1], [3, 0]], [[3, 1], [4, 0]]] as const) {
       expect(game!.assembly.join(port(a[0], a[1]), port(b[0], b[1]))).toBe(true);
@@ -211,7 +195,6 @@ describe("the tutorial's mode pages", () => {
 
     tutorialStep(6);
     expect(pressed()).toEqual(["fragments"]);
-    expect(lastState().matched).toBe(true);
     expect(text("match-text")).toBe("In Progress");
     expect(text("score-display")).toBe(score);
     expect(game!.assembly.document).toBe(assemblyDocument);

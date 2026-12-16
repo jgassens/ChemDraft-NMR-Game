@@ -313,7 +313,7 @@ export function deterministicShuffle<T>(items: readonly T[], key: string): T[] {
 
 /**
  * Fragments of a target SMILES. The fragment holding the SMILES's first atom other than hydrogen comes
- * first (the primary fragment: a [2H] written first is never the fixed piece); the rest follow in a deterministic per-SMILES shuffle. Generated atoms carry their
+ * first (a [2H] written first is not taken for it; the order is only the deal's, no card is special in play); the rest follow in a deterministic per-SMILES shuffle. Generated atoms carry their
  * target atom index in `source` and open-valence bonds the target bond they cut.
  */
 export function generateFragments(smiles: string): FragmentTemplate[] {
@@ -415,11 +415,11 @@ export function fragmentsForProblem(problem: FragmentSource): FragmentTemplate[]
   if (!templates) {
     templates = problem.fragments && problem.fragments.length > 0
       ? problem.fragments.map((definition, index) =>
-        templateFromSmiles(definition.name || (index === 0 ? "Fragment 1 (Fixed)" : `Fragment ${index + 1}`), definition.smiles))
+        templateFromSmiles(definition.name || `Fragment ${index + 1}`, definition.smiles))
       : generateFragments(problem.smiles);
-    // An assembly of nothing but hydrogen has no structure to write: the fixed fragment is its start.
-    if (templates.length > 0 && templates[0].atoms.every(atom => atom.element === OPEN_VALENCE || atom.element === "H")) {
-      throw new Error("its fixed fragment has no atom but hydrogen, which Fragments mode cannot build on");
+    // No fragment is special, but a set of nothing but hydrogen has no structure to write.
+    if (templates.length > 0 && templates.every(template => template.atoms.every(atom => atom.element === OPEN_VALENCE || atom.element === "H"))) {
+      throw new Error("its fragments have no atom but hydrogen, which Fragments mode cannot build on");
     }
     fragmentCache.set(key, templates);
   }

@@ -426,7 +426,7 @@ describe("Mark's v17.7 features", () => {
     expect(text("match-text")).toBe("Spectrum Matched!");
     // Every open valence of the ethane now carries an H fragment; the clock stopped at the match.
     expect([...loaded.assembly.cluster(0)].sort()).toEqual([0, 1, 2, 3, 4, 5]);
-    expect(loaded.assembly.openValencesOnPrimary()).toBe(0);
+    expect(loaded.assembly.openValencesOnCurrent()).toBe(0);
     expect(hidden("congrats-overlay")).toBe(true);
     vi.advanceTimersByTime(379);
     expect(hidden("congrats-overlay")).toBe(true);

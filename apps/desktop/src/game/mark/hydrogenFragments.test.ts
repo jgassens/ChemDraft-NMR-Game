@@ -29,7 +29,11 @@ function reading(molecule: OCL.Molecule, identity: string | undefined) {
 }
 
 function expectOracle(assembly: FragmentAssembly, label: string): void {
-  const primary = assembly.cluster(0);
+  if (assembly.currentCluster() === null) {
+    expect(assembledRead(assembly).status, label).toBe("empty");
+    return;
+  }
+  const primary = assembly.currentCluster()!;
   const fragments = new Map([...primary].map(id => [id, oracleText(assembly.fragment(id)!.template)]));
   const joins = assembly.joinedBonds().filter(({ fragment }) => primary.has(fragment.id))
     .map(({ fragment, port, other, otherPort }) => [[fragment.id, portIndex(port.id)], [other.id, portIndex(otherPort.id)]] as const);
@@ -40,6 +44,7 @@ function expectOracle(assembly: FragmentAssembly, label: string): void {
     .toEqual(reading(oracleMolecule(smiles), predictionInputIdCode({ format: "smiles", value: smiles })));
 }
 
+/** The open valences of fragment 0's piece. */
 const openOnPrimary = (assembly: FragmentAssembly) =>
   [...assembly.cluster(0)].flatMap(id => assembly.fragment(id)!.ports.filter(port => !port.connectedTo));
 
@@ -57,8 +62,9 @@ describe("hydrogen fragments", () => {
     }
     // Deuterium is never a filler hydrogen.
     expect(isHydrogenTemplate(templateFromSmiles("D", "[2H]*"))).toBe(false);
-    // An assembly cannot start from a hydrogen.
-    expect(() => fragmentsForProblem({ smiles: "C", fragments: [{ smiles: "[H]*" }, { smiles: "C(*)(*)(*)*" }] })).toThrow(/no atom but hydrogen/);
+    // No fragment is special: a hydrogen may be listed first; only a set of nothing but hydrogen is declined.
+    expect(fragmentsForProblem({ smiles: "C", fragments: [{ smiles: "[H]*" }, { smiles: "C(*)(*)(*)*" }] })).toHaveLength(2);
+    expect(() => fragmentsForProblem({ smiles: "[H][H]", fragments: [{ smiles: "[H]*" }, { smiles: "*[H]" }] })).toThrow(/no atom but hydrogen/);
   });
 
   it("joins like any fragment and is then a hydrogen of its atom, never an atom of the structure", () => {

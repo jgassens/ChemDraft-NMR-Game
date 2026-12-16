@@ -43,6 +43,8 @@ function drawnAsHexagon(assembly: FragmentAssembly): boolean {
 describe("Fragments mode ring closure", () => {
   it("closes a six-carbon chain onto itself into cyclohexane, laid out as a ring, and Break a Bond opens it", () => {
     const assembly = pieces("*CCCCCC*");
+    // The chain tapped: it alone is the current piece.
+    assembly.makeCurrent(0);
     expect(formula(assembly)).toBe("C6H14");
     expect(assembly.join(port(0, 0), port(0, 1), area)).toBe(true);
     expect(assembly.notice).toBeNull();
@@ -117,6 +119,9 @@ describe("Fragments mode ring closure", () => {
     const dealt = new FragmentAssembly();
     dealt.load(fragmentsForProblem({ smiles: "c1ccc2ccccc2c1" }), area);
     expect(dealt.fragments).toHaveLength(1);
+    // Dealt whole: solved once the player taps or drags it (the current piece), never untouched.
+    expect(dealt.structureGraph()).toBeNull();
+    dealt.makeCurrent(0);
     expect(isSolved("c1ccc2ccccc2c1", assembledStructure(dealt))).toBe(true);
   });
 

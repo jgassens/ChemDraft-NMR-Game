@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Nucleus } from "@nmr-game/core";
 import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
 import type { WorkerPrediction } from "../predictionProtocol";
-import { mountMarkGame, type MarkGame } from "./app";
+import { JOIN_TO_PREDICT_TEXT, mountMarkGame, type MarkGame } from "./app";
 import { MARK_BODY_CLASS, MARK_BODY_HTML } from "./markup";
 import { NUCLEUS_STORAGE_KEY } from "./nucleus";
 import type { MarkPredictor, ModelStatus } from "./predictor";
@@ -251,7 +251,7 @@ describe("the ¹H | ¹³C toggle", () => {
     // Either the assembled piece's ¹³C lines or the ¹³C empty-track hint: never a ¹H one.
     expect(texts.some(entry => entry.includes("¹H NMR"))).toBe(false);
     if (requests.slice(before).every(request => request.format === "smiles")) {
-      expect(texts).toContain("Assemble fragments above to see live ¹³C NMR prediction");
+      expect(texts).toContain(JOIN_TO_PREDICT_TEXT);
     }
   });
 

@@ -3,8 +3,8 @@
  * half way through a problem in 'fragment' mode and then switched to 'draw' ... one would assume that it
  * would 'take the partial structure with it'"). Draw -> Fragments is not offered.
  *
- * What is carried is exactly what Fragments mode predicts and checks (assembledStructure.ts): the primary
- * cluster's atoms and bonds, its open valences read as hydrogens. Each atom keeps its element, charge and
+ * What is carried is exactly what Fragments mode predicts and checks (assembledStructure.ts): the current
+ * piece's atoms and bonds, its open valences read as hydrogens. Each atom keeps its element, charge and
  * isotope; its hydrogens become the drawn atom's implicit hydrogens, with a stated count (hydrogenCount)
  * only where ChemDraft would derive another one (a radical, [NH2+]), as Fragments mode draws it. The 2D
  * layout is ChemDraft's own engine re-layout (Clean Up's, as assembly.ts lays out a join) at the document's

@@ -196,10 +196,10 @@ describe("How to play mini-demos", () => {
   it("ends the fragments card on one joined piece, C-C-C(=O)-C", () => {
     const svg = createTutorialDemo(document, "fragments", { platform: "windows", reducedMotion: true });
     expect(svg.querySelector("[data-open-end]")).toBeNull();
-    // One piece card (the outer panel aside), highlighted as the piece being built.
+    // One piece card (the outer panel aside), plain like every card: no piece is special.
     const cards = [...svg.querySelectorAll(":scope > rect")].slice(1);
     expect(cards).toHaveLength(1);
-    expect(cards[0].getAttribute("fill")).toBe("#eef2ff");
+    expect(cards[0].getAttribute("fill")).toBe("#ffffff");
     // The single bonds form one chain j0-j1-j2-j3, with the C=O on j2.
     const singles = [...svg.querySelectorAll(":scope > line")].map(node =>
       ["x1", "y1", "x2", "y2"].map(name => node.getAttribute(name)).join(","));

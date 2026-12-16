@@ -257,10 +257,10 @@ describe("NMR Match Fragments mode", () => {
       "CH3 (1 open valency)", "CH2 (2 open valencies)", "O (2 open valencies)", "CO (2 open valencies)",
       "CH3 (1 open valency)", "CH3 (1 open valency)"
     ]);
-    expect(game!.assembly.fragments[0].isFixed).toBe(true);
+    // No starting structure: nothing is assembled until the player joins, drags or taps a card.
+    expect(game!.assembly.current).toBeNull();
     expect(text("drawn-formula-label")).toBe("Assembled:");
-    expect(text("drawn-formula")).toBe("CH4");
-    expect(document.querySelector("#drawn-formula sub")?.textContent).toBe("4");
+    expect(text("drawn-formula")).toBe("—");
     expect(text("target-formula-badge")).toBe("C4H8O2");
     expect(text("match-text")).toBe("In Progress");
     expect(text("break-bond-label")).toBe("Break a Bond");
@@ -328,7 +328,8 @@ describe("NMR Match Fragments mode", () => {
     // Reset deals the fragments again.
     (document.getElementById("btn-frag-reset") as HTMLButtonElement).click();
     expect(game!.assembly.hasJoinedBonds()).toBe(false);
-    expect(text("drawn-formula")).toBe("CH4");
+    // A fresh deal: no current piece, nothing assembled.
+    expect(text("drawn-formula")).toBe("—");
   });
 
   it("drags a fragment with the pointer", () => {
@@ -435,7 +436,7 @@ describe("NMR Match Fragments mode", () => {
   });
 
   it("refuses a join of two atoms already bonded and says so on the page, keeping the drawing", () => {
-    // The fixed *CH* to *CH2*, then the other two valences of the same pair (both on the anchored cluster).
+    // The *CH* to *CH2*, then the other two valences of the same pair (both on one piece now).
     game!.assembly.load([templateFromSmiles("CH", "C(*)(*)*"), templateFromSmiles("CH2", "C(*)*")], DEFAULT_VIEW);
     game!.refresh();
     join([0, 0], [1, 0]);
@@ -464,7 +465,7 @@ describe("NMR Match Fragments mode", () => {
     join([0, 1], [2, 0]);
     expect(notice.textContent).toBe(BOND_ORDER_NOTICE);
     expect(notice.classList.contains("hidden")).toBe(false);
-    // Two valences of one (anchored) atom: refused, and the notice now says that.
+    // Two valences of one atom: refused, and the notice now says that.
     join([0, 1], [0, 2]);
     expect(notice.textContent).toBe(SAME_ATOM_NOTICE);
     expect(notice.classList.contains("hidden")).toBe(false);
@@ -473,25 +474,25 @@ describe("NMR Match Fragments mode", () => {
     expect(notice.textContent).toBe(ALREADY_BONDED_NOTICE);
   });
 
-  it("joins only when exactly one of the two open valences is on the anchored cluster (his v17.7 rule), and still closes rings there", () => {
+  it("joins any open valence to any other: card to card, piece to piece, and two of one piece close a ring", () => {
     game!.assembly.load(["C(*)*", "C(*)*", "C(*)*", "C(*)*"].map((smiles, index) => templateFromSmiles(`f${index}`, smiles)), DEFAULT_VIEW);
     game!.refresh();
-    // Two loose pieces: no join; the selection moves to the open valence clicked second.
+    const hidden = () => document.getElementById("fragment-click-notice")!.classList.contains("hidden");
+    // Two cards, neither of them fragment 0.
     join([1, 0], [2, 0]);
-    expect(game!.assembly.hasJoinedBonds()).toBe(false);
-    // ...so the next click joins that one (fragment 2) to the anchored piece.
-    clickPort(0, 0);
-    expect(game!.assembly.cluster(0)).toEqual(new Set([0, 2]));
-    // Loose and anchored, either order.
-    join([3, 0], [2, 1]);
-    expect(game!.assembly.cluster(0)).toEqual(new Set([0, 2, 3]));
-    join([0, 1], [1, 0]);
+    expect(game!.assembly.cluster(1)).toEqual(new Set([1, 2]));
+    expect(hidden()).toBe(true);
+    // Two other cards: a second piece.
+    join([3, 0], [0, 0]);
+    expect(game!.assembly.cluster(0)).toEqual(new Set([0, 3]));
+    // Piece to piece.
+    join([2, 1], [3, 1]);
     expect(game!.assembly.cluster(0)).toEqual(new Set([0, 1, 2, 3]));
-    // Both on the anchored cluster: a ring closes (kept from ChemDraft).
+    // Two valences of one piece: a ring closes.
     const bonds = game!.assembly.joinedBonds().length;
-    join([1, 1], [3, 1]);
+    join([1, 1], [0, 1]);
     expect(game!.assembly.joinedBonds()).toHaveLength(bonds + 1);
-    expect(document.getElementById("fragment-click-notice")!.classList.contains("hidden")).toBe(true);
+    expect(hidden()).toBe(true);
   });
 
   it("lays the page out so nothing covers the fragment viewport, re-deals an untouched deal and never moves a moved fragment on resize", () => {
@@ -918,15 +919,15 @@ describe("NMR Match loaded banks in Fragments mode", () => {
     game!.refresh();
     expect(text("match-text")).toBe("Spectrum Matched!");
 
-    // A fixed fragment of nothing but hydrogen is flagged when the bank is read, and never dealt.
+    // A fragment set of nothing but hydrogen is flagged when the bank is read, and never dealt.
     game!.loadProblem(2);
     expect(game!.assembly.fragments).toHaveLength(0);
     // It starts in Draw; Fragments mode says why.
     game!.setMode("fragments");
     expect(notice().textContent).toBe(
-      "The question bank's fragments for Hydrogen cannot be used: its fixed (first) fragment has no atom but hydrogen. Switch to Draw mode to solve it."
+      "The question bank's fragments for Hydrogen cannot be used: its fragments have no atom but hydrogen. Switch to Draw mode to solve it."
     );
-    expect(document.getElementById("bank-notice-list")!.textContent).toContain("Level 1, problem 3 (Hydrogen): its fixed (first) fragment has no atom but hydrogen; it can be solved in Draw mode only.");
+    expect(document.getElementById("bank-notice-list")!.textContent).toContain("Level 1, problem 3 (Hydrogen): its fragments have no atom but hydrogen; it can be solved in Draw mode only.");
   });
 });
 

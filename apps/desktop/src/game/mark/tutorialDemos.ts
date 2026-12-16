@@ -30,8 +30,6 @@ const PANEL_EDGE = "#e2e8f0";
 const CARD_EDGE = "#cbd5e1";
 const ACCENT = "#2563eb";
 const ACCENT_FILL = "#dbeafe";
-const PIECE_FILL = "#eef2ff";
-const PIECE_EDGE = "#818cf8";
 const OPEN = "#e11d48";
 const OPEN_FILL = "#fff1f2";
 const KEY_EDGE = "#94a3b8";
@@ -261,9 +259,9 @@ function elementsDemo(doc: Document, reduced: boolean, platform: ShortcutPlatfor
 function fragmentsDemo(doc: Document, reduced: boolean) {
   const d = new DemoBuilder(doc, "fragments", 5.5);
   const join = 2.3;
-  const card = (x: number, width: number, highlighted: boolean) => d.node("rect", {
-    x, y: 18, width, height: 84, rx: 8, fill: highlighted ? PIECE_FILL : "#ffffff",
-    stroke: highlighted ? PIECE_EDGE : CARD_EDGE, "stroke-width": highlighted ? 1.6 : 1
+  // Every card alike: no piece is special.
+  const card = (x: number, width: number) => d.node("rect", {
+    x, y: 18, width, height: 84, rx: 8, fill: "#ffffff", stroke: CARD_EDGE, "stroke-width": 1
   });
   const openEnd = (p: P, to: number) => d.add(LAYER.label, d.node("circle", {
     cx: p[0], cy: p[1], r: 5, fill: OPEN_FILL, stroke: OPEN, "stroke-width": 1.6, "data-open-end": ""
@@ -272,11 +270,11 @@ function fragmentsDemo(doc: Document, reduced: boolean) {
     cx: p[0], cy: p[1], r: 10, fill: "rgba(37,99,235,0.22)", stroke: ACCENT, "stroke-width": 1.6
   }), from, join);
 
-  // Before: the highlighted piece (C-C-*) and the other piece (*-C(=O)-C).
+  // Before: two pieces, C-C-* and *-C(=O)-C.
   const l1: P = [34, 63], l2: P = [60, 78], l3: P = [86, 63];
   const r0: P = [174, 78], r1: P = [200, 63], r2: P = [226, 78], ro: P = [200, 35];
-  d.add(LAYER.back, card(14, 96, true), 0, join);
-  d.add(LAYER.back, card(150, 96, false), 0, join);
+  d.add(LAYER.back, card(14, 96), 0, join);
+  d.add(LAYER.back, card(150, 96), 0, join);
   d.bond(l1, l2, 0, join);
   d.bond(l2, l3, 0, join);
   openEnd(l3, join);
@@ -288,19 +286,19 @@ function fragmentsDemo(doc: Document, reduced: boolean) {
 
   // After: one joined piece, C-C-C(=O)-C.
   const j0: P = [91, 63], j1: P = [117, 78], j2: P = [143, 63], j3: P = [169, 78], jo: P = [143, 35];
-  d.add(LAYER.back, card(64, 132, true), join);
+  d.add(LAYER.back, card(64, 132), join);
   d.bond(j0, j1, join);
   d.bond(j1, j2, join);
   d.bond(j2, j3, join);
   d.doubleBond(j2, jo, join);
-  d.label(jo, "O", PIECE_FILL, join);
+  d.label(jo, "O", "#ffffff", join);
 
   d.cursor([0, [130, 110]], [0.8, l3], [1.7, r0], [2.4, r0], [3.1, [236, 98]], [5.5, [236, 98]]);
   d.click(l3, 0.95);
   halo(l3, 1);
   d.click(r0, 1.85);
   halo(r0, 1.9);
-  return d.build("Animation: in Fragments, clicking the red circled open bond end on the highlighted piece, then the red circled open bond end on the other piece, joins the two pieces into one.", reduced);
+  return d.build("Animation: in Fragments, clicking the red circled open bond end on one piece, then the red circled open bond end on the other piece, joins the two pieces into one.", reduced);
 }
 
 /** Builds the demo SVG for one card; static (final frame only) when reduced motion is on. */

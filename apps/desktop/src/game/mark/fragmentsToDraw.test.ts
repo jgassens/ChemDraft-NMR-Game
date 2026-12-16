@@ -84,9 +84,10 @@ describe("drawingFromAssembledGraph", () => {
     expect(sameStructure(read, expected)).toBe(true);
   });
 
-  it("carries an unjoined starting fragment alone", () => {
+  it("draws a lone card alone (the page carries only a current piece with a join; the drawing itself has no such rule)", () => {
     const assembly = new FragmentAssembly();
     assembly.load([templateFromSmiles("CH3", "C*"), templateFromSmiles("O", "O(*)*")], area);
+    assembly.makeCurrent(0);
     const { read } = carry(assembly.structureGraph());
     expect(canonicalSmiles(read)).toBe("C");
     expect(pageMolecules(carry(assembly.structureGraph()).drawn)[0].atoms).toHaveLength(1);
