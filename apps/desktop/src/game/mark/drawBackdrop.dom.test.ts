@@ -32,7 +32,10 @@ describe("the empty Draw prompt", () => {
     }
   });
 
-  it("stays on one line where it already fits", () => {
-    expect(prompt(900, 500)).toHaveLength(1);
+  it("stays on one line where it already fits, at the original desktop height", () => {
+    const lines = prompt(900, 500);
+    expect(lines).toHaveLength(1);
+    expect(lines[0].y).toBeCloseTo(232.32);
+    expect(prompt(900, 180)[0].y).toBe(120);
   });
 });

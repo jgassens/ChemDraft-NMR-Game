@@ -2,6 +2,7 @@ import { detectShortcutPlatform, type ShortcutPlatform } from "@chemdraft/shortc
 import { defaultHoverHotkeyCommand } from "../../keybindingScheme";
 import { MARK_TOOL_KEYS } from "./drawSurface";
 import { createTutorialDemo, createTutorialDemoToggle, type TutorialDemoId } from "./tutorialDemos";
+import { isPhoneSize } from "./phoneLayout";
 
 export const TUTORIAL_SEEN_KEY = "spectrumMatch.tutorialSeen.v1";
 
@@ -30,8 +31,11 @@ export function createTutorial(
   const skip = get<HTMLButtonElement>("tutorial-skip");
   const openButton = get<HTMLButtonElement>("btn-how-to-play");
   // `mode`: the step points at an element only that mode shows, so the game shows that mode's page for the step.
-  const steps: { text: string; target: string; demo?: TutorialDemoId; mode?: TutorialMode }[] = [
-    { text: "The blue spectrum on top is the target; the green spectrum below updates as you build. Use the formula and Atoms remaining box to build a matching molecule. Carbons and other atoms get hydrogens automatically, and Atoms remaining counts them too: ‘Used too much H (+2)’ means your structure has more H than the formula, usually because it has too few bonds or rings (for example, a missing double bond).", target: "spectrum-panel" },
+  const steps: { text: string | (() => string); target: string; demo?: TutorialDemoId; mode?: TutorialMode }[] = [
+    { text: () => `${isPhoneSize(win.innerWidth, win.innerHeight)
+      ? "The blue target and green prediction share one spectrum axis; the prediction updates as you build."
+      : "The blue spectrum on top is the target; the green spectrum below updates as you build."
+    } Use the formula and Atoms remaining box to build a matching molecule. Carbons and other atoms get hydrogens automatically, and Atoms remaining counts them too: ‘Used too much H (+2)’ means your structure has more H than the formula, usually because it has too few bonds or rings (for example, a missing double bond).`, target: "spectrum-panel" },
     { text: "Choose Draw or Fragments using the toggle at the top of the canvas. Switching from Fragments to an empty Draw canvas brings your Fragments structure along; otherwise each mode keeps its own work.", target: "mode-switch" },
     { text: "In Draw, select the single bond tool. Click empty canvas to draw a C-C bond; click an atom to add a bonded carbon. To add an oxygen, first click an atom to add a carbon, then point at the new end atom and press lowercase o to change it to O. A letter changes the atom you point at; it does not add one. With the single bond tool, click a bond itself to cycle single → double → triple, making C=O or C=C.", target: "draw-toolbar", demo: "draw", mode: "draw" },
     { text: "To make the ketone C-C(=O)-C, select the single bond tool and click empty canvas. Click the right carbon to add another, then click the middle carbon to add a branch. Point at the branch end and press o, then click the C-O bond to make it double.", target: "draw-toolbar", demo: "ketone", mode: "draw" },
@@ -117,7 +121,8 @@ export function createTutorial(
   function render() {
     showStepMode();
     get("tutorial-counter").textContent = `Step ${step + 1} of ${steps.length}`;
-    content.textContent = steps[step].text;
+    const stepText = steps[step].text;
+    content.textContent = typeof stepText === "function" ? stepText() : stepText;
     renderDemo();
     back.disabled = step === 0;
     next.textContent = step === steps.length - 1 ? "Start playing" : "Next";

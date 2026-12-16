@@ -222,8 +222,9 @@ export function structureCardLayout(input: StructureCardInput): StructureCardLay
   const { molecule, document, labelScale } = cardMolecule(depiction);
   const bondLength = typeof molecule.style.bondLengthPx === "number" && molecule.style.bondLengthPx > 0 ? molecule.style.bondLengthPx : 22;
   const local = MARK_BOND_PX / bondLength;
-  const xs = molecule.atoms.map(atom => atom.x);
-  const ys = molecule.atoms.map(atom => atom.y);
+  const pageLabels = labelBoxes(molecule);
+  const xs = [...molecule.atoms.map(atom => atom.x), ...pageLabels.flatMap(label => [label.x, label.x + label.w])];
+  const ys = [...molecule.atoms.map(atom => atom.y), ...pageLabels.flatMap(label => [label.y, label.y + label.h])];
   const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   const rawW = Math.max(40, (maxX - minX) * local);
   const rawH = Math.max(30, (maxY - minY) * local);

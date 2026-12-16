@@ -46,7 +46,9 @@ export function renderDrawBackdrop(canvas: HTMLCanvasElement, empty: boolean, ma
     }
     if (line) lines.push(line);
     const lineHeight = 18;
-    const centreY = Math.max(50, Math.min(120, drawAreaHeight * 0.48));
+    const centreY = lines.length === 1
+      ? Math.max(120, drawAreaHeight * 0.48)
+      : Math.max(50, Math.min(120, drawAreaHeight * 0.48));
     const firstY = centreY - (lines.length - 1) * lineHeight / 2;
     lines.forEach((entry, index) => ctx.fillText(entry, width / 2, firstY + index * lineHeight));
   }

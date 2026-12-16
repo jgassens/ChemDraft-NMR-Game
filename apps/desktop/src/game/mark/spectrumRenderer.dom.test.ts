@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { multipletLabel, peakToMultiplet, type MarkMultiplet } from "./multiplets";
-import { renderDualSpectra, type SpectrumView } from "./spectrumRenderer";
+import { renderDualSpectra, sharedAxisGeometry, spectrumGeometry, type SpectrumView } from "./spectrumRenderer";
 import { fakeContext2d } from "./testContext2d";
 
 const peak = (ppm: number, nH: number, multiplicity: string, atoms: number[]): MarkMultiplet =>
@@ -65,6 +65,43 @@ describe("the phone shared-axis spectrum", () => {
     const texts = draw({ sharedAxis: true, overlayAnimProgress: 0, predicted });
     expect(texts.filter(text => LABELS.includes(text))).toHaveLength(LABELS.length);
     expect(texts).toContain(predictedLabel);
+  });
+
+  it("keeps the target's own labels after a solve when no assignment pills replace them", () => {
+    const texts = draw({ sharedAxis: true, predicted: [], assignments: PEAKS.map(() => null) });
+    expect(texts.filter(text => LABELS.includes(text)).sort()).toEqual([...LABELS].sort());
+  });
+
+  it.each([[375, 180], [326, 244]])("puts the join hint above all target labels and peaks at %i x %i", (width, height) => {
+    const recorder = fakeContext2d();
+    const canvas = document.createElement("canvas");
+    vi.spyOn(canvas, "getContext").mockReturnValue(recorder.context as never);
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width, height, right: width, bottom: height, x: 0, y: 0, toJSON: () => ({}) });
+    renderDualSpectra(canvas, {
+      target: PEAKS, predicted: [], targetEmptyText: "", predictedEmptyText: "Join fragments to see the predicted spectrum",
+      overlayAnimProgress: 0, glowPulsePhase: 0, hoverPpm: null, sharedAxis: true
+    });
+    const hint = recorder.calls.find(call => call.name === "fillText" && call.args[0] === "Join fragments to see the predicted spectrum")!;
+    expect(hint.args[2]).toBe(16);
+    const geometry = sharedAxisGeometry(height, 0, 1);
+    expect(geometry.topY).toBe(28);
+    for (const call of recorder.calls) {
+      if (call.name === "fillText" && LABELS.includes(String(call.args[0]))) {
+        expect(Number(call.args[2]) - 10).toBeGreaterThanOrEqual(18);
+      }
+      if (call.name === "lineTo" && Number(call.args[1]) < height - 24) {
+        expect(Number(call.args[1])).toBeGreaterThanOrEqual(geometry.topY);
+      }
+    }
+  });
+
+  it("scales the solved shared plot below the structure-card region", () => {
+    const height = 244;
+    const geometry = sharedAxisGeometry(height, 1, 0);
+    const card = spectrumGeometry(326, height, 1);
+    expect(geometry.topY).toBe(card.midY + 4);
+    expect(geometry.traceHeight).toBeGreaterThan(0);
+    expect(geometry.bottomBaseY - geometry.topY).toBeLessThanOrEqual(height - card.midY - 28);
   });
 
   it("uses one baseline and no stacked-track divider", () => {

@@ -82,12 +82,12 @@ describe.each([280, 326])("the mounted game at 750 x %i", height => {
     const viewport = box("fragment-viewport");
     const spectrum = box("spectrum-panel");
     const workspaceHeight = height - 44;
-    expect(spectrum.minY).toBe(4);
+    expect(spectrum.minY).toBe(12);
     expect(spectrum.maxY).toBe(workspaceHeight - 8);
     expect(viewport.maxY).toBe(workspaceHeight - 8);
     expect(viewport.maxX).toBeLessThan(spectrum.minX);
     expect(viewport.maxX - viewport.minX).toBeGreaterThan(340);
-    expect(viewport.maxY - viewport.minY).toBe(height - 90);
+    expect(viewport.maxY - viewport.minY).toBe(height - 118);
     expect(document.getElementById("workspace-container")!.style.overflowY).toBe("");
     expect(document.getElementById("fragment-canvas")!.style.height).toBe(`${workspaceHeight}px`);
     for (const molecule of mounted.assembly.molecules) {
@@ -104,8 +104,8 @@ describe.each([280, 326])("the mounted game at 750 x %i", height => {
     const mounted = mountAt(height);
     mounted.setMode("draw");
     const mode = document.getElementById("mode-switch")!;
-    expect(mode.style.left).toBe("56px");
-    expect(mode.style.top).toBe("4px");
+    expect(mode.style.left).toBe("62px");
+    expect(mode.style.top).toBe("12px");
     expect(mode.style.transform).toBe("none");
     expect(document.getElementById("spectrum-panel")!.style.height).toBe("");
     resize(375, 667);
@@ -134,7 +134,8 @@ describe.each([280, 326])("phone rotation with Debug and a solved card at 750 x 
     const spectrum = box("spectrum-panel");
     const viewport = box("fragment-viewport");
     expect(parseFloat(congrats.left) + parseFloat(congrats.width)).toBeLessThan(spectrum.minX);
-    expect(parseFloat(congrats.top)).toBeGreaterThanOrEqual(42);
+    expect(parseFloat(congrats.top)).toBeGreaterThanOrEqual(70);
+    expect(parseFloat(congrats.height)).toBe(48);
     expect(viewport.minY).toBeGreaterThan(parseFloat(congrats.top));
   });
 });
@@ -154,25 +155,25 @@ describe("the pure side-by-side layout", () => {
     const workspaceHeight = height - 44;
     const layout = fragmentPageLayout({
       width: 750, height: workspaceHeight, landscapePhone: true,
-      toolbar: { width: 44, height: 126 }, modeSwitch: { width: 142, height: 30 }, hud: { width: 0, height: 0 }, spectrumHeight: 315
+      toolbar: { width: 50, height: 176 }, modeSwitch: { width: 142, height: 50 }, hud: { width: 0, height: 0 }, spectrumHeight: 315
     });
     expect(layout.contentHeight).toBe(workspaceHeight);
-    expect(layout.spectrum.minY).toBe(4);
+    expect(layout.spectrum.minY).toBe(12);
     expect(layout.spectrum.maxY).toBe(workspaceHeight - 8);
     expect(layout.viewport.maxY).toBe(workspaceHeight - 8);
     expect(layout.viewport.maxX).toBeLessThan(layout.spectrum.minX);
-    expect(layout.viewport.maxY - layout.viewport.minY).toBe(height - 90);
+    expect(layout.viewport.maxY - layout.viewport.minY).toBe(height - 118);
   });
 
   it("keeps the solved card and its pop-in clear of both the board and spectrum", () => {
     const layout = fragmentPageLayout({
       width: 750, height: 326 - 44, landscapePhone: true,
-      toolbar: { width: 44, height: 150 }, modeSwitch: { width: 142, height: 30 }, hud: { width: 0, height: 0 },
-      congrats: { width: 320, height: 170 }, spectrumHeight: 315
+      toolbar: { width: 50, height: 176 }, modeSwitch: { width: 142, height: 50 }, hud: { width: 0, height: 0 },
+      congrats: { width: 320, height: 48 }, spectrumHeight: 315
     });
     expect(layout.congrats!.maxX).toBeLessThanOrEqual(layout.spectrum.minX);
     expect(layout.congratsExtent!.maxX).toBeLessThanOrEqual(layout.spectrum.minX);
     expect(layout.viewport.minY).toBeGreaterThanOrEqual(layout.congratsExtent!.maxY);
-    expect(layout.congrats!.maxY - layout.congrats!.minY).toBeLessThanOrEqual(64);
+    expect(layout.congrats!.maxY - layout.congrats!.minY).toBe(48);
   });
 });

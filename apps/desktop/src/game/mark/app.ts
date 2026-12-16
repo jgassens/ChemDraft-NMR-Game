@@ -25,7 +25,7 @@ import { renderDrawBackdrop } from "./drawBackdrop";
 import { DRAW_COVER_ATTRIBUTE, markToolForKey, type DrawSurface, type DrawSurfaceFactory, type DrawTool } from "./drawSurface";
 import { renderFragmentCanvas, renderFragmentOverlay } from "./fragmentCanvas";
 import { fragmentPageLayout, isLandscapePhoneSize, MIN_SPECTRUM_HEIGHT, type FragmentPageLayout, type Size } from "./fragmentLayout";
-import { isPhoneSize } from "./phoneLayout";
+import { isPhoneSize, isUprightPhoneSize, UPRIGHT_PHONE_SPECTRUM_HEIGHT } from "./phoneLayout";
 import { checkBeforeDeal } from "./fragmentCheck";
 import { fragmentsForProblem, fragmentsSupportTarget } from "./fragments";
 import { createFragmentCarry } from "./fragmentCarry";
@@ -214,6 +214,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   const LAID_OUT = [modeSwitch, hudRight, congratsOverlay, spectrumPanel, fragmentViewport, fragmentOverlay, fragmentCanvas, clickNotice];
   const debounceMs = options.debounceMs ?? 250;
   const landscapePhone = () => isLandscapePhoneSize(win.innerWidth, win.innerHeight);
+  const uprightPhone = () => isUprightPhoneSize(win.innerWidth, win.innerHeight);
   const phone = () => isPhoneSize(win.innerWidth, win.innerHeight);
   const cleanup: (() => void)[] = [];
   const listen = <K extends keyof WindowEventMap>(
@@ -811,6 +812,12 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     return solveFor500 ? "Time's Up (Solve for 500 pts)" : "Time's Up (500 pts)";
   }
 
+  function setMatchText(text: string): void {
+    $("match-text").textContent = text;
+    $("match-text").title = text;
+    $("match-pill").setAttribute("aria-label", text);
+  }
+
   function recomputeAndRenderAll(): void {
     if (disposed) return;
     readCurrent();
@@ -831,13 +838,12 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     updateDebugPanel(diag);
     const matchPill = $("match-pill");
     const matchDot = $("match-dot");
-    const matchText = $("match-text");
     if (diag.matched) {
       matchPill.className = mode === "fragments"
         ? "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 transition-colors"
         : "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-300 transition-colors";
       matchDot.className = "w-2 h-2 rounded-full bg-emerald-500 animate-ping";
-      matchText.textContent = mode === "fragments" ? "Spectrum Matched!" : "Matched!";
+      setMatchText(mode === "fragments" ? "Spectrum Matched!" : "Matched!");
       if (!isMatched) {
         isMatched = true;
         // Scored now, with the time left now: leaving before the celebration shows loses nothing.
@@ -862,11 +868,11 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       if (isTimeExpired) {
         matchPill.className = "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-300 transition-colors";
         matchDot.className = "w-2 h-2 rounded-full bg-amber-500";
-        matchText.textContent = timeUpText(false);
+        setMatchText(timeUpText(false));
       } else {
         matchPill.className = "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200 transition-colors";
         matchDot.className = "w-2 h-2 rounded-full bg-slate-400";
-        matchText.textContent = mode === "draw" && drawnRead.status === "empty" ? "Ready" : "In Progress";
+        setMatchText(mode === "draw" && drawnRead.status === "empty" ? "Ready" : "In Progress");
       }
     }
     updateTimerDisplay();
@@ -1208,6 +1214,12 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       nextBtnText.textContent = "Next Problem";
     }
     subtitle.textContent = congratsSubtitle(nucleus);
+    const compactName = $("congrats-compact-name");
+    compactName.textContent = problem.name;
+    compactName.title = subtitle.textContent;
+    const compactPoints = breakdown.startsWith("Already scored") ? "+0 pts" : breakdown.split(" (")[0];
+    $("congrats-compact-points").textContent = compactPoints;
+    $("congrats-compact-points").title = breakdown;
     const ctaWrap = $("next-problem-cta-wrap");
     ctaWrap.classList.add("hidden");
     $("congrats-overlay").classList.remove("hidden");
@@ -1387,7 +1399,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
         stopProblemTimer();
         $("match-pill").className = "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-300 transition-colors";
         $("match-dot").className = "w-2 h-2 rounded-full bg-amber-500";
-        $("match-text").textContent = timeUpText(true);
+        setMatchText(timeUpText(true));
       }
       updateTimerDisplay();
     }, 100);
@@ -1483,7 +1495,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   /** The notices / Debug column's size: measured, else his panel sizes for what it shows. */
   function hudSize(): Size {
     const shown = [...hudRight.children].filter(child =>
-      shownElement(child) && !(landscapePhone() && child.id === "debug-panel")) as HTMLElement[];
+      shownElement(child) && !(phone() && child.id === "debug-panel")) as HTMLElement[];
     if (shown.length === 0) return { width: 0, height: 0 };
     const fallback = shown.reduce((size, child) => {
       // His w-80 sm:w-96 Debug panel and max-w-xs notice.
@@ -1503,16 +1515,16 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const height = workspace.clientHeight || Math.max(1, win.innerHeight - 52);
     const card = congratsOverlay.firstElementChild as HTMLElement | null;
     const compact = landscapePhone();
+    const upright = uprightPhone();
     const layout = fragmentPageLayout({
-      width, height, landscapePhone: compact,
-      toolbar: sizeOf(fragmentToolbar, compact ? { width: 44, height: 150 } : { width: 164, height: 44 }),
-      modeSwitch: sizeOf(modeSwitch, { width: 142, height: 30 }),
+      width, height, landscapePhone: compact, uprightPhone: upright,
+      toolbar: sizeOf(fragmentToolbar, compact ? { width: 50, height: 176 } : upright ? { width: 176, height: 50 } : { width: 164, height: 44 }),
+      modeSwitch: sizeOf(modeSwitch, { width: 142, height: phone() ? 50 : 30 }),
       hud: hudSize(),
-      ...(shownElement(congratsOverlay) && card ? { congrats: sizeOf(card, { width: Math.min(448, width - 32), height: 170 }) } : {}),
-      // His h-[290px] sm:h-[315px], grown for the structure card once solved; while grown, the panel is never
-      // squeezed below its minimum plus the growth (the workspace scrolls instead), so the card has its room.
-      spectrumHeight: baseSpectrumHeight() + spectrumExpandPx,
-      ...(spectrumExpandPx > 0 ? { minSpectrumHeight: MIN_SPECTRUM_HEIGHT + spectrumExpandPx } : {})
+      ...(shownElement(congratsOverlay) && card ? { congrats: sizeOf(card, { width: Math.min(448, width - 32), height: phone() ? 48 : 170 }) } : {}),
+      // Phones keep the shared-axis spectrum compact; desktop growth still gives the structure card its room.
+      spectrumHeight: upright ? UPRIGHT_PHONE_SPECTRUM_HEIGHT : baseSpectrumHeight() + spectrumExpandPx,
+      ...(spectrumExpandPx > 0 && !upright ? { minSpectrumHeight: MIN_SPECTRUM_HEIGHT + spectrumExpandPx } : {})
     });
     const before = JSON.stringify(fragmentPage);
     const oldViewport = fragmentPage?.viewport;
@@ -1528,8 +1540,12 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     modeSwitch.style.top = px(layout.modeSwitch.minY);
     modeSwitch.style.transform = "none";
     hudRight.style.top = px(layout.hud?.minY ?? 16);
-    congratsOverlay.style.left = compact && layout.congrats ? px(layout.congrats.minX) : "";
-    congratsOverlay.style.width = compact && layout.congrats ? px(layout.congrats.maxX - layout.congrats.minX) : "";
+    const compactCongrats = phone() && layout.congrats !== null;
+    congratsOverlay.style.left = compactCongrats ? px(layout.congrats!.minX) : "";
+    congratsOverlay.style.width = compactCongrats ? px(layout.congrats!.maxX - layout.congrats!.minX) : "";
+    congratsOverlay.style.height = compactCongrats ? px(layout.congrats!.maxY - layout.congrats!.minY) : "";
+    congratsOverlay.style.right = compactCongrats ? "auto" : "";
+    congratsOverlay.style.bottom = compactCongrats ? "auto" : "";
     if (layout.congrats) congratsOverlay.style.top = px(layout.congrats.minY);
     spectrumPanel.style.left = px(layout.spectrum.minX);
     spectrumPanel.style.top = px(layout.spectrum.minY);
@@ -1562,8 +1578,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     workspace.scrollTop = 0;
     fragmentPage = null;
     if (landscapePhone()) {
-      modeSwitch.style.left = "56px";
-      modeSwitch.style.top = "4px";
+      modeSwitch.style.left = "62px";
+      modeSwitch.style.top = "12px";
       modeSwitch.style.transform = "none";
     }
   }
@@ -1688,6 +1704,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     // The structure read is always the game's mode's, whichever page the tutorial shows.
     $("drawn-formula-label").textContent = mode === "fragments" ? "Assembled:" : "Drawn:";
     $("debug-drawn-label").textContent = mode === "fragments" ? "Assembled SMILES (per component):" : "Drawn SMILES (OpenChemLib):";
+    updateToolbar();
   }
 
   /**
@@ -1751,7 +1768,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   /*
    * Draw mode: every pointer and key event on the canvas is ChemDraft's (chemdraftSurface.tsx). The page
    * follows the editor: its drawing (read again on every committed edit), its tool (his toolbar shows it,
-   * whichever way it was chosen) and its refusals (shown in his drawing hint).
+   * whichever way it was chosen) and its refusals (his drawing hint on desktop, a brief notice on phones).
    */
   const toolButtons = [...doc.querySelectorAll<HTMLButtonElement>(".tool-btn")];
   const drawToolbar = $("draw-toolbar");
@@ -1761,6 +1778,29 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   let surfaceReady = surface.ready;
   const drawHintText = $("draw-hint-text");
   const drawHintDefault = drawHintText.textContent ?? "";
+  const drawToolNotice = $("draw-tool-notice");
+  let drawNoticeTimer: ReturnType<typeof setTimeout> | undefined;
+  let drawNoticeText: string | null = null;
+  cleanup.push(() => clearTimeout(drawNoticeTimer));
+  function updateDrawToolNotice(): void {
+    const notice = phone() && shownMode() === "draw" ? surface.notice : undefined;
+    if (!notice) {
+      clearTimeout(drawNoticeTimer);
+      drawNoticeTimer = undefined;
+      drawNoticeText = null;
+      drawToolNotice.classList.add("hidden");
+      return;
+    }
+    if (notice === drawNoticeText && !drawToolNotice.classList.contains("hidden")) return;
+    drawNoticeText = notice;
+    drawToolNotice.textContent = notice;
+    drawToolNotice.classList.remove("hidden");
+    clearTimeout(drawNoticeTimer);
+    drawNoticeTimer = setTimeout(() => {
+      drawNoticeText = null;
+      drawToolNotice.classList.add("hidden");
+    }, 2400);
+  }
   /** The toolbar follows the editor: its tool and armed element, and nothing to press until it has loaded. */
   function updateToolbar(): void {
     const ready = surface.ready;
@@ -1777,6 +1817,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     drawToolbar.toggleAttribute("aria-busy", !ready);
     drawToolbar.classList.toggle("mark-toolbar-loading", !ready);
     drawHintText.textContent = surface.notice ?? (ready ? drawHintDefault : EDITOR_LOADING_HINT);
+    updateDrawToolNotice();
   }
   cleanup.push(surface.subscribe(() => {
     if (disposed) return;
@@ -2252,6 +2293,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     }
     renderDrawing();
     renderSpectra();
+    updateToolbar();
   });
   // Whatever changes the size of the toolbar, the notices or the card lays the page out again.
   const ResizeObserverClass = (win as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;

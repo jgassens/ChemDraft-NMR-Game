@@ -315,6 +315,20 @@ export function pillRows(width: number, height: number, expand: number): PillRow
   return { baseRowY, minTopY: midY + 4, maxBaseRowY: Math.max(baseRowY, bottomBaseY - PILL_H / 2 - 4) };
 }
 
+export interface SharedAxisGeometry {
+  topY: number;
+  bottomBaseY: number;
+  traceHeight: number;
+}
+
+/** The shared plot below its empty-message lines and, while solved, below the structure card. */
+export function sharedAxisGeometry(height: number, expand: number, messageLines: number): SharedAxisGeometry {
+  const { midY, bottomBaseY } = spectrumGeometry(0, height, expand);
+  const messageTop = messageLines > 0 ? 13 + Math.max(0, Math.min(2, messageLines)) * EMPTY_TEXT_LINE : 10;
+  const topY = Math.max(messageTop, expand > 0 ? midY + 4 : 10);
+  return { topY, bottomBaseY, traceHeight: Math.max(0, bottomBaseY - topY) };
+}
+
 export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView): SpectrumHits {
   const hits: SpectrumHits = { peaks: [] };
   const ctx = canvas.getContext("2d");
@@ -490,26 +504,22 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
 
   const pulse = overlayAnimProgress > 0.85 ? 0.75 + 0.25 * Math.sin(glowPulsePhase) : overlayAnimProgress;
   if (sharedAxis) {
-    const sharedHeight = Math.max(0, bottomBaseY - 10);
-    let targetEmptyText = view.targetEmptyText;
-    let targetEmptyY = bottomBaseY - sharedHeight / 2 + 4;
-    let predictedEmptyY = targetEmptyY;
-    if (view.target.length === 0 && view.predicted.length === 0 && view.predictedEmptyText) {
-      if (targetEmptyText === view.predictedEmptyText) targetEmptyText = "";
-      else {
-        targetEmptyY -= EMPTY_TEXT_LINE / 2;
-        predictedEmptyY += EMPTY_TEXT_LINE / 2;
-      }
-    }
+    let targetEmptyText = view.target.length === 0 ? view.targetEmptyText : "";
+    const predictedEmptyText = view.predicted.length === 0 ? view.predictedEmptyText : "";
+    if (targetEmptyText === predictedEmptyText) targetEmptyText = "";
+    const messageLines = Number(!!targetEmptyText) + Number(!!predictedEmptyText);
+    const shared = sharedAxisGeometry(H, expand, messageLines);
+    const targetEmptyY = 16;
+    const predictedEmptyY = messageLines === 2 ? 31 : 16;
     const targetLabels: LabelBox[] = [];
     drawSingleTrace(
-      view.target, bottomBaseY, sharedHeight, "rgba(147, 197, 253, 0.72)", "rgba(147, 197, 253, 0.16)",
-      targetEmptyText, 0, overlayAnimProgress > 0.55, targetEmptyY, { record: targetLabels, color: "#2563eb" }
+      view.target, shared.bottomBaseY, shared.traceHeight, "rgba(147, 197, 253, 0.72)", "rgba(147, 197, 253, 0.16)",
+      targetEmptyText, 0, showPills, targetEmptyY, { record: targetLabels, color: "#2563eb" }
     );
     drawSingleTrace(
-      view.predicted, bottomBaseY, sharedHeight, "#059669",
+      view.predicted, shared.bottomBaseY, shared.traceHeight, "#059669",
       overlayAnimProgress > 0.6 ? "rgba(16, 185, 129, 0.24)" : "rgba(16, 185, 129, 0.16)",
-      view.predictedEmptyText, pulse * 0.5, showPills, predictedEmptyY, { avoid: targetLabels }
+      predictedEmptyText, pulse * 0.5, showPills, predictedEmptyY, { avoid: targetLabels }
     );
   } else {
     // The target glides from the upper track onto the lower one (his baseline midY - 6 -> h - 24).
@@ -543,9 +553,17 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
     ctx.save();
     ctx.globalAlpha = badgeAlpha;
     ctx.font = "700 10px 'JetBrains Mono', monospace";
-    const items = layoutPeakPills(view.assignments!, view.target, W, ppmToX, pillRows(W, H, expand), text => ctx.measureText(text).width);
+    const shared = sharedAxis ? sharedAxisGeometry(H, expand, 0) : null;
+    const rows = shared
+      ? {
+        baseRowY: shared.bottomBaseY - shared.traceHeight * 0.9,
+        minTopY: shared.topY,
+        maxBaseRowY: Math.max(shared.bottomBaseY - shared.traceHeight * 0.9, shared.bottomBaseY - PILL_H / 2 - 4)
+      }
+      : pillRows(W, H, expand);
+    const items = layoutPeakPills(view.assignments!, view.target, W, ppmToX, rows, text => ctx.measureText(text).width);
     const hovered = view.hoveredMultiplet ?? null;
-    const peakAnchorY = bottomBaseY - botTrackH * 0.72;
+    const peakAnchorY = shared ? shared.bottomBaseY - shared.traceHeight * 0.72 : bottomBaseY - botTrackH * 0.72;
     for (const item of [...items].sort((a, b) => Number(a.multiplet === hovered) - Number(b.multiplet === hovered))) {
       const highlighted = item.multiplet === hovered;
       const color = item.assignment.color;

@@ -1,4 +1,4 @@
-import { LANDSCAPE_PHONE_MEDIA_QUERY, UPRIGHT_PHONE_MEDIA_QUERY } from "./phoneLayout";
+import { DESKTOP_DRAW_TOOLBAR_OWN_LINE_MAX_WIDTH, LANDSCAPE_PHONE_MEDIA_QUERY, UPRIGHT_PHONE_MEDIA_QUERY } from "./phoneLayout";
 
 /**
  * The page body of Mark Elliott's free-draw-version.html, ported as static markup, with the fragment
@@ -87,49 +87,58 @@ export const MARK_BODY_HTML = `
     #draw-toolbar button span, #fragment-toolbar button span { display: none; }
     #draw-toolbar button svg, #fragment-toolbar button svg { width: 18px; height: 18px; }
     #btn-break-bond[aria-pressed="true"] { box-shadow: 0 0 0 3px rgba(244, 63, 94, .28); }
+    #draw-surface { width: 100%; height: 100%; }
+    #draw-canvas, #draw-editor { width: 100%; height: 100%; }
+    #congrats-compact-summary { display: none; }
+    @media (min-width: 600px) and (max-width: ${DESKTOP_DRAW_TOOLBAR_OWN_LINE_MAX_WIDTH}px) {
+      #draw-toolbar { top: 60px; }
+    }
     /* Sideways phones: one 44px header, then a 55/45 board/spectrum split with no page scrolling. */
     @media ${LANDSCAPE_PHONE_MEDIA_QUERY} {
-      .hdr-bar { height: 44px; min-height: 44px; padding: 2px 6px; flex-wrap: nowrap; gap: 4px; }
+      .hdr-bar { box-sizing: border-box; height: 44px; min-height: 44px; max-height: 44px; padding: 2px 6px; flex-wrap: nowrap; gap: 4px; overflow: hidden; }
       .hdr-brand, .hdr-status > label[for="debug-mode-checkbox"], .hdr-bar .hdr-drawn { display: none; }
       .hdr-problem { flex: 1 1 auto; flex-wrap: nowrap; gap: 2px; padding: 2px 4px; border-radius: 8px; }
       .hdr-problem > div:not(.hdr-problem-info) { display: none; }
       .hdr-problem .hdr-problem-info { flex: 0 1 118px; min-width: 0; padding: 0 2px; }
       .hdr-problem #problem-hint-label { min-width: 0; max-width: 110px; }
       #level-select { width: 112px; min-width: 52px; max-width: 112px; padding: 2px 4px; }
-      #btn-prev-problem, #btn-next-problem { width: 24px; height: 24px; }
+      #btn-prev-problem, #btn-next-problem { width: 40px; height: 40px; flex-basis: 40px; }
       .hdr-status { flex: 0 1 auto; flex-wrap: nowrap; gap: 4px; }
       .hdr-status > div:first-child { gap: 4px; padding: 2px 5px; border-radius: 8px; }
       .hdr-status > #match-pill { min-width: 0; max-width: 112px; padding: 2px 6px; }
-      #match-text { overflow: hidden; text-overflow: ellipsis; }
-      #btn-how-to-play { width: 28px; height: 28px; padding: 0; }
+      #match-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #btn-how-to-play { width: 40px; height: 40px; padding: 0; }
       #btn-how-to-play .how-label { display: none; }
       #workspace-container { flex: 1 1 0%; height: auto; min-height: 0; overflow: hidden; }
-      #mode-switch { left: 56px; top: 4px; transform: none; padding: 2px; border-radius: 8px; }
-      .mode-btn { height: 22px; padding: 2px 6px; font-size: 10px; border-radius: 6px; }
-      #spectrum-panel { left: calc(55% + 3px); right: 8px; top: 4px; bottom: 8px; width: auto; height: auto; min-height: 0; border-radius: 12px; }
+      #mode-switch { box-sizing: border-box; left: 62px; top: 12px; height: 50px; transform: none; padding: 2px; border-radius: 8px; }
+      .mode-btn { height: 40px; padding: 2px 6px; font-size: 10px; border-radius: 6px; }
+      #spectrum-panel { left: calc(55% + 3px); right: 8px; top: 12px; bottom: 8px; width: auto; height: auto; min-height: 0; border-radius: 12px; }
       .spectrum-header { height: 26px; min-height: 26px; padding: 0 6px; flex-wrap: nowrap; }
       .spectrum-header > div:first-child { min-width: 0; gap: 8px; }
       .spectrum-header > div:first-child > div { gap: 4px; font-size: 9px; }
       .spectrum-header > div:last-child { display: none; }
-      .nucleus-btn { padding: 1px 4px; font-size: 9px; }
-      #draw-canvas, #draw-editor { right: auto; width: calc(55% - 5px); }
-      #draw-toolbar { left: 4px; top: 40px; gap: 2px; padding: 4px; border-radius: 9999px; }
-      #draw-toolbar .tool-btn, #draw-toolbar #btn-undo, #draw-toolbar #btn-clear { width: 24px; height: 24px; flex-basis: 24px; border-radius: 50%; }
+      .nucleus-btn { min-width: 32px; min-height: 32px; padding: 1px 4px; font-size: 9px; }
+      #draw-surface { top: 0; right: auto; bottom: 0; left: 0; width: calc(55% - 5px); height: 100%; }
+      #draw-toolbar { box-sizing: border-box; left: 4px; top: 68px; width: calc(55% - 16px); max-width: calc(55% - 16px); height: 50px; gap: 2px; padding: 4px; overflow-x: auto; border-radius: 9999px; }
+      #draw-toolbar button, #fragment-toolbar button { width: 40px; height: 40px; flex-basis: 40px; }
       #draw-hint, #debug-panel { display: none !important; }
+      #draw-tool-notice { left: 4px; top: 122px; width: calc(55% - 16px); }
       #hud-right { right: calc(45% + 5px); max-width: calc(55% - 72px) !important; gap: 2px; }
       #remaining-formula-card { padding: 3px 6px; border-radius: 9px; }
       #remaining-formula-display { font-size: 14px; }
-      #fragment-toolbar { left: 4px; top: 4px; width: 44px; max-width: 44px !important; flex-direction: column; gap: 2px; padding: 4px; border-radius: 12px; }
-      #fragment-toolbar button { width: 34px; height: 34px; flex-basis: 34px; padding: 0; justify-content: center; border-radius: 50%; }
+      #fragment-toolbar { box-sizing: border-box; left: 4px; top: 12px; width: 50px; max-width: 50px !important; flex-direction: column; gap: 2px; padding: 4px; border-radius: 12px; }
+      #btn-dismiss-bank-notice, #btn-dismiss-carry-notice { min-width: 32px; min-height: 32px; }
       #fragment-click-notice { padding: 4px 6px; font-size: 11px; }
-      #congrats-overlay { padding: 0; }
-      #congrats-overlay > div { max-height: 64px; overflow-y: auto; padding: 4px 8px; pointer-events: none; }
-      #congrats-overlay > div > .inline-flex:first-child { display: none; }
-      #congrats-overlay h2 { font-size: 12px; }
-      #congrats-overlay p { margin-top: 0; font-size: 10px; }
-      #congrats-score-breakdown { margin-top: 2px; padding: 0 4px; }
-      #next-problem-cta-wrap { margin-top: 4px; }
-      #btn-congrats-next { padding: 4px 8px; pointer-events: auto; }
+      #congrats-overlay { box-sizing: border-box; left: 62px; top: 70px; right: auto; bottom: auto; width: calc(55% - 75px); height: 48px; padding: 0; }
+      #workspace-container:has(#draw-toolbar:not(.hidden)) #congrats-overlay { top: 122px; }
+      #workspace-container:has(#congrats-overlay:not(.hidden)) #draw-surface { top: 174px; bottom: 8px; height: calc(100% - 182px); }
+      #congrats-overlay > div { box-sizing: border-box; display: flex; align-items: center; gap: 6px; width: 100%; max-width: none; height: 48px; max-height: none; overflow: visible; padding: 3px 6px; border-radius: 12px; white-space: nowrap; }
+      #congrats-overlay > div > .inline-flex:first-child, #congrats-overlay h2, #congrats-subtitle, #congrats-score-breakdown { display: none; }
+      #congrats-compact-summary { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; }
+      #congrats-compact-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 11px; font-weight: 700; }
+      #congrats-compact-points { flex-shrink: 0; color: #4f46e5; font: 700 10px 'JetBrains Mono', monospace; }
+      #next-problem-cta-wrap { flex-shrink: 0; margin-top: 0; }
+      #btn-congrats-next { box-sizing: border-box; min-width: 40px; min-height: 40px; padding: 4px 8px; pointer-events: auto; }
       .tutorial-overlay { padding: 8px; }
       .tutorial-card { display: flex; flex-direction: column; max-height: calc(100dvh - 16px); overflow: hidden; padding: 12px; }
       .tutorial-card[hidden] { display: none; }
@@ -142,34 +151,53 @@ export const MARK_BODY_HTML = `
     }
     /* Upright phones: controls occupy their own strips and the shared-axis spectrum needs less height. */
     @media ${UPRIGHT_PHONE_MEDIA_QUERY} {
-      #mode-switch { top: 4px; }
-      #draw-canvas, #draw-editor { top: 84px; right: 0; bottom: 226px; left: 0; width: auto; height: auto; }
-      #draw-toolbar { left: 8px; right: 8px; top: 42px; max-width: calc(100% - 16px); gap: 2px; padding: 4px; overflow-x: auto; }
-      #draw-toolbar button { width: 28px; height: 28px; flex-basis: 28px; }
+      .hdr-bar { box-sizing: border-box; height: 56px; min-height: 56px; max-height: 56px; padding: 2px 4px; flex-wrap: nowrap; gap: 2px; overflow: hidden; }
+      .hdr-brand, .hdr-status > label[for="debug-mode-checkbox"], .hdr-bar .hdr-drawn, .hdr-problem-info { display: none; }
+      .hdr-problem { flex: 0 1 auto; flex-wrap: nowrap; gap: 2px; padding: 2px; border-radius: 8px; }
+      .hdr-problem > div:not(.hdr-problem-info) { display: none; }
+      #level-select { width: 64px; min-width: 48px; max-width: 64px; padding: 2px; }
+      #btn-prev-problem, #btn-next-problem { width: 32px; height: 32px; flex-basis: 32px; }
+      .hdr-status { flex: 0 1 auto; flex-wrap: nowrap; gap: 2px; }
+      .hdr-status > div:first-child { gap: 2px; padding: 2px 4px; border-radius: 8px; }
+      .hdr-status > div:first-child > div:last-child > span:first-child, #timer-pill svg { display: none; }
+      .hdr-status > #match-pill { min-width: 0; max-width: 72px; padding: 2px 4px; }
+      #match-dot { flex-shrink: 0; }
+      #match-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #btn-how-to-play { width: 32px; height: 32px; padding: 0; }
+      #btn-how-to-play .how-label { display: none; }
+      #mode-switch { box-sizing: border-box; top: 12px; height: 50px; padding: 2px; }
+      .mode-btn { height: 40px; padding: 2px 6px; font-size: 10px; }
+      #draw-surface { top: 120px; right: 0; bottom: 226px; left: 0; width: 100%; height: calc(100% - 346px); }
+      #draw-toolbar { box-sizing: border-box; left: 8px; right: 8px; top: 66px; height: 50px; max-width: calc(100% - 16px); gap: 2px; padding: 4px; overflow-x: auto; }
+      #draw-toolbar button, #fragment-toolbar button { width: 40px; height: 40px; flex-basis: 40px; }
       #draw-toolbar button svg { width: 16px; height: 16px; }
-      #hud-right { left: 4px; right: auto; top: 4px; max-width: 82px !important; }
+      #hud-right { left: 4px; right: auto; top: 12px; max-width: 82px !important; }
       #remaining-formula-card { max-width: 82px; padding: 3px 6px; border-radius: 9999px; align-items: center; }
       #remaining-formula-card > div:first-child { gap: 0; }
       #remaining-formula-card > div:first-child > span:first-child { display: none; }
       #remaining-formula-display { font-size: 13px; line-height: 18px; white-space: nowrap; }
       #excess-atoms-warning { font-size: 9px; line-height: 10px; text-align: center; }
       #draw-hint, #debug-panel { display: none !important; }
-      #hud-right > :is(#stereo-badge, #bank-notice, #carry-notice):not(.hidden) { position: absolute; left: 0; top: 78px; box-sizing: border-box; width: min(320px, calc(100vw - 16px)); max-height: 36px; overflow-y: auto; }
-      #workspace-container:has(#hud-right > :is(#stereo-badge, #bank-notice, #carry-notice):not(.hidden)) :is(#draw-canvas, #draw-editor) { top: 124px; }
+      #draw-tool-notice { left: 8px; top: 120px; width: calc(100% - 16px); }
+      #workspace-container:has(#draw-toolbar:not(.hidden)) #hud-right > :is(#stereo-badge, #bank-notice, #carry-notice):not(.hidden) { position: absolute; left: 0; top: 108px; box-sizing: border-box; width: min(320px, calc(100vw - 16px)); max-height: 36px; overflow-y: auto; }
+      #workspace-container:has(#hud-right > :is(#stereo-badge, #bank-notice, #carry-notice):not(.hidden)) #draw-surface { top: 160px; height: calc(100% - 386px); }
+      #fragment-toolbar { box-sizing: border-box; left: 12px; top: 12px; height: 50px; max-width: calc(100% - 174px) !important; gap: 2px; padding: 4px; overflow-x: auto; }
+      #btn-dismiss-bank-notice, #btn-dismiss-carry-notice { min-width: 32px; min-height: 32px; }
       #spectrum-panel { left: 8px; right: 8px; bottom: 8px; height: 210px; }
       .spectrum-header { padding: 0 6px; }
       .spectrum-header > div:first-child { min-width: 0; gap: 6px; }
       .spectrum-header > div:first-child > div { gap: 3px; font-size: 9px; }
       .spectrum-header > div:last-child { display: none; }
-      .nucleus-btn { padding: 1px 4px; font-size: 9px; }
-      #congrats-overlay { top: auto; bottom: 16px; padding: 0 8px; }
-      #congrats-overlay > div { max-height: 64px; overflow-y: auto; padding: 4px 8px; pointer-events: none; }
-      #congrats-overlay > div > .inline-flex:first-child { display: none; }
-      #congrats-overlay h2 { font-size: 12px; }
-      #congrats-overlay p { margin-top: 0; font-size: 10px; }
-      #congrats-score-breakdown { margin-top: 2px; padding: 0 4px; }
-      #next-problem-cta-wrap { margin-top: 4px; }
-      #btn-congrats-next { padding: 4px 8px; pointer-events: auto; }
+      .nucleus-btn { min-width: 32px; min-height: 32px; padding: 1px 4px; font-size: 9px; }
+      #congrats-overlay { box-sizing: border-box; left: 8px; top: 120px; right: 8px; bottom: auto; height: 48px; padding: 0; }
+      #congrats-overlay > div { box-sizing: border-box; display: flex; align-items: center; gap: 6px; width: 100%; max-width: none; height: 48px; max-height: none; overflow: visible; padding: 3px 6px; border-radius: 12px; white-space: nowrap; }
+      #congrats-overlay > div > .inline-flex:first-child, #congrats-overlay h2, #congrats-subtitle, #congrats-score-breakdown { display: none; }
+      #congrats-compact-summary { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; }
+      #congrats-compact-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 11px; font-weight: 700; }
+      #congrats-compact-points { flex-shrink: 0; color: #4f46e5; font: 700 10px 'JetBrains Mono', monospace; }
+      #next-problem-cta-wrap { flex-shrink: 0; margin-top: 0; }
+      #btn-congrats-next { box-sizing: border-box; min-width: 40px; min-height: 40px; padding: 4px 8px; pointer-events: auto; }
+      #workspace-container:has(#congrats-overlay:not(.hidden)) #draw-surface { top: 172px; height: calc(100% - 398px); }
     }
   </style>
   <div id="tutorial-overlay" class="tutorial-overlay" hidden>
@@ -331,7 +359,7 @@ export const MARK_BODY_HTML = `
         <span id="drawn-formula-label" class="text-xs text-slate-500">Drawn:</span>
         <span id="drawn-formula" class="font-mono-code text-xs font-semibold text-emerald-700">—</span>
       </div>
-      <div id="match-pill" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200 transition-colors">
+      <div id="match-pill" aria-label="In Progress" aria-live="polite" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200 transition-colors">
         <span id="match-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
         <span id="match-text">In Progress</span>
       </div>
@@ -358,9 +386,12 @@ export const MARK_BODY_HTML = `
         class="mode-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition active:scale-95 bg-blue-600 text-white border border-blue-600 shadow-sm">Fragments</button>
     </div>
 
-    <!-- Draw mode: his grid, prompt and stereo rings, under ChemDraft's editor canvas, which takes the pointer -->
-    <canvas id="draw-canvas" class="absolute inset-0 w-full h-full block pointer-events-none"></canvas>
-    <div id="draw-editor" class="absolute inset-0 w-full h-full"></div>
+    <!-- Draw mode: his grid, prompt and stereo rings, under ChemDraft's editor canvas, which takes the pointer.
+         The sized wrapper keeps a canvas's pixel buffer out of its CSS sizing on every viewport. -->
+    <div id="draw-surface" class="absolute inset-0">
+      <canvas id="draw-canvas" class="absolute inset-0 w-full h-full block pointer-events-none"></canvas>
+      <div id="draw-editor" class="absolute inset-0 w-full h-full"></div>
+    </div>
 
     <!-- Interactive 2D Fragment Assembly Canvas (Fragments mode): his grid and the cluster boxes under the -->
     <!-- fragment viewport, which scrolls over the fragment world (ChemDraft's drawing of the molecules), -->
@@ -520,12 +551,18 @@ export const MARK_BODY_HTML = `
          and no open valence, else over the top of the spectrum panel (z-30
          keeps it above the panel). -->
     <div id="fragment-click-notice" role="status" class="hidden absolute z-30 pointer-events-none bg-amber-50/95 backdrop-blur-md border border-amber-300 rounded-xl px-3 py-2 shadow-md text-xs text-amber-800 font-semibold" style="max-width: min(20rem, calc(100% - 24px))"></div>
+    <div id="draw-tool-notice" role="status" aria-live="polite" class="hidden absolute z-30 pointer-events-none bg-amber-50/95 border border-amber-300 rounded-xl px-3 py-2 shadow-md text-xs text-amber-800 font-semibold"></div>
 
     <!-- =================================================================== -->
     <!-- CELEBRATORY CONGRATULATIONS & NEXT PROBLEM OVERLAY                  -->
     <!-- =================================================================== -->
     <div id="congrats-overlay" class="hidden absolute inset-x-0 top-14 z-30 flex justify-center pointer-events-none px-4">
       <div class="animate-congrats pointer-events-auto bg-white/95 backdrop-blur-md border border-emerald-300 rounded-2xl px-6 py-4 max-w-md w-full text-center">
+        <div id="congrats-compact-summary">
+          <span aria-hidden="true" class="text-emerald-600 font-bold">✓</span>
+          <span id="congrats-compact-name"></span>
+          <span id="congrats-compact-points"></span>
+        </div>
         <div class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-emerald-100 text-emerald-600 mb-2">
           <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />

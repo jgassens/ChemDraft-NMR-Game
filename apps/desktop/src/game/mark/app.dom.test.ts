@@ -116,6 +116,8 @@ describe("NMR Match page", () => {
     expect(text("match-text")).toBe("Matched!");
     expect(document.getElementById("congrats-overlay")!.classList.contains("hidden")).toBe(false);
     expect(text("congrats-subtitle")).toBe("Spot on! You elucidated Ethyl Acetate (C4H8O2).");
+    expect(text("congrats-compact-name")).toBe("Ethyl Acetate");
+    expect(text("congrats-compact-points")).toMatch(/^\+\d+ pts$/);
     expect(Number(text("score-display")!.replace(/,/g, ""))).toBeGreaterThanOrEqual(500);
     expect(text("remaining-formula-display")).toBe("All atoms placed ✓");
 
@@ -651,14 +653,14 @@ describe("NMR Match Fragments mode", () => {
     expect(game!.assembly.hasJoinedBonds()).toBe(false);
   });
 
-  it("keeps the mode switch, toolbar and Debug panel on a 320 px phone, and a long file name cut short", async () => {
+  it("keeps one tool/mode strip on a 320 px phone, hides Debug, and cuts a long file name short", async () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 320 });
     Object.defineProperty(window, "innerHeight", { configurable: true, value: 568 });
     window.dispatchEvent(new Event("resize"));
     (document.getElementById("debug-mode-checkbox") as HTMLInputElement).click();
     const modeSwitch = document.getElementById("mode-switch")!;
-    // No room beside the icon row: the switch sits under it (16 + 44 + 8), inside the screen.
-    expect(modeSwitch.style.top).toBe("68px");
+    // The narrow toolbar scrolls in its own strip; the switch stays beside it and the board keeps full width.
+    expect(modeSwitch.style.top).toBe("12px");
     expect(parseFloat(modeSwitch.style.left)).toBeGreaterThanOrEqual(12);
     expect(parseFloat(modeSwitch.style.left) + 142).toBeLessThanOrEqual(320 - 12);
     // The toolbar and the notices column are capped as the layout caps them: the workspace less its 12 px insets.

@@ -94,6 +94,29 @@ describe("the solved card's molecule and badges", () => {
     }
   }
 
+  it("fits every atom label inside a short phone card, including terminal H3C labels", () => {
+    const input = inputOf("CCO", hydrogenPeaks("CCO"), 326);
+    input.height = 244;
+    input.midY = 156;
+    const layout = structureCardLayout(input)!;
+    const molecule = layout.molecule!;
+    for (const label of molecule.labels) {
+      expect(label.x).toBeGreaterThanOrEqual(molecule.box.x);
+      expect(label.x + label.w).toBeLessThanOrEqual(molecule.box.x + molecule.box.w);
+      expect(label.y).toBeGreaterThanOrEqual(molecule.box.y);
+      expect(label.y + label.h).toBeLessThanOrEqual(molecule.box.y + molecule.box.h);
+      expect(label.x).toBeGreaterThanOrEqual(layout.card.x);
+      expect(label.x + label.w).toBeLessThanOrEqual(layout.card.x + layout.card.w);
+    }
+  });
+
+  it("declines a card when the reserved region cannot hold one", () => {
+    const input = inputOf("CCO", hydrogenPeaks("CCO"), 326);
+    input.height = 120;
+    input.midY = 60;
+    expect(structureCardLayout(input)).toBeNull();
+  });
+
   it("provides one hit target for every assigned peak", () => {
     const smiles = "CCOC(C)=O";
     const peaks = hydrogenPeaks(smiles);

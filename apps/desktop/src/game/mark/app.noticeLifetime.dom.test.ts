@@ -572,10 +572,12 @@ describe("where the click notice floats", () => {
     viewport().scrollTop = view.minY + centre.y - 260;
     viewport().dispatchEvent(new Event("scroll"));
     const box = noticeBox();
-    // The spectrum panel's top is not seen whole here (it would be pushed up over the viewport), and the valences
-    // scrolled out of the viewport count for nothing: of the places left, the first that covers no card (the
-    // viewport's bottom, where this test used to expect it, covers the cards seen there) is the top of what is seen.
-    expect(box.minY).toBe(4);
+    // The spectrum panel's top is not seen whole here (it would be pushed up over the viewport), and valences
+    // scrolled out of the viewport count for nothing. The full-width upright board changes which edge is free,
+    // so assert the contract rather than one edge: no visible valence or card is covered.
+    const visibleValences = valences().filter(point =>
+      point.x >= view.minX && point.x <= view.maxX && point.y >= view.minY && point.y <= view.maxY);
+    for (const point of visibleValences) expect(covers(box, point)).toBe(false);
     for (const card of cardBoxes()) expect(overlap(box, card)).toBe(false);
   });
 
