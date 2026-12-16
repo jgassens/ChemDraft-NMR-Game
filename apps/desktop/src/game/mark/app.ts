@@ -906,12 +906,14 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
    *           zone's panel; only what the viewport shows counts) and no open valence of the structure being
    *           built (with the reach of a click on it);
    *   rank 1: over the top of the spectrum panel, just below the viewport (as wide as 20rem and the page allow),
-   *           where no card or valence can be, when seen whole there and not pushed up over the viewport;
-   *   rank 2: any other place: the viewport's top or bottom, the spectrum panel's top, the top or the bottom of
-   *           what is seen, pulled into view; the fewest open valences covered, then the fewest cards.
+   *           where no card or valence can be, when seen whole there; where it would be pushed up over the viewport
+   *           it is not a place at all;
+   *   rank 2: any other place: the viewport's top or bottom, the top or the bottom of what is seen, pulled into
+   *           view; the fewest open valences covered (by the part of their click reach the viewport shows), then
+   *           the fewest cards.
    * It never moves a card or the viewport, and never takes a click (pointer-events: none). Called again whenever
-   * the fragments are drawn or the workspace scrolls, so nothing slides under it. A press clears it, so it is
-   * never placed while a card is being dragged or the viewport panned.
+   * the fragments are drawn or the workspace scrolls, so nothing slides under it. A press normally clears it, but
+   * a second finger can raise a new one during a drag, and it is then placed again as the drag redraws.
    */
   function placeClickNotice(): void {
     const page = fragmentPage;
@@ -925,12 +927,18 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     };
     const reach = Math.max(8, 20 * assembly.scale);
     const toPage = (point: Point): Point => ({ x: view.minX + point.x - fragmentViewport.scrollLeft, y: view.minY + point.y - fragmentViewport.scrollTop });
+    // What a click on each open valence of the structure being built reaches, clipped to the viewport's client area:
+    // only that part can be clicked, so only that part counts against a place (none of it, when it is scrolled out).
     const valences = [...assembly.cluster(0)].flatMap(id => (assembly.fragment(id)?.ports ?? [])
       .filter(port => !port.connectedTo)
       .map(port => assembly.atomPosition(port.starAtomId))
       .filter((point): point is Point => !!point)
       .map(toPage)
-      .filter(point => point.x + reach > view.minX && point.x - reach < view.maxX && point.y + reach > view.minY && point.y - reach < view.maxY));
+      .map(point => ({
+        minX: Math.max(view.minX, point.x - reach), minY: Math.max(view.minY, point.y - reach),
+        maxX: Math.min(view.maxX, point.x + reach), maxY: Math.min(view.maxY, point.y + reach)
+      }))
+      .filter(box => box.minX < box.maxX && box.minY < box.maxY));
     // Every card and the build zone's panel, as seen through the viewport's client area (the part of each the
     // player sees), in page coordinates.
     const clusters = assembly.clusters();
@@ -962,25 +970,29 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       { size: wide, top: layout.maxY + CLICK_NOTICE_INSET, rank: 1 },
       { size: wide, top: shownTop + CLICK_NOTICE_INSET, rank: 2 },
       { size: wide, top: shownBottom - CLICK_NOTICE_INSET - wide.height, rank: 2 }
-    ].map((place, order) => {
+    ].flatMap((place, order) => {
       const { size } = place;
       const top = Math.max(shownTop, Math.min(place.top, shownBottom - size.height));
-      const covers = (point: Point, spread: number) => point.x + spread > size.left && point.x - spread < size.left + size.width &&
-        point.y + spread > top && point.y - spread < top + size.height;
-      const coveredValences = valences.filter(point => covers(point, reach)).length;
-      const coveredCards = cards.filter(box => box.minX < size.left + size.width && box.maxX > size.left && box.minY < top + size.height && box.maxY > top).length;
+      // The spectrum panel's place counts only where it is seen whole without being pushed up over the viewport.
+      if (place.rank === 1 && top < layout.maxY) return [];
+      // Scored where it is drawn: at the rounded position.
+      const left = Math.round(size.left);
+      const drawnTop = Math.round(top);
+      const overlaps = (box: WorldBox) => box.minX < left + size.width && box.maxX > left && box.minY < drawnTop + size.height && box.maxY > drawnTop;
+      const coveredValences = valences.filter(overlaps).length;
+      const coveredCards = cards.filter(overlaps).length;
       const unmoved = top === place.top;
       // Its own rank when it sits where it was meant to, seen whole and clear (rank 0 also of every card and
       // inside the viewport); otherwise rank 2, to be judged by what it covers.
-      const clear = unmoved && coveredValences === 0 && (place.rank === 1 || (place.rank === 0 && coveredCards === 0 && top >= view.minY && top + size.height <= view.maxY));
+      const clear = unmoved && coveredValences === 0 && (place.rank === 1 || (place.rank === 0 && coveredCards === 0 && drawnTop >= view.minY && drawnTop + size.height <= view.maxY));
       const rank = clear ? place.rank : 2;
-      return { size, top, key: [rank, rank === 2 ? coveredValences : 0, rank === 2 ? coveredCards : 0, order] };
+      return [{ size, left, top: drawnTop, key: [rank, rank === 2 ? coveredValences : 0, rank === 2 ? coveredCards : 0, order] }];
     }).sort((a, b) => a.key[0] - b.key[0] || a.key[1] - b.key[1] || a.key[2] - b.key[2] || a.key[3] - b.key[3]);
-    const { size, top } = places[0];
+    const { size, left, top } = places[0];
     clickNotice.style.width = `${size === narrow ? "max-content" : size.width + "px"}`;
     clickNotice.style.maxWidth = `${size === narrow ? Math.min(CLICK_NOTICE_MAX_WIDTH, room) : size.width}px`;
-    clickNotice.style.left = `${Math.round(size.left)}px`;
-    clickNotice.style.top = `${Math.round(top)}px`;
+    clickNotice.style.left = `${left}px`;
+    clickNotice.style.top = `${top}px`;
   }
 
   /** The structure being built has no open valence left while the problem is unmatched (DEAD_END_NOTICE). */

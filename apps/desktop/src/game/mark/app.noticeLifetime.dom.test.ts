@@ -642,6 +642,100 @@ describe("where the click notice floats", () => {
     for (const card of cardBoxes()) expect(overlap(noticeBox(), card)).toBe(false);
   });
 
+  /** Park cards 1 and 2 over the viewport's top and bottom strips (neither is free for the notice) at 1440 x 900 or so. */
+  const occupyStrips = () => {
+    const view = boxOf(viewport());
+    const noticeHeight = noticeBox().maxY - noticeBox().minY;
+    const { assembly } = game!;
+    const clusters = assembly.clusters();
+    const strips = [view.minY + 4 + noticeHeight / 2, view.maxY - 4 - noticeHeight / 2];
+    const place = (index: number, centreY: number) => {
+      const card = assembly.cardBox(clusters[index]);
+      const centreX = (view.minX + view.maxX) / 2;
+      assembly.moveCluster([...clusters[index]][0], centreX - view.minX - (card.minX + card.maxX) / 2, centreY - view.minY - (card.minY + card.maxY) / 2);
+    };
+    place(1, strips[0]);
+    place(2, strips[1]);
+    return view;
+  };
+  /** Slide the primary so that its first open valence is at page height y (and across from the notice). */
+  const putValenceAt = (y: number) => {
+    const view = boxOf(viewport());
+    const [point] = valences();
+    game!.assembly.moveCluster(0, (view.minX + view.maxX) / 2 - point.x, y - point.y);
+  };
+
+  it("with both viewport strips occupied, a valence 4 px inside the viewport's bottom does not push the notice off the spectrum panel", async () => {
+    await mount();
+    resizeTo(1440, 900);
+    game!.loadProblem(0, 0);
+    game!.setMode("fragments");
+    clickPort(1);
+    clickPort(3);
+    const view = occupyStrips();
+    putValenceAt(view.maxY - 4);
+    viewport().dispatchEvent(new Event("scroll"));
+    // Over the spectrum panel, whose notice reaches the valence only past the viewport's edge, where it cannot be clicked.
+    expect(noticeBox().minY).toBe(Math.round(view.maxY + 4));
+  });
+
+  it("does not count a valence scrolled out of the viewport when the notice goes over the spectrum panel", async () => {
+    await mount();
+    resizeTo(1440, 900);
+    game!.loadProblem(0, 0);
+    game!.setMode("fragments");
+    clickPort(1);
+    clickPort(3);
+    const view = occupyStrips();
+    // Well below the viewport (its click reach does not touch it), but over where the spectrum panel's place is.
+    putValenceAt(view.maxY + 30);
+    viewport().dispatchEvent(new Event("scroll"));
+    expect(noticeBox().minY).toBe(Math.round(view.maxY + 4));
+  });
+
+  it("at 750 x 280 with both viewport strips occupied, takes the top of the workspace rather than the spectrum place pushed up over the viewport", async () => {
+    await mount();
+    resizeTo(750, 280);
+    game!.loadProblem(0, 0);
+    game!.setMode("fragments");
+    clickPort(1);
+    clickPort(3);
+    const view = occupyStrips();
+    viewport().dispatchEvent(new Event("scroll"));
+    const box = noticeBox();
+    // The spectrum panel's place would be pushed up to y = 162, over the viewport; the workspace's top is the better place.
+    expect(view.maxY).toBeGreaterThan(162);
+    expect(box.minY).toBe(4);
+  });
+
+  it("scores the rounded position: a card 0.25 px past the notice's unrounded edge is still covered", async () => {
+    await mount();
+    let width = 1441;
+    resizeTo(width, 900);
+    game!.loadProblem(0, 0);
+    game!.setMode("fragments");
+    clickPort(1);
+    clickPort(3);
+    const view = boxOf(viewport());
+    const noticeWidth = noticeBox().maxX - noticeBox().minX;
+    // Needs a half pixel in the notice's centred left edge, which rounding moves.
+    if (((view.minX + view.maxX - noticeWidth) / 2) % 1 !== 0.5) {
+      width = 1442;
+      resizeTo(width, 900);
+    }
+    const unrounded = (boxOf(viewport()).minX + boxOf(viewport()).maxX - noticeWidth) / 2;
+    expect(unrounded % 1).toBe(0.5);
+    const { assembly } = game!;
+    const clusters = assembly.clusters();
+    // Card 1 starts 0.25 px past the notice's unrounded right edge, at the viewport's top strip.
+    const card = assembly.cardBox(clusters[1]);
+    const v = boxOf(viewport());
+    assembly.moveCluster([...clusters[1]][0], unrounded + noticeWidth + 0.25 - v.minX - card.minX, v.minY + 4 - v.minY - card.minY);
+    viewport().dispatchEvent(new Event("scroll"));
+    const box = noticeBox();
+    for (const other of cardBoxes()) expect(overlap(box, other), `${JSON.stringify(other)} under ${JSON.stringify(box)}`).toBe(false);
+  });
+
   it("on a full board, in a window too short for the spectrum panel to be seen, covers the fewest cards and no open valence", async () => {
     await mount();
     resizeTo(360, 300);
