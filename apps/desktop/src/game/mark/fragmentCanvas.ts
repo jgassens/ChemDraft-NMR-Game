@@ -153,7 +153,7 @@ const clearance = (a: Box, b: Box) => Math.max(b.minX - a.maxX, a.minX - b.maxX,
  * the nearest other card, but once the player has moved anything never less than MIN_ZONE_PAD, so the panel
  * stays while a card is brought over to attach. The panel stays inside the `visible` part of the world unless
  * the card itself runs past it, and the label goes above the panel, else below it, else inside the panel's top
- * (moved into view), wherever it is seen whole and clear of every other card, else not at all; it is returned
+ * (moved into view), wherever it is seen whole and clear of every card, the primary's included, else not at all; it is returned
  * (world coordinates, top-left) for the caller to draw over the cards.
  */
 function drawBuildZone(ctx: CanvasRenderingContext2D, assembly: FragmentAssembly, clusters: readonly Set<number>[],
@@ -199,7 +199,8 @@ function drawBuildZone(ctx: CanvasRenderingContext2D, assembly: FragmentAssembly
   const inset = 2;
   const x = Math.max(visible.minX + inset, Math.min(zone.minX + Math.min(radius, (zone.maxX - zone.minX) / 4), visible.maxX - inset - width));
   const at = (y: number): Box => ({ minX: x, minY: y, maxX: x + width, maxY: y + size });
-  const clear = (box: Box) => within(box, visible) && !others.some(other => boxesOverlap(box, other));
+  // Never over a card, the primary's own included (a short panel's inside would put it on the structure).
+  const clear = (box: Box) => within(box, visible) && !boxesOverlap(box, card) && !others.some(other => boxesOverlap(box, other));
   const above = at(zone.minY - BUILD_ZONE_LABEL_GAP - size);
   const below = at(zone.maxY + BUILD_ZONE_LABEL_GAP);
   // Inside the panel's top, moved up into view should the panel's top be below it.
