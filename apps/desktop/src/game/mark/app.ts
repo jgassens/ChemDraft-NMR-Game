@@ -697,9 +697,11 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   /* Match diagnostics and debug panel                                   */
   /* ------------------------------------------------------------------ */
   function evaluateMatchDiagnostics(forMode: GameMode = mode, read: ReadMolecule = drawnRead): { matched: boolean; reason: string } {
-    // A fresh deal has no current piece, so it is never checked, even when one card alone is the target (a
-    // benzene problem dealt as benzene): a match needs a join, break, drag or tap first.
-    if (forMode === "fragments" && assembly.current === null) return { matched: false, reason: "Join, drag or tap a fragment to start" };
+    // Nothing is current, so nothing is checked, until the first join (a deal of a single card: until it is
+    // tapped or dragged), even when one card alone is the target (assembly.ts `current`).
+    if (forMode === "fragments" && assembly.current === null) {
+      return { matched: false, reason: assembly.fragments.length === 1 ? "Tap or drag the fragment to start" : "Join two fragments to start" };
+    }
     if (read.status === "empty") return { matched: false, reason: "Canvas is empty" };
     if (!read.structure) return { matched: false, reason: read.message ?? "This drawing cannot be read" };
     const drawnFormula = formulaFromCounts(elementCounts(read.molecule));
@@ -1975,8 +1977,9 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
         fragmentDrag = { fragmentId, pointerId: e.pointerId, last: { x: mx, y: my }, start: { x: e.clientX, y: e.clientY }, moved: false };
         capturePointer(e);
         fragmentViewport.style.cursor = "grabbing";
-        // A tap or a drag makes the piece under the pointer the current one: it is predicted and checked now
-        // (it may be the answer already: benzene dealt as benzene).
+        // After the first join, a tap or a drag makes the piece under the pointer the current one: it is
+        // predicted and checked now. Before it, nothing happens, except on a deal of a single card (it may be
+        // the answer already: benzene dealt as benzene alone).
         if (assembly.makeCurrent(fragmentId)) recomputeAndRenderAll();
       } else {
         startPan();

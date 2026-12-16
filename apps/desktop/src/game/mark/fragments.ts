@@ -175,6 +175,24 @@ export function isHydrogenTemplate(template: FragmentTemplate): boolean {
     template.bonds.length === 1 && template.bonds[0].order === 1;
 }
 
+/** Whether atoms 0..count-1 and the bonds between them form one connected graph. */
+function connected(count: number, bonds: readonly FragmentBond[]): boolean {
+  if (count <= 1) return true;
+  const seen = new Set([0]);
+  const queue = [0];
+  while (queue.length > 0) {
+    const atom = queue.shift()!;
+    for (const bond of bonds) {
+      const other = bond.a1 === atom ? bond.a2 : bond.a2 === atom ? bond.a1 : -1;
+      if (other >= 0 && !seen.has(other)) {
+        seen.add(other);
+        queue.push(other);
+      }
+    }
+  }
+  return seen.size === count;
+}
+
 /**
  * A fragment from a SMILES with '*' open valences (a structures.js `fragments` entry). A hydrogen fragment
  * ([H]*: isHydrogenFragmentSmiles) is one H atom on one single open valence; OpenChemLib would fold that
@@ -213,6 +231,9 @@ export function templateFromSmiles(name: string, smiles: string): FragmentTempla
     }
     bonds.push({ a1, a2, order: Math.min(3, Math.max(1, molecule.getBondOrder(bond))) });
   }
+  // A card is one piece: a fragment of several separate molecules (O*.N*) would be one card whose parts
+  // could come apart into two pieces, which the game cannot follow.
+  if (!connected(atoms.length, bonds)) throw new Error(`Fragment ${smiles} is several separate pieces; each card must be one connected fragment`);
   return { name, smiles, formula: fragmentFormula(atoms), atoms, bonds, ...(writesStereo(smiles) ? { statedStereo: true as const } : {}) };
 }
 

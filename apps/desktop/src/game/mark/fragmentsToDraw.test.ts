@@ -86,8 +86,10 @@ describe("drawingFromAssembledGraph", () => {
 
   it("draws a lone card alone (the page carries only a current piece with a join; the drawing itself has no such rule)", () => {
     const assembly = new FragmentAssembly();
-    assembly.load([templateFromSmiles("CH3", "C*"), templateFromSmiles("O", "O(*)*")], area);
-    assembly.makeCurrent(0);
+    assembly.load([templateFromSmiles("CH3", "C*"), templateFromSmiles("O", "O(*)*"), templateFromSmiles("CH3", "C*")], area);
+    // A tap makes a lone card current once something is joined.
+    expect(assembly.join({ fragmentId: 1, portId: "port-1-0" }, { fragmentId: 2, portId: "port-2-0" }, area)).toBe(true);
+    expect(assembly.makeCurrent(0)).toBe(true);
     const { read } = carry(assembly.structureGraph());
     expect(canonicalSmiles(read)).toBe("C");
     expect(pageMolecules(carry(assembly.structureGraph()).drawn)[0].atoms).toHaveLength(1);

@@ -121,17 +121,16 @@ describe("the dead end in Fragments mode", () => {
     // Cancelled like the other click notices.
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     expect(shown()).toBeNull();
-    // A tap on the CC card makes it the current piece, and it is the answer.
+    // A tap on the CC card before any join starts nothing (two cards: no single-card exception): still a dead end.
     const box = game!.assembly.containerBox(game!.assembly.objectOfFragment(0)!);
     const at = { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 };
     pointer(document.getElementById("fragment-viewport")!, "pointerdown", at.x, at.y);
     pointer(window, "pointerup", at.x, at.y);
-    expect(document.getElementById("match-text")!.textContent).toBe("Spectrum Matched!");
-    // Matched: the dead end is not even evaluated.
-    const canJoin = vi.spyOn(game!.assembly, "canJoinAny");
+    expect(game!.assembly.current).toBeNull();
+    expect(document.getElementById("match-text")!.textContent).not.toMatch(/Matched/);
     clickPort(1);
-    expect(shown()).toBeNull();
-    expect(canJoin).not.toHaveBeenCalled();
+    expect(shown()).toBe(DEAD_END_NOTICE);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
 
     // Propanol's pieces closed into cyclopropane: that piece has no valence left, but C* and O* still join.
     game!.loadProblem(1, 0);

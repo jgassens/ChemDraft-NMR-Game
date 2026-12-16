@@ -81,11 +81,15 @@ describe("fragment assembly on ChemDraft molecules", () => {
     expect(methyl.bonds[0].display).toBeUndefined();
     expect(methyl.atoms.find(atom => atom.id === "f0a1")).toMatchObject({ labelVisible: false });
     expect(assembly.openValenceBondIds()).toContain(methyl.bonds[0].id);
-    // Nothing is read until a card is joined, dragged or tapped; the CH3 card tapped alone reads as methane.
+    // Nothing is read until the first join: a tap on a card before it changes nothing.
     expect(assembly.structureGraph()).toBeNull();
+    expect(assembly.makeCurrent(0)).toBe(false);
+    expect(assembly.structureGraph()).toBeNull();
+    expect(assembly.openValenceAtomIds().size).toBe(8);
+    // Once something is joined, the CH3 card tapped alone reads as methane.
+    expect(assembly.join(port(2, 0), port(3, 0), area)).toBe(true);
     expect(assembly.makeCurrent(0)).toBe(true);
     expect(formula(assembly)).toBe("CH4");
-    expect(assembly.openValenceAtomIds().size).toBe(8);
   });
 
   it("joins open valences into one ChemDraft molecule and counts the rest as H", () => {
@@ -247,8 +251,6 @@ describe("fragment assembly on ChemDraft molecules", () => {
   it("keeps charges, and an isotope label, through joins", () => {
     const assembly = new FragmentAssembly();
     assembly.load([templateFromSmiles("Ar", "*c1ccc(*)cc1"), templateFromSmiles("NO2", "*[N+](=O)[O-]"), templateFromSmiles("OMe", "*O[13CH3]")], area);
-    assembly.makeCurrent(0);
-    expect(formula(assembly)).toBe("C6H6");
     assembly.join(port(0, 0), port(1, 0), area);
     expect(formula(assembly)).toBe("C6H5NO2");
     assembly.join(port(0, 1), port(2, 0), area);

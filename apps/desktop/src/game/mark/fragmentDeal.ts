@@ -9,9 +9,10 @@
  *
  * When the cards do not all fit at full size, the whole deal is scaled down (the world-to-canvas scale,
  * assembly.ts) to the largest scale at which they do, so no card is ever dealt outside the viewport. Card
- * sizes and the gap between cards scale with it; the margin inside the viewport's edges does not. Should the
- * ring not fit even at MIN_SCALE (a card far wider than the rest, say), the cards are dealt as a grid instead,
- * row by row in the order given, at the largest scale at which the grid fits, centred; only a viewport with no
+ * sizes and the gap between cards scale with it; the margin inside the viewport's edges does not. At each
+ * scale the ring is tried and then a grid (rows in the order given, centred) before the next smaller scale,
+ * so cards that fit at full size in rows are dealt at full size. Should neither fit even at MIN_SCALE, the
+ * grid is dealt at the largest scale at which it fits, down to MIN_GRID_SCALE; only a viewport with no
  * room inside its margins at all leaves the grid larger than the viewport, which then scrolls over it. Cards
  * never overlap, whichever way they are dealt.
  *
@@ -72,9 +73,15 @@ export function dealCards(cards: readonly DealSize[], width: number, height: num
     first.width > 0 ? innerW / first.width : 1,
     first.height > 0 ? innerH / first.height : 1,
     area > 0 ? Math.sqrt((innerW * innerH) / area) : 1);
+  // At each scale both deals are tried, the ring first, then rows, before a smaller scale is: cards that fit
+  // at full size in rows are never shrunk because the ring would not hold them.
   for (const scale of scalesFrom(largest, MIN_SCALE)) {
     const boxes = tryDeal(cards, order, width, height, scale);
     if (boxes) return centredDeal(scale, boxes, width, height);
+    const grid = gridAt(cards, Math.max(0, innerW), scale);
+    if (grid.width <= innerW + EPSILON && grid.height <= innerH + EPSILON) {
+      return dealt(scale, grid.boxes, (width - grid.width) / 2, (height - grid.height) / 2);
+    }
   }
   return gridDeal(cards, width, height, largest);
 }

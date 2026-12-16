@@ -33,8 +33,9 @@
  * scrolls or drags the world to reach it. A fresh deal is different: it lays every card out together,
  * centred in the viewport, all in view, at a smaller scale when they do not fit at full size
  * (fragmentDeal.ts), and deals them again when the viewport changes size before the player has moved
- * anything (refit). On a join the larger piece stays where it is and the smaller one moves to it; on a break
- * the larger part stays and the smaller moves off. Besides the chemistry (same atom, already bonded,
+ * anything (refit). On a join the larger piece stays where it is and the smaller one moves to it (the joined
+ * molecule's new layout is turned and moved as a whole, never mirrored, to keep the larger piece's atoms where
+ * they were); on a break the larger part stays and the smaller moves off. Besides the chemistry (same atom, already bonded,
  * different bond orders), a join or break is refused only when ChemDraft cannot lay the changed molecule out
  * without two of its own atoms on one spot (NO_LAYOUT_NOTICE; the previous state is kept).
  *
@@ -254,10 +255,19 @@ export class FragmentAssembly {
    * A fragment of the current piece: the piece the player last changed (joined into, broke, dragged or
    * tapped), which is predicted, checked and carried to Draw; null after a deal, until the first such action.
    * A fragment id rather than a molecule, so it survives the merges and splits that renumber clusters. Set by
-   * join (the joined piece), breakBond (the part that stayed in place) and makeCurrent (a drag or a tap);
-   * undo puts back the one before the undone change.
+   * join (the joined piece, even one of nothing but hydrogens), breakBond (the part that stayed in place) and
+   * makeCurrent (a drag or a tap); undo puts back the one before the undone change. Nothing is current until
+   * the first join (predicting): a tap or a drag before it changes nothing, and a break that leaves no joined
+   * bond anywhere leaves none current again. The one exception is a deal of a single card, where no join can
+   * come first: a tap or a drag on it makes it current.
    */
   current: number | null = null;
+  /**
+   * Set by a break, cleared by the next join, undo or deal: while it is set the hydrogen auto-fill
+   * (fillOpenValencesWithHydrogens) does nothing, so a bond to a hydrogen that the player broke stays broken
+   * even though the piece still matches.
+   */
+  fillHeld = false;
   /** Hydrogen counts fragments' SMILES state where ChemDraft would derive another, by atom id. */
   private statedHydrogens = new Map<string, number>();
   private nextClusterId = 0;
@@ -302,6 +312,7 @@ export class FragmentAssembly {
     this.nextClusterId = 0;
     this.notice = null;
     this.current = null;
+    this.fillHeld = false;
     this.statedHydrogens = new Map();
     this.document = emptyGameDocument("nmr-match-fragments");
     this.fragments = templates.map((template, idx) => {
@@ -576,11 +587,20 @@ export class FragmentAssembly {
   }
 
   /**
-   * Make the piece holding a fragment the current one (the player dragged or tapped it). Returns whether the
-   * current piece changed.
+   * Whether there is anything to predict and check: once a joined bond is on the page, or always for a deal of
+   * a single card (no join can come first). Before that, nothing is current (see `current`).
+   */
+  predicting(): boolean {
+    return this.fragments.length === 1 || this.hasJoinedBonds();
+  }
+
+  /**
+   * Make the piece holding a fragment the current one (the player dragged or tapped it), a piece of nothing
+   * but hydrogens included (it is then current, with no structure: structureGraph). Before the first join it
+   * does nothing (predicting). Returns whether the current piece changed.
    */
   makeCurrent(fragmentId: number): boolean {
-    if (!this.fragment(fragmentId) || this.bareHydrogen(this.cluster(fragmentId))) return false;
+    if (!this.fragment(fragmentId) || !this.predicting()) return false;
     if (this.current !== null && this.fragment(this.current) && this.cluster(this.current).has(fragmentId)) return false;
     this.current = fragmentId;
     return true;
@@ -589,7 +609,7 @@ export class FragmentAssembly {
   /**
    * Whether a piece is nothing but hydrogen atoms (a lone H or [2H] card, or two of them joined): no structure
    * can be written for it (an open valence would make a hydrogen carry a hydrogen, and H-H is not read as
-   * written), so such a piece is never the current one.
+   * written), so such a piece, when current, has no structure (structureGraph is null).
    */
   private bareHydrogen(fragmentIds: Iterable<number>): boolean {
     const fragments = [...fragmentIds].map(id => this.fragment(id)).filter((fragment): fragment is PlacedFragment => !!fragment);
@@ -646,6 +666,7 @@ export class FragmentAssembly {
     this.untouched = false;
     this.restore(previous);
     this.notice = null;
+    this.fillHeld = false;
     return true;
   }
 
@@ -673,8 +694,10 @@ export class FragmentAssembly {
    * the smaller is docked to it, its host on the staying piece's open valence facing it; two open valences
    * already in one cluster (of two fragments, or of one) close a ring. Refused with a notice: two open
    * valences of one atom, different bond orders, and atoms already bonded (the ports would be used up
-   * without a new bond). The joined molecule then gets ChemDraft's layout and a sound place, and becomes the
-   * current piece (unless it is nothing but hydrogens: bareHydrogen). Returns whether they joined.
+   * without a new bond). The joined molecule then gets ChemDraft's layout, turned and moved as a whole (never
+   * mirrored) so that the atoms of the piece that stayed are as near as they can be to where they were
+   * (alignedTo), and a sound place; it becomes the current piece, even when it is nothing but hydrogens.
+   * Returns whether they joined.
    */
   join(refA: PortRef, refB: PortRef, view: FragmentView = DEFAULT_VIEW): boolean {
     this.notice = null;
@@ -702,6 +725,8 @@ export class FragmentAssembly {
 
     const before = this.snapshot();
     const stars = new Set([portA.starAtomId, portB.starAtomId]);
+    // Where the atoms of the piece that stays were before the join (a ring closure: the whole piece).
+    let anchor = new Map(objectA.atoms.filter(atom => !stars.has(atom.id)).map(atom => [atom.id, { x: atom.x, y: atom.y }]));
     const joined: MoleculeBond = {
       id: joinBondId(refA, refB), fromAtomId: portA.hostAtomId, toAtomId: portB.hostAtomId, order: orderName(portA.bondOrder)
     };
@@ -715,6 +740,7 @@ export class FragmentAssembly {
       let moving = { port: portB, molecule: objectB };
       // The larger piece stays in place; the smaller one moves to it.
       if (this.pieceSize(objectB.atoms) > this.pieceSize(objectA.atoms)) [staying, moving] = [moving, staying];
+      anchor = new Map(staying.molecule.atoms.filter(atom => !stars.has(atom.id)).map(atom => [atom.id, { x: atom.x, y: atom.y }]));
       const position = (molecule: MoleculeObject, id: string) => molecule.atoms.find(atom => atom.id === id)!;
       const stayingHost = position(staying.molecule, staying.port.hostAtomId);
       const stayingStar = position(staying.molecule, staying.port.starAtomId);
@@ -743,10 +769,11 @@ export class FragmentAssembly {
     portB.connectedTo = { fragmentId: portA.fragmentId, portId: portA.id };
     const laid = this.laidOut(this.document, survivor);
     if (!laid) return this.refuse(before, NO_LAYOUT_NOTICE);
-    this.document = laid;
+    this.document = this.alignedTo(laid, survivor, anchor);
     this.settle([survivor], view, new Map(), survivor);
-    // The joined piece becomes the current one, unless it is nothing but hydrogens (then the current one stays).
-    if (!this.bareHydrogen(this.cluster(portA.fragmentId))) this.current = portA.fragmentId;
+    // The joined piece becomes the current one, whatever it is made of: the player touched it last.
+    this.current = portA.fragmentId;
+    this.fillHeld = false;
     return this.succeeded(before);
   }
 
@@ -756,8 +783,10 @@ export class FragmentAssembly {
    * not one; else fewer atoms; on a tie, the part without the current piece's fragment, else the part of
    * `fragAId`'s port) becomes a molecule of its own and moves to a free place on the right (his x of at least
    * 72% of the width), and the larger part stays where it is and becomes the current piece (the part that
-   * moved, should the one that stayed be a bare hydrogen; none, should both be); a ring bond leaves one
-   * molecule, which gets ChemDraft's layout again and becomes the current piece. Refused with a notice, the previous state kept, only when ChemDraft
+   * moved, should the one that stayed be a bare hydrogen and that one not); a ring bond leaves one molecule,
+   * which gets ChemDraft's layout again and becomes the current piece. A break that leaves no joined bond
+   * anywhere leaves no current piece (predicting). Until the player's next join or undo, the hydrogen
+   * auto-fill is held (fillHeld). Refused with a notice, the previous state kept, only when ChemDraft
    * cannot lay a part out soundly.
    */
   breakBond(fragAId: number, portAId: string, view: FragmentView = DEFAULT_VIEW): boolean {
@@ -814,8 +843,8 @@ export class FragmentAssembly {
       if (!laid) return this.refuse(before, NO_LAYOUT_NOTICE);
       this.document = laid;
       this.settle([molecule.id], view, new Map(), molecule.id);
-      this.current = portA.fragmentId;
-      return this.succeeded(before);
+      this.current = this.predicting() ? portA.fragmentId : null;
+      return this.brokeBond(before);
     }
     const inB = (id: string) => sideB.has(id);
     // The smaller part moves (a bare hydrogen always does, when the other part is not one); on a tie the part
@@ -844,11 +873,58 @@ export class FragmentAssembly {
     const prefer = { x: Math.max(460, page.width * 0.72) - page.left, y: this.containerBox(splitId).minY - 24 };
     this.settle([splitId, molecule.id], view, new Map([[splitId, prefer]]), molecule.id);
     // The part that stayed in place is the current piece; the part that moved, should the one that stayed be a
-    // bare hydrogen (both were: none).
+    // bare hydrogen and the other not. None, once no joined bond is left anywhere (predicting).
     const stayed = moveA ? portB.fragmentId : portA.fragmentId;
     const went = moveA ? portA.fragmentId : portB.fragmentId;
-    this.current = !this.bareHydrogen(this.cluster(stayed)) ? stayed : !this.bareHydrogen(this.cluster(went)) ? went : null;
+    this.current = !this.predicting() ? null
+      : this.bareHydrogen(this.cluster(stayed)) && !this.bareHydrogen(this.cluster(went)) ? went : stayed;
+    return this.brokeBond(before);
+  }
+
+  /** After a break: an undo step, and the hydrogen auto-fill held until the player's next join or undo (fillHeld). */
+  private brokeBond(before: Snapshot): true {
+    this.fillHeld = true;
     return this.succeeded(before);
+  }
+
+  /**
+   * The document with one molecule turned and moved as a whole, never mirrored, so that its atoms in `anchor`
+   * are as near as they can be to the positions given there (least squares): after a join's layout, the
+   * piece that stayed looks as if it had not moved. Unchanged when fewer than one anchored atom is left.
+   */
+  private alignedTo(document: ChemDraftDocument, objectId: string, anchor: ReadonlyMap<string, Point>): ChemDraftDocument {
+    const molecule = pageMolecules(document).find(entry => entry.id === objectId);
+    if (!molecule) return document;
+    const pairs = molecule.atoms.flatMap(atom => {
+      const was = anchor.get(atom.id);
+      return was ? [{ now: atom, was }] : [];
+    });
+    if (pairs.length === 0) return document;
+    const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+    const nowX = mean(pairs.map(pair => pair.now.x));
+    const nowY = mean(pairs.map(pair => pair.now.y));
+    const wasX = mean(pairs.map(pair => pair.was.x));
+    const wasY = mean(pairs.map(pair => pair.was.y));
+    // The rotation that best takes the laid-out positions onto the old ones (two-dimensional Kabsch).
+    let cross = 0;
+    let dot = 0;
+    for (const { now, was } of pairs) {
+      const px = now.x - nowX;
+      const py = now.y - nowY;
+      const qx = was.x - wasX;
+      const qy = was.y - wasY;
+      cross += px * qy - py * qx;
+      dot += px * qx + py * qy;
+    }
+    const angle = pairs.length > 1 && (cross !== 0 || dot !== 0) ? Math.atan2(cross, dot) : 0;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const atoms = molecule.atoms.map(atom => {
+      const dx = atom.x - nowX;
+      const dy = atom.y - nowY;
+      return { ...atom, x: wasX + dx * cos - dy * sin, y: wasY + dx * sin + dy * cos };
+    });
+    return applyPatch(document, { op: "updateObject", objectId, changes: withGraph(molecule, atoms, molecule.bonds) });
   }
 
   /** After a join or break: the state before it becomes an undo step. */
@@ -1120,14 +1196,16 @@ export class FragmentAssembly {
 
   /**
    * His buildCombinedAssembledGraph: the current piece as the structure that is predicted and checked
-   * (assembledStructure.ts), or null while there is none (a fresh deal). Its open-valence atoms are left out; every atom gets a
+   * (assembledStructure.ts), or null while there is none (a fresh deal) or it is nothing but hydrogens. Its open-valence atoms are left out; every atom gets a
    * fixed total hydrogen count, the hydrogens it had in its fragment (FragmentAtom.hCount, each '*' counted
    * as a bond) plus one per unit of order of each of its open valences, so no reader infers any; a drawn
    * neutral nitro group is written charge-separated, as the target's is (normalizedNitroGroups). No
    * configuration is carried: Fragments mode builds no stereochemistry.
    */
   structureGraph(): AssembledGraph | null {
-    const currentId = this.current === null ? undefined : this.objectOfFragment(this.current);
+    // A piece of nothing but hydrogens has no structure to write (bareHydrogen).
+    if (this.current === null || this.bareHydrogen(this.cluster(this.current))) return null;
+    const currentId = this.objectOfFragment(this.current);
     const molecule = this.molecules.find(entry => entry.id === currentId);
     if (!molecule) return null;
     const stars = this.openValenceAtomIds();
@@ -1181,12 +1259,13 @@ export class FragmentAssembly {
    * fragment and port order, so the answer is drawn with its hydrogens; only when there are enough free
    * hydrogen fragments for all of them. The chemistry does not change (an open valence already counts as
    * a hydrogen). Like his, the fill is no undo step of its own: undo goes back to before the join that
-   * completed the match. All or nothing: if ChemDraft cannot lay a join out, nothing is filled. Returns
-   * whether it filled.
+   * completed the match. All or nothing: if ChemDraft cannot lay a join out, nothing is filled. Nothing is
+   * filled either after a break, until the player's next join or undo (fillHeld): a broken bond to a hydrogen
+   * stays broken. Returns whether it filled.
    */
   fillOpenValencesWithHydrogens(view: FragmentView = DEFAULT_VIEW): boolean {
     const piece = this.currentCluster();
-    if (!piece) return false;
+    if (!piece || this.fillHeld) return false;
     const open: PortRef[] = [];
     const free: PortRef[] = [];
     for (const fragment of this.fragments) {

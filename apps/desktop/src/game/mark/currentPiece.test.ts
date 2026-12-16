@@ -51,7 +51,7 @@ describe("the current piece", () => {
     expect(assembly.currentCluster()).toEqual(new Set([1, 2, 3, 4]));
   });
 
-  it("is a tapped or dragged piece (makeCurrent), never a bare hydrogen", () => {
+  it("is a tapped or dragged piece (makeCurrent) once something is joined, a bare hydrogen included", () => {
     const assembly = ethylAcetate();
     expect(assembly.join(port(1, 0), port(3, 0), area)).toBe(true);
     expect(assembly.makeCurrent(5)).toBe(true);
@@ -64,11 +64,13 @@ describe("the current piece", () => {
 
     const withHydrogen = new FragmentAssembly();
     withHydrogen.load([templateFromSmiles("C", "C(*)*"), templateFromSmiles("H", "[H]*"), templateFromSmiles("H", "[H]*")], area);
+    // Before any join a tap changes nothing.
     expect(withHydrogen.makeCurrent(1)).toBe(false);
     expect(withHydrogen.current).toBeNull();
-    // Two hydrogens joined are no structure either: the current piece stays as it was.
+    // Two hydrogens joined: the piece the player made is current, with no structure.
     expect(withHydrogen.join(port(1, 0), port(2, 0), area)).toBe(true);
-    expect(withHydrogen.current).toBeNull();
+    expect(withHydrogen.currentCluster()).toEqual(new Set([1, 2]));
+    expect(withHydrogen.structureGraph()).toBeNull();
     expect(withHydrogen.makeCurrent(0)).toBe(true);
     expect(withHydrogen.join(port(1, 0), port(2, 0), area)).toBe(false);
   });
@@ -97,24 +99,37 @@ describe("the current piece", () => {
 
   it("after a break into equal parts is the part that held the current piece's fragment", () => {
     const assembly = ethylAcetate();
+    // A join elsewhere, so a joined bond is left after the break (else no piece is current: predicting).
+    expect(assembly.join(port(1, 0), port(3, 0), area)).toBe(true);
     expect(assembly.join(port(4, 0), port(5, 0), area)).toBe(true);
-    const [bond] = assembly.joinedBonds();
+    const bond = assembly.joinedBonds().find(({ fragment, other }) => new Set([fragment.id, other.id]).has(5))!;
     // Ethane cut in two: one CH3 each side. The current fragment is 4 (the valence clicked first), so 4 stays.
     expect(assembly.current).toBe(4);
     expect(assembly.breakBond(5, bond.fragment.id === 5 ? bond.port.id : bond.otherPort.id, area)).toBe(true);
     expect(assembly.currentCluster()).toEqual(new Set([4]));
   });
 
-  it("is a ring opened by Break a Bond", () => {
+  it("is a ring opened by Break a Bond, while a joined bond is left anywhere", () => {
     const assembly = new FragmentAssembly();
-    assembly.load([templateFromSmiles("CH3", "C*"), templateFromSmiles("chain", "*CCCCCC*")], area);
+    assembly.load([templateFromSmiles("CH3", "C*"), templateFromSmiles("chain", "*CCCCCC*"), templateFromSmiles("O", "O*"), templateFromSmiles("CH3", "C*")], area);
+    expect(assembly.join(port(2, 0), port(3, 0), area)).toBe(true);
     expect(assembly.join(port(1, 0), port(1, 1), area)).toBe(true);
     expect(assembly.currentCluster()).toEqual(new Set([1]));
     expect(assembly.makeCurrent(0)).toBe(true);
-    const [ring] = assembly.joinedBonds();
+    const ring = assembly.joinedBonds().find(({ fragment }) => fragment.id === 1)!;
     expect(assembly.breakBond(ring.fragment.id, ring.port.id, area)).toBe(true);
     expect(assembly.currentCluster()).toEqual(new Set([1]));
     expect(formula(assembly)).toBe("C6H14");
+  });
+
+  it("is none once a ring is opened and no joined bond is left (the empty trace again)", () => {
+    const assembly = new FragmentAssembly();
+    assembly.load([templateFromSmiles("CH3", "C*"), templateFromSmiles("chain", "*CCCCCC*")], area);
+    expect(assembly.join(port(1, 0), port(1, 1), area)).toBe(true);
+    const [ring] = assembly.joinedBonds();
+    expect(assembly.breakBond(ring.fragment.id, ring.port.id, area)).toBe(true);
+    expect(assembly.current).toBeNull();
+    expect(assembly.structureGraph()).toBeNull();
   });
 });
 

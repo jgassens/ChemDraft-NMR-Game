@@ -76,8 +76,10 @@ let checks = 0;
 /** Successful edits across all sessions, so the sessions are known to do something. */
 const done = { joins: 0, breaks: 0, undos: 0 };
 function expectOracle(assembly: FragmentAssembly, label: string): void {
-  // No current piece (a fresh deal, or undone back to one): nothing is read.
-  if (assembly.currentCluster() === null) {
+  // No current piece (a fresh deal, or undone back to one), or one of nothing but hydrogens: nothing is read.
+  const piece = assembly.currentCluster();
+  const bareHydrogen = (id: number) => assembly.fragment(id)!.template.atoms.every(atom => ["*", "H", "D"].includes(atom.element));
+  if (piece === null || [...piece].every(bareHydrogen)) {
     expect(assembledRead(assembly).status, label).toBe("empty");
     checks++;
     return;
@@ -262,10 +264,11 @@ describe("hydrogen fragments (his v17.7 [H]*) match the text oracle", () => {
       const set = [MATRIX[primary], MATRIX[Math.floor(random() * MATRIX.length)], "[H]*", "*[H]", "[H](*)"];
       const templates = set.map((smiles, index) => templateFromSmiles(`h${index}`, smiles));
       randomSession(templates, 5000 + primary, `${set.join(" ")} (H)`, 6);
-      // Mark's auto-fill on the same deal: the first card alone (tapped), every open single valence filled by an H fragment.
+      // Mark's auto-fill on the same deal: the first card alone as the current piece (a tap cannot make it one
+      // before a join), every open single valence filled by an H fragment.
       const assembly = new FragmentAssembly();
       assembly.load(templates);
-      assembly.makeCurrent(0);
+      assembly.current = 0;
       if (assembly.fillOpenValencesWithHydrogens()) expectOracle(assembly, `${set.join(" ")} filled`);
     }
     expect(done.joins - before.joins).toBeGreaterThan(MATRIX.length * 2);

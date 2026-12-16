@@ -136,7 +136,7 @@ describe("the click notice lives until the player's next action", () => {
     expect(matchText()).toBe("Spectrum Matched!");
   });
 
-  it("c. a drag that solves the deal clears a notice showing; a deal where nothing can join is a dead end", async () => {
+  it("c. a drag clears a notice showing but starts nothing before a join; a deal where nothing can join is a dead end", async () => {
     await mount(bank({ name: "Ethane", smiles: "CC", fragments: ["CC", "O*"] }));
     expect(document.getElementById("problem-hint-label")!.textContent).toBe("Ethane");
     expect(game!.assembly.untouched).toBe(true);
@@ -145,7 +145,8 @@ describe("the click notice lives until the player's next action", () => {
     clickPort(1);
     expect(shown()).toBe(DEAD_END_NOTICE);
 
-    // Drag the CC card: it becomes the current piece, and is ethane.
+    // Drag the CC card: the notice goes, but before any join the card does not become the current piece, so
+    // nothing is predicted or checked (two cards: the single-card exception does not apply).
     const box = game!.assembly.containerBox(game!.assembly.objectOfFragment(0)!);
     const at = { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 };
     expect(game!.assembly.hitTestCluster(at.x, at.y)).toBe(0);
@@ -153,7 +154,8 @@ describe("the click notice lives until the player's next action", () => {
     pointer(window, "pointermove", at.x + 30, at.y + 20);
     pointer(window, "pointerup", at.x + 30, at.y + 20);
     expect(game!.assembly.untouched).toBe(false);
-    expect(matchText()).toBe("Spectrum Matched!");
+    expect(game!.assembly.current).toBeNull();
+    expect(matchText()).not.toMatch(/Matched/);
     expect(shown()).toBeNull();
   });
 
