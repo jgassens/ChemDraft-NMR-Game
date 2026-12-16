@@ -136,6 +136,8 @@ const NEXT_BUTTON_DELAY_MS = 450;
 const BANK_WAIT_MS = 5000;
 /** At most this many bank notices are listed; the rest are counted. */
 const BANK_NOTICE_LINES = 40;
+/** Shown (as the assembly's notice) when two open valences are clicked and neither is on the structure being built. */
+export const UNANCHORED_JOIN_NOTICE = "Join to the fragment in the Build here zone: every new bond needs one end on the structure you are building.";
 /**
  * Dealing a problem may spend this long reading targets the loader had no time for (and skipping the ones
  * refused) before it deals the nearest problem already read instead, ms.
@@ -275,6 +277,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   let graceRemainingSec = gracePeriodSec;
   /** Problems scored this session: each scores once, however often it is solved, left and revisited. */
   const scoredProblems = new WeakSet<MarkProblem>();
+  /** What each scored problem earned on its first solve: a later celebration of it still says so. */
+  const earnedProblems = new WeakMap<MarkProblem, number>();
   let timeRemainingSec = 0;
   let isTimeExpired = false;
   let timerIntervalId: ReturnType<typeof setInterval> | null = null;
@@ -985,10 +989,11 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     stopProblemTimer();
     let earnedPoints: number;
     let breakdown: string;
+    const earlier = earnedProblems.get(target.problem);
     if (scoredProblems.has(target.problem)) {
-      // Switching modes or editing and re-solving the same problem scores it only once.
+      // Switching modes or editing and re-solving the same problem scores it only once; a re-solve names the points.
       earnedPoints = 0;
-      breakdown = "Already scored for this problem";
+      breakdown = earlier !== undefined ? `Already scored: +${earlier} pts earned on your first solve` : "Already scored for this problem";
     } else if (!timerEnabled) {
       earnedPoints = 500;
       breakdown = "+500 pts (timer off)";
@@ -1000,7 +1005,10 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       breakdown = `+${earnedPoints} pts (${basePoints} base + ${speedBonus} speed bonus)`;
     }
     totalScore += earnedPoints;
-    scoredProblems.add(target.problem);
+    if (!scoredProblems.has(target.problem)) {
+      scoredProblems.add(target.problem);
+      earnedProblems.set(target.problem, earnedPoints);
+    }
     updateScoreDisplay();
 
     const level = levels[currentLevelIndex];
@@ -1783,8 +1791,15 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       }
       return;
     }
+    // His v17.7 rule: a join needs exactly one of the two open valences on the anchored (primary) cluster.
+    const anchored = (ref: PortRef) => assembly.isAnchored(assembly.cluster(ref.fragmentId));
     if (!selectedPort) {
       selectedPort = hit;
+      // Selecting a valence on the structure being built answers the unanchored-join notice.
+      if (assembly.notice === UNANCHORED_JOIN_NOTICE && anchored(hit)) {
+        assembly.notice = null;
+        updateFragmentNotice();
+      }
       renderDrawing();
       return;
     }
@@ -1793,15 +1808,13 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       renderDrawing();
       return;
     }
-    // His v17.7 rule: a join needs exactly one of the two open valences on the anchored (primary) cluster;
-    // otherwise the selection moves to the open valence just clicked. Kept from ChemDraft: two open valences
-    // both on the anchored cluster close a ring.
-    const anchored = (ref: PortRef) => assembly.isAnchored(assembly.cluster(ref.fragmentId));
+    // Otherwise the selection moves to the open valence just clicked, with a notice saying why. Kept from
+    // ChemDraft: two open valences both on the anchored cluster close a ring.
     const firstAnchored = anchored(selectedPort);
     const secondAnchored = anchored(hit);
     if (!firstAnchored && !secondAnchored) {
       selectedPort = hit;
-      assembly.notice = null;
+      assembly.notice = UNANCHORED_JOIN_NOTICE;
       updateFragmentNotice();
       renderDrawing();
       return;
