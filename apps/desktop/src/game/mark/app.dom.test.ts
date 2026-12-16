@@ -366,7 +366,7 @@ describe("NMR Match Fragments mode", () => {
     join([0, 1], [1, 1]);
     expect(game!.assembly.document).toBe(before);
     expect(game!.assembly.joinedBonds()).toHaveLength(1);
-    const notice = document.getElementById("fragment-notice")!;
+    const notice = document.getElementById("fragment-click-notice")!;
     expect(notice.classList.contains("hidden")).toBe(false);
     expect(notice.textContent).toBe(ALREADY_BONDED_NOTICE);
     // Undo of the first join clears it.
@@ -378,7 +378,7 @@ describe("NMR Match Fragments mode", () => {
   it("shows the notice of the latest join attempt only: an already-bonded refusal, then one of mismatched orders", () => {
     game!.assembly.load([templateFromSmiles("CH", "C(*)(*)*"), templateFromSmiles("CH2", "C(*)*"), templateFromSmiles("CH=", "C(=*)*")], DEFAULT_VIEW);
     game!.refresh();
-    const notice = document.getElementById("fragment-notice")!;
+    const notice = document.getElementById("fragment-click-notice")!;
     join([0, 0], [1, 0]);
     expect(game!.assembly.joinedBonds()).toHaveLength(1);
     join([0, 1], [1, 1]);
@@ -413,7 +413,7 @@ describe("NMR Match Fragments mode", () => {
     const bonds = game!.assembly.joinedBonds().length;
     join([1, 1], [3, 1]);
     expect(game!.assembly.joinedBonds()).toHaveLength(bonds + 1);
-    expect(document.getElementById("fragment-notice")!.classList.contains("hidden")).toBe(true);
+    expect(document.getElementById("fragment-click-notice")!.classList.contains("hidden")).toBe(true);
   });
 
   it("lays the page out so nothing covers the fragment viewport, re-deals an untouched deal and never moves a moved fragment on resize", () => {

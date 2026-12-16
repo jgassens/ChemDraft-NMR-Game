@@ -197,7 +197,9 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   const hudRight = $("hud-right");
   const congratsOverlay = $("congrats-overlay");
   const fragmentToolbar = $("fragment-toolbar");
-  const LAID_OUT = [modeSwitch, hudRight, congratsOverlay, spectrumPanel, fragmentViewport, fragmentOverlay, fragmentCanvas];
+  /** The refused-join / refused-break notice: floats over the page, outside the layout (see updateFragmentNotice). */
+  const clickNotice = $("fragment-click-notice");
+  const LAID_OUT = [modeSwitch, hudRight, congratsOverlay, spectrumPanel, fragmentViewport, fragmentOverlay, fragmentCanvas, clickNotice];
   const debounceMs = options.debounceMs ?? 250;
   const cleanup: (() => void)[] = [];
   const listen = <K extends keyof WindowEventMap>(
@@ -275,9 +277,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   cleanup.push(() => tutorial.dispose());
   let problemTimeLimitSec = 0;
   let graceRemainingSec = gracePeriodSec;
-  /** Problems scored this session: each scores once, however often it is solved, left and revisited. */
-  const scoredProblems = new WeakSet<MarkProblem>();
-  /** What each scored problem earned on its first solve: a later celebration of it still says so. */
+  /** Problems scored this session, and what each earned on its first solve: each scores once, however often it is
+   *  solved, left and revisited, and a later celebration of it names the points. */
   const earnedProblems = new WeakMap<MarkProblem, number>();
   let timeRemainingSec = 0;
   let isTimeExpired = false;
@@ -837,13 +838,48 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   }
 
   function updateFragmentNotice(): void {
+    const fragments = shownMode() === "fragments";
     const notice = $("fragment-notice");
-    // Why there are no fragments, else why the last deal, join or break could not be drawn as asked.
-    const text = shownMode() === "fragments" ? fragmentNotice ?? assembly.notice ?? fragmentInfo : null;
-    notice.textContent = text ?? "";
-    notice.classList.toggle("hidden", text === null);
-    // The notices sit beside or above the fragments, never over them.
-    relayoutFragments();
+    // Why there are no fragments, or what the deal itself did: part of the page layout, which reserves room for it
+    // beside or above the fragments (the notices column).
+    const dealText = fragments ? fragmentNotice ?? fragmentInfo : null;
+    const dealChanged = notice.textContent !== (dealText ?? "") || notice.classList.contains("hidden") !== (dealText === null);
+    notice.textContent = dealText ?? "";
+    notice.classList.toggle("hidden", dealText === null);
+    // Why the player's last click (a join or a break) was refused. It answers a click, so it takes no part in the
+    // page layout: appearing, changing or clearing never moves, rescales or re-deals a card.
+    const clickText = fragments && fragmentNotice === null ? assembly.notice : null;
+    clickNotice.textContent = clickText ?? "";
+    clickNotice.classList.toggle("hidden", clickText === null);
+    placeClickNotice();
+    if (dealChanged) relayoutFragments();
+  }
+
+  /**
+   * Float the click notice under the mode switch, left-aligned with it and as wide as the room to its right (and
+   * clear of the notices column when that is beside it), so it stays off the toolbar and off the fragment
+   * viewport's edge it overlaps, and never takes a click (pointer-events: none).
+   */
+  function placeClickNotice(): void {
+    const page = fragmentPage;
+    if (!page || clickNotice.classList.contains("hidden")) return;
+    const width = workspace.clientWidth || win.innerWidth;
+    const left = Math.max(12, Math.min(page.modeSwitch.minX, width - 12 - 140));
+    let right = width - 12;
+    if (page.hud && page.hud.minX > left + 140) right = Math.min(right, page.hud.minX - 8);
+    clickNotice.style.left = `${Math.round(left)}px`;
+    clickNotice.style.top = `${Math.round(page.modeSwitch.maxY + 4)}px`;
+    clickNotice.style.width = "max-content";
+    clickNotice.style.maxWidth = `min(20rem, ${Math.max(140, Math.round(right - left))}px)`;
+  }
+
+  /** Cancel the selected valence: the unanchored-join notice that answered it goes with it, never stale. */
+  function cancelSelectedPort(): void {
+    selectedPort = null;
+    if (assembly.notice === UNANCHORED_JOIN_NOTICE) {
+      assembly.notice = null;
+      updateFragmentNotice();
+    }
   }
 
   function populateLevelDropdown(): void {
@@ -990,10 +1026,10 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     let earnedPoints: number;
     let breakdown: string;
     const earlier = earnedProblems.get(target.problem);
-    if (scoredProblems.has(target.problem)) {
+    if (earlier !== undefined) {
       // Switching modes or editing and re-solving the same problem scores it only once; a re-solve names the points.
       earnedPoints = 0;
-      breakdown = earlier !== undefined ? `Already scored: +${earlier} pts earned on your first solve` : "Already scored for this problem";
+      breakdown = `Already scored: +${earlier} pts earned on your first solve`;
     } else if (!timerEnabled) {
       earnedPoints = 500;
       breakdown = "+500 pts (timer off)";
@@ -1005,10 +1041,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       breakdown = `+${earnedPoints} pts (${basePoints} base + ${speedBonus} speed bonus)`;
     }
     totalScore += earnedPoints;
-    if (!scoredProblems.has(target.problem)) {
-      scoredProblems.add(target.problem);
-      earnedProblems.set(target.problem, earnedPoints);
-    }
+    if (earlier === undefined) earnedProblems.set(target.problem, earnedPoints);
     updateScoreDisplay();
 
     const level = levels[currentLevelIndex];
@@ -1367,6 +1400,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       fragmentViewport.scrollLeft = 0;
       fragmentViewport.scrollTop = 0;
     }
+    placeClickNotice();
     return JSON.stringify(layout) !== before;
   }
 
@@ -1804,7 +1838,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       return;
     }
     if (selectedPort.fragmentId === hit.fragmentId && selectedPort.portId === hit.portId) {
-      selectedPort = null;
+      cancelSelectedPort();
       renderDrawing();
       return;
     }
@@ -1835,7 +1869,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   /** End of a press off the ports: a tap (no movement past TAP_SLOP) cancels the selected port. */
   const endPress = (moved: boolean, e: PointerEvent) => {
     if (moved || e.type !== "pointerup" || !selectedPort) return;
-    selectedPort = null;
+    cancelSelectedPort();
     renderDrawing();
   };
   const moveFragmentDrag = (e: PointerEvent) => {
@@ -1888,7 +1922,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   listen($("btn-break-bond"), "click", () => {
     if (!breakBondMode && !assembly.hasJoinedBonds()) return;
     breakBondMode = !breakBondMode;
-    selectedPort = null;
+    cancelSelectedPort();
     hoverJoinedBond = null;
     updateBreakBondButtonUI();
     renderDrawing();
@@ -2024,7 +2058,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       undoFragmentAction();
     }
     if (e.key === "Escape") {
-      selectedPort = null;
+      cancelSelectedPort();
       if (breakBondMode) {
         breakBondMode = false;
         updateBreakBondButtonUI();

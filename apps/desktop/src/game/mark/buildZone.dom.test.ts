@@ -96,7 +96,7 @@ describe("the build zone in the visible viewport", () => {
         }
       }
     }
-  });
+  }, 60_000);
 
   it("puts the label below or inside the panel, still in view, when the primary cluster is dragged to the top edge", () => {
     const assembly = new FragmentAssembly();

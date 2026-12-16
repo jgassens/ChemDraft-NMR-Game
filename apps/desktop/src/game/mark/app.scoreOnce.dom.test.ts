@@ -46,6 +46,11 @@ describe("scoring a problem once", () => {
     vi.advanceTimersByTime(5_000);
     solve(game!);
     const earned = score();
+    // The first solve's own breakdown: 500 base plus a speed bonus for the time left.
+    const first = text("congrats-score-breakdown")!;
+    expect(first).toMatch(/^\+\d+ pts \(500 base \+ \d+ speed bonus\)$/);
+    expect(first).toBe(`+${earned} pts (500 base + ${earned - 500} speed bonus)`);
+    expect(earned).toBeGreaterThan(500);
     click("btn-undo");
     vi.advanceTimersByTime(10_000);
     solve(game!);
@@ -60,5 +65,18 @@ describe("scoring a problem once", () => {
     solve(game!);
     expect(score()).toBe(earned);
     expect(text("congrats-score-breakdown")).toBe(`Already scored: +${earned} pts earned on your first solve`);
+  });
+
+  it("scores 500 with the timer off, and a re-solve still names those points", () => {
+    const timer = document.getElementById("timer-toggle-checkbox") as HTMLInputElement;
+    timer.click();
+    expect(timer.checked).toBe(false);
+    solve(game!);
+    expect(score()).toBe(500);
+    expect(text("congrats-score-breakdown")).toBe("+500 pts (timer off)");
+    click("btn-undo");
+    solve(game!);
+    expect(score()).toBe(500);
+    expect(text("congrats-score-breakdown")).toBe("Already scored: +500 pts earned on your first solve");
   });
 });

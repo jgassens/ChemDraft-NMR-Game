@@ -418,6 +418,11 @@ export const MARK_BODY_HTML = `
       </div>
     </div>
 
+    <!-- Fragments mode: why the player's last click (join, break) was refused. Outside the page layout and
+         the notices column, so it never moves, rescales or re-deals the cards; app.ts places it under the
+         mode switch. -->
+    <div id="fragment-click-notice" role="status" class="hidden absolute z-20 pointer-events-none bg-amber-50/95 backdrop-blur-md border border-amber-300 rounded-xl px-3 py-2 shadow-md text-xs text-amber-800 font-semibold" style="max-width: min(20rem, calc(100% - 24px))"></div>
+
     <!-- =================================================================== -->
     <!-- CELEBRATORY CONGRATULATIONS & NEXT PROBLEM OVERLAY                  -->
     <!-- =================================================================== -->
