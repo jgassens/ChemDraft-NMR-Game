@@ -48,21 +48,6 @@ function expectSound(cardSizes: readonly DealSize[], width: number, height: numb
   return deal;
 }
 
-/** A ring deal (the primary centred) that may use the scaled primary margin. */
-function expectSoundRing(cardSizes: readonly DealSize[], width: number, height: number) {
-  const deal = dealCards(cardSizes, width, height);
-  deal.boxes.forEach((box, i) => {
-    expect(box.minX).toBeGreaterThanOrEqual(DEAL_MARGIN - EPS);
-    expect(box.minY).toBeGreaterThanOrEqual(DEAL_MARGIN - EPS);
-    expect(box.maxX).toBeLessThanOrEqual(width - DEAL_MARGIN + EPS);
-    expect(box.maxY).toBeLessThanOrEqual(height - DEAL_MARGIN + EPS);
-    for (let j = 0; j < i; j++) expect(overlap(box, deal.boxes[j], DEAL_GAP * deal.scale)).toBe(false);
-  });
-  expect(deal.centres[0].x).toBeCloseTo(width / 2, 6);
-  expect(deal.centres[0].y).toBeCloseTo(height / 2, 6);
-  return deal;
-}
-
 describe("dealCards: the primary card at the centre, the others around it", () => {
   it("never overlaps and keeps every card inside the viewport, for 3 to 12 cards in small and large viewports", () => {
     for (const view of VIEWS) {
@@ -141,28 +126,42 @@ describe("dealCards: the primary card at the centre, the others around it", () =
   });
 
   it("prefers card size to the primary margin: the margin narrows with the cards rather than shrink them", () => {
-    // Two 100 x 60 cards in 78 x 60: the 32 px floor would fit only at scale 0.02, the scaled margin far larger.
+    // Two 100 x 60 cards: the 32 px floor would fit only at a smaller scale. The widest margin that costs no
+    // size may be an intermediate step (24 times the scale here) or the ordinary gap.
     const two = [{ width: 100, height: 60 }, { width: 100, height: 60 }];
-    for (const [width, height] of [[78, 60], [36, 36]]) {
+    for (const [width, height, margin] of [[100, 60, 24], [78, 60, DEAL_GAP], [36, 36, DEAL_GAP]] as const) {
       const deal = expectSound(two, width, height);
-      expect(deal.scale, `${width} x ${height}`).toBeGreaterThan(0.1);
-      // Still clear of the primary card by more than the ordinary gap.
-      expect(overlap(deal.boxes[1], deal.boxes[0], DEAL_GAP * deal.scale)).toBe(false);
+      const label = `${width} x ${height}`;
+      expect(deal.scale, label).toBeGreaterThan(0.1);
+      expect(overlap(deal.boxes[1], deal.boxes[0], margin * deal.scale - 1e-3), label).toBe(false);
+      if (margin > DEAL_GAP) expect(overlap(deal.boxes[1], deal.boxes[0], (margin + 1) * deal.scale), label).toBe(true);
     }
   });
 
-  it("does not shrink a phone's deal for the primary margin: as large as before the primary space, every problem", () => {
-    // The mean scale over every built-in problem at 375 x 667 before the primary margin and the build zone's
-    // room came in (measured with that fragmentDeal.ts): 0.506859. A 32 px floor at every scale took it to 0.445.
+  it("does not shrink a phone's deal for the primary margin or build zone: as large as before them, every problem", () => {
+    // Each problem's scale at 375 x 667 with no primary margin or build-zone reserve, in bank order.
+    const expected = [
+      0.479540451288975, 0.491617474447698, 0.540360087662637, 0.568800092276460, 0.568800092276460,
+      0.773780937500000, 0.598736939238379, 0.598736939238379, 0.491509226339743, 0.458719914041098,
+      0.568800092276460, 0.500152268159587, 0.484804454743757, 0.530888829732735, 0.491509226339743,
+      0.491509226339743, 0.494776539340484, 0.479540451288975, 0.529319579082945, 0.484580105836798,
+      0.491617474447698, 0.526348752048501, 0.478642590833846, 0.484804454743757, 0.540360087662637,
+      0.550472671672203, 0.484012597886584, 0.479007492560822, 0.524591271211960, 0.568800092276460,
+      0.499069034899232, 0.540360087662637, 0.475442527947938, 0.498959972920121, 0.499069034899232,
+      0.490506546655949, 0.528051141650792, 0.530888829732735, 0.535397759574488, 0.489498415646226,
+      0.482179001052738, 0.477632021963928, 0.489319058174751, 0.484336642132947, 0.484804454743757,
+      0.562950411299958, 0.479337881896450, 0.465707153068893, 0.517734478051949, 0.461014178818474,
+      0.429057889871769, 0.489135612550949, 0.499036692938655, 0.465344872849597, 0.456934241392898,
+      0.464249204844974, 0.446390983813294, 0.471133365313556, 0.453702802918806, 0.489135612550949
+    ];
     const view = pageAt(375, 667).view;
     const problems = LEVELS.flatMap(level => level.problems);
     expect(problems).toHaveLength(60);
-    const mean = problems.reduce((sum, problem) => {
+    problems.forEach((problem, index) => {
       const assembly = new FragmentAssembly();
       assembly.load(fragmentsForProblem(problem), view);
-      return sum + assembly.scale;
-    }, 0) / problems.length;
-    expect(mean).toBeGreaterThanOrEqual(0.506859 * 0.97);
+      expect(assembly.scale, problem.name).toBeCloseTo(expected[index], 12);
+    });
   });
 
   it("deals cards of the same area in the order given, however the float noise in their sizes falls", () => {
@@ -181,9 +180,9 @@ describe("dealCards: the primary card at the centre, the others around it", () =
     }
   });
 
-  it("keeps room for the build zone and its label between the primary card and the viewport's edges", () => {
-    for (const view of VIEWS) {
-      for (let count = 1; count <= 12; count++) {
+  it("keeps room for the build zone and its label when it fits at the scale chosen without it", () => {
+    for (const view of VIEWS.slice(2)) {
+      for (let count = 2; count <= 12; count++) {
         const label = `${count} cards in ${view.width} x ${view.height}`;
         const deal = dealCards(cards(count), view.width, view.height);
         const reserve = buildZoneReserve(deal.scale);
@@ -194,16 +193,31 @@ describe("dealCards: the primary card at the centre, the others around it", () =
         expect(primary.maxY, label).toBeLessThanOrEqual(view.height - DEAL_MARGIN - reserve.y + EPS);
       }
     }
-    // A primary card as tall as Methyl Salicylate's ring in a short viewport: scaled down to leave the room.
-    const deal = expectSound([{ width: 156, height: 133 }, { width: 105, height: 75 }, { width: 123, height: 75 }], 1024, 180);
-    expect(deal.scale).toBeLessThan(1);
-    expect(deal.boxes[0].minY).toBeGreaterThanOrEqual(DEAL_MARGIN + buildZoneReserve(deal.scale).y - EPS);
   });
 
-  it("deals nothing for no cards and one card at the centre", () => {
+  it("never shrinks cards for the build-zone reserve in a short viewport, even with the primary against DEAL_MARGIN", () => {
+    const problem = LEVELS.flatMap(level => level.problems).find(p => p.name === "Methyl Salicylate")!;
+    for (const [width, height, scale] of [[1104, 141, 1], [668, 140, 0.942857142857143]] as const) {
+      const assembly = new FragmentAssembly();
+      assembly.load(fragmentsForProblem(problem), { width, height, pageLeft: 0, pageTop: 0, pageWidth: width });
+      expect(assembly.scale, `${width} x ${height}`).toBeCloseTo(scale, 12);
+      const primary = assembly.containerBox(assembly.objectOfFragment(0)!);
+      expect(primary.minY).toBeGreaterThanOrEqual(DEAL_MARGIN - EPS);
+      expect(primary.maxY).toBeLessThanOrEqual(height - DEAL_MARGIN + EPS);
+      if (scale === 1) {
+        expect(primary.minY).toBeCloseTo(DEAL_MARGIN, 6);
+        expect(primary.maxY).toBeCloseTo(height - DEAL_MARGIN, 6);
+      }
+    }
+  });
+
+  it("deals nothing for no cards and one card at the centre, with no build-zone reserve", () => {
     expect(dealCards([], 500, 300)).toEqual({ scale: 1, centres: [], boxes: [] });
     const one = expectSound([{ width: 100, height: 60 }], 500, 300);
     expect(one.boxes[0]).toEqual({ minX: 200, minY: 120, maxX: 300, maxY: 180 });
+    const edge = expectSound([{ width: 100, height: 60 }], 108, 68);
+    expect(edge.scale).toBe(1);
+    expect(edge.boxes[0]).toEqual({ minX: 4, minY: 4, maxX: 104, maxY: 64 });
   });
 });
 
