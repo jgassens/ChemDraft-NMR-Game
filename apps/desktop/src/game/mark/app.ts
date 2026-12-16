@@ -154,12 +154,9 @@ export const DEAD_END_STUCK_NOTICE = "Your structure has no open bonds left.";
  * refused) before it deals the nearest problem already read instead, ms.
  */
 const DEAL_READ_MS = 500;
-/** The click notice's widest (20rem), its distance from the viewport's edges, and its step down the viewport, CSS px. */
+/** The click notice's widest (20rem), and its distance from the edges of what it is set over, CSS px. */
 const CLICK_NOTICE_MAX_WIDTH = 320;
 const CLICK_NOTICE_INSET = 4;
-const CLICK_NOTICE_STEP = 8;
-/** Narrower than this, a click notice set beside the structure's open valences reads too badly to be tried. */
-const CLICK_NOTICE_MIN_WIDTH = 120;
 const START_NOW_TEXT = "Start Now →";
 const LOADING_PUZZLES_TEXT = "Loading puzzles… Skip →";
 
@@ -335,8 +332,10 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   /**
    * The click notice: why the player's last action in Fragments mode did nothing (a refused join or break, a join
    * with neither end on the structure, a dead end), or null. One rule keeps it from going stale: it lives until
-   * the player's next action. Every action clears it as it starts (beginPlayerAction, setMode, loadProblem) and
-   * may then set a new one (showClickNotice); hovering never clears it. Never kept while the problem is matched.
+   * the player's next action. Any press on the page, Escape, Ctrl/Cmd+Z, or Enter/Space on a button or checkbox
+   * clears it before the action's own handler runs (capture-phase listeners, see clearClickNotice), as do setMode
+   * and loadProblem; the action may then set a new one (showClickNotice). Hovering never clears it. Never kept
+   * while the problem is matched.
    * Separate from assembly.notice, which also carries a deal-time notice: a refusal is copied in right after it.
    */
   let clickNoticeText: string | null = null;
@@ -531,6 +530,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       renderFragmentCanvas(fragmentCanvas, assembly, state, { viewport: fragmentPage?.viewport ?? { minX: 0, minY: 0, maxX: 0, maxY: 0 }, scroll });
       fragmentLayer.render(assembly.document, world.width, world.height, { zoom: assembly.zoom, openValenceBondIds: assembly.openValenceBondIds() });
       renderFragmentOverlay(fragmentOverlay, assembly, state, scroll);
+      placeClickNotice();
       return;
     }
     if (mode !== "draw") {
@@ -884,54 +884,42 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   }
 
   /**
-   * Float the click notice over the fragment viewport where it covers no open valence of the structure being
-   * built: as wide as its text (at most 20rem and the viewport's width), centred, at the viewport's top, else at
-   * its bottom, else anywhere down it; then, narrower, beside those valences (left- or right-aligned). Failing all
-   * of that, wherever it covers fewest. It never moves a card or the viewport, and never takes a click
-   * (pointer-events: none).
+   * Float the click notice where it covers no open valence of the structure being built (with the reach of a
+   * click on it): over the fragment viewport at its top, else at its bottom, as wide as its text; else over the
+   * top of the spectrum panel, just below the viewport, where no valence can be, as wide as 20rem and the page
+   * allow. It never moves a card or the viewport, and never takes a click (pointer-events: none). Called again
+   * whenever the fragments are drawn, so a dragged or scrolled structure never slides under it.
    */
   function placeClickNotice(): void {
     const page = fragmentPage;
     if (!page || clickNotice.classList.contains("hidden")) return;
     const view = page.viewport;
-    const minX = view.minX + CLICK_NOTICE_INSET;
-    const maxX = view.maxX - CLICK_NOTICE_INSET;
-    const room = Math.max(0, maxX - minX);
-    // The primary cluster's open valences on the page, each with the radius a click on it reaches.
     const reach = Math.max(8, 20 * assembly.scale);
     const valences = [...assembly.cluster(0)].flatMap(id => (assembly.fragment(id)?.ports ?? [])
       .filter(port => !port.connectedTo)
       .map(port => assembly.atomPosition(port.starAtomId))
       .filter((point): point is Point => !!point)
       .map(point => ({ x: view.minX + point.x - fragmentViewport.scrollLeft, y: view.minY + point.y - fragmentViewport.scrollTop })));
-    // The widest first, then the room beside each valence, never narrower than CLICK_NOTICE_MIN_WIDTH.
-    const limits = [Math.min(CLICK_NOTICE_MAX_WIDTH, room)];
-    for (const point of valences) limits.push(point.x - reach - minX, maxX - (point.x + reach));
-    const widths = [...new Set(limits.map(Math.floor))]
-      .filter((limit, index) => index === 0 || (limit >= CLICK_NOTICE_MIN_WIDTH && limit < limits[0]))
-      .sort((a, b) => b - a);
+    const room = Math.max(0, view.maxX - view.minX - 2 * CLICK_NOTICE_INSET);
     clickNotice.style.width = "max-content";
-    let best = { maxWidth: widths[0], left: minX, top: view.minY + CLICK_NOTICE_INSET, covers: Infinity };
-    search: for (const maxWidth of widths) {
-      clickNotice.style.maxWidth = `${maxWidth}px`;
-      const width = Math.min(clickNotice.offsetWidth || maxWidth, room);
-      const height = clickNotice.offsetHeight;
-      const highest = view.minY + CLICK_NOTICE_INSET;
-      const lowest = Math.max(highest, view.maxY - CLICK_NOTICE_INSET - height);
-      const tops = [highest, lowest];
-      for (let top = highest + CLICK_NOTICE_STEP; top < lowest; top += CLICK_NOTICE_STEP) tops.push(top);
-      for (const left of [minX + (room - width) / 2, minX, maxX - width]) {
-        for (const top of tops) {
-          const covers = valences.filter(point =>
-            point.x + reach > left && point.x - reach < left + width && point.y + reach > top && point.y - reach < top + height).length;
-          if (covers < best.covers) best = { maxWidth, left, top, covers };
-          if (covers === 0) break search;
-        }
-      }
+    clickNotice.style.maxWidth = `${Math.min(CLICK_NOTICE_MAX_WIDTH, room)}px`;
+    const width = Math.min(clickNotice.offsetWidth, room);
+    const height = clickNotice.offsetHeight;
+    const left = (view.minX + view.maxX - width) / 2;
+    const clear = (top: number) => valences.every(point => point.x + reach <= left || point.x - reach >= left + width ||
+      point.y + reach <= top || point.y - reach >= top + height);
+    let top = [view.minY + CLICK_NOTICE_INSET, view.maxY - CLICK_NOTICE_INSET - height].find(clear);
+    if (top !== undefined) {
+      clickNotice.style.left = `${Math.round(left)}px`;
+    } else {
+      // Over the spectrum panel (the notice is above it in z-order), on screen however short the panel is.
+      const pageWidth = workspace.clientWidth || win.innerWidth;
+      const fullWidth = Math.max(0, Math.min(CLICK_NOTICE_MAX_WIDTH, pageWidth - 2 * CLICK_NOTICE_INSET));
+      clickNotice.style.width = clickNotice.style.maxWidth = `${fullWidth}px`;
+      top = Math.max(0, Math.min(view.maxY + CLICK_NOTICE_INSET, page.contentHeight - CLICK_NOTICE_INSET - clickNotice.offsetHeight));
+      clickNotice.style.left = `${Math.round((pageWidth - fullWidth) / 2)}px`;
     }
-    clickNotice.style.maxWidth = `${best.maxWidth}px`;
-    clickNotice.style.left = `${Math.round(best.left)}px`;
-    clickNotice.style.top = `${Math.round(best.top)}px`;
+    clickNotice.style.top = `${Math.round(top)}px`;
   }
 
   /** The structure being built has no open valence left while the problem is unmatched (DEAD_END_NOTICE). */
@@ -945,7 +933,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   }
 
   /** The start of a player action: the click notice answered the previous one, so it goes (see clickNoticeText). */
-  function beginPlayerAction(): void {
+  function clearClickNotice(): void {
     if (clickNoticeText === null) return;
     clickNoticeText = null;
     updateFragmentNotice();
@@ -1591,6 +1579,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
   function undoFragmentAction(): void {
     if (!assembly.undo()) return;
+    // The structure changed however the undo came (a button activated with no press, too): the notice is stale.
+    clickNoticeText = null;
     selectedPort = null;
     hoverPort = null;
     hoverJoinedBond = null;
@@ -1874,7 +1864,6 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
   listen(fragmentViewport, "pointerdown", (e: PointerEvent) => {
     if (mode !== "fragments") return;
-    beginPlayerAction();
     const { x: mx, y: my } = fragmentPointer(e);
     const startPan = () => {
       const at = { x: e.clientX, y: e.clientY };
@@ -2009,13 +1998,10 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   listen(win, "pointercancel", endFragmentDrag);
   // The canvases under and over the viewport follow its scroll.
   listen(fragmentViewport, "scroll", () => {
-    if (shownMode() !== "fragments") return;
-    renderDrawing();
-    placeClickNotice();
+    if (shownMode() === "fragments") renderDrawing();
   });
 
   listen($("btn-break-bond"), "click", () => {
-    beginPlayerAction();
     if (!breakBondMode && !assembly.hasJoinedBonds()) return;
     breakBondMode = !breakBondMode;
     selectedPort = null;
@@ -2023,12 +2009,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     updateBreakBondButtonUI();
     renderDrawing();
   });
-  listen($("btn-frag-undo"), "click", () => {
-    beginPlayerAction();
-    undoFragmentAction();
-  });
+  listen($("btn-frag-undo"), "click", undoFragmentAction);
   listen($("btn-frag-reset"), "click", () => {
-    beginPlayerAction();
     dealFragments();
     recomputeAndRenderAll();
   });
@@ -2137,6 +2119,16 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     }, { capture: true });
   }
 
+  // The click notice lives until the player's next action (clickNoticeText): any press on the page (a second
+  // finger's too), Escape, Ctrl/Cmd+Z, or Enter/Space on a button or checkbox clears it in the capture phase,
+  // before the action's own handler, which may set a new one, and before any handler that returns early.
+  listen(doc.body, "pointerdown", clearClickNotice, { capture: true });
+  listen(win, "keydown", (e: KeyboardEvent) => {
+    const target = e.target as HTMLInputElement | null;
+    const pressed = (e.key === "Enter" || e.key === " ") && (target?.tagName === "BUTTON" || target?.type === "checkbox");
+    if (pressed || e.key === "Escape" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z")) clearClickNotice();
+  }, { capture: true });
+
   // Registered before the editor mounts, so it runs before ChemDraft's canvas keys: in Draw mode it takes
   // Mark's tool keys (1, 2, 3, E: markToolForKey) and leaves every other key to ChemDraft (its tool keys,
   // hover hotkeys, Cmd/Ctrl+Z); in Fragments mode it keeps every key from the hidden editor.
@@ -2155,11 +2147,9 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     // His v7 keys: Ctrl/Cmd+Z undoes the last bond action, Escape cancels a selection or Break a Bond.
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
       e.preventDefault();
-      beginPlayerAction();
       undoFragmentAction();
     }
     if (e.key === "Escape") {
-      beginPlayerAction();
       selectedPort = null;
       if (breakBondMode) {
         breakBondMode = false;

@@ -421,8 +421,9 @@ export const MARK_BODY_HTML = `
     <!-- Fragments mode: why the player's last action did nothing (a refused join or break, an unanchored join,
          a dead end); it lasts until their next action. Outside the page layout and the notices column, so it
          never moves, rescales or re-deals the cards; app.ts floats it over the fragment viewport where it
-         covers no open valence of the structure being built. -->
-    <div id="fragment-click-notice" role="status" class="hidden absolute z-20 pointer-events-none bg-amber-50/95 backdrop-blur-md border border-amber-300 rounded-xl px-3 py-2 shadow-md text-xs text-amber-800 font-semibold" style="max-width: min(20rem, calc(100% - 24px))"></div>
+         covers no open valence of the structure being built, else over the top of the spectrum panel (z-30
+         keeps it above the panel). -->
+    <div id="fragment-click-notice" role="status" class="hidden absolute z-30 pointer-events-none bg-amber-50/95 backdrop-blur-md border border-amber-300 rounded-xl px-3 py-2 shadow-md text-xs text-amber-800 font-semibold" style="max-width: min(20rem, calc(100% - 24px))"></div>
 
     <!-- =================================================================== -->
     <!-- CELEBRATORY CONGRATULATIONS & NEXT PROBLEM OVERLAY                  -->

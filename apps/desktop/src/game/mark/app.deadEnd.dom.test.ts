@@ -95,6 +95,12 @@ describe("the dead end in Fragments mode", () => {
     game!.refresh();
   };
   const lastState = () => canvasStates.at(-1)!;
+  /** A press on a button, as a player makes it: the pointer goes down on it, then it is clicked. */
+  const press = (id: string) => {
+    const button = document.getElementById(id) as HTMLButtonElement;
+    pointer(button, "pointerdown", 0, 0);
+    button.click();
+  };
 
   for (const [name, problem, otherMethyl, loose] of [["Ethyl Acetate", 0, 4, 1], ["2-Butanone", 2, 3, 1]] as const) {
     it(`${name}: the primary CH3 joined to another CH3 says so on the first loose click, and clears`, () => {
@@ -121,7 +127,7 @@ describe("the dead end in Fragments mode", () => {
       // A valence on the structure opens again (Undo): gone, and loose clicks behave as before.
       clickPort(loose);
       expect(shown()).toBe(DEAD_END_NOTICE);
-      (document.getElementById("btn-frag-undo") as HTMLButtonElement).click();
+      press("btn-frag-undo");
       expect(game!.assembly.openValencesOnPrimary()).toBe(1);
       expect(shown()).toBeNull();
       clickPort(loose);
@@ -156,7 +162,7 @@ describe("the dead end in Fragments mode", () => {
     clickPort(3);
     expect(shown()).toBe(DEAD_END_NOTICE);
     // Break a Bond (the button, then the bond) opens two valences: gone at the button, and still gone after the cut.
-    (document.getElementById("btn-break-bond") as HTMLButtonElement).click();
+    press("btn-break-bond");
     expect(shown()).toBeNull();
     const ring = game!.assembly.joinedBonds()[0];
     const a = game!.assembly.atomPosition(ring.port.hostAtomId)!;

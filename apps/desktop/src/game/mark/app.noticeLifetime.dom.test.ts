@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 /**
  * Fragments mode's click notice (#fragment-click-notice: a refused join or break, an unanchored join, a dead end)
- * follows one rule: it lives until the player's next action. Every action clears it as it starts (a press in the
- * fragment viewport, a drag or a pan among them; Escape; Undo, Reset, Break a Bond; a mode switch, even to the
- * mode already shown; a new problem) and may then set a new one; hovering never clears it, and it is never shown
- * while the problem is matched. It floats over the fragment viewport where it covers no open valence of the
- * structure being built, and never moves a card or the viewport.
+ * follows one rule: it lives until the player's next action. Any press anywhere on the page (a second finger's
+ * too), Escape, Ctrl/Cmd+Z, or Enter/Space on a button or checkbox clears it before the action's own handler runs,
+ * and so do a mode switch and a new problem; the action may then set a new one. Hovering never clears it, and it is
+ * never shown while the problem is matched. It floats over the top or the bottom of the fragment viewport where it
+ * covers no open valence of the structure being built, else over the top of the spectrum panel, and never moves a
+ * card or the viewport.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
@@ -67,12 +68,19 @@ const shown = () => {
   const notice = document.getElementById("fragment-click-notice")!;
   return notice.classList.contains("hidden") ? null : notice.textContent;
 };
-const pointer = (target: EventTarget, type: string, x: number, y: number) => {
+const pointer = (target: EventTarget, type: string, x: number, y: number, pointerId = 1) => {
   const Ctor = (window as unknown as { PointerEvent?: typeof MouseEvent }).PointerEvent ?? MouseEvent;
   const event = new Ctor(type, { clientX: x, clientY: y, bubbles: true });
-  Object.defineProperty(event, "pointerId", { value: 1 });
+  Object.defineProperty(event, "pointerId", { value: pointerId });
   target.dispatchEvent(event);
 };
+/** A press on a control, as a player makes it: the pointer goes down on it, then it is clicked. */
+const press = (element: HTMLElement) => {
+  pointer(element, "pointerdown", 0, 0);
+  element.click();
+};
+const byId = (id: string) => document.getElementById(id)!;
+const key = (target: EventTarget, init: KeyboardEventInit) => target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, ...init }));
 const clickPort = (fragmentId: number, index = 0) => {
   const fragment = game!.assembly.fragments[fragmentId];
   const point = game!.assembly.portPosition({ fragmentId, portId: fragment.ports[index].id })!;
@@ -197,18 +205,100 @@ describe("the click notice lives until the player's next action", () => {
       expect(shown()).toBe(SAME_ATOM_NOTICE);
     };
     refuse();
-    (document.getElementById("btn-frag-undo") as HTMLButtonElement).click();
+    press(byId("btn-frag-undo"));
     expect(shown()).toBeNull();
     refuse();
-    (document.getElementById("btn-frag-reset") as HTMLButtonElement).click();
+    press(byId("btn-frag-reset"));
     expect(shown()).toBeNull();
     refuse();
     // Nothing joined yet, so Break a Bond does nothing else; it is still an action.
-    (document.getElementById("btn-break-bond") as HTMLButtonElement).click();
+    press(byId("btn-break-bond"));
     expect(shown()).toBeNull();
     refuse();
-    (document.getElementById("btn-next-problem") as HTMLButtonElement).click();
+    // A new problem clears it even with no press (loadProblem).
+    byId("btn-next-problem").click();
     expect(shown()).toBeNull();
+  });
+
+  it("any press on the page clears it: Load structures.js (picker cancelled), 1H/13C, Timer, Debug, How to play", async () => {
+    await mount(bank({ name: "Propane", smiles: "CCC", fragments: ["C(*)*", "C*", "C*"] }));
+    const refuse = () => {
+      clickPort(0, 0);
+      clickPort(0, 1);
+      expect(shown()).toBe(SAME_ATOM_NOTICE);
+    };
+    const controls = [
+      byId("btn-load-structures"),
+      document.querySelector<HTMLElement>('.nucleus-btn[data-nucleus="13C"]')!,
+      byId("timer-toggle-checkbox"),
+      byId("debug-mode-checkbox"),
+      byId("btn-how-to-play")
+    ];
+    for (const control of controls) {
+      refuse();
+      // The press alone ends it: a picker opened and cancelled (or a tutorial shown) changes nothing after.
+      pointer(control, "pointerdown", 0, 0);
+      expect(shown(), control.id || control.textContent!).toBeNull();
+    }
+    // A press on the page off every control.
+    refuse();
+    pointer(byId("workspace-container"), "pointerdown", 0, 0);
+    expect(shown()).toBeNull();
+  });
+
+  it("a second finger's press clears it", async () => {
+    await mount(bank({ name: "Propane", smiles: "CCC", fragments: ["C(*)*", "C*", "C*"] }));
+    const { assembly } = game!;
+    // The first finger taps the same atom's two valences and stays down on the second: refused.
+    clickPort(0, 0);
+    const second = assembly.portPosition({ fragmentId: 0, portId: assembly.fragments[0].ports[1].id })!;
+    pointer(viewport(), "pointerdown", second.x, second.y, 1);
+    expect(shown()).toBe(SAME_ATOM_NOTICE);
+    // A second finger goes down, anywhere: the notice goes.
+    pointer(byId("spectrum-panel"), "pointerdown", 5, 5, 2);
+    expect(shown()).toBeNull();
+    pointer(window, "pointerup", 0, 0, 1);
+  });
+
+  it("Escape (also with a checkbox focused), Ctrl/Cmd+Z and Enter/Space on a focused button or checkbox clear it", async () => {
+    await mount(bank({ name: "Propane", smiles: "CCC", fragments: ["C(*)*", "C*", "C*"] }));
+    const refuse = () => {
+      clickPort(0, 0);
+      clickPort(0, 1);
+      expect(shown()).toBe(SAME_ATOM_NOTICE);
+    };
+    const presses: [EventTarget, KeyboardEventInit][] = [
+      [byId("timer-toggle-checkbox"), { key: "Escape" }],
+      [byId("debug-mode-checkbox"), { key: "Escape" }],
+      [document.body, { key: "Escape" }],
+      [document.body, { key: "z", ctrlKey: true }],
+      [document.body, { key: "Z", metaKey: true }],
+      [byId("timer-toggle-checkbox"), { key: "z", ctrlKey: true }],
+      [byId("btn-frag-reset"), { key: "Enter" }],
+      [byId("btn-load-structures"), { key: " " }],
+      [byId("debug-mode-checkbox"), { key: " " }],
+      [document.querySelector('.nucleus-btn[data-nucleus="1H"]')!, { key: "Enter" }]
+    ];
+    for (const [target, init] of presses) {
+      refuse();
+      key(target, init);
+      expect(shown(), `${(target as HTMLElement).id} ${JSON.stringify(init)}`).toBeNull();
+    }
+    // Other keys are not actions: typing a letter, or Enter on the page itself, leaves it.
+    refuse();
+    key(document.body, { key: "a" });
+    key(document.body, { key: "Enter" });
+    expect(shown()).toBe(SAME_ATOM_NOTICE);
+  });
+
+  it("dispose removes the page-wide listeners", async () => {
+    const removed = vi.spyOn(document.body, "removeEventListener");
+    const removedWin = vi.spyOn(window, "removeEventListener");
+    await mount();
+    game!.dispose();
+    game = undefined;
+    expect(removed.mock.calls.some(([type, , opts]) => type === "pointerdown" && (opts as AddEventListenerOptions)?.capture)).toBe(true);
+    expect(removedWin.mock.calls.some(([type, , opts]) => type === "keydown" && (opts as AddEventListenerOptions)?.capture)).toBe(true);
   });
 });
 
@@ -259,40 +349,93 @@ describe("where the click notice floats", () => {
     });
   };
 
-  for (const [width, height] of [[320, 568], [375, 667], [1024, 600], [1440, 900]]) {
-    it(`at ${width} x ${height}: Ethyl Acetate's unanchored-join notice covers no open valence of the primary`, async () => {
+  /** The page boxes the test reads back from the elements' styles. */
+  const boxOf = (element: HTMLElement, size?: [number, number]) => {
+    const { left, top, width, height } = element.style;
+    const [w, h] = size ?? [px(width), px(height)];
+    return { minX: px(left), minY: px(top), maxX: px(left) + w, maxY: px(top) + h };
+  };
+  /** The primary's open valences, where the page shows them. */
+  const valences = () => {
+    const { assembly } = game!;
+    const view = boxOf(viewport());
+    return [...assembly.cluster(0)].flatMap(id => assembly.fragments[id].ports.filter(port => !port.connectedTo)
+      .map(port => assembly.atomPosition(port.starAtomId)!)
+      .map(point => ({ x: view.minX + point.x - viewport().scrollLeft, y: view.minY + point.y - viewport().scrollTop })));
+  };
+  type Box = ReturnType<typeof boxOf>;
+  const covers = (box: Box, point: { x: number; y: number }) => {
+    const reach = Math.max(8, 20 * game!.assembly.scale);
+    return point.x + reach > box.minX && point.x - reach < box.maxX && point.y + reach > box.minY && point.y - reach < box.maxY;
+  };
+  const noticeBox = () => {
+    const notice = byId("fragment-click-notice");
+    return boxOf(notice, noticeSize(notice));
+  };
+
+  for (const [width, height] of [[360, 568], [375, 568], [350, 600], [390, 550], [320, 568], [1024, 600], [1440, 900]]) {
+    it(`at ${width} x ${height}: Ethyl Acetate's unanchored-join notice covers no open valence of the primary, on screen`, async () => {
       await mount();
       resizeTo(width, height);
       game!.loadProblem(0, 0);
       game!.setMode("fragments");
       const before = snapshot();
+      // Loose CH2, then loose CO.
       clickPort(1);
       clickPort(3);
       expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
       expect(snapshot()).toBe(before);
 
-      const notice = document.getElementById("fragment-click-notice")!;
+      const notice = byId("fragment-click-notice");
       expect(notice.classList.contains("pointer-events-none")).toBe(true);
-      const view = viewport().style;
-      const viewBox = { minX: px(view.left), minY: px(view.top), maxX: px(view.left) + px(view.width), maxY: px(view.top) + px(view.height) };
-      const [noticeWidth, noticeHeight] = noticeSize(notice);
-      const box = { minX: px(notice.style.left), minY: px(notice.style.top), maxX: px(notice.style.left) + noticeWidth, maxY: px(notice.style.top) + noticeHeight };
-      // Inside the viewport, which it may overlap (it takes no click), never past its edges.
-      expect(box.minX).toBeGreaterThanOrEqual(viewBox.minX);
-      expect(box.maxX).toBeLessThanOrEqual(viewBox.maxX + 1);
-      expect(box.minY).toBeGreaterThanOrEqual(viewBox.minY);
-
-      // The primary's open valences, where the page shows them, with the radius a click reaches.
-      const { assembly } = game!;
-      const reach = Math.max(8, 20 * assembly.scale);
-      const valences = [...assembly.cluster(0)].flatMap(id => assembly.fragments[id].ports.filter(port => !port.connectedTo)
-        .map(port => assembly.atomPosition(port.starAtomId)!)
-        .map(point => ({ x: viewBox.minX + point.x - viewport().scrollLeft, y: viewBox.minY + point.y - viewport().scrollTop })));
-      expect(valences.length).toBeGreaterThan(0);
-      for (const point of valences) {
-        const covered = point.x + reach > box.minX && point.x - reach < box.maxX && point.y + reach > box.minY && point.y - reach < box.maxY;
-        expect(covered, `${JSON.stringify(point)} under ${JSON.stringify(box)}`).toBe(false);
+      // Above the spectrum panel in z-order (z-30 over its z-20, which it may overlap).
+      expect(notice.classList.contains("z-30")).toBe(true);
+      expect(byId("spectrum-panel").classList.contains("z-20")).toBe(true);
+      const view = boxOf(viewport());
+      const spectrum = boxOf(byId("spectrum-panel"));
+      const box = noticeBox();
+      // Fully on the page: never past its sides, its top, or the spectrum panel's foot; at most 20rem wide.
+      expect(box.minX).toBeGreaterThanOrEqual(0);
+      expect(box.maxX).toBeLessThanOrEqual(width);
+      expect(box.minY).toBeGreaterThanOrEqual(0);
+      expect(box.maxY).toBeLessThanOrEqual(spectrum.maxY);
+      expect(box.maxX - box.minX).toBeLessThanOrEqual(320);
+      if (box.minY >= view.maxY) {
+        // Over the spectrum panel, just below the viewport: as wide as 20rem and the page allow, so readable.
+        expect(box.minY).toBeLessThan(spectrum.minY + 16);
+        expect(box.maxX - box.minX).toBe(Math.min(320, width - 8));
+      } else {
+        // Over the viewport, inside it, at its top or its bottom.
+        expect(box.minX).toBeGreaterThanOrEqual(view.minX);
+        expect(box.maxX).toBeLessThanOrEqual(view.maxX + 1);
+        expect([view.minY + 4, Math.round(view.maxY - 4 - (box.maxY - box.minY))]).toContain(box.minY);
       }
+
+      const points = valences();
+      expect(points.length).toBeGreaterThan(0);
+      for (const point of points) expect(covers(box, point), `${JSON.stringify(point)} under ${JSON.stringify(box)}`).toBe(false);
     });
   }
+
+  it("moves out of the way when the drawing slides under it (a drag or a scroll redraws it)", async () => {
+    await mount();
+    resizeTo(1440, 900);
+    game!.loadProblem(0, 0);
+    game!.setMode("fragments");
+    clickPort(1);
+    clickPort(3);
+    expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+    const old = noticeBox();
+    // Slide the primary's open valence to the middle of where the notice is.
+    const [point] = valences();
+    expect(covers(old, point)).toBe(false);
+    const { assembly } = game!;
+    assembly.moveCluster(0, (old.minX + old.maxX) / 2 - point.x, (old.minY + old.maxY) / 2 - point.y);
+    expect(valences().some(moved => covers(old, moved))).toBe(true);
+    // Redrawn (as a drag or a scroll redraws): placed again, clear of every valence.
+    viewport().dispatchEvent(new Event("scroll"));
+    expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+    const box = noticeBox();
+    for (const moved of valences()) expect(covers(box, moved), `${JSON.stringify(moved)} under ${JSON.stringify(box)}`).toBe(false);
+  });
 });
