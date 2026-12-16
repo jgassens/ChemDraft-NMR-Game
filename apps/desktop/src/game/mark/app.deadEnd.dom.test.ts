@@ -2,8 +2,8 @@
 /**
  * Fragments mode's dead end: the structure being built has no open valence left (a join or a ring closure used
  * them all up) and the problem is not matched. The first click on a loose card's valence says so and how to go
- * on, never the unanchored-join notice; the notice clears like that one, and when a valence on the structure
- * opens again; it is never shown once the problem is matched. The build zone follows the real match state.
+ * on, never the unanchored-join notice; like every click notice it lasts until the player's next action (Escape,
+ * Undo, Break a Bond); it is never shown once the problem is matched. The build zone follows the real match state.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
@@ -155,10 +155,17 @@ describe("the dead end in Fragments mode", () => {
     expect(lastState().matched).toBe(false);
     clickPort(3);
     expect(shown()).toBe(DEAD_END_NOTICE);
-    // Break a Bond opens two valences: gone.
+    // Break a Bond (the button, then the bond) opens two valences: gone at the button, and still gone after the cut.
+    (document.getElementById("btn-break-bond") as HTMLButtonElement).click();
+    expect(shown()).toBeNull();
     const ring = game!.assembly.joinedBonds()[0];
-    expect(game!.assembly.breakBond(ring.fragment.id, ring.port.id)).toBe(true);
-    game!.refresh();
+    const a = game!.assembly.atomPosition(ring.port.hostAtomId)!;
+    const b = game!.assembly.atomPosition(ring.otherPort.hostAtomId)!;
+    const bonds = game!.assembly.joinedBonds().length;
+    pointer(document.getElementById("fragment-viewport")!, "pointerdown", (a.x + b.x) / 2, (a.y + b.y) / 2);
+    pointer(window, "pointerup", (a.x + b.x) / 2, (a.y + b.y) / 2);
+    expect(game!.assembly.joinedBonds()).toHaveLength(bonds - 1);
+    expect(game!.assembly.openValencesOnPrimary()).toBe(2);
     expect(shown()).toBeNull();
   });
 });

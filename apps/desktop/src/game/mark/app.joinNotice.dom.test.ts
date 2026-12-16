@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 /**
  * Fragments mode: a join needs one open valence on the structure being built. Two valences clicked on loose
- * cards move the selection and say why; the notice clears on the next join, on a new problem, and on
- * selecting a valence on the anchored cluster, and on cancelling the selection (the same valence again, a tap on
- * empty space, Escape). The notice answers a click, so it floats outside the page layout: it never moves,
- * rescales or re-deals a card, and never takes a click.
+ * cards move the selection and say why; like every click notice it lasts until the player's next action, so it
+ * is gone after the next join, a new problem, a valence on the anchored cluster selected, and the selection
+ * cancelled (the same valence again, a tap on empty space, Escape). The notice answers a click, so it floats
+ * outside the page layout: it never moves, rescales or re-deals a card, and never takes a click.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
