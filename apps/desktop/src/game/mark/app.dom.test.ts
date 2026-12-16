@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TUTORIAL_SEEN_KEY } from "./tutorial";
 import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
-import { ALREADY_BONDED_NOTICE, BOND_ORDER_NOTICE, DEFAULT_VIEW, SAME_ATOM_NOTICE, type PortRef } from "./assembly";
+import { ALREADY_BONDED_NOTICE, BOND_ORDER_NOTICE, boxInside, DEFAULT_VIEW, rowsInside, SAME_ATOM_NOTICE, visibleArea, type PortRef } from "./assembly";
 import { templateFromSmiles } from "./fragments";
 import { FakeDrawSurface } from "./testSurface";
 import { mountMarkGame, type MarkGame } from "./app";
@@ -500,7 +500,7 @@ describe("NMR Match Fragments mode", () => {
     expect(hidden()).toBe(true);
   });
 
-  it("lays the page out so nothing covers the fragment viewport, re-deals an untouched deal and never moves a moved fragment on resize", () => {
+  it("lays the page out so nothing covers the fragment viewport, re-deals an untouched deal and on resize moves only the moved fragments it no longer shows", () => {
     const box = (element: HTMLElement) => {
       const left = parseFloat(element.style.left);
       const top = parseFloat(element.style.top);
@@ -534,15 +534,28 @@ describe("NMR Match Fragments mode", () => {
     expect(assembly.untouched).toBe(true);
     expect(inView()).toBe(true);
 
-    // Once the player has moved a fragment, a resize lays the page out again but moves no fragment; Draw
-    // mode puts his page back.
+    // Once the player has moved a fragment, a resize lays the page out again without dealing: the cards the
+    // narrow viewport no longer shows are brought into it (they fit there in rows; here not around the cards
+    // that were still in view, so all of them are rearranged), none on another. Draw mode puts his page back.
     assembly.moveCluster(2, 10, 0);
     expect(assembly.untouched).toBe(false);
-    const before = assembly.document;
+    const before = new Map(assembly.molecules.map(molecule => [molecule.id, assembly.containerBox(molecule.id)]));
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 375 });
     Object.defineProperty(window, "innerHeight", { configurable: true, value: 667 });
     window.dispatchEvent(new Event("resize"));
-    expect(assembly.document).toBe(before);
+    const small = box(viewport);
+    const area = visibleArea({ width: small.maxX - small.minX, height: small.maxY - small.minY });
+    const sizes = [...before.values()].map(card => ({ width: card.maxX - card.minX, height: card.maxY - card.minY }))
+      .sort((a, b) => b.height - a.height);
+    expect(rowsInside(sizes, area)).not.toBeNull();
+    expect([...before.values()].some(card => !boxInside(card, area))).toBe(true);
+    const now = assembly.molecules.map(molecule => assembly.containerBox(molecule.id));
+    for (const [index, card] of now.entries()) {
+      expect(boxInside(card, area), `card ${index}`).toBe(true);
+      for (const other of now.slice(index + 1)) {
+        expect(card.minX < other.maxX && other.minX < card.maxX && card.minY < other.maxY && other.minY < card.maxY).toBe(false);
+      }
+    }
     expect(box(viewport).maxX).toBeLessThanOrEqual(375 - 8);
     expect(box(viewport).maxY).toBeLessThan(spectrumTop());
     game!.setMode("draw");

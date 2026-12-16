@@ -30,8 +30,12 @@ ring (clicking the same one again or empty space cancels); joined pieces are dra
 his page. The structure is the current piece: the one the player last joined into, broke, dragged or
 tapped. Its remaining open valences count as H, the header's *Assembled:* formula and the live spectrum
 are of that structure, and it is solved by the same identity check as Draw mode. Nothing is predicted
-until the first join (a deal of a single card is predicted once it is tapped or dragged), and a break
-that leaves no joined bond anywhere empties the predicted trace again. Ethyl Acetate and Diethyl Ether use the fragment
+until the first join, however many cards were dealt, and a break that leaves no joined bond anywhere
+empties the predicted trace again. The one exception is a card with no open valence: it is a finished
+structure, so tapping or dragging it makes it the current piece at any time. After a join, a break, an
+Undo or a resize, the piece just made is shown whole, a card that has to move goes to the nearest free
+place inside the visible board, and a card that need not move stays put; only when the cards cannot all
+fit is the board scrollable to what lies outside it. Ethyl Acetate and Diethyl Ether use the fragment
 lists of his `structures.js`; every other problem's fragments are generated from its SMILES
 (`fragments.ts`): one per heavy atom with its hydrogens, except that a carbonyl C=O, a nitrile C≡N, a
 nitro group and an aromatic ring with its ring H stay whole (in an acid or ester only the C=O stays

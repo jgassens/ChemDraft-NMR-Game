@@ -137,16 +137,17 @@ describe("the click notice lives until the player's next action", () => {
   });
 
   it("c. a drag clears a notice showing but starts nothing before a join; a deal where nothing can join is a dead end", async () => {
-    await mount(bank({ name: "Ethane", smiles: "CC", fragments: ["CC", "O*"] }));
+    // CC=* alone is ethane (its open double bond counts as two H), but its valence and O*'s differ in order.
+    await mount(bank({ name: "Ethane", smiles: "CC", fragments: ["CC=*", "O*"] }));
     expect(document.getElementById("problem-hint-label")!.textContent).toBe("Ethane");
     expect(game!.assembly.untouched).toBe(true);
     expect(matchText()).not.toMatch(/Matched/);
-    // The lone O* valence has nothing to join; nothing to break, nothing to undo.
+    // Neither open valence has a partner of its order; nothing to break, nothing to undo.
     clickPort(1);
     expect(shown()).toBe(DEAD_END_NOTICE);
 
-    // Drag the CC card: the notice goes, but before any join the card does not become the current piece, so
-    // nothing is predicted or checked (two cards: the single-card exception does not apply).
+    // Drag the CC=* card: the notice goes, but before any join a card with an open valence does not become the
+    // current piece, so nothing is predicted or checked.
     const box = game!.assembly.containerBox(game!.assembly.objectOfFragment(0)!);
     const at = { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 };
     expect(game!.assembly.hitTestCluster(at.x, at.y)).toBe(0);

@@ -43,9 +43,11 @@ function drawnAsHexagon(assembly: FragmentAssembly): boolean {
 describe("Fragments mode ring closure", () => {
   it("closes a six-carbon chain onto itself into cyclohexane, laid out as a ring, and Break a Bond opens it", () => {
     const assembly = pieces("*CCCCCC*");
-    // The chain tapped: it alone is the current piece.
-    assembly.makeCurrent(0);
-    expect(formula(assembly)).toBe("C6H14");
+    // The chain tapped: it has open valences and nothing is joined, so nothing is current or predicted, though
+    // it is the only card dealt.
+    expect(assembly.makeCurrent(0)).toBe(false);
+    expect(assembly.current).toBeNull();
+    expect(assembly.structureGraph()).toBeNull();
     expect(assembly.join(port(0, 0), port(0, 1), area)).toBe(true);
     expect(assembly.notice).toBeNull();
     expect(formula(assembly)).toBe("C6H12");
@@ -58,9 +60,11 @@ describe("Fragments mode ring closure", () => {
     const [joined] = assembly.joinedBonds();
     expect(joined.fragment.id).toBe(joined.other.id);
     expect(assembly.breakBond(joined.fragment.id, joined.port.id, area)).toBe(true);
-    expect(formula(assembly)).toBe("C6H14");
-    expect(isSolved("CCCCCC", assembledStructure(assembly))).toBe(true);
+    // No joined bond is left: the predicted trace is empty again, and a tap on the chain changes nothing.
     expect(assembly.openValenceAtomIds().size).toBe(2);
+    expect(assembly.current).toBeNull();
+    expect(assembly.structureGraph()).toBeNull();
+    expect(assembly.makeCurrent(0)).toBe(false);
     expect(assembly.undo()).toBe(true);
     expect(isSolved("C1CCCCC1", assembledStructure(assembly))).toBe(true);
   });

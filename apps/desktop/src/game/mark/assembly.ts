@@ -27,10 +27,13 @@
  * joins'.
  *
  * The clusters live in a world of their own (canvas pixels, origin at its top-left corner) that the page
- * shows through a scrolling viewport nothing overlays (fragmentLayout.ts). The world is as wide as the
- * viewport and grows wherever the clusters need it to, so there is always room: packing puts each cluster
- * that has to move in a free spot (rows downwards, never overlapping another cluster's box), and the player
- * scrolls or drags the world to reach it. A fresh deal is different: it lays every card out together,
+ * shows through a scrolling viewport nothing overlays (fragmentLayout.ts). The world is as large as the
+ * viewport and grows only when the clusters cannot all be shown: after a join, a break, an undo or a new
+ * viewport size, the piece the player just made is moved by the least that shows it whole, and each cluster
+ * that has to move (one it now covers, one out of view) goes to the nearest free place wholly in view; a
+ * cluster that need not move does not. Only when one finds no such place are all of them put in rows in view,
+ * and only when not even rows fit does one go below the rest, the world growing so the player can scroll to
+ * it (settle). A fresh deal is different: it lays every card out together,
  * centred in the viewport, all in view, at a smaller scale when they do not fit at full size
  * (fragmentDeal.ts), and deals them again when the viewport changes size before the player has moved
  * anything (refit). On a join the larger piece stays where it is and the smaller one moves to it (the joined
@@ -128,7 +131,8 @@ export const MIN_SCISSORS_RADIUS = 6;
 export const MIN_ATOM_SEPARATION = 0.6;
 /** Every cluster box keeps this far inside the world's edges (its outline is never cut off). */
 export const WORLD_MARGIN = 4;
-const PLACEMENT_GAP = 10;
+/** The least room between two cluster boxes that are placed (not dealt), canvas pixels. */
+export const PLACEMENT_GAP = 10;
 const PLACEMENT_STEP = 10;
 export const UNDO_LIMIT = 30;
 const ORDER_NAMES = ["single", "double", "triple"] as const;
@@ -182,6 +186,76 @@ export function findFreeOffset(box: Box, occupied: readonly Box[], view: Fragmen
   return { x: WORLD_MARGIN - box.minX, y: below - height - box.minY };
 }
 
+/** The part of the world the viewport shows unscrolled, WORLD_MARGIN inside its edges: where placed cards go. */
+export function visibleArea(view: FragmentView): Box {
+  return { minX: WORLD_MARGIN, minY: WORLD_MARGIN, maxX: view.width - WORLD_MARGIN, maxY: view.height - WORLD_MARGIN };
+}
+
+/** Whether a box lies wholly inside an area. */
+export function boxInside(box: Box, area: Box): boolean {
+  return box.minX >= area.minX - EPSILON && box.minY >= area.minY - EPSILON && box.maxX <= area.maxX + EPSILON && box.maxY <= area.maxY + EPSILON;
+}
+
+/**
+ * The nearest place to `target` (the box's top-left corner wanted; its current one when not given) where the
+ * box lies wholly inside `area` and at least PLACEMENT_GAP from every box in `occupied`; the offset to apply, or
+ * null when there is no such place. Candidates are a PLACEMENT_STEP grid over the area, the area's far edges,
+ * and every spot flush (at the gap) with an occupied box's side, so a gap just wide enough is never missed.
+ */
+export function nearestFreeOffsetInside(box: Box, occupied: readonly Box[], area: Box, target?: Point): Point | null {
+  const width = box.maxX - box.minX;
+  const height = box.maxY - box.minY;
+  const lastX = area.maxX - width;
+  const lastY = area.maxY - height;
+  if (lastX < area.minX - EPSILON || lastY < area.minY - EPSILON) return null;
+  const want = target ?? { x: box.minX, y: box.minY };
+  const axis = (start: number, last: number, wanted: number, edges: number[]) => {
+    const values = [start, last, Math.min(Math.max(wanted, start), last), ...edges];
+    for (let p = start; p <= last + EPSILON; p += PLACEMENT_STEP) values.push(p);
+    return [...new Set(values.filter(p => p >= start - EPSILON && p <= last + EPSILON).map(p => Math.min(Math.max(p, start), last)))];
+  };
+  const xs = axis(area.minX, lastX, want.x, occupied.flatMap(other => [other.maxX + PLACEMENT_GAP, other.minX - PLACEMENT_GAP - width]));
+  const ys = axis(area.minY, lastY, want.y, occupied.flatMap(other => [other.maxY + PLACEMENT_GAP, other.minY - PLACEMENT_GAP - height]));
+  let best: Point | null = null;
+  let bestDistance = Infinity;
+  for (const y of ys) {
+    for (const x of xs) {
+      const distance = Math.hypot(x - want.x, y - want.y);
+      if (distance >= bestDistance - EPSILON) continue;
+      const candidate = { minX: x, minY: y, maxX: x + width, maxY: y + height };
+      if (occupied.some(other => boxesOverlap(candidate, other, PLACEMENT_GAP - EPSILON))) continue;
+      best = { x: x - box.minX, y: y - box.minY };
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+/**
+ * Cards of the given sizes in rows inside `area`, in the order given: left to right, PLACEMENT_GAP apart, a new
+ * row when the next card would cross the right edge. Each card's top-left corner, or null when they do not all
+ * fit (a card wider than the area, or rows taller than it).
+ */
+export function rowsInside(sizes: readonly { width: number; height: number }[], area: Box): Point[] | null {
+  const corners: Point[] = [];
+  let x = area.minX;
+  let y = area.minY;
+  let rowHeight = 0;
+  for (const { width, height } of sizes) {
+    if (area.minX + width > area.maxX + EPSILON) return null;
+    if (x > area.minX && x + width > area.maxX + EPSILON) {
+      y += rowHeight + PLACEMENT_GAP;
+      x = area.minX;
+      rowHeight = 0;
+    }
+    if (y + height > area.maxY + EPSILON) return null;
+    corners.push({ x, y });
+    rowHeight = Math.max(rowHeight, height);
+    x += width + PLACEMENT_GAP;
+  }
+  return corners;
+}
+
 /** Each molecule's atom labels' extent in page units (null without a label), by molecule: documents are immutable. */
 const labelExtents = new WeakMap<MoleculeObject, Box | null>();
 
@@ -219,6 +293,8 @@ interface Snapshot {
   document: ChemDraftDocument;
   fragments: PlacedFragment[];
   current: number | null;
+  /** The hydrogen auto-fill hold that went with this state (fillHeld): Undo puts it back with the state. */
+  fillHeld: boolean;
 }
 
 function cloneFragments(fragments: readonly PlacedFragment[]): PlacedFragment[] {
@@ -257,15 +333,17 @@ export class FragmentAssembly {
    * A fragment id rather than a molecule, so it survives the merges and splits that renumber clusters. Set by
    * join (the joined piece, even one of nothing but hydrogens), breakBond (the part that stayed in place) and
    * makeCurrent (a drag or a tap); undo puts back the one before the undone change. Nothing is current until
-   * the first join (predicting): a tap or a drag before it changes nothing, and a break that leaves no joined
-   * bond anywhere leaves none current again. The one exception is a deal of a single card, where no join can
-   * come first: a tap or a drag on it makes it current.
+   * the first join (predicting): a tap or a drag on a card with an open valence before it changes nothing,
+   * however many cards were dealt, and a break that leaves no joined bond anywhere leaves none current again.
+   * The one exception is a card with no open valence at all: it is a finished structure, so a tap or a drag
+   * on it makes it current at any time.
    */
   current: number | null = null;
   /**
-   * Set by a break, cleared by the next join, undo or deal: while it is set the hydrogen auto-fill
+   * Set by a break, cleared by the next join or a deal, and put back by Undo as it was in the state Undo
+   * restores (it is part of each undo step): while it is set the hydrogen auto-fill
    * (fillOpenValencesWithHydrogens) does nothing, so a bond to a hydrogen that the player broke stays broken
-   * even though the piece still matches.
+   * even though the piece still matches, and stays broken when Undo goes back to just after that break.
    */
   fillHeld = false;
   /** Hydrogen counts fragments' SMILES state where ChemDraft would derive another, by atom id. */
@@ -587,20 +665,26 @@ export class FragmentAssembly {
   }
 
   /**
-   * Whether there is anything to predict and check: once a joined bond is on the page, or always for a deal of
-   * a single card (no join can come first). Before that, nothing is current (see `current`).
+   * Whether any piece may be made current by a tap or a drag: once a joined bond is on the page. Before that,
+   * nothing is current (see `current`), and only a finished piece (closedPiece) can be made current.
    */
   predicting(): boolean {
-    return this.fragments.length === 1 || this.hasJoinedBonds();
+    return this.hasJoinedBonds();
+  }
+
+  /** Whether the piece holding a fragment has no open valence left: a finished structure. */
+  closedPiece(fragmentId: number): boolean {
+    return [...this.cluster(fragmentId)].every(id => this.fragment(id)?.ports.every(port => port.connectedTo !== null) ?? true);
   }
 
   /**
    * Make the piece holding a fragment the current one (the player dragged or tapped it), a piece of nothing
    * but hydrogens included (it is then current, with no structure: structureGraph). Before the first join it
-   * does nothing (predicting). Returns whether the current piece changed.
+   * does nothing (predicting), unless the piece has no open valence (closedPiece: a finished structure, which
+   * no join can come before, however many cards were dealt). Returns whether the current piece changed.
    */
   makeCurrent(fragmentId: number): boolean {
-    if (!this.fragment(fragmentId) || !this.predicting()) return false;
+    if (!this.fragment(fragmentId) || (!this.predicting() && !this.closedPiece(fragmentId))) return false;
     if (this.current !== null && this.fragment(this.current) && this.cluster(this.current).has(fragmentId)) return false;
     this.current = fragmentId;
     return true;
@@ -638,13 +722,14 @@ export class FragmentAssembly {
   }
 
   private snapshot(): Snapshot {
-    return { document: this.document, fragments: cloneFragments(this.fragments), current: this.current };
+    return { document: this.document, fragments: cloneFragments(this.fragments), current: this.current, fillHeld: this.fillHeld };
   }
 
   private restore(snapshot: Snapshot): void {
     this.document = snapshot.document;
     this.fragments = snapshot.fragments;
     this.current = snapshot.current;
+    this.fillHeld = snapshot.fillHeld;
   }
 
   /** A piece's size for a join or a break: its atoms, open valences left out. */
@@ -659,14 +744,18 @@ export class FragmentAssembly {
     return false;
   }
 
-  /** Restore the state before the last join or break, exactly as it was drawn (the world grows to hold it). */
-  undo(): boolean {
+  /**
+   * Restore the state before the last join or break as it was drawn, the hydrogen auto-fill hold that went with
+   * it included (fillHeld); a card the viewport no longer shows (it changed size since) is moved into view
+   * (relocate), when the viewport is given.
+   */
+  undo(view?: FragmentView): boolean {
     const previous = this.undoStack.pop();
     if (!previous) return false;
     this.untouched = false;
     this.restore(previous);
     this.notice = null;
-    this.fillHeld = false;
+    if (view) this.relocate(view);
     return true;
   }
 
@@ -781,8 +870,8 @@ export class FragmentAssembly {
    * His breakJoinedBond, on any joined bond: cut it and give both hosts their open valence back, each along
    * the cut bond. When the molecule comes apart, the smaller part (a bare hydrogen whenever the other part is
    * not one; else fewer atoms; on a tie, the part without the current piece's fragment, else the part of
-   * `fragAId`'s port) becomes a molecule of its own and moves to a free place on the right (his x of at least
-   * 72% of the width), and the larger part stays where it is and becomes the current piece (the part that
+   * `fragAId`'s port) becomes a molecule of its own and moves to the free place in view nearest his x of at least
+   * 72% of the width (settle), and the larger part stays where it is (moved only as far as it takes to show it whole) and becomes the current piece (the part that
    * moved, should the one that stayed be a bare hydrogen and that one not); a ring bond leaves one molecule,
    * which gets ChemDraft's layout again and becomes the current piece. A break that leaves no joined bond
    * anywhere leaves no current piece (predicting). Until the player's next join or undo, the hydrogen
@@ -948,44 +1037,135 @@ export class FragmentAssembly {
       !this.boxesExcept(objectId).some(other => boxesOverlap(box, other));
   }
 
+  /** A cluster's box wholly in view (visibleArea) and at least PLACEMENT_GAP from every other box. */
+  private placedInView(objectId: string, view: FragmentView): boolean {
+    const box = this.containerBox(objectId);
+    return boxInside(box, visibleArea(view)) && !this.boxesExcept(objectId).some(other => boxesOverlap(box, other, PLACEMENT_GAP - EPSILON));
+  }
+
+  /** Move a cluster to the nearest free place wholly in view (nearestFreeOffsetInside). Returns false, moving nothing, when there is none. */
+  private placeInView(objectId: string, view: FragmentView, target?: Point): boolean {
+    const offset = nearestFreeOffsetInside(this.containerBox(objectId), this.boxesExcept(objectId), visibleArea(view), target);
+    if (!offset) return false;
+    this.translateMolecule(objectId, offset.x, offset.y);
+    return true;
+  }
+
   /** Put a cluster in a free place of the world, clear of `occupied` (findFreeOffset: there always is one). */
   private placeCluster(objectId: string, occupied: readonly Box[], view: FragmentView, prefer: Point): void {
     const offset = findFreeOffset(this.containerBox(objectId), occupied, view, prefer.x, prefer.y);
     this.translateMolecule(objectId, offset.x, offset.y);
   }
 
-  /** Move a cluster by the least that puts its box inside the world's top and left edges (the world grows to the right and down). */
-  private clampIntoWorld(objectId: string): void {
+  /**
+   * Move a cluster by the least that puts its box wholly in view (visibleArea); one larger than the view is put
+   * at its top-left corner. Never past the world's top or left edge.
+   */
+  private clampIntoView(objectId: string, view: FragmentView): void {
     const box = this.containerBox(objectId);
-    this.translateMolecule(objectId, Math.max(0, WORLD_MARGIN - box.minX), Math.max(0, WORLD_MARGIN - box.minY));
+    const area = visibleArea(view);
+    const shift = (min: number, max: number, lo: number, hi: number) =>
+      min < lo || max - min > hi - lo ? lo - min : max > hi ? hi - max : 0;
+    this.translateMolecule(objectId, shift(box.minX, box.maxX, area.minX, area.maxX), shift(box.minY, box.maxY, area.minY, area.maxY));
   }
 
   /**
-   * Make the changed clusters (`focus`) sound in the world: the one that stays (`stay`: the larger piece of a
-   * join, the part of a break that did not move) only moved (by the least) inside the world's edges, any
-   * other that is out of the world, on another box or given a preferred spot moved to a free place, and every
-   * cluster one of them now covers moved off it to a free place. Never fails: the world grows to hold
-   * whatever does not fit in view.
+   * Make the clusters sound and in view after a change (a join, a break, an undo, a new viewport size). The one
+   * the player just made (`stay`: the joined piece, the part of a break that stayed) is moved by the least that
+   * puts it wholly in view; any other changed one (`focus`) that is out of view, too close to another box or
+   * given a preferred spot, and then every other cluster that one of them now covers or that lies out of view,
+   * goes to the nearest free place wholly in view (nearest to its preferred spot, else to where it is), in turn
+   * and then, should one find none, the largest first. A cluster that is in view and clear of the changed ones
+   * does not move. Only when some cluster still finds no place may the others move: every cluster but the one
+   * just made is placed again, the largest first, each as near to where it is as it can go; failing that they
+   * are all put in rows in view, should they fit there; if not even rows fit, a cluster that found no place
+   * goes below the others and the world grows (the viewport scrolls to it). Never fails.
    */
   private settle(focus: readonly string[], view: FragmentView, prefer = new Map<string, Point>(), stay?: string): void {
-    const changed = [...focus].sort((a, b) => Number(b === stay) - Number(a === stay));
-    for (const id of changed) {
-      if (id === stay) {
-        this.clampIntoWorld(id);
-        continue;
-      }
-      const preferred = prefer.get(id);
-      if (preferred || !this.placedClear(id)) {
-        const box = this.containerBox(id);
-        this.placeCluster(id, this.boxesExcept(id), view, preferred ?? { x: box.minX, y: box.minY });
-      }
-    }
+    const area = visibleArea(view);
+    if (stay) this.clampIntoView(stay, view);
+    // What has to move: the changed clusters out of view, too close to another or given a spot, then every other
+    // one that a changed cluster covers or that is out of view. Everything else stays where it is.
+    const movers = focus.filter(id => id !== stay && (prefer.has(id) || !this.placedInView(id, view)));
+    const fixedChanged = focus.filter(id => !movers.includes(id));
     for (const molecule of this.molecules) {
-      if (changed.includes(molecule.id)) continue;
+      if (focus.includes(molecule.id)) continue;
       const box = this.containerBox(molecule.id);
-      if (!changed.some(id => boxesOverlap(box, this.containerBox(id), PLACEMENT_GAP))) continue;
-      this.placeCluster(molecule.id, this.boxesExcept(molecule.id), view, { x: box.minX, y: box.minY });
+      const covered = fixedChanged.some(id => boxesOverlap(box, this.containerBox(id), PLACEMENT_GAP - EPSILON));
+      if (covered || !boxInside(box, area)) movers.push(molecule.id);
     }
+    if (movers.length === 0) return;
+    // Each to the nearest free place in view, in that order; failing that, the largest first (a large card
+    // left for last may find no gap that the smaller ones would have left it).
+    const start = this.document;
+    const placeAll = (order: readonly string[]) => {
+      this.document = start;
+      // Every mover is out of the way until its turn comes, so none blocks a place another could take.
+      const parked = new Set(order);
+      const homeless: string[] = [];
+      for (const id of order) {
+        parked.delete(id);
+        const occupied = this.molecules.filter(molecule => molecule.id !== id && !parked.has(molecule.id)).map(molecule => this.containerBox(molecule.id));
+        const offset = nearestFreeOffsetInside(this.containerBox(id), occupied, area, prefer.get(id));
+        if (offset) {
+          this.translateMolecule(id, offset.x, offset.y);
+        } else {
+          // Still out of the way: it takes no place from the others, and goes below them if nothing else works.
+          parked.add(id);
+          homeless.push(id);
+        }
+      }
+      return homeless;
+    };
+    const cardArea = (id: string) => {
+      const box = this.containerBox(id);
+      return (box.maxX - box.minX) * (box.maxY - box.minY);
+    };
+    if (placeAll(movers).length === 0) return;
+    const largestFirst = (ids: readonly string[]) => [...ids].sort((a, b) => cardArea(b) - cardArea(a));
+    if (placeAll(largestFirst(movers)).length === 0) return;
+    // No free place for some card around the cards that stay: every card but the one just made is placed
+    // again, the largest first, each as near to where it is as it can go (most go nowhere).
+    if (placeAll(largestFirst(this.molecules.map(molecule => molecule.id).filter(id => id !== stay))).length === 0) return;
+    // Still none: all of them in rows in view, should they fit there.
+    this.document = start;
+    if (this.arrangeInRows(view, stay)) return;
+    // Not even rows fit: what found no place goes below the rest, and the world grows to hold it.
+    for (const id of placeAll(movers)) {
+      const box = this.containerBox(id);
+      this.placeCluster(id, this.boxesExcept(id), view, { x: box.minX, y: box.minY });
+    }
+  }
+
+  /**
+   * Every cluster in rows wholly in view (rowsInside), the one the player just made (`first`) first and the
+   * rest by where they are (top to bottom, then left to right), or failing that the tallest first. Returns
+   * false, moving nothing, when they fit in rows neither way.
+   */
+  private arrangeInRows(view: FragmentView, first?: string): boolean {
+    const cards = this.molecules.map(molecule => ({ id: molecule.id, box: this.containerBox(molecule.id) }));
+    const height = (card: (typeof cards)[number]) => card.box.maxY - card.box.minY;
+    const byPlace = [...cards].sort((a, b) => Number(b.id === first) - Number(a.id === first) ||
+      a.box.minY - b.box.minY || a.box.minX - b.box.minX);
+    const byHeight = [...cards].sort((a, b) => height(b) - height(a));
+    for (const order of [byPlace, byHeight]) {
+      const corners = rowsInside(order.map(card => ({ width: card.box.maxX - card.box.minX, height: height(card) })), visibleArea(view));
+      if (!corners) continue;
+      order.forEach((card, index) => this.translateMolecule(card.id, corners[index].x - card.box.minX, corners[index].y - card.box.minY));
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Bring every cluster the viewport does not wholly show into view, each to the nearest free place there (see
+   * settle), after the viewport changed size or Undo put back an earlier drawing. Clusters already in view do
+   * not move. Returns whether anything moved.
+   */
+  relocate(view: FragmentView): boolean {
+    const before = this.document;
+    this.settle([], view);
+    return this.document !== before;
   }
 
   /**

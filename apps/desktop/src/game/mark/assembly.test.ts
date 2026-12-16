@@ -541,7 +541,8 @@ describe("open valences and stated hydrogens count as exactly the hydrogens they
     const read = (smiles: string) => {
       const assembly = new FragmentAssembly();
       assembly.load([templateFromSmiles("X", smiles)], area);
-      assembly.makeCurrent(0);
+      // The card alone as the current piece (a tap cannot make a card with open valences current before a join).
+      assembly.current = 0;
       return assembly;
     };
     const phosphine = read("P(C)(C)(C)(*)*");

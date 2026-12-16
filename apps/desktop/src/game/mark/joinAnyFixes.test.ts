@@ -2,7 +2,7 @@
 /**
  * Regression tests for the review of the join-any change (no starting fragment): a disconnected card is refused
  * when a bank is read; a hydrogen-only piece made or touched last is the current piece; a broken bond to a
- * hydrogen stays broken; nothing is predicted before the first join (a single-card deal excepted); a join keeps
+ * hydrogen stays broken; nothing is predicted before the first join (a card with no open valence excepted); a join keeps
  * the larger piece where it was; a deal that fits at full size in rows is not shrunk.
  */
 import { describe, expect, it, vi } from "vitest";
@@ -123,7 +123,7 @@ describe("4. nothing is predicted before the first join", () => {
     expect(assembly.structureGraph()).toBeNull();
   });
 
-  it("except on a deal of a single card", () => {
+  it("except on a card with no open valence (a finished structure)", () => {
     const assembly = new FragmentAssembly();
     assembly.load(templates("c1ccccc1"), area);
     expect(assembly.makeCurrent(0)).toBe(true);

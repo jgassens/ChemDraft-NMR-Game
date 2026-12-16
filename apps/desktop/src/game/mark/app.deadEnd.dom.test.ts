@@ -4,7 +4,8 @@
  * anywhere can be joined (different bond orders, one atom, atoms already bonded) and neither Break a Bond nor Undo
  * frees anything (nothing joined, nothing to undo), while the problem is not matched. The first click on a valence
  * then says so; like every click notice it lasts until the player's next action. A piece with no open valence left
- * (a join or a ring closure used them up) is no longer a dead end: the other cards still join.
+ * (a join or a ring closure used them up) is no longer a dead end: the other cards still join. A card with no open
+ * valence is a finished structure: a tap makes it the current piece before any join, and may solve the problem.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
@@ -121,15 +122,16 @@ describe("the dead end in Fragments mode", () => {
     // Cancelled like the other click notices.
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     expect(shown()).toBeNull();
-    // A tap on the CC card before any join starts nothing (two cards: no single-card exception): still a dead end.
+    // A tap on the CC card: it has no open valence, so it is a finished structure and becomes the current piece
+    // though nothing is joined and two cards were dealt. It is the answer: matched, so no longer a dead end.
     const box = game!.assembly.containerBox(game!.assembly.objectOfFragment(0)!);
     const at = { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 };
     pointer(document.getElementById("fragment-viewport")!, "pointerdown", at.x, at.y);
     pointer(window, "pointerup", at.x, at.y);
-    expect(game!.assembly.current).toBeNull();
-    expect(document.getElementById("match-text")!.textContent).not.toMatch(/Matched/);
+    expect(game!.assembly.current).toBe(0);
+    expect(document.getElementById("match-text")!.textContent).toMatch(/Matched/);
     clickPort(1);
-    expect(shown()).toBe(DEAD_END_NOTICE);
+    expect(shown()).toBeNull();
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
 
     // Propanol's pieces closed into cyclopropane: that piece has no valence left, but C* and O* still join.

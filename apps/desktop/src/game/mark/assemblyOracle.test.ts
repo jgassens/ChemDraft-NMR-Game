@@ -159,8 +159,8 @@ describe("the assembled structure matches the text oracle", () => {
     for (const smiles of MATRIX) {
       const assembly = new FragmentAssembly();
       assembly.load([templateFromSmiles("primary", smiles)]);
-      // Tapped: the card alone is the current piece.
-      assembly.makeCurrent(0);
+      // The card alone as the current piece (a tap cannot make a card with open valences current before a join).
+      assembly.current = 0;
       expectOracle(assembly, smiles);
       const formula = game(assembly).formula;
       if (smiles in expected) expect(formula, smiles).toBe(expected[smiles]);
@@ -174,7 +174,7 @@ describe("the assembled structure matches the text oracle", () => {
   it("keeps a genuine [1H] label: the oracle adds no label of its own", () => {
     const assembly = new FragmentAssembly();
     assembly.load([templateFromSmiles("labelled", "[1H]C*")]);
-    assembly.makeCurrent(0);
+    assembly.current = 0;
     const expected = oracle(assembly);
     expect(expected.smiles).toContain("[1H]");
     expect(expected.reading.idCode).not.toBe(reading(OCL.Molecule.fromSmiles("C"), undefined).idCode);

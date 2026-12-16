@@ -698,10 +698,15 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   /* Match diagnostics and debug panel                                   */
   /* ------------------------------------------------------------------ */
   function evaluateMatchDiagnostics(forMode: GameMode = mode, read: ReadMolecule = drawnRead): { matched: boolean; reason: string } {
-    // Nothing is current, so nothing is checked, until the first join (a deal of a single card: until it is
-    // tapped or dragged), even when one card alone is the target (assembly.ts `current`).
+    // Nothing is current, so nothing is checked, until the first join, even when one card alone is the target;
+    // a card with no open valence (a finished structure) is checked once it is tapped or dragged (assembly.ts `current`).
     if (forMode === "fragments" && assembly.current === null) {
-      return { matched: false, reason: assembly.fragments.length === 1 ? "Tap or drag the fragment to start" : "Join two fragments to start" };
+      const finished = assembly.fragments.some(fragment => assembly.closedPiece(fragment.id));
+      return {
+        matched: false,
+        reason: finished ? "Tap the finished structure, or join two open bonds, to start"
+          : assembly.fragments.length === 1 ? "Join two open bonds to start" : "Join two fragments to start"
+      };
     }
     if (read.status === "empty") return { matched: false, reason: "Canvas is empty" };
     if (!read.structure) return { matched: false, reason: read.message ?? "This drawing cannot be read" };
@@ -1564,6 +1569,10 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     if (resized && assembly.refit(fragmentView())) {
       fragmentViewport.scrollLeft = 0;
       fragmentViewport.scrollTop = 0;
+    } else if (resized) {
+      // Cards the player has moved stay put while the new viewport shows them; any it does not go to the
+      // nearest free place in view (assembly.ts relocate).
+      assembly.relocate(fragmentView());
     }
     placeClickNotice();
     return JSON.stringify(layout) !== before;
@@ -1670,8 +1679,21 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     }
   }
 
+  /** Scroll the fragment viewport by the least that shows the current piece's card whole (it may be larger). */
+  function revealCurrentPiece(): void {
+    const cluster = assembly.currentCluster();
+    const width = fragmentViewport.clientWidth;
+    const height = fragmentViewport.clientHeight;
+    if (!cluster || !width || !height) return;
+    const box = assembly.cardBox(cluster);
+    const into = (scroll: number, min: number, max: number, size: number) =>
+      min < scroll || max - min > size ? Math.max(0, min) : max > scroll + size ? max - size : scroll;
+    fragmentViewport.scrollLeft = into(fragmentViewport.scrollLeft, box.minX, box.maxX, width);
+    fragmentViewport.scrollTop = into(fragmentViewport.scrollTop, box.minY, box.maxY, height);
+  }
+
   function undoFragmentAction(): void {
-    if (!assembly.undo()) return;
+    if (!assembly.undo(fragmentView())) return;
     selectedPort = null;
     hoverPort = null;
     hoverJoinedBond = null;
@@ -2002,6 +2024,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
         breakBondMode = false;
         updateBreakBondButtonUI();
         recomputeAndRenderAll();
+        revealCurrentPiece();
       } else {
         // Refused (assembly.notice says why); the drawing is as it was.
         showClickNotice(assembly.notice);
@@ -2019,8 +2042,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
         capturePointer(e);
         fragmentViewport.style.cursor = "grabbing";
         // After the first join, a tap or a drag makes the piece under the pointer the current one: it is
-        // predicted and checked now. Before it, nothing happens, except on a deal of a single card (it may be
-        // the answer already: benzene dealt as benzene alone).
+        // predicted and checked now. Before it, nothing happens, except on a card with no open valence (a
+        // finished structure, which may be the answer already: benzene dealt as benzene alone).
         if (assembly.makeCurrent(fragmentId)) recomputeAndRenderAll();
       } else {
         startPan();
@@ -2051,6 +2074,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     if (assembly.join(selectedPort, hit, fragmentView())) {
       selectedPort = null;
       recomputeAndRenderAll();
+      revealCurrentPiece();
     } else {
       // Refused: the click notice says why (already bonded, different orders, same atom, no layout); the drawing
       // is as it was.
@@ -2284,7 +2308,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   });
 
   // A resize lays the page out again: fragments still where the deal put them are dealt again for the new
-  // viewport (applyFragmentLayout); any the player has moved, joined or broken stay put and the world scrolls.
+  // viewport (applyFragmentLayout); of the rest, any the new viewport does not show whole go to the nearest free
+  // place in view, and the others stay put.
   listen(win, "resize", () => {
     if (shownMode() === "fragments") applyFragmentLayout();
     else {
