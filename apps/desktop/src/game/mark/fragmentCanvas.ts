@@ -1,8 +1,10 @@
 /**
  * Mark Elliott's fragment canvas from v7 around the molecules, in two layers either side of ChemDraft's
  * drawing of the clusters (moleculeLayer.ts):
- * - below it (renderFragmentCanvas): the laboratory grid, one container box per connected cluster (indigo
- *   for the primary cluster) and, in Break a Bond mode, the rose glow along each joined bond;
+ * - below it (renderFragmentCanvas): the laboratory grid, the build zone (a soft dashed panel labelled
+ *   'Build here' around the primary cluster, while it has open valences and other cards are left to join to
+ *   it), one container box
+ *   per connected cluster (indigo for the primary cluster) and, in Break a Bond mode, the rose glow along each joined bond;
  * - above it (renderFragmentOverlay): his red circled '*' badge on every open valence (blue when
  *   selected, a halo on hover) and, in Break a Bond mode, the scissors on each joined bond.
  * The grid covers the whole workspace, as on his page; everything else is in fragment-world coordinates,
@@ -11,6 +13,7 @@
  */
 import { type Box, type FragmentAssembly, type JoinedBondRef, type PortRef, SCISSORS_RADIUS } from "./assembly";
 import { prepareCanvas } from "./canvasSetup";
+import { BUILD_ZONE_LABEL_GAP, buildZoneLabelSize, buildZonePad } from "./fragmentDeal";
 import type { Point } from "./molecule";
 
 /** The viewport's box on the canvas, and the world point at its top-left corner. */
@@ -70,8 +73,13 @@ export function renderFragmentCanvas(canvas: HTMLCanvasElement, assembly: Fragme
   ctx.clip();
   ctx.translate(viewport.minX - scroll.x, viewport.minY - scroll.y);
 
+  const clusters = assembly.clusters();
+  // The part of the world the viewport shows.
+  const visible = { minX: scroll.x, minY: scroll.y, maxX: scroll.x + viewport.maxX - viewport.minX, maxY: scroll.y + viewport.maxY - viewport.minY };
+  const zoneLabel = drawBuildZone(ctx, assembly, clusters, visible);
+
   // One container box per connected cluster (joined pieces read as one fragment)
-  for (const cluster of assembly.clusters()) {
+  for (const cluster of clusters) {
     // The card holds every atom and every atom label with room to spare (assembly.containerBox).
     const box = assembly.cardBox(cluster);
     const isPrimary = assembly.isAnchored(cluster);
@@ -91,6 +99,16 @@ export function renderFragmentCanvas(canvas: HTMLCanvasElement, assembly: Fragme
     ctx.stroke();
     ctx.restore();
   }
+  // The zone's label over the cards, so a label that had to go inside the panel is not hidden by the card.
+  if (zoneLabel) {
+    ctx.save();
+    ctx.fillStyle = "#6366f1";
+    ctx.font = zoneLabel.font;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillText(BUILD_ZONE_LABEL, zoneLabel.x, zoneLabel.y);
+    ctx.restore();
+  }
 
   // Break a Bond: the glow along each joined bond, under ChemDraft's drawing of the bond
   if (state.breakBondMode) {
@@ -107,6 +125,78 @@ export function renderFragmentCanvas(canvas: HTMLCanvasElement, assembly: Fragme
     }
   }
   ctx.restore();
+}
+
+export const BUILD_ZONE_LABEL = "Build here";
+/** The build zone's panel is not drawn when another card leaves it less padding than this, CSS pixels. */
+const MIN_DRAWN_ZONE_PAD = 2;
+/** The zone's dashed edge, CSS pixels: the panel stays this far inside the visible viewport. */
+const ZONE_LINE_WIDTH = 1.4;
+
+const boxesOverlap = (a: Box, b: Box) => a.minX < b.maxX && b.minX < a.maxX && a.minY < b.maxY && b.minY < a.maxY;
+const within = (a: Box, b: Box) => a.minX >= b.minX && a.minY >= b.minY && a.maxX <= b.maxX && a.maxY <= b.maxY;
+/** How far apart two boxes are: the largest padding either can take without reaching the other (negative when they overlap). */
+const clearance = (a: Box, b: Box) => Math.max(b.minX - a.maxX, a.minX - b.maxX, b.minY - a.maxY, a.minY - b.maxY);
+
+/**
+ * The build zone: a soft indigo panel, dashed at its edge, a little larger than the primary cluster's card
+ * and following it as it grows or moves, with 'Build here' above it. Drawn only while the primary cluster has
+ * an open valence and some other cluster is left to join (none once everything is one molecule, or once the
+ * primary is complete and only distractors are left), under every card; it is paint only, so it takes no part
+ * in hit-testing. Its padding (fragmentDeal.ts buildZonePad) never reaches past half the way to the nearest
+ * other card, and at a padding too small to see it is not drawn at all. The panel stays inside the `visible`
+ * part of the world unless the card itself runs past it, and the label goes above the panel, else below it,
+ * wherever it is seen whole and clear of every other card, else inside the panel's top; it is returned (world
+ * coordinates, top-left) for the caller to draw over the cards.
+ */
+function drawBuildZone(ctx: CanvasRenderingContext2D, assembly: FragmentAssembly, clusters: readonly Set<number>[],
+  visible: Box): { x: number; y: number; font: string } | null {
+  if (clusters.length < 2 || assembly.openValencesOnPrimary() === 0) return null;
+  const primary = clusters.find(cluster => assembly.isAnchored(cluster));
+  if (!primary) return null;
+  const card = assembly.cardBox(primary);
+  const others = clusters.filter(cluster => cluster !== primary).map(cluster => assembly.cardBox(cluster));
+  const scale = assembly.scale;
+  const pad = Math.min(buildZonePad(scale), ...others.map(other => clearance(card, other) / 2));
+  if (!(pad >= MIN_DRAWN_ZONE_PAD)) return null;
+  // Clamped into the visible part of the world, but never into the card.
+  const edge = ZONE_LINE_WIDTH / 2;
+  const zone = {
+    minX: Math.max(card.minX - pad, Math.min(card.minX, visible.minX + edge)),
+    minY: Math.max(card.minY - pad, Math.min(card.minY, visible.minY + edge)),
+    maxX: Math.min(card.maxX + pad, Math.max(card.maxX, visible.maxX - edge)),
+    maxY: Math.min(card.maxY + pad, Math.max(card.maxY, visible.maxY - edge))
+  };
+  const radius = 18 * scale + pad;
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(zone.minX, zone.minY, zone.maxX - zone.minX, zone.maxY - zone.minY, radius);
+  ctx.fillStyle = "rgba(224, 231, 255, 0.55)";
+  ctx.fill();
+  ctx.setLineDash([6, 5]);
+  ctx.strokeStyle = "rgba(129, 140, 248, 0.85)";
+  ctx.lineWidth = ZONE_LINE_WIDTH;
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+  // No label for a zone scrolled out of view.
+  if (!boxesOverlap(zone, visible)) return null;
+
+  const size = buildZoneLabelSize(scale);
+  const font = `600 ${size.toFixed(1)}px 'Inter', sans-serif`;
+  ctx.save();
+  ctx.font = font;
+  const width = ctx.measureText(BUILD_ZONE_LABEL).width;
+  ctx.restore();
+  const inset = 2;
+  const x = Math.max(visible.minX + inset, Math.min(zone.minX + Math.min(radius, (zone.maxX - zone.minX) / 4), visible.maxX - inset - width));
+  const at = (y: number): Box => ({ minX: x, minY: y, maxX: x + width, maxY: y + size });
+  const clear = (box: Box) => within(box, visible) && !others.some(other => boxesOverlap(box, other));
+  const above = at(zone.minY - BUILD_ZONE_LABEL_GAP - size);
+  const below = at(zone.maxY + BUILD_ZONE_LABEL_GAP);
+  const placed = [above, below].find(clear) ??
+    at(Math.max(zone.minY, visible.minY) + Math.min(BUILD_ZONE_LABEL_GAP, Math.max(0, zone.maxY - zone.minY - size) / 2));
+  return { x, y: placed.minY, font };
 }
 
 /** The overlay canvas covers the viewport exactly; `scroll` is the world point at its top-left corner. */

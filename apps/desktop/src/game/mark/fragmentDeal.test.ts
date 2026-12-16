@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { moleculeLayoutLabelBoxes } from "@chemdraft/layout-engine";
 import { type Box, FragmentAssembly, LABEL_PAD } from "./assembly";
-import { DEAL_GAP, DEAL_MARGIN, dealCards, type DealSize } from "./fragmentDeal";
+import { buildZoneReserve, DEAL_GAP, DEAL_MARGIN, dealCards, type DealSize, MIN_PRIMARY_MARGIN, PRIMARY_MARGIN, primaryMargin } from "./fragmentDeal";
 import { fragmentsForProblem, templateFromSmiles } from "./fragments";
 import { LEVELS } from "./levels";
 import { pageAt } from "./testMolecules";
@@ -39,12 +39,28 @@ function expectSound(cardSizes: readonly DealSize[], width: number, height: numb
     expect(box.maxY, label).toBeLessThanOrEqual(height - DEAL_MARGIN + EPS);
     expect(box.maxX - box.minX, label).toBeCloseTo(cardSizes[i].width * deal.scale, 6);
     expect(box.maxY - box.minY, label).toBeCloseTo(cardSizes[i].height * deal.scale, 6);
-    // No two cards overlap, nor come closer than the gap.
+    // No two cards overlap, nor come closer than the gap; none comes within the primary margin of the primary card.
     for (let j = 0; j < i; j++) expect(overlap(box, deal.boxes[j], DEAL_GAP * deal.scale), `${label}: cards ${j} and ${i}`).toBe(false);
+    if (i > 0) expect(overlap(box, deal.boxes[0], primaryMargin(deal.scale)), `${label}: card ${i} in the primary's space`).toBe(false);
   });
   // The primary card at the centre.
   expect(deal.centres[0].x, label).toBeCloseTo(width / 2, 6);
   expect(deal.centres[0].y, label).toBeCloseTo(height / 2, 6);
+  return deal;
+}
+
+/** A ring deal (the primary centred) that may use the scaled primary margin. */
+function expectSoundRing(cardSizes: readonly DealSize[], width: number, height: number) {
+  const deal = dealCards(cardSizes, width, height);
+  deal.boxes.forEach((box, i) => {
+    expect(box.minX).toBeGreaterThanOrEqual(DEAL_MARGIN - EPS);
+    expect(box.minY).toBeGreaterThanOrEqual(DEAL_MARGIN - EPS);
+    expect(box.maxX).toBeLessThanOrEqual(width - DEAL_MARGIN + EPS);
+    expect(box.maxY).toBeLessThanOrEqual(height - DEAL_MARGIN + EPS);
+    for (let j = 0; j < i; j++) expect(overlap(box, deal.boxes[j], DEAL_GAP * deal.scale)).toBe(false);
+  });
+  expect(deal.centres[0].x).toBeCloseTo(width / 2, 6);
+  expect(deal.centres[0].y).toBeCloseTo(height / 2, 6);
   return deal;
 }
 
@@ -95,6 +111,8 @@ describe("dealCards: the primary card at the centre, the others around it", () =
           expect(box.maxY, label).toBeLessThanOrEqual(height - DEAL_MARGIN + EPS);
         }
         for (let j = 0; j < i; j++) expect(overlap(box, deal.boxes[j]), `${label}: cards ${j} and ${i}`).toBe(false);
+        // The primary card in a row of its own, the scaled primary margin clear around it.
+        if (i > 0) expect(overlap(box, deal.boxes[0], PRIMARY_MARGIN * deal.scale), `${label}: card ${i} in the primary's space`).toBe(false);
       });
       expect(new Set(deal.centres.map(c => `${c.x},${c.y}`)).size, label).toBe(sizes.length);
       return deal;
@@ -109,6 +127,44 @@ describe("dealCards: the primary card at the centre, the others around it", () =
     // No room inside the margins at all: still a grid, row by row, which the viewport scrolls over.
     expectGrid(sizes, 6, 6, false);
     expectGrid(sizes, 0, 0, false);
+  });
+
+  it("keeps the primary margin, shrinking it with the scale only when even its floor does not fit", () => {
+    expect(primaryMargin(1)).toBe(PRIMARY_MARGIN);
+    expect(primaryMargin(0.1)).toBe(MIN_PRIMARY_MARGIN);
+    // Too small a viewport for the floor (28 px inside its margins): the margin scales with the cards, still
+    // three times the gap.
+    const sizes = [{ width: 100, height: 60 }, { width: 100, height: 60 }];
+    const deal = expectSoundRing(sizes, 36, 36);
+    expect(overlap(deal.boxes[1], deal.boxes[0], PRIMARY_MARGIN * deal.scale)).toBe(false);
+    expect(PRIMARY_MARGIN * deal.scale).toBeGreaterThan(DEAL_GAP * deal.scale);
+  });
+
+  it("tries the smallest ring scale itself before giving up the primary margin's floor", () => {
+    // Two 100 x 60 cards in 78 x 60 fit with the 32 px floor only at scale 0.02 (MIN_SCALE), which stepping down
+    // by 0.95 from the largest scale steps past.
+    const deal = expectSound([{ width: 100, height: 60 }, { width: 100, height: 60 }], 78, 60);
+    expect(deal.scale).toBeCloseTo(0.02, 9);
+    expect(overlap(deal.boxes[1], deal.boxes[0], MIN_PRIMARY_MARGIN - 1e-3)).toBe(false);
+  });
+
+  it("keeps room for the build zone and its label between the primary card and the viewport's edges", () => {
+    for (const view of VIEWS) {
+      for (let count = 1; count <= 12; count++) {
+        const label = `${count} cards in ${view.width} x ${view.height}`;
+        const deal = dealCards(cards(count), view.width, view.height);
+        const reserve = buildZoneReserve(deal.scale);
+        const primary = deal.boxes[0];
+        expect(primary.minX, label).toBeGreaterThanOrEqual(DEAL_MARGIN + reserve.x - EPS);
+        expect(primary.minY, label).toBeGreaterThanOrEqual(DEAL_MARGIN + reserve.y - EPS);
+        expect(primary.maxX, label).toBeLessThanOrEqual(view.width - DEAL_MARGIN - reserve.x + EPS);
+        expect(primary.maxY, label).toBeLessThanOrEqual(view.height - DEAL_MARGIN - reserve.y + EPS);
+      }
+    }
+    // A primary card as tall as Methyl Salicylate's ring in a short viewport: scaled down to leave the room.
+    const deal = expectSound([{ width: 156, height: 133 }, { width: 105, height: 75 }, { width: 123, height: 75 }], 1024, 180);
+    expect(deal.scale).toBeLessThan(1);
+    expect(deal.boxes[0].minY).toBeGreaterThanOrEqual(DEAL_MARGIN + buildZoneReserve(deal.scale).y - EPS);
   });
 
   it("deals nothing for no cards and one card at the centre", () => {
