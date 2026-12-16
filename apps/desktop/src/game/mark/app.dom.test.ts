@@ -215,11 +215,22 @@ describe("NMR Match Fragments mode", () => {
 
   /** The fragment viewport (jsdom has no layout: its client box is at 0, 0, so client points are world points while it is not scrolled). */
   const canvas = () => document.getElementById("fragment-viewport")!;
-  const pointer = (target: EventTarget, type: string, x: number, y: number) => {
+  const pointer = (target: EventTarget, type: string, x: number, y: number,
+    init: { button?: number; buttons?: number; ctrlKey?: boolean; pointerType?: string } = {}) => {
     const Ctor = (window as unknown as { PointerEvent?: typeof MouseEvent }).PointerEvent ?? MouseEvent;
-    const event = new Ctor(type, { clientX: x, clientY: y, bubbles: true });
+    const event = new Ctor(type, { clientX: x, clientY: y, bubbles: true, ...init });
     Object.defineProperty(event, "pointerId", { value: 1 });
+    if (init.pointerType !== undefined) Object.defineProperty(event, "pointerType", { value: init.pointerType });
     target.dispatchEvent(event);
+  };
+  const remount = (shortcutPlatform: "macos" | "windows" | "linux") => {
+    game!.dispose();
+    game = mountMarkGame(document, {
+      createDrawSurface: () => new FakeDrawSurface(), createPredictor: fakePredictor([]).create,
+      debounceMs: 0, autoDismissSplash: false, shortcutPlatform
+    });
+    game.dismissSplashScreen();
+    game.setMode("fragments");
   };
   const portPoint = (fragmentId: number, index: number) => {
     const fragment = game!.assembly.fragments[fragmentId];
@@ -333,6 +344,66 @@ describe("NMR Match Fragments mode", () => {
     expect(moved.x).toBeCloseTo(atom.x + 30);
     expect(moved.y).toBeCloseTo(atom.y + 12);
     expect(game!.assembly.atomPosition(game!.assembly.fragments[3].atomIds[0])).toEqual(other);
+  });
+
+  it.each([1, 2])("ignores mouse button %i for selecting, joining and dragging", button => {
+    pointer(canvas(), "pointerdown", portPoint(0, 0).x, portPoint(0, 0).y, { button });
+    clickPort(1, 0);
+    expect(game!.assembly.hasJoinedBonds()).toBe(false);
+
+    const fragment = game!.assembly.fragments[2];
+    const atomId = fragment.atomIds.find(id => !fragment.ports.some(port => port.starAtomId === id))!;
+    const atom = game!.assembly.atomPosition(atomId)!;
+    pointer(canvas(), "pointerdown", atom.x, atom.y, { button });
+    pointer(window, "pointermove", atom.x + 30, atom.y + 12, { button, buttons: button, pointerType: "mouse" });
+    pointer(window, "pointerup", atom.x + 30, atom.y + 12, { button });
+    expect(game!.assembly.atomPosition(atomId)).toEqual(atom);
+  });
+
+  it.each([1, 2])("does not break a joined bond on mouse button %i", button => {
+    join([0, 0], [1, 0]);
+    (document.getElementById("btn-break-bond") as HTMLButtonElement).click();
+    const { port, otherPort } = game!.assembly.joinedBonds()[0];
+    const a = game!.assembly.atomPosition(port.hostAtomId)!;
+    const b = game!.assembly.atomPosition(otherPort.hostAtomId)!;
+    pointer(canvas(), "pointerdown", (a.x + b.x) / 2, (a.y + b.y) / 2, { button });
+    expect(game!.assembly.joinedBonds()).toHaveLength(1);
+    expect(text("break-bond-label")).toBe("Cancel Break");
+  });
+
+  it.each([["macos", false], ["windows", true], ["linux", true]] as const)("Ctrl-primary on %s joins: %s", (platform, joins) => {
+    remount(platform);
+    const point = portPoint(0, 0);
+    pointer(canvas(), "pointerdown", point.x, point.y, { button: 0, buttons: 1, ctrlKey: true, pointerType: "mouse" });
+    pointer(window, "pointerup", point.x, point.y, { button: 0, ctrlKey: true, pointerType: "mouse" });
+    clickPort(1, 0);
+    expect(game!.assembly.hasJoinedBonds()).toBe(joins);
+  });
+
+  it("ends a mouse drag when a move reports no button held", () => {
+    const fragment = game!.assembly.fragments[2];
+    const atomId = fragment.atomIds.find(id => !fragment.ports.some(port => port.starAtomId === id))!;
+    const atom = game!.assembly.atomPosition(atomId)!;
+    pointer(canvas(), "pointerdown", atom.x, atom.y, { button: 0, buttons: 1, pointerType: "mouse" });
+    pointer(window, "pointermove", atom.x + 20, atom.y + 10, { buttons: 1, pointerType: "mouse" });
+    pointer(window, "pointermove", atom.x + 50, atom.y + 30, { buttons: 0, pointerType: "mouse" });
+    pointer(window, "pointermove", atom.x + 90, atom.y + 60, { buttons: 0, pointerType: "mouse" });
+    const moved = game!.assembly.atomPosition(atomId)!;
+    expect(moved.x).toBeCloseTo(atom.x + 20);
+    expect(moved.y).toBeCloseTo(atom.y + 10);
+  });
+
+  it.each(["touch", "pen"])("keeps a %s drag moving with buttons 0", pointerType => {
+    const fragment = game!.assembly.fragments[2];
+    const atomId = fragment.atomIds.find(id => !fragment.ports.some(port => port.starAtomId === id))!;
+    const atom = game!.assembly.atomPosition(atomId)!;
+    pointer(canvas(), "pointerdown", atom.x, atom.y, { button: 0, buttons: 1, pointerType });
+    pointer(window, "pointermove", atom.x + 20, atom.y + 10, { buttons: 0, pointerType });
+    pointer(window, "pointermove", atom.x + 40, atom.y + 20, { buttons: 0, pointerType });
+    pointer(window, "pointerup", atom.x + 40, atom.y + 20, { button: 0, buttons: 0, pointerType });
+    const moved = game!.assembly.atomPosition(atomId)!;
+    expect(moved.x).toBeCloseTo(atom.x + 40);
+    expect(moved.y).toBeCloseTo(atom.y + 20);
   });
 
   it("asks before the page is left only while a fragment join is on the puzzle", () => {
@@ -498,7 +569,7 @@ describe("NMR Match Fragments mode", () => {
     Object.defineProperty(viewport, "scrollTop", { configurable: true, get: () => top, set: (value: number) => { top = Math.max(0, value); } });
     const send = (target: EventTarget, type: string, x: number, y: number, pointerType: string) => {
       const Ctor = (window as unknown as { PointerEvent?: typeof MouseEvent }).PointerEvent ?? MouseEvent;
-      const event = new Ctor(type, { clientX: x, clientY: y, bubbles: true });
+      const event = new Ctor(type, { clientX: x, clientY: y, bubbles: true, buttons: pointerType === "mouse" && type !== "pointerup" ? 1 : 0 });
       Object.defineProperty(event, "pointerId", { value: 7 });
       Object.defineProperty(event, "pointerType", { value: pointerType });
       target.dispatchEvent(event);
@@ -734,6 +805,8 @@ describe("NMR Match scoring and timer", () => {
     vi.advanceTimersByTime(7_000);
     expect(text("timer-display")).toBe("0.0s");
     expect(text("match-text")).toBe("Time's Up (Solve for 500 pts)");
+    draw(game!, ["C"], []);
+    expect(text("match-text")).toBe("Time's Up (500 pts)");
     // His score once the time is up: the 500 base, no speed bonus.
     drawEthylAcetate(game!);
     expect(score()).toBe(500);
@@ -741,7 +814,7 @@ describe("NMR Match scoring and timer", () => {
     click("btn-undo");
     vi.advanceTimersByTime(2_000);
     expect(text("timer-display")).toBe("0.0s");
-    expect(text("match-text")).toBe("Time's Up (500 pts)");
+    expect(text("match-text")).toBe("Time's Up (already scored)");
 
     click("btn-next-problem");
     (document.getElementById("timer-toggle-checkbox") as HTMLInputElement).click();

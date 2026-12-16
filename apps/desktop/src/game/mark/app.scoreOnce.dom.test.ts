@@ -28,6 +28,11 @@ vi.mock("./structuresFile", async importOriginal => {
 });
 
 /** Ethane from two CH2 and four H fragments: the match fills the last hydrogens, so the celebration waits 380 ms. */
+const RELOAD_BANK = JSON.stringify({ defaultTimeLimit: 30, levels: [{ title: "L", problems: [
+  { name: "Ethyl Acetate", smiles: "CCOC(=O)C", hint: "an ester" },
+  { name: "Ethane", smiles: "CC", hint: "two methyls" }
+] }] });
+
 const ETHANE_BANK = JSON.stringify({ defaultTimeLimit: 30, levels: [{ title: "L", problems: [
   { name: "Ethane", smiles: "CC", hint: "two methyls", fragments: [
     { smiles: "C(*)(*)*" }, { smiles: "C(*)(*)*" }, { smiles: "[H]*" }, { smiles: "[H]*" }, { smiles: "[H]*" }, { smiles: "[H]*" }
@@ -136,6 +141,51 @@ describe("scoring a problem once", () => {
     solve(game!);
     expect(score()).toBe(earned);
     expect(text("congrats-score-breakdown")).toBe(`Already scored: +${earned} pts earned on your first solve`);
+  });
+
+  it("keeps the earlier score when the same structures.js is loaded again, while a different problem still scores", async () => {
+    game!.dispose();
+    const predictor: MarkPredictor = { predict: async () => ({ result: fakeResult([]), atomIds: [] }), close: () => undefined };
+    game = mountMarkGame(document, {
+      createDrawSurface: () => new FakeDrawSurface(), createPredictor: () => predictor, debounceMs: 0, autoDismissSplash: false,
+      loadBankText: async () => RELOAD_BANK
+    });
+    await game.bankLoaded;
+    game.setMode("draw");
+    game.dismissSplashScreen();
+    vi.advanceTimersByTime(5_000);
+    solve(game);
+    const earned = score();
+    expect(text("problem-hint-label")).toBe("an ester");
+
+    const input = document.getElementById("structures-file-input") as HTMLInputElement;
+    Object.defineProperty(input, "files", { configurable: true, value: [new File([RELOAD_BANK], "structures.js")] });
+    input.dispatchEvent(new Event("change"));
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(text("problem-hint-label")).toBe("an ester");
+    solve(game);
+    expect(score()).toBe(earned);
+    expect(text("congrats-score-breakdown")).toBe(`Already scored: +${earned} pts earned on your first solve`);
+
+    click("btn-next-problem");
+    expect(text("problem-hint-label")).toBe("two methyls");
+    (game.surface as FakeDrawSurface).commit(drawnDocument(["C", "C"], [[0, 1, 1]]));
+    expect(score()).toBeGreaterThan(earned);
+    expect(text("congrats-score-breakdown")).toMatch(/^\+\d+ pts \(500 base \+ \d+ speed bonus\)$/);
+  });
+
+  it("says 'already scored' rather than promising points when a scored problem's time expires", () => {
+    vi.advanceTimersByTime(5_000);
+    solve(game!);
+    const earned = score();
+    click("btn-undo");
+    vi.advanceTimersByTime(31_000);
+    expect(text("timer-display")).toBe("0.0s");
+    // The timer tick and the next redraw use the same text.
+    expect(text("match-text")).toBe("Time's Up (already scored)");
+    (game!.surface as FakeDrawSurface).commit(drawnDocument(["C"], []));
+    expect(text("match-text")).toBe("Time's Up (already scored)");
+    expect(score()).toBe(earned);
   });
 
   it("scores 500 with the timer off, and a re-solve still names those points", () => {

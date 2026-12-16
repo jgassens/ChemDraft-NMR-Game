@@ -2,13 +2,14 @@
 /**
  * Fragments mode's click notice (#fragment-click-notice: a refused join or break, an unanchored join, a dead end)
  * follows one rule: it lives until the player's next action. Any press anywhere on the page (a second finger's
- * too), Escape, Ctrl/Cmd+Z, or Enter/Space on a button or checkbox clears it before the action's own handler runs,
- * and so do a mode switch and a new problem; the action may then set a new one. Hovering never clears it, and it is
+ * too), a bare click on a control, a key on a select, Escape, Ctrl/Cmd+Z, or Enter/Space on a button or checkbox
+ * clears it before the action's own handler runs, and so do a mode switch and a new problem; the action may then set a new one. Hovering never clears it, and it is
  * never shown while the problem is matched. It floats over the top or the bottom of the fragment viewport where it
  * covers no open valence of the structure being built, else over the top of the spectrum panel, and never moves a
  * card or the viewport.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { applyPatch } from "@chemdraft/chem-core";
 import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
 import { SAME_ATOM_NOTICE } from "./assembly";
 import { DEAD_END_NOTICE, DEAD_END_STUCK_NOTICE, mountMarkGame, UNANCHORED_JOIN_NOTICE, type MarkGame } from "./app";
@@ -220,7 +221,7 @@ describe("the click notice lives until the player's next action", () => {
     expect(shown()).toBeNull();
   });
 
-  it("a bare click (a screen reader's, with no press or key) on Reset or Load structures.js clears it; the click after the press that set it does not", async () => {
+  it("a bare click (a screen reader's, with no press or key) on a control clears it; the click after the press that set it does not", async () => {
     await mount(bank({ name: "Propane", smiles: "CCC", fragments: ["C(*)*", "C*", "C*"] }));
     const refuse = () => {
       clickPort(0, 0);
@@ -236,6 +237,17 @@ describe("the click notice lives until the player's next action", () => {
     refuse();
     byId("btn-load-structures").click();
     expect(shown()).toBeNull();
+    const controls = [
+      byId("btn-break-bond"), byId("btn-frag-undo"), byId("btn-how-to-play"),
+      document.querySelector<HTMLElement>('.nucleus-btn[data-nucleus="13C"]')!,
+      byId("timer-toggle-checkbox"), byId("debug-mode-checkbox"), byId("level-select")
+    ];
+    for (const control of controls) {
+      refuse();
+      control.click();
+      expect(shown(), control.id || control.textContent!).toBeNull();
+      if (control.id === "btn-how-to-play") byId("tutorial-skip").click();
+    }
   });
 
   it("any press on the page clears it: Load structures.js (picker cancelled), 1H/13C, Timer, Debug, How to play", async () => {
@@ -278,7 +290,7 @@ describe("the click notice lives until the player's next action", () => {
     pointer(window, "pointerup", 0, 0, 1);
   });
 
-  it("Escape (also with a checkbox focused), Ctrl/Cmd+Z and Enter/Space on a focused button or checkbox clear it", async () => {
+  it("Escape, Ctrl/Cmd+Z, control activation keys and keys operating the level select clear it", async () => {
     await mount(bank({ name: "Propane", smiles: "CCC", fragments: ["C(*)*", "C*", "C*"] }));
     const refuse = () => {
       clickPort(0, 0);
@@ -295,7 +307,12 @@ describe("the click notice lives until the player's next action", () => {
       [byId("btn-frag-reset"), { key: "Enter" }],
       [byId("btn-load-structures"), { key: " " }],
       [byId("debug-mode-checkbox"), { key: " " }],
-      [document.querySelector('.nucleus-btn[data-nucleus="1H"]')!, { key: "Enter" }]
+      [document.querySelector('.nucleus-btn[data-nucleus="1H"]')!, { key: "Enter" }],
+      [byId("level-select"), { key: "Enter" }],
+      [byId("level-select"), { key: " " }],
+      [byId("level-select"), { key: "ArrowDown" }],
+      [byId("level-select"), { key: "ArrowUp" }],
+      [byId("level-select"), { key: "2" }]
     ];
     for (const [target, init] of presses) {
       refuse();
@@ -316,6 +333,7 @@ describe("the click notice lives until the player's next action", () => {
     game!.dispose();
     game = undefined;
     expect(removed.mock.calls.some(([type, , opts]) => type === "pointerdown" && (opts as AddEventListenerOptions)?.capture)).toBe(true);
+    expect(removed.mock.calls.some(([type, , opts]) => type === "click" && (opts as AddEventListenerOptions)?.capture)).toBe(true);
     expect(removedWin.mock.calls.some(([type, , opts]) => type === "keydown" && (opts as AddEventListenerOptions)?.capture)).toBe(true);
   });
 });
@@ -464,6 +482,61 @@ describe("where the click notice floats", () => {
       expect(box.maxX).toBeLessThanOrEqual(360);
       for (const point of valences()) expect(covers(box, point), `scrolled to ${at}: ${JSON.stringify(point)} under ${JSON.stringify(box)}`).toBe(false);
     }
+  });
+
+  it("uses the viewport's stubbed client width and height, inside classic scrollbars", async () => {
+    await mount();
+    resizeTo(1440, 900);
+    game!.loadProblem(0, 0);
+    game!.setMode("fragments");
+    clickPort(1);
+    clickPort(3);
+    expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+    const view = boxOf(viewport());
+    const clientHeight = view.maxY - view.minY - 17;
+    vi.spyOn(viewport(), "clientWidth", "get").mockReturnValue(300);
+    vi.spyOn(viewport(), "clientHeight", "get").mockReturnValue(clientHeight);
+    // Cover the top candidate so the notice takes the bottom one, which a layout-box calculation puts under the scrollbar.
+    const [point] = valences();
+    const reach = Math.max(8, 20 * game!.assembly.scale);
+    game!.assembly.moveCluster(0, (view.minX + view.maxX) / 2 - point.x, view.minY + 4 + reach - point.y);
+    viewport().dispatchEvent(new Event("scroll"));
+    const box = noticeBox();
+    expect(parseFloat(byId("fragment-click-notice").style.maxWidth)).toBe(292);
+    expect(box.minY).toBeGreaterThanOrEqual(view.minY);
+    expect(box.maxY).toBeLessThanOrEqual(view.minY + clientHeight + 1);
+  });
+
+  it("does not count valences scrolled out of the viewport when placing the notice over the spectrum", async () => {
+    await mount(bank(
+      { name: "Propane", smiles: "CCC", fragments: ["C(*)(*)*", "C*", "C*"] }
+    ));
+    resizeTo(360, 420);
+    game!.loadProblem(0, 0);
+    game!.setMode("fragments");
+    clickPort(1);
+    clickPort(2);
+    expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+    const view = boxOf(viewport());
+    const { assembly } = game!;
+    const ports = assembly.fragments[0].ports;
+    const objectId = assembly.objectOfFragment(0)!;
+    const molecule = assembly.molecules.find(candidate => candidate.id === objectId)!;
+    // Keep port 1 visible. Port 0 is below the viewport's click reach but over the old fallback position;
+    // port 2 is farther away. Only their test coordinates change, not the assembly's chemistry.
+    assembly.document = applyPatch(assembly.document, { op: "updateObject", objectId, changes: {
+      atoms: molecule.atoms.map(atom => ({
+        ...atom,
+        y: atom.y + (atom.id === ports[0].starAtomId ? 55 : atom.id === ports[2].starAtomId ? 150 : 0) / assembly.zoom
+      }))
+    } });
+    vi.spyOn(viewport(), "clientWidth", "get").mockReturnValue(180);
+    const centre = assembly.atomPosition(ports[1].starAtomId)!;
+    viewport().scrollTop = view.minY + centre.y - 260;
+    viewport().dispatchEvent(new Event("scroll"));
+    const box = noticeBox();
+    expect(box.minY).toBe(298);
+    expect(box.minY).toBeLessThan(boxOf(byId("spectrum-panel")).minY + 16);
   });
 
   it("moves out of the way when the drawing slides under it (a drag or a scroll redraws it)", async () => {

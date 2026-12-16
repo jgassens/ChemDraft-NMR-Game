@@ -37,8 +37,8 @@ vi.mock("./structuresFile", async importOriginal => {
 });
 
 const BANK = JSON.stringify({ levels: [{ title: "L", problems: [
-  // Matched with an open valence left (it counts as H) and a distractor unused.
-  { name: "Ethane", smiles: "CC", hint: "Ethane", fragments: [{ smiles: "C*" }, { smiles: "C(*)*" }, { smiles: "O*" }] },
+  // Matched with no open valence left and a distractor unused: the isMatched guard decides the dead end.
+  { name: "Ethane", smiles: "CC", hint: "Ethane", fragments: [{ smiles: "C*" }, { smiles: "C*" }, { smiles: "O*" }] },
   // A ring closure can use up the primary's valences: cyclopropane is not the target.
   { name: "Propanol", smiles: "CCCO", hint: "Propanol", fragments: [{ smiles: "C(*)*" }, { smiles: "C(*)*" }, { smiles: "C(*)*" }, { smiles: "C*" }, { smiles: "O*" }] }
 ] }] });
@@ -142,13 +142,17 @@ describe("the dead end in Fragments mode", () => {
     game!.dismissSplashScreen();
     game!.setMode("fragments");
 
-    // Ethane from C* and C(*)*: matched with one open valence left and O* unused; the zone goes.
+    // Ethane from C* and C*: matched with no open valence left and O* unused; the zone goes and there is no dead end.
     expect(document.getElementById("problem-hint-label")!.textContent).toBe("Ethane");
     join(0, 1);
     expect(document.getElementById("match-text")!.textContent).toBe("Spectrum Matched!");
+    expect(game!.assembly.openValencesOnPrimary()).toBe(0);
     expect(lastState().matched).toBe(true);
+    const joinedBonds = vi.spyOn(game!.assembly, "hasJoinedBonds");
     clickPort(2);
-    expect(shown()).not.toBe(DEAD_END_NOTICE);
+    expect(shown()).toBeNull();
+    // Matched means the dead-end path is not evaluated (its notice would also be suppressed later).
+    expect(joinedBonds).not.toHaveBeenCalled();
 
     // Propanol's pieces closed into cyclopropane: a dead end, unmatched, so the zone stays.
     game!.loadProblem(1, 0);

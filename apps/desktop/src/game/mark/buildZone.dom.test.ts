@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * The build zone fragmentCanvas.ts draws around the primary cluster: it stays inside the visible viewport with
- * its 'Build here' label (fragmentDeal.ts keeps room for both in a fresh deal), never reaches another card in a
+ * The build zone fragmentCanvas.ts draws around the primary cluster: it stays inside the visible client area with
+ * its 'Build here' label where it fits (a fresh deal keeps room when that costs no card size), never reaches another card in a
  * fresh deal, stays (under the cards) while a card is brought over to attach, and follows the match itself: shown
  * until the problem is matched, open valences or not, and gone once it is, distractors or open valences left.
  */
@@ -25,13 +25,14 @@ interface Drawn {
 }
 
 /** Draw `assembly` through a `width` x `height` viewport scrolled to `scroll`; the zone and its label, in world coordinates. */
-function draw(assembly: FragmentAssembly, width: number, height: number, scroll = { x: 0, y: 0 }, matched = false): Drawn {
+function draw(assembly: FragmentAssembly, width: number, height: number, scroll = { x: 0, y: 0 }, matched = false,
+  client?: { width: number; height: number }): Drawn {
   const recorder = fakeContext2d();
   const canvas = document.createElement("canvas");
   vi.spyOn(canvas, "getContext").mockReturnValue(recorder.context as never);
   vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width, height, right: width, bottom: height, x: 0, y: 0, toJSON: () => ({}) });
   renderFragmentCanvas(canvas, assembly, { selectedPort: null, hoverPort: null, breakBondMode: false, hoverJoinedBond: null, matched },
-    { viewport: { minX: 0, minY: 0, maxX: width, maxY: height }, scroll });
+    { viewport: { minX: 0, minY: 0, maxX: width, maxY: height }, clientWidth: client?.width ?? 0, clientHeight: client?.height ?? 0, scroll });
   const rects = recorder.calls.map((call, index) => ({ call, index })).filter(({ call }) => call.name === "roundRect");
   const labelIndex = recorder.calls.findIndex(call => call.name === "fillText" && call.args[0] === BUILD_ZONE_LABEL);
   const clusters = assembly.clusters().length;
@@ -60,21 +61,26 @@ const otherCards = (assembly: FragmentAssembly) =>
 afterEach(() => vi.restoreAllMocks());
 
 describe("the build zone in the visible viewport", () => {
-  it("keeps the panel and 'Build here' above it inside a short viewport in a fresh Methyl Salicylate deal", () => {
+  it("keeps full-size cards in a short viewport, draws 'Build here' above the panel only where it fits", () => {
     const problem = LEVELS.flatMap(level => level.problems).find(p => p.name === "Methyl Salicylate")!;
-    for (const [width, height] of [[1024, 180], [1024, 200], [1024, 240], [788, 263], [1024, 600]]) {
+    for (const [width, height] of [[1104, 141], [668, 140], [1024, 180], [1024, 200], [1024, 240], [788, 263], [1024, 600]]) {
       const label = `Methyl Salicylate in ${width} x ${height}`;
       const assembly = new FragmentAssembly();
       assembly.load(fragmentsForProblem(problem), view(width, height));
+      expect(assembly.scale, label).toBe(width === 668 ? 0.9428571428571427 : 1);
       const drawn = draw(assembly, width, height);
       const visible = { minX: 0, minY: 0, maxX: width, maxY: height };
       expect(drawn.zone, label).not.toBeNull();
-      expect(drawn.label, label).not.toBeNull();
       inside(drawn.zone!, visible, label);
-      inside(drawn.label!, visible, label);
-      // Above the panel, clear of it: the deal left room for it.
-      expect(drawn.label!.maxY, label).toBeLessThanOrEqual(drawn.zone!.minY + 1e-6);
-      expect(drawn.zone!.minY, label).toBeLessThan(assembly.cardBox(assembly.cluster(0)).minY);
+      expect(drawn.zone!.minY, label).toBeLessThanOrEqual(assembly.cardBox(assembly.cluster(0)).minY);
+      if (height >= 200) {
+        expect(drawn.label, label).not.toBeNull();
+        inside(drawn.label!, visible, label);
+        // Above the panel, clear of it: the reserve fitted at full scale.
+        expect(drawn.label!.maxY, label).toBeLessThanOrEqual(drawn.zone!.minY + 1e-6);
+      } else {
+        expect(drawn.label, label).toBeNull();
+      }
     }
   });
 
@@ -87,13 +93,15 @@ describe("the build zone in the visible viewport", () => {
         const drawn = draw(assembly, width, height);
         const visible = { minX: 0, minY: 0, maxX: width, maxY: height };
         const others = otherCards(assembly);
-        if (drawn.zone) {
-          inside(drawn.zone, visible, label);
-          for (const other of others) expect(overlap(drawn.zone, other), `${label}: the zone on another card`).toBe(false);
-        }
+        expect(others.length, label).toBeGreaterThan(0);
+        expect(drawn.zone, label).not.toBeNull();
+        inside(drawn.zone!, visible, label);
+        for (const other of others) expect(overlap(drawn.zone!, other), `${label}: the zone on another card`).toBe(false);
         if (drawn.label) {
           inside(drawn.label, visible, label);
           expect(drawn.labelOverCards, label).toBe(true);
+          const cards = [assembly.cardBox(assembly.cluster(0)), ...others];
+          for (const card of cards) expect(overlap(drawn.label, card), `${label}: the label on a card`).toBe(false);
         }
       }
     }
@@ -111,6 +119,20 @@ describe("the build zone in the visible viewport", () => {
     inside(drawn.label!, visible, "label");
     expect(drawn.label!.minY).toBeGreaterThan(drawn.zone!.minY);
     for (const other of otherCards(assembly)) expect(overlap(drawn.label!, other)).toBe(false);
+  });
+
+  it("keeps the panel and label inside a stubbed client area, clear of classic scrollbars", () => {
+    const assembly = new FragmentAssembly();
+    assembly.load([templateFromSmiles("CH3", "C*"), templateFromSmiles("CH3", "C*")], view(1024, 400));
+    const other = assembly.cardBox(assembly.cluster(1));
+    assembly.moveCluster(1, 4 - other.minX, 4 - other.minY);
+    const primary = assembly.cardBox(assembly.cluster(0));
+    assembly.moveCluster(0, 1006 - primary.maxX, 382 - primary.maxY);
+    const drawn = draw(assembly, 1024, 400, { x: 0, y: 0 }, false, { width: 1007, height: 383 });
+    const visible = { minX: 0, minY: 0, maxX: 1007, maxY: 383 };
+    expect(drawn.zone).not.toBeNull();
+    inside(drawn.zone!, visible, "zone inside the client area");
+    if (drawn.label) inside(drawn.label, visible, "label inside the client area");
   });
 
   it("keeps the panel and label in the part of the world the viewport is scrolled to", () => {
@@ -143,7 +165,7 @@ describe("the build zone's label on a phone", () => {
     }
     // Some of these viewports have room for the label nowhere but on the card: the panel is drawn without it.
     expect(leftOut).toBeGreaterThan(0);
-  });
+  }, 60_000);
 });
 
 describe("the build zone scrolled away", () => {

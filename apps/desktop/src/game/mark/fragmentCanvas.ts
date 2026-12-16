@@ -19,6 +19,9 @@ import type { Point } from "./molecule";
 /** The viewport's box on the canvas, and the world point at its top-left corner. */
 export interface ViewportFrame {
   viewport: Box;
+  /** The viewport's client area, inside any scrollbars; its layout box when either is 0 (jsdom). */
+  clientWidth?: number;
+  clientHeight?: number;
   scroll: Point;
 }
 
@@ -76,8 +79,12 @@ export function renderFragmentCanvas(canvas: HTMLCanvasElement, assembly: Fragme
   ctx.translate(viewport.minX - scroll.x, viewport.minY - scroll.y);
 
   const clusters = assembly.clusters();
-  // The part of the world the viewport shows.
-  const visible = { minX: scroll.x, minY: scroll.y, maxX: scroll.x + viewport.maxX - viewport.minX, maxY: scroll.y + viewport.maxY - viewport.minY };
+  // The part of the world the viewport's client area shows, inside any scrollbars.
+  const visible = {
+    minX: scroll.x, minY: scroll.y,
+    maxX: scroll.x + (frame.clientWidth || viewport.maxX - viewport.minX),
+    maxY: scroll.y + (frame.clientHeight || viewport.maxY - viewport.minY)
+  };
   const zoneLabel = state.matched ? null : drawBuildZone(ctx, assembly, clusters, visible);
 
   // One container box per connected cluster (joined pieces read as one fragment)

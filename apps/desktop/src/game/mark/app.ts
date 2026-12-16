@@ -64,7 +64,7 @@ export interface MarkGameOptions {
   debounceMs?: number;
   /** Auto-dismiss the splash screen (on by default). */
   autoDismissSplash?: boolean;
-  /** The keyboard platform for the page's browser-shortcut guard (the browser's own, by default). */
+  /** The platform for the page's browser-shortcut guard and fragment pointer (the browser's own, by default). */
   shortcutPlatform?: ShortcutPlatform;
   /**
    * The text of a structures.js beside the page, or null when there is none (his v17.7 auto-load; the page
@@ -194,6 +194,7 @@ const inBox = (box: Box, x: number, y: number) => x >= box.x && x <= box.x + box
 
 export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame {
   const win = doc.defaultView ?? window;
+  const shortcutPlatform = options.shortcutPlatform ?? detectShortcutPlatform();
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => byId<T>(doc, id);
   const drawCanvas = $<HTMLCanvasElement>("draw-canvas");
   const fragmentCanvas = $<HTMLCanvasElement>("fragment-canvas");
@@ -224,7 +225,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   };
   // First of all, before the drawing editor exists (its code loads after the page, deferredSurface.ts): the
   // browser's close, reload and new-window chords never discard the game, in either mode, from the start.
-  cleanup.push(installGameBrowserGuard(win, options.shortcutPlatform ?? detectShortcutPlatform()));
+  cleanup.push(installGameBrowserGuard(win, shortcutPlatform));
 
   let levels: readonly MarkLevel[] = LEVELS;
   let defaultTimeSec = DEFAULT_PROBLEM_TIME_SEC;
@@ -283,7 +284,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   const tutorial = createTutorial(doc, open => {
     tutorialOpen = open;
     syncTimerToMode();
-  }, options.shortcutPlatform, {
+  }, shortcutPlatform, {
     // The tutorial shows Draw's page and Fragments' page on the steps about their toolbars: shown only, so
     // nothing is carried, dealt work is kept and nothing is scored again; closing it shows the game's mode.
     preview: previewMode
@@ -291,9 +292,9 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   cleanup.push(() => tutorial.dispose());
   let problemTimeLimitSec = 0;
   let graceRemainingSec = gracePeriodSec;
-  /** Problems scored this session, and what each earned on its first solve: each scores once, however often it is
-   *  solved, left and revisited, and a later celebration of it names the points. */
-  const earnedProblems = new WeakMap<MarkProblem, number>();
+  /** Problems scored this session, keyed by target and name so reloading the same bank keeps their earlier scores. */
+  const earnedProblems = new Map<string, number>();
+  const problemScoreKey = (problem: MarkProblem) => JSON.stringify([problem.smiles, problem.name]);
   let timeRemainingSec = 0;
   let isTimeExpired = false;
   let timerIntervalId: ReturnType<typeof setInterval> | null = null;
@@ -332,8 +333,9 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   /**
    * The click notice: why the player's last action in Fragments mode did nothing (a refused join or break, a join
    * with neither end on the structure, a dead end), or null. One rule keeps it from going stale: it lives until
-   * the player's next action. Any press on the page, Escape, Ctrl/Cmd+Z, or Enter/Space on a button or checkbox
-   * clears it before the action's own handler runs (capture-phase listeners, see clearClickNotice), as do setMode
+   * the player's next action. Any press on the page, a click on a control, Escape, Ctrl/Cmd+Z, a key on a select,
+   * or Enter/Space on a button or checkbox clears it before the action's own handler runs (capture-phase listeners,
+   * see clearClickNotice), as do setMode
    * and loadProblem; the action may then set a new one (showClickNotice). Hovering never clears it. Never kept
    * while the problem is matched.
    * Separate from assembly.notice, which also carries a deal-time notice: a refusal is copied in right after it.
@@ -517,8 +519,12 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
   function renderDrawing(): void {
     if (shownMode() === "fragments") {
+      // A tutorial preview reads the assembly's own match, without scoring it or changing the game's state.
+      const matched = previewedMode === "fragments"
+        ? evaluateMatchDiagnostics("fragments", readAssembledGraph(assembly.structureGraph())).matched
+        : isMatched;
       // The build zone follows the match itself: shown until the problem is matched, hidden once it is.
-      const state = { selectedPort, hoverPort, breakBondMode, hoverJoinedBond, matched: isMatched };
+      const state = { selectedPort, hoverPort, breakBondMode, hoverJoinedBond, matched };
       // The world fills the viewport's client area (inside any scrollbars) and grows to hold every cluster.
       const view = fragmentView();
       const world = assembly.worldSize({
@@ -527,7 +533,10 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       fragmentWorld.style.width = `${world.width}px`;
       fragmentWorld.style.height = `${world.height}px`;
       const scroll = { x: fragmentViewport.scrollLeft, y: fragmentViewport.scrollTop };
-      renderFragmentCanvas(fragmentCanvas, assembly, state, { viewport: fragmentPage?.viewport ?? { minX: 0, minY: 0, maxX: 0, maxY: 0 }, scroll });
+      renderFragmentCanvas(fragmentCanvas, assembly, state, {
+        viewport: fragmentPage?.viewport ?? { minX: 0, minY: 0, maxX: 0, maxY: 0 },
+        clientWidth: fragmentViewport.clientWidth, clientHeight: fragmentViewport.clientHeight, scroll
+      });
       fragmentLayer.render(assembly.document, world.width, world.height, { zoom: assembly.zoom, openValenceBondIds: assembly.openValenceBondIds() });
       renderFragmentOverlay(fragmentOverlay, assembly, state, scroll);
       placeClickNotice();
@@ -691,11 +700,11 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   /* ------------------------------------------------------------------ */
   /* Match diagnostics and debug panel                                   */
   /* ------------------------------------------------------------------ */
-  function evaluateMatchDiagnostics(): { matched: boolean; reason: string } {
-    if (drawnRead.status === "empty") return { matched: false, reason: "Canvas is empty" };
-    if (!drawnRead.structure) return { matched: false, reason: drawnRead.message ?? "This drawing cannot be read" };
-    const drawnFormula = formulaFromCounts(elementCounts(drawnMolecule));
-    if (mode === "fragments") {
+  function evaluateMatchDiagnostics(forMode: GameMode = mode, read: ReadMolecule = drawnRead): { matched: boolean; reason: string } {
+    if (read.status === "empty") return { matched: false, reason: "Canvas is empty" };
+    if (!read.structure) return { matched: false, reason: read.message ?? "This drawing cannot be read" };
+    const drawnFormula = formulaFromCounts(elementCounts(read.molecule));
+    if (forMode === "fragments") {
       // A deal the student has not touched yet never counts, even when its primary fragment alone is the
       // target (a benzene problem dealt as benzene): a match needs a join, move or break first.
       if (assembly.untouched) return { matched: false, reason: "Join, move or break a fragment to start" };
@@ -703,7 +712,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       if (drawnFormula !== target.formula) {
         return { matched: false, reason: `Formula mismatch (Target ${target.formula} vs Assembled ${drawnFormula})` };
       }
-      if (!isSolved(target.problem.smiles, drawnRead.structure)) return { matched: false, reason: "Same formula, different structure" };
+      if (!isSolved(target.problem.smiles, read.structure)) return { matched: false, reason: "Same formula, different structure" };
       const unusedCount = assembly.unusedFragments();
       const suffix = unusedCount > 0 ? ` (${unusedCount} distractor fragment${unusedCount > 1 ? "s" : ""} unused)` : "";
       return { matched: true, reason: `100% Match!${suffix}` };
@@ -711,7 +720,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     if (drawnFormula !== target.formula) {
       return { matched: false, reason: `Formula mismatch (${drawnFormula} ≠ ${target.formula})` };
     }
-    if (isSolved(target.problem.smiles, drawnRead.structure)) return { matched: true, reason: "100% Match!" };
+    if (isSolved(target.problem.smiles, read.structure)) return { matched: true, reason: "100% Match!" };
     return { matched: false, reason: "Same formula, different structure" };
   }
 
@@ -799,6 +808,11 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     drawnChiral = stereoCenters(drawnMolecule);
   }
 
+  function timeUpText(solveFor500: boolean): string {
+    if (earnedProblems.has(problemScoreKey(target.problem))) return "Time's Up (already scored)";
+    return solveFor500 ? "Time's Up (Solve for 500 pts)" : "Time's Up (500 pts)";
+  }
+
   function recomputeAndRenderAll(): void {
     if (disposed) return;
     readCurrent();
@@ -850,7 +864,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       if (isTimeExpired) {
         matchPill.className = "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-300 transition-colors";
         matchDot.className = "w-2 h-2 rounded-full bg-amber-500";
-        matchText.textContent = "Time's Up (500 pts)";
+        matchText.textContent = timeUpText(false);
       } else {
         matchPill.className = "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200 transition-colors";
         matchDot.className = "w-2 h-2 rounded-full bg-slate-400";
@@ -884,8 +898,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   }
 
   /**
-   * Float the click notice where it covers no open valence of the structure being built (with the reach of a
-   * click on it): over the fragment viewport at its top, else at its bottom, as wide as its text; else over the
+   * Float the click notice where it covers no visible open valence of the structure being built (with the reach
+   * of a click on it): over the fragment viewport's client area at its top, else at its bottom, as wide as its text; else over the
    * top of the spectrum panel, just below the viewport, where no valence can be, as wide as 20rem and the page
    * allow. Always inside the part of the workspace seen now (a short window scrolls it): a viewport position
    * counts only when it is seen whole, and the one over the spectrum panel is kept in view; should keeping it in
@@ -896,13 +910,20 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   function placeClickNotice(): void {
     const page = fragmentPage;
     if (!page || clickNotice.classList.contains("hidden")) return;
-    const view = page.viewport;
+    const layout = page.viewport;
+    // The world has already been resized: place the notice in the client area, inside any scrollbars.
+    const view = {
+      ...layout,
+      maxX: layout.minX + (fragmentViewport.clientWidth || layout.maxX - layout.minX),
+      maxY: layout.minY + (fragmentViewport.clientHeight || layout.maxY - layout.minY)
+    };
     const reach = Math.max(8, 20 * assembly.scale);
     const valences = [...assembly.cluster(0)].flatMap(id => (assembly.fragment(id)?.ports ?? [])
       .filter(port => !port.connectedTo)
       .map(port => assembly.atomPosition(port.starAtomId))
       .filter((point): point is Point => !!point)
-      .map(point => ({ x: view.minX + point.x - fragmentViewport.scrollLeft, y: view.minY + point.y - fragmentViewport.scrollTop })));
+      .map(point => ({ x: view.minX + point.x - fragmentViewport.scrollLeft, y: view.minY + point.y - fragmentViewport.scrollTop }))
+      .filter(point => point.x + reach > view.minX && point.x - reach < view.maxX && point.y + reach > view.minY && point.y - reach < view.maxY));
     // The part of the workspace seen now, in its content's coordinates.
     const shownTop = workspace.scrollTop;
     const shownBottom = Math.min(page.contentHeight, shownTop + (workspace.clientHeight || Math.max(1, win.innerHeight - 52)));
@@ -1104,7 +1125,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     stopProblemTimer();
     let earnedPoints: number;
     let breakdown: string;
-    const earlier = earnedProblems.get(target.problem);
+    const earlier = earnedProblems.get(problemScoreKey(target.problem));
     if (earlier !== undefined) {
       // Switching modes or editing and re-solving the same problem scores it only once; a re-solve names the points.
       earnedPoints = 0;
@@ -1120,7 +1141,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       breakdown = `+${earnedPoints} pts (${basePoints} base + ${speedBonus} speed bonus)`;
     }
     totalScore += earnedPoints;
-    if (earlier === undefined) earnedProblems.set(target.problem, earnedPoints);
+    if (earlier === undefined) earnedProblems.set(problemScoreKey(target.problem), earnedPoints);
     updateScoreDisplay();
     return breakdown;
   }
@@ -1328,7 +1349,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
         stopProblemTimer();
         $("match-pill").className = "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-300 transition-colors";
         $("match-dot").className = "w-2 h-2 rounded-full bg-amber-500";
-        $("match-text").textContent = "Time's Up (Solve for 500 pts)";
+        $("match-text").textContent = timeUpText(true);
       }
       updateTimerDisplay();
     }, 100);
@@ -1589,8 +1610,6 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
   function undoFragmentAction(): void {
     if (!assembly.undo()) return;
-    // The structure changed however the undo came (a button activated with no press, too): the notice is stale.
-    clickNoticeText = null;
     selectedPort = null;
     hoverPort = null;
     hoverJoinedBond = null;
@@ -1873,7 +1892,9 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   });
 
   listen(fragmentViewport, "pointerdown", (e: PointerEvent) => {
-    if (mode !== "fragments") return;
+    // A Mac's Ctrl-primary press opens the context menu; on Windows/Linux it remains an ordinary primary press.
+    const macContextClick = e.ctrlKey && shortcutPlatform === "macos" && (e.pointerType === undefined || e.pointerType === "mouse");
+    if (mode !== "fragments" || (e.button !== undefined && e.button !== 0) || macContextClick) return;
     const { x: mx, y: my } = fragmentPointer(e);
     const startPan = () => {
       const at = { x: e.clientX, y: e.clientY };
@@ -1959,12 +1980,17 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
   const beyondTap = (gesture: { start: Point }, e: PointerEvent) => Math.hypot(e.clientX - gesture.start.x, e.clientY - gesture.start.y) > TAP_SLOP;
   /** End of a press off the ports: a tap (no movement past TAP_SLOP) cancels the selected port. */
-  const endPress = (moved: boolean, e: PointerEvent) => {
-    if (moved || e.type !== "pointerup" || !selectedPort) return;
+  const endPress = (moved: boolean, released: boolean) => {
+    if (moved || !released || !selectedPort) return;
     selectedPort = null;
     renderDrawing();
   };
   const moveFragmentDrag = (e: PointerEvent) => {
+    // A mouse can lose its release outside the window; a move with no button held ends the gesture like pointerup.
+    if (e.pointerType === "mouse" && e.buttons === 0) {
+      endFragmentDrag(e, true);
+      return;
+    }
     if (fragmentPan && e.pointerId === fragmentPan.pointerId) {
       if (beyondTap(fragmentPan, e)) fragmentPan.moved = true;
       fragmentViewport.scrollLeft -= e.clientX - fragmentPan.last.x;
@@ -1989,11 +2015,11 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     if (wasUntouched && !assembly.untouched) recomputeAndRenderAll();
     else renderDrawing();
   };
-  const endFragmentDrag = (e: PointerEvent) => {
+  const endFragmentDrag = (e: PointerEvent, released = e.type === "pointerup") => {
     if (fragmentPan && e.pointerId === fragmentPan.pointerId) {
       const { moved } = fragmentPan;
       fragmentPan = null;
-      endPress(moved, e);
+      endPress(moved, released);
       return;
     }
     if (!fragmentDrag || e.pointerId !== fragmentDrag.pointerId) return;
@@ -2001,7 +2027,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     fragmentDrag = null;
     fragmentViewport.style.cursor = breakBondMode ? "crosshair" : "grab";
     renderDrawing();
-    endPress(moved, e);
+    endPress(moved, released);
   };
   listen(win, "pointermove", moveFragmentDrag);
   listen(win, "pointerup", endFragmentDrag);
@@ -2023,8 +2049,6 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   });
   listen($("btn-frag-undo"), "click", undoFragmentAction);
   listen($("btn-frag-reset"), "click", () => {
-    // A Reset activated with no press (a screen reader's bare click) still ends the notice.
-    clickNoticeText = null;
     dealFragments();
     recomputeAndRenderAll();
   });
@@ -2074,8 +2098,6 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
   const fileInput = $<HTMLInputElement>("structures-file-input");
   listen($("btn-load-structures"), "click", () => {
-    // An action, however it came (a screen reader's bare click has no press): the notice answered the last one.
-    clearClickNotice();
     fileInput.click();
   });
   listen(fileInput, "change", async () => {
@@ -2138,12 +2160,18 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   }
 
   // The click notice lives until the player's next action (clickNoticeText): any press on the page (a second
-  // finger's too), Escape, Ctrl/Cmd+Z, or Enter/Space on a button or checkbox clears it in the capture phase,
-  // before the action's own handler, which may set a new one, and before any handler that returns early.
+  // finger's too), a bare click on a control, a key on a select, Escape, Ctrl/Cmd+Z, or Enter/Space on a button or
+  // checkbox clears it in the capture phase, before the action's own handler, which may set a new one, and before
+  // any handler that returns early. A viewport's click is not a control's, so the press that set the notice keeps it.
   listen(doc.body, "pointerdown", clearClickNotice, { capture: true });
+  listen(doc.body, "click", (e: MouseEvent) => {
+    const target = e.target as Element | null;
+    if (target?.closest?.("button, input, select")) clearClickNotice();
+  }, { capture: true });
   listen(win, "keydown", (e: KeyboardEvent) => {
     const target = e.target as HTMLInputElement | null;
-    const pressed = (e.key === "Enter" || e.key === " ") && (target?.tagName === "BUTTON" || target?.type === "checkbox");
+    const pressed = target?.tagName === "SELECT" || ((e.key === "Enter" || e.key === " ") &&
+      (target?.tagName === "BUTTON" || target?.type === "checkbox"));
     if (pressed || e.key === "Escape" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z")) clearClickNotice();
   }, { capture: true });
 

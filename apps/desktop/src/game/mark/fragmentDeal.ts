@@ -12,10 +12,10 @@
  * PRIMARY_MARGIN scaled with the cards, else narrower steps of it down to the gap. Wide viewports keep the
  * full margin; a phone's deal is as large as it would be with no primary margin at all.
  *
- * The primary card also keeps buildZoneReserve(scale) from the viewport's edges, on top of DEAL_MARGIN: room for
- * the build zone's panel on every side and its 'Build here' label above (and, the card being centred, below),
- * so a fresh deal never pushes the label off the viewport. Only a deal that cannot keep that room at any scale
- * goes without it.
+ * The deal's scale is chosen with no buildZoneReserve: room for the build zone's panel and its 'Build here'
+ * label never costs card size. At that scale the primary card keeps that room inside DEAL_MARGIN whenever it
+ * fits, trying the primary margins widest first and then the ordinary gap; otherwise the deal goes without it
+ * and fragmentCanvas.ts leaves the label out where it does not fit. A one-card deal uses no reserve (no zone).
  *
  * When the cards do not all fit at full size, the whole deal is scaled down (the world-to-canvas scale,
  * assembly.ts) until they do, so no card is ever dealt outside the viewport. Card sizes and the gap between
@@ -108,17 +108,19 @@ export function dealCards(cards: readonly DealSize[], width: number, height: num
     primary.width > 0 ? innerW / primary.width : 1,
     primary.height > 0 ? innerH / primary.height : 1,
     area > 0 ? Math.sqrt((innerW * innerH) / area) : 1);
-  // Card size first: the largest scale at which the ring fits with the build zone's room and the primary
-  // margin at its least (the ordinary gap), or, should even that not fit, without the room. At that scale,
-  // the widest primary margin that still fits: the full one with its floor, else scaled with the cards, else
-  // narrower steps down to the gap. A wider margin never costs the cards any size.
-  const reserved = ringDeal(cards, width, height, largest, leastPrimaryMargin, buildZoneReserve);
-  const ring = reserved ?? ringDeal(cards, width, height, largest, leastPrimaryMargin, NO_RESERVE);
+  // Card size first: the largest scale at which the ring fits with no reserve and the primary margin at its
+  // least (the ordinary gap). At that scale, keep the build zone's room if it fits with the widest primary
+  // margin that still fits, the least included; otherwise use the widest margin without the room. Neither
+  // the room nor a wider margin ever costs the cards any size. One card has no zone to make room for.
+  const ring = ringDeal(cards, width, height, largest, leastPrimaryMargin, NO_RESERVE);
   if (!ring) return gridDeal(cards, width, height, largest);
-  const reserve = (reserved ? buildZoneReserve : NO_RESERVE)(ring.scale);
-  for (const margin of primaryMargins(ring.scale)) {
-    const boxes = tryDeal(cards, width, height, ring.scale, margin, reserve);
-    if (boxes) return withCentres(ring.scale, boxes);
+  if (cards.length === 1) return ring;
+  for (const reserve of [buildZoneReserve, NO_RESERVE]) {
+    const margins = reserve === buildZoneReserve ? [...primaryMargins(ring.scale), leastPrimaryMargin(ring.scale)] : primaryMargins(ring.scale);
+    for (const margin of margins) {
+      const boxes = tryDeal(cards, width, height, ring.scale, margin, reserve(ring.scale));
+      if (boxes) return withCentres(ring.scale, boxes);
+    }
   }
   return ring;
 }
