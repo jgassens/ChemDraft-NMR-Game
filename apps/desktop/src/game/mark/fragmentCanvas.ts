@@ -2,8 +2,8 @@
  * Mark Elliott's fragment canvas from v7 around the molecules, in two layers either side of ChemDraft's
  * drawing of the clusters (moleculeLayer.ts):
  * - below it (renderFragmentCanvas): the laboratory grid, the build zone (a soft dashed panel labelled
- *   'Build here' around the primary cluster, while it has open valences and other cards are left to join to
- *   it), one container box
+ *   'Build here' around the primary cluster, while the problem is not matched and other cards are left), one
+ *   container box
  *   per connected cluster (indigo for the primary cluster) and, in Break a Bond mode, the rose glow along each joined bond;
  * - above it (renderFragmentOverlay): his red circled '*' badge on every open valence (blue when
  *   selected, a halo on hover) and, in Break a Bond mode, the scissors on each joined bond.
@@ -27,6 +27,8 @@ export interface FragmentCanvasState {
   hoverPort: PortRef | null;
   breakBondMode: boolean;
   hoverJoinedBond: JoinedBondRef | null;
+  /** The current problem is matched (app.ts): the build zone is not drawn. */
+  matched: boolean;
 }
 
 const samePort = (a: PortRef | null, fragmentId: number, portId: string) => !!a && a.fragmentId === fragmentId && a.portId === portId;
@@ -76,7 +78,7 @@ export function renderFragmentCanvas(canvas: HTMLCanvasElement, assembly: Fragme
   const clusters = assembly.clusters();
   // The part of the world the viewport shows.
   const visible = { minX: scroll.x, minY: scroll.y, maxX: scroll.x + viewport.maxX - viewport.minX, maxY: scroll.y + viewport.maxY - viewport.minY };
-  const zoneLabel = drawBuildZone(ctx, assembly, clusters, visible);
+  const zoneLabel = state.matched ? null : drawBuildZone(ctx, assembly, clusters, visible);
 
   // One container box per connected cluster (joined pieces read as one fragment)
   for (const cluster of clusters) {
@@ -128,8 +130,12 @@ export function renderFragmentCanvas(canvas: HTMLCanvasElement, assembly: Fragme
 }
 
 export const BUILD_ZONE_LABEL = "Build here";
-/** The build zone's panel is not drawn when another card leaves it less padding than this, CSS pixels. */
-const MIN_DRAWN_ZONE_PAD = 2;
+/**
+ * The build zone's least padding, CSS pixels, once the player has moved anything: a card brought right up to the
+ * primary card (or over it) leaves the panel this much, under the cards. A fresh deal caps the padding at half
+ * the way to the nearest other card instead, however small that is.
+ */
+const MIN_ZONE_PAD = 2;
 /** The zone's dashed edge, CSS pixels: the panel stays this far inside the visible viewport. */
 const ZONE_LINE_WIDTH = 1.4;
 
@@ -140,25 +146,27 @@ const clearance = (a: Box, b: Box) => Math.max(b.minX - a.maxX, a.minX - b.maxX,
 
 /**
  * The build zone: a soft indigo panel, dashed at its edge, a little larger than the primary cluster's card
- * and following it as it grows or moves, with 'Build here' above it. Drawn only while the primary cluster has
- * an open valence and some other cluster is left to join (none once everything is one molecule, or once the
- * primary is complete and only distractors are left), under every card; it is paint only, so it takes no part
- * in hit-testing. Its padding (fragmentDeal.ts buildZonePad) never reaches past half the way to the nearest
- * other card, and at a padding too small to see it is not drawn at all. The panel stays inside the `visible`
- * part of the world unless the card itself runs past it, and the label goes above the panel, else below it,
- * wherever it is seen whole and clear of every other card, else inside the panel's top; it is returned (world
- * coordinates, top-left) for the caller to draw over the cards.
+ * and following it as it grows or moves, with 'Build here' above it. The caller draws it only while the problem
+ * is not matched; here it is drawn whenever some other cluster is left (none once everything is one molecule),
+ * whether or not the primary cluster has an open valence left, under every card; it is paint only, so it takes
+ * no part in hit-testing. Its padding (fragmentDeal.ts buildZonePad) reaches no further than half the way to
+ * the nearest other card, but once the player has moved anything never less than MIN_ZONE_PAD, so the panel
+ * stays while a card is brought over to attach. The panel stays inside the `visible` part of the world unless
+ * the card itself runs past it, and the label goes above the panel, else below it, else inside the panel's top
+ * (moved into view), wherever it is seen whole and clear of every other card, else not at all; it is returned
+ * (world coordinates, top-left) for the caller to draw over the cards.
  */
 function drawBuildZone(ctx: CanvasRenderingContext2D, assembly: FragmentAssembly, clusters: readonly Set<number>[],
   visible: Box): { x: number; y: number; font: string } | null {
-  if (clusters.length < 2 || assembly.openValencesOnPrimary() === 0) return null;
+  if (clusters.length < 2) return null;
   const primary = clusters.find(cluster => assembly.isAnchored(cluster));
   if (!primary) return null;
   const card = assembly.cardBox(primary);
   const others = clusters.filter(cluster => cluster !== primary).map(cluster => assembly.cardBox(cluster));
   const scale = assembly.scale;
-  const pad = Math.min(buildZonePad(scale), ...others.map(other => clearance(card, other) / 2));
-  if (!(pad >= MIN_DRAWN_ZONE_PAD)) return null;
+  const room = Math.min(...others.map(other => clearance(card, other) / 2));
+  const pad = Math.min(buildZonePad(scale), assembly.untouched ? room : Math.max(MIN_ZONE_PAD, room));
+  if (!(pad > 0)) return null;
   // Clamped into the visible part of the world, but never into the card.
   const edge = ZONE_LINE_WIDTH / 2;
   const zone = {
@@ -194,9 +202,11 @@ function drawBuildZone(ctx: CanvasRenderingContext2D, assembly: FragmentAssembly
   const clear = (box: Box) => within(box, visible) && !others.some(other => boxesOverlap(box, other));
   const above = at(zone.minY - BUILD_ZONE_LABEL_GAP - size);
   const below = at(zone.maxY + BUILD_ZONE_LABEL_GAP);
-  const placed = [above, below].find(clear) ??
-    at(Math.max(zone.minY, visible.minY) + Math.min(BUILD_ZONE_LABEL_GAP, Math.max(0, zone.maxY - zone.minY - size) / 2));
-  return { x, y: placed.minY, font };
+  // Inside the panel's top, moved up into view should the panel's top be below it.
+  const insideY = Math.max(zone.minY, visible.minY) + Math.min(BUILD_ZONE_LABEL_GAP, Math.max(0, zone.maxY - zone.minY - size) / 2);
+  const inside = at(Math.max(visible.minY + inset, Math.min(insideY, visible.maxY - inset - size)));
+  const placed = [above, below, inside].find(clear);
+  return placed ? { x, y: placed.minY, font } : null;
 }
 
 /** The overlay canvas covers the viewport exactly; `scroll` is the world point at its top-left corner. */

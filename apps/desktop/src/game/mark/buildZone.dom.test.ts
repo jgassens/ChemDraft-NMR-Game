@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /**
  * The build zone fragmentCanvas.ts draws around the primary cluster: it stays inside the visible viewport with
- * its 'Build here' label (fragmentDeal.ts keeps room for both in a fresh deal), never reaches another card,
- * and is gone once the primary cluster has no open valence left, distractors or not.
+ * its 'Build here' label (fragmentDeal.ts keeps room for both in a fresh deal), never reaches another card in a
+ * fresh deal, stays (under the cards) while a card is brought over to attach, and follows the match itself: shown
+ * until the problem is matched, open valences or not, and gone once it is, distractors or open valences left.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type Box, FragmentAssembly, type FragmentView } from "./assembly";
@@ -24,12 +25,12 @@ interface Drawn {
 }
 
 /** Draw `assembly` through a `width` x `height` viewport scrolled to `scroll`; the zone and its label, in world coordinates. */
-function draw(assembly: FragmentAssembly, width: number, height: number, scroll = { x: 0, y: 0 }): Drawn {
+function draw(assembly: FragmentAssembly, width: number, height: number, scroll = { x: 0, y: 0 }, matched = false): Drawn {
   const recorder = fakeContext2d();
   const canvas = document.createElement("canvas");
   vi.spyOn(canvas, "getContext").mockReturnValue(recorder.context as never);
   vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width, height, right: width, bottom: height, x: 0, y: 0, toJSON: () => ({}) });
-  renderFragmentCanvas(canvas, assembly, { selectedPort: null, hoverPort: null, breakBondMode: false, hoverJoinedBond: null },
+  renderFragmentCanvas(canvas, assembly, { selectedPort: null, hoverPort: null, breakBondMode: false, hoverJoinedBond: null, matched },
     { viewport: { minX: 0, minY: 0, maxX: width, maxY: height }, scroll });
   const rects = recorder.calls.map((call, index) => ({ call, index })).filter(({ call }) => call.name === "roundRect");
   const labelIndex = recorder.calls.findIndex(call => call.name === "fillText" && call.args[0] === BUILD_ZONE_LABEL);
@@ -158,27 +159,64 @@ describe("the build zone at extreme scales", () => {
     const drawn = draw(assembly, 1024, 700);
     expect(drawn.zone).not.toBeNull();
     expect(overlap(drawn.zone!, assembly.cardBox(assembly.cluster(1)))).toBe(false);
-    // Dragged right up against it: no panel at all.
-    const touching = other.minX > primary.minX ? -9 : 9;
-    assembly.moveCluster(1, touching, 0);
-    expect(draw(assembly, 1024, 700).zone).toBeNull();
+    // Dragged right up against it, and onto it: the panel stays, with its least padding, under the cards.
+    const card = assembly.cardBox(assembly.cluster(0));
+    for (const step of [other.minX > primary.minX ? -9 : 9, other.minX > primary.minX ? -6 : 6]) {
+      assembly.moveCluster(1, step, 0);
+      const close = draw(assembly, 1024, 700);
+      expect(close.zone).not.toBeNull();
+      expect(close.zone!.minX).toBeCloseTo(card.minX - 2, 6);
+      expect(close.zone!.minY).toBeCloseTo(card.minY - 2, 6);
+    }
+  });
+
+  it("stays while a card is brought within 4 px of the primary card to attach", () => {
+    const assembly = new FragmentAssembly();
+    assembly.load([templateFromSmiles("CH3", "C*"), templateFromSmiles("CH3", "C*")], view(1024, 700));
+    const [primary, other] = assembly.clusters().map(cluster => assembly.cardBox(cluster));
+    assembly.moveCluster(1, primary.maxX + 3 - other.minX, primary.minY - other.minY);
+    const drawn = draw(assembly, 1024, 700);
+    expect(drawn.zone).not.toBeNull();
+    expect(drawn.label).not.toBeNull();
+    expect(drawn.labelOverCards).toBe(true);
+  });
+
+  it("never paints a label that is not wholly in view (a card just above a primary at the viewport's bottom edge)", () => {
+    const assembly = new FragmentAssembly();
+    assembly.load([templateFromSmiles("CH3", "C*"), templateFromSmiles("CH3", "C*")], view(1024, 700));
+    let [primary, other] = assembly.clusters().map(cluster => assembly.cardBox(cluster));
+    assembly.moveCluster(0, 450 - primary.minX, 399 - primary.minY);
+    primary = assembly.cardBox(assembly.cluster(0));
+    assembly.moveCluster(1, primary.minX - other.minX, primary.minY - 6 - other.maxY);
+    other = assembly.cardBox(assembly.cluster(1));
+    expect(primary.minY).toBeCloseTo(399, 6);
+    expect(other.maxY).toBeCloseTo(393, 6);
+    for (const height of [400, 700]) {
+      const drawn = draw(assembly, 1024, height);
+      expect(drawn.zone, `${height}`).not.toBeNull();
+      if (drawn.label) inside(drawn.label, { minX: 0, minY: 0, maxX: 1024, maxY: height }, `label in 1024 x ${height}`);
+      if (drawn.label) expect(overlap(drawn.label, other), `${height}`).toBe(false);
+    }
   });
 });
 
-describe("the build zone once the primary is complete", () => {
-  it("is gone when the primary cluster has no open valence left, though a distractor is still unused", () => {
+describe("the build zone follows the match", () => {
+  it("stays in the dead end of a primary with no open valence left, unmatched; goes once matched", () => {
     const assembly = new FragmentAssembly();
     assembly.load([templateFromSmiles("CH3", "C*"), templateFromSmiles("CH3", "C*"), templateFromSmiles("CH3", "C*")], view(1024, 700));
     expect(draw(assembly, 1024, 700).zone).not.toBeNull();
     expect(assembly.join({ fragmentId: 0, portId: "port-0-0" }, { fragmentId: 1, portId: "port-1-0" }, view(1024, 700))).toBe(true);
     expect(assembly.clusters()).toHaveLength(2);
     expect(assembly.openValencesOnPrimary()).toBe(0);
-    const drawn = draw(assembly, 1024, 700);
-    expect(drawn.zone).toBeNull();
-    expect(drawn.label).toBeNull();
+    const deadEnd = draw(assembly, 1024, 700);
+    expect(deadEnd.zone).not.toBeNull();
+    expect(deadEnd.label).not.toBeNull();
+    const matched = draw(assembly, 1024, 700, { x: 0, y: 0 }, true);
+    expect(matched.zone).toBeNull();
+    expect(matched.label).toBeNull();
   });
 
-  it("is gone once Ethyl Acetate is solved, its spare CH3 left over", () => {
+  it("is gone once Ethyl Acetate is matched, its spare CH3 left over, and only then", () => {
     const problem = LEVELS.flatMap(level => level.problems).find(p => p.name === "Ethyl Acetate")!;
     const v = view(1024, 700);
     const assembly = new FragmentAssembly();
@@ -190,12 +228,23 @@ describe("the build zone once the primary is complete", () => {
       const portA = assembly.fragments[a].ports.find(port => !port.connectedTo)!;
       const portB = assembly.fragments[b].ports.find(port => !port.connectedTo)!;
       expect(assembly.join({ fragmentId: a, portId: portA.id }, { fragmentId: b, portId: portB.id }, v), `${a}-${b}`).toBe(true);
-      if (b < 4) expect(draw(assembly, 1024, 700).zone, `after ${a}-${b}`).not.toBeNull();
+      expect(draw(assembly, 1024, 700).zone, `after ${a}-${b}`).not.toBeNull();
     }
     expect(assembly.clusters()).toHaveLength(2);
     expect(assembly.unusedFragments()).toBe(1);
-    expect(assembly.openValencesOnPrimary()).toBe(0);
-    const drawn = draw(assembly, 1024, 700);
+    const drawn = draw(assembly, 1024, 700, { x: 0, y: 0 }, true);
+    expect(drawn.zone).toBeNull();
+    expect(drawn.label).toBeNull();
+  });
+
+  it("is gone once matched with an open valence (counted as H) and a distractor left (CC from C*, C(*)*, O*)", () => {
+    const v = view(1024, 700);
+    const assembly = new FragmentAssembly();
+    assembly.load([templateFromSmiles("CH3", "C*"), templateFromSmiles("CH2", "C(*)*"), templateFromSmiles("OH", "O*")], v);
+    expect(assembly.join({ fragmentId: 0, portId: "port-0-0" }, { fragmentId: 1, portId: "port-1-0" }, v)).toBe(true);
+    expect(assembly.openValencesOnPrimary()).toBe(1);
+    expect(draw(assembly, 1024, 700).zone).not.toBeNull();
+    const drawn = draw(assembly, 1024, 700, { x: 0, y: 0 }, true);
     expect(drawn.zone).toBeNull();
     expect(drawn.label).toBeNull();
   });

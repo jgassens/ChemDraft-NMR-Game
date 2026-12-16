@@ -39,9 +39,8 @@ function expectSound(cardSizes: readonly DealSize[], width: number, height: numb
     expect(box.maxY, label).toBeLessThanOrEqual(height - DEAL_MARGIN + EPS);
     expect(box.maxX - box.minX, label).toBeCloseTo(cardSizes[i].width * deal.scale, 6);
     expect(box.maxY - box.minY, label).toBeCloseTo(cardSizes[i].height * deal.scale, 6);
-    // No two cards overlap, nor come closer than the gap; none comes within the primary margin of the primary card.
+    // No two cards overlap, nor come closer than the gap (the primary margin is never narrower than the gap).
     for (let j = 0; j < i; j++) expect(overlap(box, deal.boxes[j], DEAL_GAP * deal.scale), `${label}: cards ${j} and ${i}`).toBe(false);
-    if (i > 0) expect(overlap(box, deal.boxes[0], primaryMargin(deal.scale)), `${label}: card ${i} in the primary's space`).toBe(false);
   });
   // The primary card at the centre.
   expect(deal.centres[0].x, label).toBeCloseTo(width / 2, 6);
@@ -129,23 +128,57 @@ describe("dealCards: the primary card at the centre, the others around it", () =
     expectGrid(sizes, 0, 0, false);
   });
 
-  it("keeps the primary margin, shrinking it with the scale only when even its floor does not fit", () => {
+  it("keeps the full primary margin, with its floor, when the cards fit with it at full size", () => {
     expect(primaryMargin(1)).toBe(PRIMARY_MARGIN);
     expect(primaryMargin(0.1)).toBe(MIN_PRIMARY_MARGIN);
-    // Too small a viewport for the floor (28 px inside its margins): the margin scales with the cards, still
-    // three times the gap.
-    const sizes = [{ width: 100, height: 60 }, { width: 100, height: 60 }];
-    const deal = expectSoundRing(sizes, 36, 36);
-    expect(overlap(deal.boxes[1], deal.boxes[0], PRIMARY_MARGIN * deal.scale)).toBe(false);
-    expect(PRIMARY_MARGIN * deal.scale).toBeGreaterThan(DEAL_GAP * deal.scale);
+    for (const view of [VIEWS[3], VIEWS[4]]) {
+      for (let count = 2; count <= 12; count++) {
+        const deal = expectSound(cards(count), view.width, view.height);
+        deal.boxes.slice(1).forEach((box, i) =>
+          expect(overlap(box, deal.boxes[0], primaryMargin(deal.scale) - 1e-3), `${count} cards in ${view.width} x ${view.height}: card ${i + 1}`).toBe(false));
+      }
+    }
   });
 
-  it("tries the smallest ring scale itself before giving up the primary margin's floor", () => {
-    // Two 100 x 60 cards in 78 x 60 fit with the 32 px floor only at scale 0.02 (MIN_SCALE), which stepping down
-    // by 0.95 from the largest scale steps past.
-    const deal = expectSound([{ width: 100, height: 60 }, { width: 100, height: 60 }], 78, 60);
-    expect(deal.scale).toBeCloseTo(0.02, 9);
-    expect(overlap(deal.boxes[1], deal.boxes[0], MIN_PRIMARY_MARGIN - 1e-3)).toBe(false);
+  it("prefers card size to the primary margin: the margin narrows with the cards rather than shrink them", () => {
+    // Two 100 x 60 cards in 78 x 60: the 32 px floor would fit only at scale 0.02, the scaled margin far larger.
+    const two = [{ width: 100, height: 60 }, { width: 100, height: 60 }];
+    for (const [width, height] of [[78, 60], [36, 36]]) {
+      const deal = expectSound(two, width, height);
+      expect(deal.scale, `${width} x ${height}`).toBeGreaterThan(0.1);
+      // Still clear of the primary card by more than the ordinary gap.
+      expect(overlap(deal.boxes[1], deal.boxes[0], DEAL_GAP * deal.scale)).toBe(false);
+    }
+  });
+
+  it("does not shrink a phone's deal for the primary margin: as large as before the primary space, every problem", () => {
+    // The mean scale over every built-in problem at 375 x 667 before the primary margin and the build zone's
+    // room came in (measured with that fragmentDeal.ts): 0.506859. A 32 px floor at every scale took it to 0.445.
+    const view = pageAt(375, 667).view;
+    const problems = LEVELS.flatMap(level => level.problems);
+    expect(problems).toHaveLength(60);
+    const mean = problems.reduce((sum, problem) => {
+      const assembly = new FragmentAssembly();
+      assembly.load(fragmentsForProblem(problem), view);
+      return sum + assembly.scale;
+    }, 0) / problems.length;
+    expect(mean).toBeGreaterThanOrEqual(0.506859 * 0.97);
+  });
+
+  it("deals cards of the same area in the order given, however the float noise in their sizes falls", () => {
+    // A CH2 and an O card measured to the same area but for ~1e-13 px of float noise, either way round.
+    const primary = { width: 106, height: 76 };
+    const a = { width: 92, height: 92 };
+    const b = { width: 92 + 1e-13, height: 92 };
+    const c = { width: 92 - 1e-13, height: 92 };
+    for (const [width, height] of [[788, 263], [359, 149]]) {
+      const one = dealCards([primary, a, b, a], width, height);
+      const other = dealCards([primary, a, c, a], width, height);
+      one.centres.forEach((centre, i) => {
+        expect(other.centres[i].x, `${width} x ${height} card ${i}`).toBeCloseTo(centre.x, 6);
+        expect(other.centres[i].y, `${width} x ${height} card ${i}`).toBeCloseTo(centre.y, 6);
+      });
+    }
   });
 
   it("keeps room for the build zone and its label between the primary card and the viewport's edges", () => {

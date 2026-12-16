@@ -139,6 +139,11 @@ const BANK_NOTICE_LINES = 40;
 /** Shown (as the assembly's notice) when two open valences are clicked and neither is on the structure being built. */
 export const UNANCHORED_JOIN_NOTICE = "Join to the fragment in the Build here zone: every new bond needs one end on the structure you are building.";
 /**
+ * Shown instead, from the first click on a loose card's open valence, when the structure being built has no open
+ * valence left to join to (a join or a ring closure used them all up) and the problem is not matched.
+ */
+export const DEAD_END_NOTICE = "Your structure has no open bonds left. Use Break a Bond or Undo to free one.";
+/**
  * Dealing a problem may spend this long reading targets the loader had no time for (and skipping the ones
  * refused) before it deals the nearest problem already read instead, ms.
  */
@@ -493,7 +498,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
   function renderDrawing(): void {
     if (shownMode() === "fragments") {
-      const state = { selectedPort, hoverPort, breakBondMode, hoverJoinedBond };
+      // The build zone follows the match itself: shown until the problem is matched, hidden once it is.
+      const state = { selectedPort, hoverPort, breakBondMode, hoverJoinedBond, matched: isMatched };
       // The world fills the viewport's client area (inside any scrollbars) and grows to hold every cluster.
       const view = fragmentView();
       const world = assembly.worldSize({
@@ -802,16 +808,17 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       matchText.textContent = mode === "fragments" ? "Spectrum Matched!" : "Matched!";
       if (!isMatched) {
         isMatched = true;
+        // Scored now, with the time left now: leaving before the celebration shows loses nothing.
+        const breakdown = awardMatchPoints();
         if (filledHydrogens) {
           // His order: the clock stops now, the celebration follows once the hydrogens are drawn.
-          stopProblemTimer();
           clearTimeout(celebrationDelay);
           celebrationDelay = setTimeout(() => {
             celebrationDelay = undefined;
-            if (isMatched && !disposed) triggerMatchCelebration();
+            if (isMatched && !disposed) showMatchCelebration(breakdown);
           }, AUTO_FILL_CELEBRATION_MS);
         } else {
-          triggerMatchCelebration();
+          showMatchCelebration(breakdown);
         }
       }
     } else {
@@ -831,6 +838,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       }
     }
     updateTimerDisplay();
+    // The dead end is over once the problem is matched or a valence on the structure is open again.
+    if (assembly.notice === DEAD_END_NOTICE && !deadEnd()) assembly.notice = null;
     updateFragmentNotice();
     renderDrawing();
     renderSpectra();
@@ -873,10 +882,15 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     clickNotice.style.maxWidth = `min(20rem, ${Math.max(140, Math.round(right - left))}px)`;
   }
 
+  /** The structure being built has no open valence left while the problem is unmatched (DEAD_END_NOTICE). */
+  function deadEnd(): boolean {
+    return !isMatched && assembly.openValencesOnPrimary() === 0;
+  }
+
   /** Cancel the selected valence: the unanchored-join notice that answered it goes with it, never stale. */
   function cancelSelectedPort(): void {
     selectedPort = null;
-    if (assembly.notice === UNANCHORED_JOIN_NOTICE) {
+    if (assembly.notice === UNANCHORED_JOIN_NOTICE || assembly.notice === DEAD_END_NOTICE) {
       assembly.notice = null;
       updateFragmentNotice();
     }
@@ -1021,7 +1035,11 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   /* ------------------------------------------------------------------ */
   /* Celebration                                                         */
   /* ------------------------------------------------------------------ */
-  function triggerMatchCelebration(): void {
+  /**
+   * Score the match, at the moment it is made: the clock stops, and the problem's points (once per problem, with
+   * the time left now) go to the score. Returns the breakdown the celebration shows.
+   */
+  function awardMatchPoints(): string {
     stopProblemTimer();
     let earnedPoints: number;
     let breakdown: string;
@@ -1043,7 +1061,11 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     totalScore += earnedPoints;
     if (earlier === undefined) earnedProblems.set(target.problem, earnedPoints);
     updateScoreDisplay();
+    return breakdown;
+  }
 
+  /** The congratulations card, confetti and the spectra merging, for a match awardMatchPoints has scored. */
+  function showMatchCelebration(breakdown: string): void {
     const level = levels[currentLevelIndex];
     const problem = level.problems[currentProblemIndex];
     const isLastInLevel = currentProblemIndex === level.problems.length - 1;
@@ -1827,6 +1849,16 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     }
     // His v17.7 rule: a join needs exactly one of the two open valences on the anchored (primary) cluster.
     const anchored = (ref: PortRef) => assembly.isAnchored(assembly.cluster(ref.fragmentId));
+    // Nothing on the structure being built is left to join a loose card to: say so at once, and how to go on
+    // (clicking the selected valence again still cancels it).
+    const again = !!selectedPort && selectedPort.fragmentId === hit.fragmentId && selectedPort.portId === hit.portId;
+    if (!again && !anchored(hit) && deadEnd()) {
+      selectedPort = hit;
+      assembly.notice = DEAD_END_NOTICE;
+      updateFragmentNotice();
+      renderDrawing();
+      return;
+    }
     if (!selectedPort) {
       selectedPort = hit;
       // Selecting a valence on the structure being built answers the unanchored-join notice.

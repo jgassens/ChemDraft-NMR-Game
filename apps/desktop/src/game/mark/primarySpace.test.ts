@@ -83,7 +83,7 @@ describe("the build zone", () => {
     const canvas = document.createElement("canvas");
     vi.spyOn(canvas, "getContext").mockReturnValue(recorder.context as never);
     vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 1024, height: 700, right: 1024, bottom: 700, x: 0, y: 0, toJSON: () => ({}) });
-    renderFragmentCanvas(canvas, assembly, { selectedPort: null, hoverPort: null, breakBondMode: false, hoverJoinedBond: null },
+    renderFragmentCanvas(canvas, assembly, { selectedPort: null, hoverPort: null, breakBondMode: false, hoverJoinedBond: null, matched: false },
       { viewport: { minX: 0, minY: 0, maxX: 1024, maxY: 700 }, scroll: { x: 0, y: 0 } });
     return recorder.calls;
   };

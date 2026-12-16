@@ -452,7 +452,7 @@ describe("the fragment world grows instead of refusing or overlapping", () => {
       const canvas = document.createElement("canvas");
       vi.spyOn(canvas, "getContext").mockReturnValue(recorder.context as never);
       vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600, x: 0, y: 0, toJSON: () => ({}) });
-      renderFragmentOverlay(canvas, assembly, { selectedPort: null, hoverPort: null, breakBondMode: true, hoverJoinedBond: null }, { x: 0, y: 0 });
+      renderFragmentOverlay(canvas, assembly, { selectedPort: null, hoverPort: null, breakBondMode: true, hoverJoinedBond: null, matched: false }, { x: 0, y: 0 });
       const arcs = recorder.calls.filter(call => call.name === "arc").map(call => call.args as number[]);
       for (const { mid } of bonds) {
         const drawn = arcs.filter(([x, y]) => Math.abs(x - mid.x) < 1e-9 && Math.abs(y - mid.y) < 1e-9);

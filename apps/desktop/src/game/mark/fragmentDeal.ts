@@ -5,11 +5,12 @@
  * measured in proportions of the viewport's width and height, so in a wide, short viewport the cards
  * spread out to the sides and in a tall one above and below too: a ring around the primary card.
  *
- * The primary card gets a space of its own (the build zone fragmentCanvas.ts draws around it): every other
- * card keeps at least primaryMargin(scale) from it, PRIMARY_MARGIN at full size and never under
- * MIN_PRIMARY_MARGIN, against DEAL_GAP between the other cards. Only when the cards do not fit with that
- * floor at any scale does the margin shrink with the scale, and even then it stays PRIMARY_MARGIN /
- * DEAL_GAP times the gap between the other cards.
+ * The primary card gets a space of its own (the build zone fragmentCanvas.ts draws around it), but never at
+ * the cost of card size: the deal's scale is the largest at which the cards fit with no more than the ordinary
+ * gap (DEAL_GAP, scaled) around the primary card, and at that scale every other card keeps the widest margin
+ * that still fits: primaryMargin(scale) (PRIMARY_MARGIN at full size, never under MIN_PRIMARY_MARGIN), else
+ * PRIMARY_MARGIN scaled with the cards, else narrower steps of it down to the gap. Wide viewports keep the
+ * full margin; a phone's deal is as large as it would be with no primary margin at all.
  *
  * The primary card also keeps buildZoneReserve(scale) from the viewport's edges, on top of DEAL_MARGIN: room for
  * the build zone's panel on every side and its 'Build here' label above (and, the card being centred, below),
@@ -64,7 +65,7 @@ export const buildZoneReserve = (scale: number) => {
   const pad = buildZonePad(scale);
   return { x: pad, y: pad + BUILD_ZONE_LABEL_GAP + buildZoneLabelSize(scale) };
 };
-/** The primary margin never goes below this (CSS pixels) while the cards can be dealt with it. */
+/** The primary margin never goes below this (CSS pixels) while the cards can be dealt with it at the same scale. */
 export const MIN_PRIMARY_MARGIN = 32;
 /** Every card keeps this far inside the viewport's edges (assembly.ts WORLD_MARGIN). */
 export const DEAL_MARGIN = 4;
@@ -75,11 +76,18 @@ const MIN_SCALE = 0.02;
 /** The smallest scale the grid is tried at; a viewport the grid does not fit even then scrolls over it. */
 const MIN_GRID_SCALE = 1e-4;
 const EPSILON = 1e-6;
+/** Card areas closer than this (square CSS pixels) count as equal when the deal orders the cards. */
+const AREA_TOLERANCE = 1e-3;
 
-/** The space kept around the primary card at `scale`: scaled, but at least MIN_PRIMARY_MARGIN. */
+/** The space kept around the primary card at `scale` when it costs the cards no size: scaled, but at least MIN_PRIMARY_MARGIN. */
 export const primaryMargin = (scale: number) => Math.max(PRIMARY_MARGIN * scale, MIN_PRIMARY_MARGIN);
-/** The fallback margin, when the cards do not fit with the floor: scaled with the cards, still above the gap. */
+/** The primary margin scaled with the cards, as the grid keeps it. */
 const scaledPrimaryMargin = (scale: number) => PRIMARY_MARGIN * scale;
+/** The least primary margin: the ordinary gap between cards. */
+const leastPrimaryMargin = (scale: number) => DEAL_GAP * scale;
+/** The primary margins a deal at `scale` tries, widest first: floored, scaled, then down in steps to the gap. */
+const primaryMargins = (scale: number) =>
+  [primaryMargin(scale), ...[48, 40, 32, 24].map(margin => margin * scale)].filter(margin => margin > leastPrimaryMargin(scale));
 const NO_RESERVE = () => ({ x: 0, y: 0 });
 
 const overlaps = (a: Box, b: Box, gap: number) =>
@@ -100,13 +108,23 @@ export function dealCards(cards: readonly DealSize[], width: number, height: num
     primary.width > 0 ? innerW / primary.width : 1,
     primary.height > 0 ? innerH / primary.height : 1,
     area > 0 ? Math.sqrt((innerW * innerH) / area) : 1);
-  // The full primary margin and the build zone's room first; a margin that shrinks with the cards only when
-  // that does not fit at all, and no room for the zone only when even that does not.
-  const ring = ringDeal(cards, width, height, largest, primaryMargin, buildZoneReserve) ??
-    ringDeal(cards, width, height, largest, scaledPrimaryMargin, buildZoneReserve) ??
-    ringDeal(cards, width, height, largest, scaledPrimaryMargin, NO_RESERVE);
-  return ring ?? gridDeal(cards, width, height, largest);
+  // Card size first: the largest scale at which the ring fits with the build zone's room and the primary
+  // margin at its least (the ordinary gap), or, should even that not fit, without the room. At that scale,
+  // the widest primary margin that still fits: the full one with its floor, else scaled with the cards, else
+  // narrower steps down to the gap. A wider margin never costs the cards any size.
+  const reserved = ringDeal(cards, width, height, largest, leastPrimaryMargin, buildZoneReserve);
+  const ring = reserved ?? ringDeal(cards, width, height, largest, leastPrimaryMargin, NO_RESERVE);
+  if (!ring) return gridDeal(cards, width, height, largest);
+  const reserve = (reserved ? buildZoneReserve : NO_RESERVE)(ring.scale);
+  for (const margin of primaryMargins(ring.scale)) {
+    const boxes = tryDeal(cards, width, height, ring.scale, margin, reserve);
+    if (boxes) return withCentres(ring.scale, boxes);
+  }
+  return ring;
 }
+
+const withCentres = (scale: number, boxes: Box[]): Deal =>
+  ({ scale, boxes, centres: boxes.map(box => ({ x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 })) });
 
 /**
  * The scales to try from `largest` down: SHRINK times smaller each time, and MIN_SCALE itself last, so that a
@@ -125,7 +143,7 @@ function ringDeal(cards: readonly DealSize[], width: number, height: number, lar
   margin: (scale: number) => number, reserve: (scale: number) => { x: number; y: number }): Deal | null {
   for (const scale of scalesFrom(largest, MIN_SCALE)) {
     const boxes = tryDeal(cards, width, height, scale, margin(scale), reserve(scale));
-    if (boxes) return { scale, boxes, centres: boxes.map(box => ({ x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 })) };
+    if (boxes) return withCentres(scale, boxes);
   }
   return null;
 }
@@ -212,9 +230,11 @@ function tryDeal(cards: readonly DealSize[], width: number, height: number, scal
   const placed = [boxes[0]];
   const cx = width / 2;
   const cy = height / 2;
-  // The larger cards first, while there is most room near the centre (ties in the order given).
+  // The larger cards first, while there is most room near the centre; cards of the same area (to within
+  // AREA_TOLERANCE: measured card sizes carry float noise) in the order given.
+  const area = (index: number) => cards[index].width * cards[index].height;
   const order = cards.map((_, index) => index).slice(1)
-    .sort((a, b) => cards[b].width * cards[b].height - cards[a].width * cards[a].height || a - b);
+    .sort((a, b) => Math.abs(area(b) - area(a)) > AREA_TOLERANCE ? area(b) - area(a) : a - b);
   for (const index of order) {
     const w = cards[index].width * scale;
     const h = cards[index].height * scale;
