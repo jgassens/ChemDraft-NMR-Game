@@ -77,6 +77,59 @@ export const MARK_BODY_HTML = `
     }
     @media (min-width: 1440px) { .hdr-bar .hdr-drawn { display: flex; } }
     @media (min-width: 1536px) { .hdr-brand .hdr-badge { display: inline-flex; } }
+    /* Sideways phones: one 44px header, then a 55/45 board/spectrum split with no page scrolling. */
+    @media (orientation: landscape) and (max-height: 500px) {
+      .hdr-bar { height: 44px; min-height: 44px; padding: 2px 6px; flex-wrap: nowrap; gap: 4px; }
+      .hdr-brand, .hdr-status > label[for="debug-mode-checkbox"], .hdr-bar .hdr-drawn { display: none; }
+      .hdr-problem { flex: 1 1 auto; flex-wrap: nowrap; gap: 2px; padding: 2px 4px; border-radius: 8px; }
+      .hdr-problem > div:not(.hdr-problem-info) { display: none; }
+      .hdr-problem .hdr-problem-info { flex: 0 1 118px; min-width: 0; padding: 0 2px; }
+      .hdr-problem #problem-hint-label { min-width: 0; max-width: 110px; }
+      #level-select { width: 112px; min-width: 52px; max-width: 112px; padding: 2px 4px; }
+      #btn-prev-problem, #btn-next-problem { width: 24px; height: 24px; }
+      .hdr-status { flex: 0 1 auto; flex-wrap: nowrap; gap: 4px; }
+      .hdr-status > div:first-child { gap: 4px; padding: 2px 5px; border-radius: 8px; }
+      .hdr-status > #match-pill { min-width: 0; max-width: 112px; padding: 2px 6px; }
+      #match-text { overflow: hidden; text-overflow: ellipsis; }
+      #btn-how-to-play { width: 28px; height: 28px; padding: 0; }
+      #btn-how-to-play .how-label { display: none; }
+      #workspace-container { flex: 1 1 0%; height: auto; min-height: 0; overflow: hidden; }
+      #mode-switch { left: 56px; top: 4px; transform: none; padding: 2px; border-radius: 8px; }
+      .mode-btn { height: 22px; padding: 2px 6px; font-size: 10px; border-radius: 6px; }
+      #spectrum-panel { left: calc(55% + 3px); right: 8px; top: 4px; bottom: 8px; width: auto; height: auto; min-height: 0; border-radius: 12px; }
+      .spectrum-header { height: 26px; min-height: 26px; padding: 0 6px; flex-wrap: nowrap; }
+      .spectrum-header > div:first-child { min-width: 0; gap: 8px; }
+      .spectrum-header > div:first-child > div { gap: 4px; font-size: 9px; }
+      .spectrum-header > div:last-child { display: none; }
+      .nucleus-btn { padding: 1px 4px; font-size: 9px; }
+      #draw-canvas, #draw-editor { right: auto; width: calc(55% - 5px); }
+      #draw-toolbar { left: 4px; top: 40px; gap: 2px; padding: 4px; border-radius: 10px; }
+      #draw-toolbar > .h-px { display: none; }
+      #draw-toolbar .grid { gap: 2px; }
+      #draw-toolbar .tool-btn, #draw-toolbar #btn-undo { width: 24px; height: 24px; border-radius: 6px; }
+      #draw-toolbar #btn-clear { height: 22px; border-radius: 6px; }
+      #draw-hint, #debug-panel { display: none !important; }
+      #hud-right { right: calc(45% + 5px); max-width: calc(55% - 72px) !important; gap: 2px; }
+      #remaining-formula-card { padding: 3px 6px; border-radius: 9px; }
+      #remaining-formula-display { font-size: 14px; }
+      #fragment-toolbar { left: 4px; top: 4px; width: 44px; max-width: 44px !important; gap: 2px; padding: 4px; border-radius: 10px; }
+      #fragment-toolbar > .h-px { display: none; }
+      #fragment-toolbar > .grid { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+      #fragment-toolbar button { width: 34px; height: 28px; padding: 0; justify-content: center; border-radius: 7px; }
+      #fragment-toolbar button span { display: none; }
+      #fragment-click-notice { padding: 4px 6px; font-size: 11px; }
+      #congrats-overlay { left: calc(55% + 3px); right: 8px; padding-left: 4px; padding-right: 4px; }
+      #congrats-overlay > div { padding: 8px 12px; }
+      .tutorial-overlay { padding: 8px; }
+      .tutorial-card { display: flex; flex-direction: column; max-height: calc(100dvh - 16px); overflow: hidden; padding: 12px; }
+      .tutorial-card[hidden] { display: none; }
+      .tutorial-card h2 { margin-bottom: 4px; font-size: 16px; }
+      .tutorial-card p { margin: 6px 0; font-size: 12px; line-height: 1.35; }
+      .tutorial-card #tutorial-content { flex: 1 1 auto; min-height: 32px; overflow-y: auto; }
+      #tutorial-demo { flex-shrink: 0; max-height: 56px !important; }
+      .tutorial-actions { flex-shrink: 0; gap: 6px; margin-top: 8px; }
+      .tutorial-actions button { padding: 6px 8px; }
+    }
   </style>
   <div id="tutorial-overlay" class="tutorial-overlay" hidden>
     <div id="tutorial-ring" class="tutorial-ring" hidden></div>

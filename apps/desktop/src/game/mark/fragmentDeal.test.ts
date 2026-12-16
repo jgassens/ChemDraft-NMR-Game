@@ -3,6 +3,7 @@ import { moleculeLayoutLabelBoxes } from "@chemdraft/layout-engine";
 import { type Box, FragmentAssembly, LABEL_PAD } from "./assembly";
 import { buildZoneReserve, DEAL_GAP, DEAL_MARGIN, dealCards, type DealSize, MIN_PRIMARY_MARGIN, PRIMARY_MARGIN, primaryMargin } from "./fragmentDeal";
 import { fragmentsForProblem, templateFromSmiles } from "./fragments";
+import { fragmentPageLayout } from "./fragmentLayout";
 import { LEVELS } from "./levels";
 import { pageAt } from "./testMolecules";
 
@@ -220,6 +221,37 @@ describe("dealCards: the primary card at the centre, the others around it", () =
     expect(edge.boxes[0]).toEqual({ minX: 4, minY: 4, maxX: 104, maxY: 64 });
   });
 });
+
+describe("a sideways-phone deal", () => {
+  it.each([280, 326])("fits and scales every card in the board at 750 x %i", height => {
+    const layout = fragmentPageLayout({
+      width: 750, height: height - 44, landscapePhone: true,
+      toolbar: { width: 44, height: 126 }, modeSwitch: { width: 142, height: 30 }, hud: { width: 0, height: 0 }, spectrumHeight: 315
+    });
+    const width = layout.viewport.maxX - layout.viewport.minX;
+    const boardHeight = layout.viewport.maxY - layout.viewport.minY;
+    const deal = expectSound(cards(12), width, boardHeight);
+    expect(deal.scale).toBeGreaterThan(0.15);
+    expect(deal.scale).toBeLessThan(1);
+    const assembly = new FragmentAssembly();
+    assembly.load(Array.from({ length: 12 }, () => templateFromSmiles("CH3", "C*")), {
+      width, height: boardHeight, pageLeft: layout.viewport.minX, pageTop: layout.viewport.minY, pageWidth: 750
+    });
+    expect(assembly.zoom).toBeCloseTo(1.75 * assembly.scale, 9);
+    expect(assembly.badgeRadius).toBeCloseTo(11 * assembly.scale, 9);
+    expectInViewForTest(assembly, width, boardHeight);
+  });
+});
+
+function expectInViewForTest(assembly: FragmentAssembly, width: number, height: number) {
+  for (const molecule of assembly.molecules) {
+    const box = assembly.containerBox(molecule.id);
+    expect(box.minX).toBeGreaterThanOrEqual(DEAL_MARGIN - EPS);
+    expect(box.minY).toBeGreaterThanOrEqual(DEAL_MARGIN - EPS);
+    expect(box.maxX).toBeLessThanOrEqual(width - DEAL_MARGIN + EPS);
+    expect(box.maxY).toBeLessThanOrEqual(height - DEAL_MARGIN + EPS);
+  }
+}
 
 describe("a fresh deal in the fragment world", () => {
   const problems = LEVELS.flatMap(level => level.problems);

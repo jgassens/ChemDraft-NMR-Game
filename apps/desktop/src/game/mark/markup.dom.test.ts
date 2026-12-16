@@ -12,6 +12,51 @@ it("sizes the body to the dynamic viewport height, with the static viewport heig
   expect(heights).toEqual(["100vh", "100dvh"]);
 });
 
+describe("the sideways-phone layout", () => {
+  const query = "@media (orientation: landscape) and (max-height: 500px)";
+  const css = () => {
+    document.body.innerHTML = MARK_BODY_HTML;
+    return document.body.querySelector("style")!.textContent!;
+  };
+  const compactBlock = () => {
+    const text = css();
+    const at = text.indexOf(query);
+    const open = text.indexOf("{", at);
+    let depth = 0;
+    for (let i = open; i < text.length; i++) {
+      if (text[i] === "{") depth++;
+      else if (text[i] === "}" && --depth === 0) return text.slice(open + 1, i);
+    }
+    return "";
+  };
+
+  it("puts every compact rule under the exact landscape and 500px-height query", () => {
+    const text = css();
+    const compact = compactBlock();
+    expect(compact).not.toBe("");
+    expect(text.split(query)).toHaveLength(2);
+    for (const rule of [
+      ".hdr-bar { height: 44px", "#spectrum-panel { left: calc(55% + 3px)",
+      "#draw-canvas, #draw-editor { right: auto; width: calc(55% - 5px)", "#fragment-toolbar { left: 4px",
+      ".tutorial-card #tutorial-content { flex: 1 1 auto; min-height: 32px; overflow-y: auto; }"
+    ]) expect(compact).toContain(rule);
+    const outside = text.replace(compact, "");
+    expect(outside).not.toContain("height: 44px");
+    expect(outside).not.toContain("left: calc(55% + 3px)");
+    expect(outside).not.toContain("width: calc(55% - 5px)");
+  });
+
+  it("keeps the essential controls in the page and makes the tutorial's buttons independently reachable", () => {
+    const compact = compactBlock();
+    for (const id of ["level-select", "btn-prev-problem", "btn-next-problem", "timer-display", "score-display", "match-pill", "btn-how-to-play"])
+      expect(document.getElementById(id), id).not.toBeNull();
+    expect(document.querySelectorAll(".mode-btn")).toHaveLength(2);
+    expect(compact).toContain(".hdr-brand, .hdr-status > label[for=\"debug-mode-checkbox\"]");
+    expect(compact).toContain(".tutorial-actions { flex-shrink: 0");
+    expect(compact).toContain(".tutorial-card { display: flex; flex-direction: column; max-height: calc(100dvh - 16px); overflow: hidden");
+  });
+});
+
 describe("Draw's App.css page sizing", () => {
   const appCss = `html, body, #root {
     width: 100%;

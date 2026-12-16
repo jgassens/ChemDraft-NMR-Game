@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { FragmentAssembly } from "./assembly";
 import { fragmentsForProblem } from "./fragments";
-import { CONGRATS_POP, fragmentPageLayout, MIN_SPECTRUM_HEIGHT, MIN_VIEW_HEIGHT, MIN_VIEW_WIDTH, popExtent } from "./fragmentLayout";
+import { CONGRATS_POP, fragmentPageLayout, isLandscapePhoneSize, MIN_SPECTRUM_HEIGHT, MIN_VIEW_HEIGHT, MIN_VIEW_WIDTH, popExtent } from "./fragmentLayout";
 import { LEVELS } from "./levels";
 import { pageAt, PAGE_UI } from "./testMolecules";
 import { expectReachable, overlap, SIZES, uiBoxes } from "./testReachability";

@@ -24,7 +24,7 @@ import { DEFAULT_VIEW, FragmentAssembly, type Box as WorldBox, type FragmentView
 import { renderDrawBackdrop } from "./drawBackdrop";
 import { DRAW_COVER_ATTRIBUTE, markToolForKey, type DrawSurface, type DrawSurfaceFactory, type DrawTool } from "./drawSurface";
 import { buildZoneBox, renderFragmentCanvas, renderFragmentOverlay } from "./fragmentCanvas";
-import { fragmentPageLayout, MIN_SPECTRUM_HEIGHT, type FragmentPageLayout, type Size } from "./fragmentLayout";
+import { fragmentPageLayout, isLandscapePhoneSize, MIN_SPECTRUM_HEIGHT, type FragmentPageLayout, type Size } from "./fragmentLayout";
 import { checkBeforeDeal } from "./fragmentCheck";
 import { fragmentsForProblem, fragmentsSupportTarget } from "./fragments";
 import { createFragmentCarry } from "./fragmentCarry";
@@ -216,6 +216,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   const clickNotice = $("fragment-click-notice");
   const LAID_OUT = [modeSwitch, hudRight, congratsOverlay, spectrumPanel, fragmentViewport, fragmentOverlay, fragmentCanvas, clickNotice];
   const debounceMs = options.debounceMs ?? 250;
+  const landscapePhone = () => isLandscapePhoneSize(win.innerWidth, win.innerHeight);
   const cleanup: (() => void)[] = [];
   const listen = <K extends keyof WindowEventMap>(
     target: Window | HTMLElement, type: K | string, handler: (event: never) => void, opts?: AddEventListenerOptions
@@ -545,12 +546,13 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     if (mode !== "draw") {
       // The tutorial shows Draw's page in Fragments mode: the backdrop of Draw's drawing, without the marks
       // of a structure that is read only in Draw mode.
-      renderDrawBackdrop(drawCanvas, readDrawing(surface.document).status === "empty", { chiralCenters: [], diastereotopic: [] }, spectrumPanel.offsetHeight);
+      renderDrawBackdrop(drawCanvas, readDrawing(surface.document).status === "empty", { chiralCenters: [], diastereotopic: [] },
+        landscapePhone() ? 0 : spectrumPanel.offsetHeight);
       return;
     }
     renderDrawBackdrop(drawCanvas, drawnRead.status === "empty", {
       chiralCenters: structureAtomPositions(drawnChiral), diastereotopic: structureAtomPositions(diastereotopicAtoms())
-    }, spectrumPanel.offsetHeight);
+    }, landscapePhone() ? 0 : spectrumPanel.offsetHeight);
   }
 
   function predictedEmptyText(): string {
@@ -905,9 +907,9 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
    *           wide as its text, covering no card (every cluster's card as drawn, scroll included, and the build
    *           zone's panel; only what the viewport shows counts) and no open valence of the structure being
    *           built (with the reach of a click on it);
-   *   rank 1: over the top of the spectrum panel, just below the viewport (as wide as 20rem and the page allow),
-   *           where no card or valence can be, when seen whole there; where it would be pushed up over the viewport
-   *           it is not a place at all;
+   *   rank 1: over the top of the spectrum panel, just below or beside the viewport (as wide as 20rem and the
+   *           panel allow), where no card or valence can be, when seen whole there; where it would be pushed over
+   *           the viewport it is not a place at all;
    *   rank 2: any other place: the viewport's top or bottom, the top or the bottom of what is seen, pulled into
    *           view; the fewest open valences covered (by the part of their click reach the viewport shows), then
    *           the fewest cards.
@@ -961,20 +963,25 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const narrow = { width: Math.min(clickNotice.offsetWidth, room), height: clickNotice.offsetHeight, left: 0 };
     narrow.left = (view.minX + view.maxX - narrow.width) / 2;
     const pageWidth = workspace.clientWidth || win.innerWidth;
-    const wideWidth = Math.max(0, Math.min(CLICK_NOTICE_MAX_WIDTH, pageWidth - 2 * CLICK_NOTICE_INSET));
+    const beside = page.spectrum.minX >= layout.maxX;
+    const wideRoom = beside ? page.spectrum.maxX - page.spectrum.minX : pageWidth;
+    const wideWidth = Math.max(0, Math.min(CLICK_NOTICE_MAX_WIDTH, wideRoom - 2 * CLICK_NOTICE_INSET));
     clickNotice.style.width = clickNotice.style.maxWidth = `${wideWidth}px`;
-    const wide = { width: wideWidth, height: clickNotice.offsetHeight, left: (pageWidth - wideWidth) / 2 };
+    const wideLeft = beside ? page.spectrum.minX : 0;
+    const wide = { width: wideWidth, height: clickNotice.offsetHeight, left: wideLeft + (wideRoom - wideWidth) / 2 };
     const places = [
       { size: narrow, top: view.minY + CLICK_NOTICE_INSET, rank: 0 },
       { size: narrow, top: view.maxY - CLICK_NOTICE_INSET - narrow.height, rank: 0 },
-      { size: wide, top: layout.maxY + CLICK_NOTICE_INSET, rank: 1 },
+      { size: wide, top: beside ? page.spectrum.minY + CLICK_NOTICE_INSET : layout.maxY + CLICK_NOTICE_INSET, rank: 1 },
       { size: wide, top: shownTop + CLICK_NOTICE_INSET, rank: 2 },
       { size: wide, top: shownBottom - CLICK_NOTICE_INSET - wide.height, rank: 2 }
     ].flatMap((place, order) => {
       const { size } = place;
       const top = Math.max(shownTop, Math.min(place.top, shownBottom - size.height));
-      // The spectrum panel's place counts only where it is seen whole without being pushed up over the viewport.
-      if (place.rank === 1 && top < layout.maxY) return [];
+      // The spectrum panel's place counts only where it is seen whole without being pushed over the viewport.
+      if (place.rank === 1 && (beside
+        ? top !== place.top || top + size.height > page.spectrum.maxY - CLICK_NOTICE_INSET
+        : top < layout.maxY)) return [];
       // Scored where it is drawn: at the rounded position.
       const left = Math.round(size.left);
       const drawnTop = Math.round(top);
@@ -1241,7 +1248,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
   /** The spectrum panel's height in Draw mode's page: its own, grown by spectrumExpandPx. */
   function applyDrawSpectrumHeight(): void {
-    spectrumPanel.style.height = spectrumExpandPx > 0 ? `${Math.round(baseSpectrumHeight() + spectrumExpandPx)}px` : "";
+    spectrumPanel.style.height = !landscapePhone() && spectrumExpandPx > 0 ? `${Math.round(baseSpectrumHeight() + spectrumExpandPx)}px` : "";
   }
 
   /**
@@ -1505,9 +1512,10 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const width = workspace.clientWidth || win.innerWidth;
     const height = workspace.clientHeight || Math.max(1, win.innerHeight - 52);
     const card = congratsOverlay.firstElementChild as HTMLElement | null;
+    const compact = landscapePhone();
     const layout = fragmentPageLayout({
-      width, height,
-      toolbar: sizeOf(fragmentToolbar, { width: 152, height: 136 }),
+      width, height, landscapePhone: compact,
+      toolbar: sizeOf(fragmentToolbar, compact ? { width: 44, height: 126 } : { width: 152, height: 136 }),
       modeSwitch: sizeOf(modeSwitch, { width: 142, height: 30 }),
       hud: hudSize(),
       ...(shownElement(congratsOverlay) && card ? { congrats: sizeOf(card, { width: Math.min(448, width - 32), height: 170 }) } : {}),
@@ -1531,8 +1539,11 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     modeSwitch.style.transform = "none";
     hudRight.style.top = px(layout.hud?.minY ?? 16);
     if (layout.congrats) congratsOverlay.style.top = px(layout.congrats.minY);
+    spectrumPanel.style.left = px(layout.spectrum.minX);
     spectrumPanel.style.top = px(layout.spectrum.minY);
+    spectrumPanel.style.width = px(layout.spectrum.maxX - layout.spectrum.minX);
     spectrumPanel.style.height = px(layout.spectrum.maxY - layout.spectrum.minY);
+    spectrumPanel.style.right = "auto";
     spectrumPanel.style.bottom = "auto";
     place(fragmentViewport, layout.viewport);
     place(fragmentOverlay, layout.viewport);
@@ -1553,11 +1564,16 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   /** Back to Mark's page as it is in Draw mode. */
   function clearFragmentLayout(): void {
     for (const element of LAID_OUT) {
-      for (const property of ["left", "top", "width", "height", "bottom", "transform"] as const) element.style[property] = "";
+      for (const property of ["left", "top", "width", "height", "right", "bottom", "transform"] as const) element.style[property] = "";
     }
     workspace.style.overflowY = "";
     workspace.scrollTop = 0;
     fragmentPage = null;
+    if (landscapePhone()) {
+      modeSwitch.style.left = "56px";
+      modeSwitch.style.top = "4px";
+      modeSwitch.style.transform = "none";
+    }
   }
 
   /** Lay the page out again after something on it changed size or appeared, and redraw what moved. */
@@ -2251,7 +2267,11 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   // A resize lays the page out again: fragments still where the deal put them are dealt again for the new
   // viewport (applyFragmentLayout); any the player has moved, joined or broken stay put and the world scrolls.
   listen(win, "resize", () => {
-    applyFragmentLayout();
+    if (shownMode() === "fragments") applyFragmentLayout();
+    else {
+      clearFragmentLayout();
+      applyDrawSpectrumHeight();
+    }
     renderDrawing();
     renderSpectra();
   });

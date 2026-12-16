@@ -85,7 +85,7 @@ describe("the build zone in the visible viewport", () => {
   });
 
   it("keeps the panel and label inside the viewport, clear of every other card, in a fresh deal of every problem", () => {
-    for (const [width, height] of [[160, 140], [359, 149], [788, 263], [1024, 180], [1480, 380]]) {
+    for (const [width, height] of [[160, 140], [359, 149], [351.5, 190], [351.5, 236], [788, 263], [1024, 180], [1480, 380]]) {
       for (const problem of LEVELS.flatMap(level => level.problems)) {
         const label = `${problem.name} in ${width} x ${height}`;
         const assembly = new FragmentAssembly();

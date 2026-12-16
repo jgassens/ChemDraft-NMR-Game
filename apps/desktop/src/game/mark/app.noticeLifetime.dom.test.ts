@@ -693,19 +693,22 @@ describe("where the click notice floats", () => {
     expect(noticeBox().minY).toBe(Math.round(view.maxY + 4));
   });
 
-  it("at 750 x 280 with both viewport strips occupied, takes the top of the workspace rather than the spectrum place pushed up over the viewport", async () => {
+  it.each([280, 326])("at 750 x %i with both viewport strips occupied, uses the top of the spectrum beside the board", async height => {
     await mount();
-    resizeTo(750, 280);
+    resizeTo(750, height);
     game!.loadProblem(0, 0);
     game!.setMode("fragments");
     clickPort(1);
     clickPort(3);
-    const view = occupyStrips();
+    occupyStrips();
     viewport().dispatchEvent(new Event("scroll"));
     const box = noticeBox();
-    // The spectrum panel's place would be pushed up to y = 162, over the viewport; the workspace's top is the better place.
-    expect(view.maxY).toBeGreaterThan(162);
-    expect(box.minY).toBe(4);
+    const spectrum = boxOf(byId("spectrum-panel"));
+    expect(box.minY).toBe(Math.round(spectrum.minY + 4));
+    expect(box.minX).toBeGreaterThanOrEqual(spectrum.minX);
+    expect(box.maxX).toBeLessThanOrEqual(spectrum.maxX);
+    expect(box.maxY).toBeLessThanOrEqual(spectrum.maxY - 4);
+    for (const card of cardBoxes()) expect(overlap(box, card)).toBe(false);
   });
 
   it("scores the rounded position: a card 0.25 px past the notice's unrounded edge is still covered", async () => {
@@ -736,16 +739,16 @@ describe("where the click notice floats", () => {
     for (const other of cardBoxes()) expect(overlap(box, other), `${JSON.stringify(other)} under ${JSON.stringify(box)}`).toBe(false);
   });
 
-  it("on a full board, in a window too short for the spectrum panel to be seen, covers the fewest cards and no open valence", async () => {
+  it("on a full board, in a portrait window too short for the spectrum panel to be seen, covers the fewest cards and no open valence", async () => {
     await mount();
-    resizeTo(360, 300);
+    resizeTo(300, 360);
     game!.loadProblem(0, 0);
     game!.setMode("fragments");
     clickPort(1);
     clickPort(3);
     expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
     const workspace = byId("workspace-container");
-    const seen = 300 - 52;
+    const seen = 360 - 52;
     let scrollTop = 0;
     Object.defineProperty(workspace, "scrollTop", { configurable: true, get: () => scrollTop, set: (value: number) => { scrollTop = value; } });
     const contentHeight = px(byId("fragment-canvas").style.height);
