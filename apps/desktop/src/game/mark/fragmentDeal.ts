@@ -44,6 +44,12 @@ const SHRINK = 0.95;
 const MIN_SCALE = 0.02;
 /** The smallest scale the grid is tried at; a viewport the grid does not fit even then scrolls over it. */
 const MIN_GRID_SCALE = 1e-4;
+/**
+ * The smallest scale the world is ever shrunk to: the deal's (MIN_GRID_SCALE). After a join, a break, an undo
+ * or a new viewport size the clusters are shrunk this far at most (assembly.ts settle), and only cards that do
+ * not fit even here are left for the viewport to scroll to.
+ */
+export const SCALE_FLOOR = MIN_GRID_SCALE;
 const EPSILON = 1e-6;
 /** Card areas closer than this (square CSS pixels) count as equal when the deal orders the cards. */
 const AREA_TOLERANCE = 1e-3;
@@ -85,6 +91,14 @@ export function dealCards(cards: readonly DealSize[], width: number, height: num
   }
   return gridDeal(cards, width, height, largest);
 }
+
+/**
+ * The scales the world may take after a join, a break, an undo or a new viewport size (assembly.ts settle),
+ * largest first: 1, then SHRINK times smaller each time, as the deal steps, down to SCALE_FLOOR. One fixed
+ * ladder for shrinking and growing alike, so the scale a settle shrinks to is never one the next settle
+ * would grow out of with the same cards.
+ */
+export const SCALE_STEPS: readonly number[] = Object.freeze(scalesFrom(1, SCALE_FLOOR));
 
 /** The boxes moved together so that the box around all of them is centred in the viewport. */
 function centredDeal(scale: number, boxes: readonly Box[], width: number, height: number): Deal {

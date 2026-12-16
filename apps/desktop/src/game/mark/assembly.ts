@@ -27,13 +27,16 @@
  * joins'.
  *
  * The clusters live in a world of their own (canvas pixels, origin at its top-left corner) that the page
- * shows through a scrolling viewport nothing overlays (fragmentLayout.ts). The world is as large as the
- * viewport and grows only when the clusters cannot all be shown: after a join, a break, an undo or a new
- * viewport size, the piece the player just made is moved by the least that shows it whole, and each cluster
- * that has to move (one it now covers, one out of view) goes to the nearest free place wholly in view; a
- * cluster that need not move does not. Only when one finds no such place are all of them put in rows in view,
- * and only when not even rows fit does one go below the rest, the world growing so the player can scroll to
- * it (settle). A fresh deal is different: it lays every card out together,
+ * shows through a scrolling viewport nothing overlays (fragmentLayout.ts). After a join, a break, an undo or a
+ * new viewport size every card is wholly in view (settle): the piece the player just made is moved by the least
+ * that shows it whole, and each cluster that has to move (one it now covers, one out of view) goes to the
+ * nearest free place wholly in view that leaves room for the others; a cluster that need not move does not.
+ * When they cannot all be fitted around the cards that stay, all of them are put in rows in view, the current
+ * piece first; when not even rows fit, the world's scale goes down, step by step as the deal's does, until they
+ * do. Only at the deal's smallest scale, should they still not fit, is the current piece put at the world's
+ * top-left corner and the rest below it, the world growing so the player can scroll to them. A world shrunk
+ * so grows back, never past full scale, once every card fits in rows at a larger scale. A fresh deal is
+ * different: it lays every card out together,
  * centred in the viewport, all in view, at a smaller scale when they do not fit at full size
  * (fragmentDeal.ts), and deals them again when the viewport changes size before the player has moved
  * anything (refit). On a join the larger piece stays where it is and the smaller one moves to it (the joined
@@ -53,7 +56,7 @@ import { atomImplicitHydrogenCount, moleculeLayoutLabelBoxes } from "@chemdraft/
 import { relayoutMolfile2D } from "@chemdraft/ocl-adapter";
 import { applyNativeMoleculeEngineRelayout, cleanUpNativeMolecules2d } from "../../documentWorkflow";
 import type { AssembledGraph } from "./assembledStructure";
-import { dealCards } from "./fragmentDeal";
+import { dealCards, SCALE_FLOOR, SCALE_STEPS } from "./fragmentDeal";
 import { isHydrogenTemplate, OPEN_VALENCE, type FragmentTemplate } from "./fragments";
 import {
   combinedAtomId, DRAWING_ZOOM, documentBondLength, emptyGameDocument, nativeMolecule, normalizedNitroGroups, pageMolecules, withGraph, type Point
@@ -151,40 +154,8 @@ export function boxesOverlap(a: Box, b: Box, gap = 0): boolean {
 }
 
 const EPSILON = 0.001;
-
-/** Candidate positions along one axis: from `prefer` onwards, then from the start up to it. */
-function axisPositions(start: number, end: number, size: number, prefer: number): number[] {
-  const positions: number[] = [];
-  const last = Math.max(start, end - size);
-  const from = Math.max(start, Math.min(prefer, last));
-  for (let p = from; p <= last + EPSILON; p += PLACEMENT_STEP) positions.push(p);
-  for (let p = start; p < from; p += PLACEMENT_STEP) positions.push(p);
-  if (!positions.some(p => Math.abs(p - last) < EPSILON)) positions.push(last);
-  return positions;
-}
-
-/**
- * Where to put a box (given at its current position) in the world so that it is clear of every box in
- * `occupied`: rows top to bottom from `preferY`, each from `preferX` rightwards and then from the left
- * edge, across the viewport's width (or the box's, when it is wider), and down as far as it takes: a row
- * below every occupied box is always free. Returns the offset to apply.
- */
-export function findFreeOffset(box: Box, occupied: readonly Box[], view: FragmentView, preferX = WORLD_MARGIN, preferY = WORLD_MARGIN): Point {
-  const width = box.maxX - box.minX;
-  const height = box.maxY - box.minY;
-  const right = Math.max(view.width, width + 2 * WORLD_MARGIN) - WORLD_MARGIN;
-  const below = Math.max(view.height - WORLD_MARGIN, ...occupied.map(other => other.maxY + PLACEMENT_GAP + PLACEMENT_STEP)) + height;
-  const xs = axisPositions(WORLD_MARGIN, right, width, preferX);
-  const ys = axisPositions(WORLD_MARGIN, below, height, preferY);
-  for (const y of ys) {
-    for (const x of xs) {
-      const candidate = { minX: x, minY: y, maxX: x + width, maxY: y + height };
-      if (!occupied.some(other => boxesOverlap(candidate, other, PLACEMENT_GAP))) return { x: x - box.minX, y: y - box.minY };
-    }
-  }
-  // Unreachable: the last row lies below every occupied box.
-  return { x: WORLD_MARGIN - box.minX, y: below - height - box.minY };
-}
+/** Scales this close (relatively) count as the same step of SCALE_STEPS. */
+const SCALE_TOLERANCE = 1e-9;
 
 /** The part of the world the viewport shows unscrolled, WORLD_MARGIN inside its edges: where placed cards go. */
 export function visibleArea(view: FragmentView): Box {
@@ -229,6 +200,78 @@ export function nearestFreeOffsetInside(box: Box, occupied: readonly Box[], area
     }
   }
   return best;
+}
+
+/** A box moved by an offset. */
+function shifted(box: Box, offset: Point): Box {
+  return { minX: box.minX + offset.x, minY: box.minY + offset.y, maxX: box.maxX + offset.x, maxY: box.maxY + offset.y };
+}
+
+/**
+ * Every place worth trying for a box wholly inside `area` and at least PLACEMENT_GAP from every box in
+ * `occupied`, as offsets, the nearest to `target` (the box's top-left corner wanted; its current one when not
+ * given) first: the nearest free place (nearestFreeOffsetInside), then every free spot flush with the area's
+ * edges or (at the gap) with an occupied box's sides. A packing that fits can always be slid into such spots.
+ */
+function freeOffsetsInside(box: Box, occupied: readonly Box[], area: Box, target?: Point): Point[] {
+  const width = box.maxX - box.minX;
+  const height = box.maxY - box.minY;
+  const lastX = area.maxX - width;
+  const lastY = area.maxY - height;
+  if (lastX < area.minX - EPSILON || lastY < area.minY - EPSILON) return [];
+  const want = target ?? { x: box.minX, y: box.minY };
+  const axis = (start: number, last: number, wanted: number, edges: number[]) =>
+    [...new Set([start, last, Math.min(Math.max(wanted, start), last), ...edges]
+      .filter(p => p >= start - EPSILON && p <= last + EPSILON).map(p => Math.min(Math.max(p, start), last)))];
+  const xs = axis(area.minX, lastX, want.x, occupied.flatMap(other => [other.maxX + PLACEMENT_GAP, other.minX - PLACEMENT_GAP - width]));
+  const ys = axis(area.minY, lastY, want.y, occupied.flatMap(other => [other.maxY + PLACEMENT_GAP, other.minY - PLACEMENT_GAP - height]));
+  const spots: { x: number; y: number; distance: number }[] = [];
+  const nearest = nearestFreeOffsetInside(box, occupied, area, target);
+  if (nearest) spots.push({ x: box.minX + nearest.x, y: box.minY + nearest.y, distance: -1 });
+  for (const y of ys) {
+    for (const x of xs) {
+      const candidate = { minX: x, minY: y, maxX: x + width, maxY: y + height };
+      if (occupied.some(other => boxesOverlap(candidate, other, PLACEMENT_GAP - EPSILON))) continue;
+      spots.push({ x, y, distance: Math.hypot(x - want.x, y - want.y) });
+    }
+  }
+  spots.sort((a, b) => a.distance - b.distance);
+  const seen = new Set<string>();
+  return spots.filter(spot => {
+    const key = `${spot.x.toFixed(3)},${spot.y.toFixed(3)}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).map(spot => ({ x: spot.x - box.minX, y: spot.y - box.minY }));
+}
+
+/** How many places placeAround tries in all before it gives up. */
+const PLACE_BUDGET = 400;
+
+/**
+ * A place for every box of `movers`, in the order given, wholly inside `area`, at least PLACEMENT_GAP from every
+ * box of `fixed` and from each other: each box at its nearest free place (freeOffsetsInside) when that leaves room
+ * for the rest, else at the next nearest, and so on (a search that backs up, at most PLACE_BUDGET places tried).
+ * The offset to apply to each, or null when no such places were found.
+ */
+export function placeAround(movers: readonly { box: Box; target?: Point }[], fixed: readonly Box[], area: Box): Point[] | null {
+  const placed = [...fixed];
+  const offsets: Point[] = [];
+  let tried = 0;
+  const place = (index: number): boolean => {
+    if (index === movers.length) return true;
+    const { box, target } = movers[index];
+    for (const offset of freeOffsetsInside(box, placed, area, target)) {
+      if (tried++ >= PLACE_BUDGET) return false;
+      placed.push(shifted(box, offset));
+      offsets.push(offset);
+      if (place(index + 1)) return true;
+      placed.pop();
+      offsets.pop();
+    }
+    return false;
+  };
+  return place(0) ? offsets : null;
 }
 
 /**
@@ -293,6 +336,8 @@ interface Snapshot {
   document: ChemDraftDocument;
   fragments: PlacedFragment[];
   current: number | null;
+  /** The world's scale the state was drawn at: Undo puts it back with the drawing. */
+  scale: number;
   /** The hydrogen auto-fill hold that went with this state (fillHeld): Undo puts it back with the state. */
   fillHeld: boolean;
 }
@@ -316,8 +361,11 @@ export class FragmentAssembly {
   fragments: PlacedFragment[] = [];
   undoStack: Snapshot[] = [];
   /**
-   * The world-to-canvas scale: 1, or less when a fresh deal does not fit the viewport at full size
-   * (fragmentDeal.ts). Set only by a deal; the drawing, the card padding and the badges all scale with it.
+   * The world-to-canvas scale: 1, or less when the cards do not fit the viewport at full size. Set by a deal
+   * (fragmentDeal.ts), and after a join, a break, an undo or a new viewport size by settle (smaller when the
+   * cards no longer fit, larger again when they fit at a larger scale); Undo puts back the scale it was drawn
+   * at. The drawing, the card padding and the badges all scale with it; the reach of a click on an open valence
+   * never goes under 8 px, nor the scissors' under MIN_SCISSORS_RADIUS.
    */
   scale = 1;
   /**
@@ -722,13 +770,14 @@ export class FragmentAssembly {
   }
 
   private snapshot(): Snapshot {
-    return { document: this.document, fragments: cloneFragments(this.fragments), current: this.current, fillHeld: this.fillHeld };
+    return { document: this.document, fragments: cloneFragments(this.fragments), current: this.current, scale: this.scale, fillHeld: this.fillHeld };
   }
 
   private restore(snapshot: Snapshot): void {
     this.document = snapshot.document;
     this.fragments = snapshot.fragments;
     this.current = snapshot.current;
+    this.scale = snapshot.scale;
     this.fillHeld = snapshot.fillHeld;
   }
 
@@ -745,9 +794,9 @@ export class FragmentAssembly {
   }
 
   /**
-   * Restore the state before the last join or break as it was drawn, the hydrogen auto-fill hold that went with
-   * it included (fillHeld); a card the viewport no longer shows (it changed size since) is moved into view
-   * (relocate), when the viewport is given.
+   * Restore the state before the last join or break as it was drawn, at the scale it was drawn at, the hydrogen
+   * auto-fill hold that went with it included (fillHeld); when the viewport is given, every card is then made to
+   * fit it (relocate: cards it no longer shows move into view, the scale changing if they must).
    */
   undo(view?: FragmentView): boolean {
     const previous = this.undoStack.pop();
@@ -859,9 +908,9 @@ export class FragmentAssembly {
     const laid = this.laidOut(this.document, survivor);
     if (!laid) return this.refuse(before, NO_LAYOUT_NOTICE);
     this.document = this.alignedTo(laid, survivor, anchor);
-    this.settle([survivor], view, new Map(), survivor);
     // The joined piece becomes the current one, whatever it is made of: the player touched it last.
     this.current = portA.fragmentId;
+    this.settle([survivor], view, new Map(), survivor);
     this.fillHeld = false;
     return this.succeeded(before);
   }
@@ -931,8 +980,8 @@ export class FragmentAssembly {
       const laid = this.laidOut(this.document, molecule.id);
       if (!laid) return this.refuse(before, NO_LAYOUT_NOTICE);
       this.document = laid;
-      this.settle([molecule.id], view, new Map(), molecule.id);
       this.current = this.predicting() ? portA.fragmentId : null;
+      this.settle([molecule.id], view, new Map(), molecule.id);
       return this.brokeBond(before);
     }
     const inB = (id: string) => sideB.has(id);
@@ -958,15 +1007,15 @@ export class FragmentAssembly {
       if (!laid) return this.refuse(before, NO_LAYOUT_NOTICE);
       this.document = laid;
     }
-    const page = pageGeometry(view);
-    const prefer = { x: Math.max(460, page.width * 0.72) - page.left, y: this.containerBox(splitId).minY - 24 };
-    this.settle([splitId, molecule.id], view, new Map([[splitId, prefer]]), molecule.id);
     // The part that stayed in place is the current piece; the part that moved, should the one that stayed be a
     // bare hydrogen and the other not. None, once no joined bond is left anywhere (predicting).
     const stayed = moveA ? portB.fragmentId : portA.fragmentId;
     const went = moveA ? portA.fragmentId : portB.fragmentId;
     this.current = !this.predicting() ? null
       : this.bareHydrogen(this.cluster(stayed)) && !this.bareHydrogen(this.cluster(went)) ? went : stayed;
+    const page = pageGeometry(view);
+    const prefer = { x: Math.max(460, page.width * 0.72) - page.left, y: this.containerBox(splitId).minY - 24 };
+    this.settle([splitId, molecule.id], view, new Map([[splitId, prefer]]), molecule.id);
     return this.brokeBond(before);
   }
 
@@ -1037,56 +1086,97 @@ export class FragmentAssembly {
       !this.boxesExcept(objectId).some(other => boxesOverlap(box, other));
   }
 
-  /** A cluster's box wholly in view (visibleArea) and at least PLACEMENT_GAP from every other box. */
-  private placedInView(objectId: string, view: FragmentView): boolean {
+  /** A cluster's box wholly inside `area` and at least PLACEMENT_GAP from every other box. */
+  private placedIn(objectId: string, area: Box): boolean {
     const box = this.containerBox(objectId);
-    return boxInside(box, visibleArea(view)) && !this.boxesExcept(objectId).some(other => boxesOverlap(box, other, PLACEMENT_GAP - EPSILON));
+    return boxInside(box, area) && !this.boxesExcept(objectId).some(other => boxesOverlap(box, other, PLACEMENT_GAP - EPSILON));
   }
 
-  /** Move a cluster to the nearest free place wholly in view (nearestFreeOffsetInside). Returns false, moving nothing, when there is none. */
-  private placeInView(objectId: string, view: FragmentView, target?: Point): boolean {
-    const offset = nearestFreeOffsetInside(this.containerBox(objectId), this.boxesExcept(objectId), visibleArea(view), target);
-    if (!offset) return false;
-    this.translateMolecule(objectId, offset.x, offset.y);
-    return true;
-  }
-
-  /** Put a cluster in a free place of the world, clear of `occupied` (findFreeOffset: there always is one). */
-  private placeCluster(objectId: string, occupied: readonly Box[], view: FragmentView, prefer: Point): void {
-    const offset = findFreeOffset(this.containerBox(objectId), occupied, view, prefer.x, prefer.y);
-    this.translateMolecule(objectId, offset.x, offset.y);
-  }
-
-  /**
-   * Move a cluster by the least that puts its box wholly in view (visibleArea); one larger than the view is put
-   * at its top-left corner. Never past the world's top or left edge.
-   */
-  private clampIntoView(objectId: string, view: FragmentView): void {
+  /** Move a cluster by the least that puts its box wholly inside `area`; one larger than the area goes to its top-left corner. */
+  private clampInto(objectId: string, area: Box): void {
     const box = this.containerBox(objectId);
-    const area = visibleArea(view);
     const shift = (min: number, max: number, lo: number, hi: number) =>
       min < lo || max - min > hi - lo ? lo - min : max > hi ? hi - max : 0;
     this.translateMolecule(objectId, shift(box.minX, box.maxX, area.minX, area.maxX), shift(box.minY, box.maxY, area.minY, area.maxY));
   }
 
+  /** The current piece's molecule id, or undefined when nothing is current. */
+  private currentObject(): string | undefined {
+    return this.current === null ? undefined : this.objectOfFragment(this.current);
+  }
+
+  /** Every cluster in the order rows take them (arrangeInRows): the current piece first, the rest top to bottom, then left to right. */
+  private rowOrder(): { id: string; box: Box }[] {
+    const first = this.currentObject();
+    return this.molecules.map(molecule => ({ id: molecule.id, box: this.containerBox(molecule.id) }))
+      .sort((a, b) => Number(b.id === first) - Number(a.id === first) || a.box.minY - b.box.minY || a.box.minX - b.box.minX);
+  }
+
   /**
-   * Make the clusters sound and in view after a change (a join, a break, an undo, a new viewport size). The one
-   * the player just made (`stay`: the joined piece, the part of a break that stayed) is moved by the least that
-   * puts it wholly in view; any other changed one (`focus`) that is out of view, too close to another box or
-   * given a preferred spot, and then every other cluster that one of them now covers or that lies out of view,
-   * goes to the nearest free place wholly in view (nearest to its preferred spot, else to where it is), in turn
-   * and then, should one find none, the largest first. A cluster that is in view and clear of the changed ones
-   * does not move. Only when some cluster still finds no place may the others move: every cluster but the one
-   * just made is placed again, the largest first, each as near to where it is as it can go; failing that they
-   * are all put in rows in view, should they fit there; if not even rows fit, a cluster that found no place
-   * goes below the others and the world grows (the viewport scrolls to it). Never fails.
+   * Make every cluster sound and wholly in view after a change (a join, a break, an undo, a new viewport size),
+   * each step tried only when the one before fails:
+   *
+   * 1. Keep what is in view (keepInView): the one the player just made (`stay`: the joined piece, the part of a
+   *    break that stayed) is moved by the least that shows it whole; every other cluster that is wholly in view,
+   *    and that it does not now cover, stays where it is; the rest go to the nearest free places in view.
+   * 2. Rows (arrangeInRows): every cluster in rows in view, the current piece first.
+   * 3. A smaller world: the scale goes down, step by step as the deal's does (SCALE_STEPS), to SCALE_FLOOR at
+   *    most, until rows fit.
+   * 4. Only at SCALE_FLOOR, should rows still not fit: the current piece at the world's top-left corner, the rest
+   *    in rows below it; the world grows and the viewport scrolls over it (stackFromOrigin).
+   *
+   * Before all that, a world shrunk earlier grows back (never past 1) to the largest scale of SCALE_STEPS at which
+   * every cluster fits in rows (grownScale), and the steps above run at that scale. The world grows only when
+   * they all fit, so cards do not jump to a new scale on every move.
    */
   private settle(focus: readonly string[], view: FragmentView, prefer = new Map<string, Point>(), stay?: string): void {
     const area = visibleArea(view);
-    if (stay) this.clampIntoView(stay, view);
-    // What has to move: the changed clusters out of view, too close to another or given a spot, then every other
-    // one that a changed cluster covers or that is out of view. Everything else stays where it is.
-    const movers = focus.filter(id => id !== stay && (prefer.has(id) || !this.placedInView(id, view)));
+    const grown = this.grownScale(area);
+    if (grown !== null) this.scale = grown;
+    if (this.keepInView(focus, area, prefer, stay)) return;
+    if (this.arrangeInRows(area)) return;
+    for (const scale of SCALE_STEPS) {
+      if (scale >= this.scale * (1 - SCALE_TOLERANCE)) continue;
+      this.scale = scale;
+      if (this.arrangeInRows(area)) return;
+    }
+    this.scale = Math.min(this.scale, SCALE_FLOOR);
+    this.stackFromOrigin(view);
+  }
+
+  /**
+   * The largest scale of SCALE_STEPS above the world's own at which every cluster fits in view in rows (rowsInside,
+   * in arrangeInRows's order), or null when there is none (or the world is at full scale).
+   */
+  private grownScale(area: Box): number | null {
+    if (this.scale >= 1 - SCALE_TOLERANCE) return null;
+    // A card's size is proportional to the scale.
+    const sizes = this.rowOrder().map(({ box }) => ({ width: (box.maxX - box.minX) / this.scale, height: (box.maxY - box.minY) / this.scale }));
+    for (const scale of SCALE_STEPS) {
+      if (scale <= this.scale * (1 + SCALE_TOLERANCE)) return null;
+      if (rowsInside(sizes.map(size => ({ width: size.width * scale, height: size.height * scale })), area)) return scale;
+    }
+    return null;
+  }
+
+  /**
+   * Settle's first step at the world's scale: the cluster just made (`stay`) moved by the least that shows it whole;
+   * the changed clusters (`focus`) that are out of view, too close to another box or given a preferred spot, and
+   * every other cluster that one of them covers or that is not wholly in view, placed in view by placeAround (each
+   * as near its preferred spot, else to where it is, as leaves room for the others), the one with a preferred spot
+   * first and then the largest first. Every other cluster stays exactly where it is. Returns false, moving nothing,
+   * when they do not all fit so.
+   */
+  private keepInView(focus: readonly string[], area: Box, prefer: ReadonlyMap<string, Point>, stay?: string): boolean {
+    const start = this.document;
+    if (stay) {
+      this.clampInto(stay, area);
+      if (!boxInside(this.containerBox(stay), area)) {
+        this.document = start;
+        return false;
+      }
+    }
+    const movers = focus.filter(id => id !== stay && (prefer.has(id) || !this.placedIn(id, area)));
     const fixedChanged = focus.filter(id => !movers.includes(id));
     for (const molecule of this.molecules) {
       if (focus.includes(molecule.id)) continue;
@@ -1094,78 +1184,63 @@ export class FragmentAssembly {
       const covered = fixedChanged.some(id => boxesOverlap(box, this.containerBox(id), PLACEMENT_GAP - EPSILON));
       if (covered || !boxInside(box, area)) movers.push(molecule.id);
     }
-    if (movers.length === 0) return;
-    // Each to the nearest free place in view, in that order; failing that, the largest first (a large card
-    // left for last may find no gap that the smaller ones would have left it).
-    const start = this.document;
-    const placeAll = (order: readonly string[]) => {
-      this.document = start;
-      // Every mover is out of the way until its turn comes, so none blocks a place another could take.
-      const parked = new Set(order);
-      const homeless: string[] = [];
-      for (const id of order) {
-        parked.delete(id);
-        const occupied = this.molecules.filter(molecule => molecule.id !== id && !parked.has(molecule.id)).map(molecule => this.containerBox(molecule.id));
-        const offset = nearestFreeOffsetInside(this.containerBox(id), occupied, area, prefer.get(id));
-        if (offset) {
-          this.translateMolecule(id, offset.x, offset.y);
-        } else {
-          // Still out of the way: it takes no place from the others, and goes below them if nothing else works.
-          parked.add(id);
-          homeless.push(id);
-        }
-      }
-      return homeless;
-    };
-    const cardArea = (id: string) => {
+    if (movers.length === 0) return true;
+    const size = (id: string) => {
       const box = this.containerBox(id);
       return (box.maxX - box.minX) * (box.maxY - box.minY);
     };
-    if (placeAll(movers).length === 0) return;
-    const largestFirst = (ids: readonly string[]) => [...ids].sort((a, b) => cardArea(b) - cardArea(a));
-    if (placeAll(largestFirst(movers)).length === 0) return;
-    // No free place for some card around the cards that stay: every card but the one just made is placed
-    // again, the largest first, each as near to where it is as it can go (most go nowhere).
-    if (placeAll(largestFirst(this.molecules.map(molecule => molecule.id).filter(id => id !== stay))).length === 0) return;
-    // Still none: all of them in rows in view, should they fit there.
-    this.document = start;
-    if (this.arrangeInRows(view, stay)) return;
-    // Not even rows fit: what found no place goes below the rest, and the world grows to hold it.
-    for (const id of placeAll(movers)) {
-      const box = this.containerBox(id);
-      this.placeCluster(id, this.boxesExcept(id), view, { x: box.minX, y: box.minY });
+    const order = [...movers].sort((a, b) => Number(prefer.has(b)) - Number(prefer.has(a)) || size(b) - size(a));
+    const fixed = this.molecules.filter(molecule => !movers.includes(molecule.id)).map(molecule => this.containerBox(molecule.id));
+    const offsets = placeAround(order.map(id => ({ box: this.containerBox(id), target: prefer.get(id) })), fixed, area);
+    if (!offsets) {
+      this.document = start;
+      return false;
     }
+    order.forEach((id, index) => this.translateMolecule(id, offsets[index].x, offsets[index].y));
+    return true;
   }
 
   /**
-   * Every cluster in rows wholly in view (rowsInside), the one the player just made (`first`) first and the
-   * rest by where they are (top to bottom, then left to right), or failing that the tallest first. Returns
-   * false, moving nothing, when they fit in rows neither way.
+   * Every cluster in rows wholly inside `area` (rowsInside) in rowOrder: the current piece first, the rest top to
+   * bottom, then left to right. Returns false, moving nothing, when they do not fit.
    */
-  private arrangeInRows(view: FragmentView, first?: string): boolean {
-    const cards = this.molecules.map(molecule => ({ id: molecule.id, box: this.containerBox(molecule.id) }));
-    const height = (card: (typeof cards)[number]) => card.box.maxY - card.box.minY;
-    const byPlace = [...cards].sort((a, b) => Number(b.id === first) - Number(a.id === first) ||
-      a.box.minY - b.box.minY || a.box.minX - b.box.minX);
-    const byHeight = [...cards].sort((a, b) => height(b) - height(a));
-    for (const order of [byPlace, byHeight]) {
-      const corners = rowsInside(order.map(card => ({ width: card.box.maxX - card.box.minX, height: height(card) })), visibleArea(view));
-      if (!corners) continue;
-      order.forEach((card, index) => this.translateMolecule(card.id, corners[index].x - card.box.minX, corners[index].y - card.box.minY));
-      return true;
-    }
-    return false;
+  private arrangeInRows(area: Box): boolean {
+    const cards = this.rowOrder();
+    const corners = rowsInside(cards.map(({ box }) => ({ width: box.maxX - box.minX, height: box.maxY - box.minY })), area);
+    if (!corners) return false;
+    cards.forEach(({ id, box }, index) => this.translateMolecule(id, corners[index].x - box.minX, corners[index].y - box.minY));
+    return true;
   }
 
   /**
-   * Bring every cluster the viewport does not wholly show into view, each to the nearest free place there (see
-   * settle), after the viewport changed size or Undo put back an earlier drawing. Clusters already in view do
-   * not move. Returns whether anything moved.
+   * Settle's last resort, at SCALE_FLOOR: the current piece at the world's top-left corner (WORLD_MARGIN in), where
+   * the viewport shows it unscrolled, and the rest in rows below it, as wide as the viewport (or the widest card);
+   * the world grows to hold them and the viewport scrolls over it.
+   */
+  private stackFromOrigin(view: FragmentView): void {
+    const cards = this.rowOrder();
+    const first = this.currentObject();
+    let top = WORLD_MARGIN;
+    if (cards.length > 0 && cards[0].id === first) {
+      const { id, box } = cards.shift()!;
+      this.translateMolecule(id, WORLD_MARGIN - box.minX, WORLD_MARGIN - box.minY);
+      top = WORLD_MARGIN + box.maxY - box.minY + PLACEMENT_GAP;
+    }
+    const widest = Math.max(0, ...cards.map(({ box }) => box.maxX - box.minX));
+    const area = { minX: WORLD_MARGIN, minY: top, maxX: Math.max(view.width - WORLD_MARGIN, WORLD_MARGIN + widest), maxY: Infinity };
+    const corners = rowsInside(cards.map(({ box }) => ({ width: box.maxX - box.minX, height: box.maxY - box.minY })), area) ?? [];
+    cards.forEach(({ id, box }, index) => this.translateMolecule(id, corners[index].x - box.minX, corners[index].y - box.minY));
+  }
+
+  /**
+   * Make every cluster sound and wholly in view (see settle) after the viewport changed size or Undo put back an
+   * earlier drawing. Clusters already in view do not move, unless the others cannot be fitted around them.
+   * Returns whether anything moved or the scale changed.
    */
   relocate(view: FragmentView): boolean {
-    const before = this.document;
+    const before = { document: this.document, scale: this.scale };
     this.settle([], view);
-    return this.document !== before;
+    return this.document !== before.document || this.scale !== before.scale;
   }
 
   /**

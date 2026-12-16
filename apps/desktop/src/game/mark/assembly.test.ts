@@ -368,17 +368,18 @@ describe("clusters never overlap silently", () => {
     expectSound(assembly, name);
   });
 
-  it("never refuses a join for lack of room: in a tiny view the world grows instead", () => {
+  it("never refuses a join for lack of room: in a tiny view the world's scale goes down instead", () => {
     const assembly = ethylAcetatePieces();
     const tiny: FragmentView = { width: 100, height: 60 };
+    const scale = assembly.scale;
     expect(assembly.join(port(0, 0), port(1, 0), tiny)).toBe(true);
     expect(assembly.notice).toBeNull();
     expect(assembly.undoStack).toHaveLength(1);
     expectSound(assembly, "tiny");
     expect(assembly.allPlacedSoundly()).toBe(true);
-    const world = assembly.worldSize(tiny);
-    expect(world.width).toBeGreaterThan(100);
-    expect(world.height).toBeGreaterThan(60);
+    expect(assembly.scale).toBeLessThan(scale);
+    // Every card in view, so the world is no larger than the view.
+    expect(assembly.worldSize(tiny)).toEqual({ width: 100, height: 60 });
   });
 });
 

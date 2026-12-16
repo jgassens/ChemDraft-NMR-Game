@@ -147,6 +147,11 @@ export const DEAD_END_NOTICE = "None of these open bonds can be joined to anothe
 /** The predicted spectrum's hint in Fragments mode while there is no current piece (a fresh deal). */
 export const JOIN_TO_PREDICT_TEXT = "Join fragments to see the predicted spectrum";
 /**
+ * The same hint on a deal where a card with no open valence (a finished structure) can be tapped to start
+ * (assembly.ts makeCurrent): short enough for one line on a 360 px phone.
+ */
+export const TAP_FINISHED_TEXT = "Tap the finished structure or join fragments";
+/**
  * Dealing a problem may spend this long reading targets the loader had no time for (and skipping the ones
  * refused) before it deals the nearest problem already read instead, ms.
  */
@@ -379,6 +384,11 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   let fragmentPan: { pointerId: number; start: Point; last: Point; moved: boolean } | null = null;
   /** Fragments mode's page layout as last applied (null in Draw mode). */
   let fragmentPage: FragmentPageLayout | null = null;
+  /**
+   * Set by Undo and by a new viewport size: the next drawing of the fragment world, once it is sized, scrolls the
+   * current piece wholly into view (revealCurrentPiece), as a join or a break does.
+   */
+  let revealPending = false;
 
   const shownAt = win.performance.now();
   let modelStatus: ModelStatus = { state: "loading" };
@@ -552,6 +562,10 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       });
       fragmentWorld.style.width = `${world.width}px`;
       fragmentWorld.style.height = `${world.height}px`;
+      if (revealPending) {
+        revealPending = false;
+        revealCurrentPiece();
+      }
       const scroll = { x: fragmentViewport.scrollLeft, y: fragmentViewport.scrollTop };
       renderFragmentCanvas(fragmentCanvas, assembly, state, {
         viewport: fragmentPage?.viewport ?? { minX: 0, minY: 0, maxX: 0, maxY: 0 },
@@ -579,9 +593,10 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     if (liveState === "pending") return `Predicting ${nucleusLabel(nucleus)} NMR...`;
     // A finished prediction with no lines of this nucleus (water on ¹³C): said so, not taken for an empty canvas.
     if (liveState === "ready") return noPeaksText(nucleus, elementCounts(drawnMolecule), mode === "draw" ? "your drawing" : "your assembly");
-    return mode === "draw"
-      ? `Draw a molecule above to see live ${nucleusLabel(nucleus)} NMR prediction`
-      : JOIN_TO_PREDICT_TEXT;
+    if (mode === "draw") return `Draw a molecule above to see live ${nucleusLabel(nucleus)} NMR prediction`;
+    // A finished card can start the prediction with a tap, before any join (assembly.ts makeCurrent).
+    const finished = assembly.current === null && assembly.fragments.some(fragment => assembly.closedPiece(fragment.id));
+    return finished ? TAP_FINISHED_TEXT : JOIN_TO_PREDICT_TEXT;
   }
 
   function targetEmptyText(): string {
@@ -1608,8 +1623,9 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       fragmentViewport.scrollTop = 0;
     } else if (resized) {
       // Cards the player has moved stay put while the new viewport shows them; any it does not go to the
-      // nearest free place in view (assembly.ts relocate).
+      // nearest free place in view (assembly.ts relocate); the current piece is scrolled into view when drawn.
       assembly.relocate(fragmentView());
+      revealPending = true;
     }
     placeClickNotice();
     return JSON.stringify(layout) !== before;
@@ -1734,6 +1750,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     selectedPort = null;
     hoverPort = null;
     hoverJoinedBond = null;
+    // As after a join or a break: the current piece is scrolled wholly into view once the world is drawn.
+    revealPending = true;
     recomputeAndRenderAll();
   }
 

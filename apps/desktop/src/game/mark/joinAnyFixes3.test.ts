@@ -1,17 +1,20 @@
 /**
  * Regression tests for round 3 of the join-any change: after a join, a break or an undo every card stays in view
- * when the cards could fit there in rows, a card that need not move does not, and the piece just made is shown
- * whole; only a card with no open valence becomes current by a tap before any join; Undo puts back the hydrogen
+ * (round 4: at a smaller scale when they do not fit, see joinAnyFixes4.test.ts), a card that need not move does
+ * not, and the piece just made is shown whole; only a card with no open valence becomes current by a tap before any join; Undo puts back the hydrogen
  * auto-fill hold that went with the state it restores.
  */
 import { describe, expect, it } from "vitest";
 import { FragmentAssembly, PLACEMENT_GAP, WORLD_MARGIN, type Box, type FragmentView, type PortRef } from "./assembly";
+import { SCALE_FLOOR } from "./fragmentDeal";
 import { fragmentsForProblem, templateFromSmiles } from "./fragments";
 import { LEVELS } from "./levels";
 import { isSolved } from "./solved";
 import { assembledStructure } from "./testMolecules";
 
 const BOARDS: readonly FragmentView[] = [{ width: 375, height: 240 }, { width: 375, height: 165 }, { width: 360, height: 250 }];
+/** The boards of the seeded sample: the three above and the smallest phone board. */
+const SEEDED_BOARDS: readonly FragmentView[] = [...BOARDS, { width: 320, height: 150 }];
 const EPSILON = 1e-6;
 const port = (fragmentId: number, index: number): PortRef => ({ fragmentId, portId: `port-${fragmentId}-${index}` });
 const templates = (...smiles: string[]) => smiles.map((entry, index) => templateFromSmiles(`f${index}`, entry));
@@ -23,44 +26,21 @@ const inside = (box: Box, view: FragmentView) =>
 const overlapping = (a: Box, b: Box) => a.minX < b.maxX - EPSILON && b.minX < a.maxX - EPSILON && a.minY < b.maxY - EPSILON && b.minY < a.maxY - EPSILON;
 
 /**
- * Whether boxes of these sizes fit the board in rows: the tallest first, left to right, PLACEMENT_GAP apart, a new
- * row when the next would cross the right edge, all WORLD_MARGIN inside the board's edges.
+ * After any change: no two cards overlap; every card wholly inside the board unless the world's scale is at its
+ * floor (SCALE_FLOOR, the only time a card may be left for the board to scroll to); the current piece always
+ * wholly inside it.
  */
-function fitInRows(boxes: readonly Box[], view: FragmentView): boolean {
-  const sizes = boxes.map(box => ({ width: box.maxX - box.minX, height: box.maxY - box.minY })).sort((a, b) => b.height - a.height);
-  const right = view.width - WORLD_MARGIN;
-  const bottom = view.height - WORLD_MARGIN;
-  let x = WORLD_MARGIN;
-  let y = WORLD_MARGIN;
-  let row = 0;
-  for (const { width, height } of sizes) {
-    if (WORLD_MARGIN + width > right + EPSILON) return false;
-    if (x > WORLD_MARGIN && x + width > right + EPSILON) {
-      y += row + PLACEMENT_GAP;
-      x = WORLD_MARGIN;
-      row = 0;
-    }
-    if (y + height > bottom + EPSILON) return false;
-    row = Math.max(row, height);
-    x += width + PLACEMENT_GAP;
-  }
-  return true;
-}
-
-/** After any change: no two cards overlap; every card in view when they fit in rows; the current piece in view when it fits. Returns whether rows fit. */
-function expectPlaced(assembly: FragmentAssembly, view: FragmentView, label: string): boolean {
+function expectPlaced(assembly: FragmentAssembly, view: FragmentView, label: string): void {
   const boxes = [...cards(assembly).values()];
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) expect(overlapping(boxes[i], boxes[j]), `${label}: cards ${i} and ${j} overlap`).toBe(false);
   }
-  const fits = fitInRows(boxes, view);
-  if (fits) for (const [index, box] of boxes.entries()) expect(inside(box, view), `${label}: card ${index} ${JSON.stringify(box)} out of view`).toBe(true);
-  const current = assembly.currentCluster();
-  if (current) {
-    const box = assembly.cardBox(current);
-    if (fitInRows([box], view)) expect(inside(box, view), `${label}: the current piece out of view`).toBe(true);
+  expect(assembly.scale, `${label}: scale`).toBeLessThanOrEqual(1);
+  if (assembly.scale > SCALE_FLOOR) {
+    for (const [index, box] of boxes.entries()) expect(inside(box, view), `${label}: card ${index} ${JSON.stringify(box)} out of view at scale ${assembly.scale}`).toBe(true);
   }
-  return fits;
+  const current = assembly.currentCluster();
+  if (current) expect(inside(assembly.cardBox(current), view), `${label}: the current piece out of view`).toBe(true);
 }
 
 /** A seeded generator (mulberry32): the same sample every run. */
@@ -102,13 +82,17 @@ describe("1. cards after a join, a break or an undo", () => {
           const assembly = new FragmentAssembly();
           assembly.load(fragmentsForProblem(problem), view);
           const before = cards(assembly);
+          const dealtScale = assembly.scale;
           const label = `${view.width}x${view.height} CH3 ${methyl} to CH2 port ${methyleneSide}`;
           expect(assembly.join(port(methyl, 0), port(2, methyleneSide), view), label).toBe(true);
           expectPlaced(assembly, view, label);
           // Every card the joined piece does not now cover stays exactly where it was (the O card among them). On
           // the shortest board the piece covers the O card and no gap is wide enough for it, so others make way.
+          // A deal shrunk to fit five cards grows back once the four left fit at a larger scale (round 4): then
+          // every card is drawn larger, and none stays where it was.
+          expect(assembly.scale, label).toBeGreaterThanOrEqual(dealtScale);
           const piece = assembly.cardBox(assembly.currentCluster()!);
-          for (const [id, box] of view.height < 200 ? [] : cards(assembly)) {
+          for (const [id, box] of view.height < 200 || assembly.scale !== dealtScale ? [] : cards(assembly)) {
             const was = before.get(id);
             if (!was || assembly.objectOfFragment(assembly.current!) === id) continue;
             if (!overlapping({ minX: was.minX - PLACEMENT_GAP, minY: was.minY - PLACEMENT_GAP, maxX: was.maxX + PLACEMENT_GAP, maxY: was.maxY + PLACEMENT_GAP }, piece)) {
@@ -161,10 +145,10 @@ describe("1. cards after a join, a break or an undo", () => {
   });
 
   for (const [problemIndex, problem] of LEVELS[0].problems.entries()) {
-    it(`level 1 problem ${problemIndex + 1} (${problem.name}): a seeded sample of join orders, with breaks and undos, at phone board sizes`, () => {
+    it(`level 1 problem ${problemIndex + 1} (${problem.name}): a seeded sample of join orders, with breaks, undos and resizes, at phone board sizes`, () => {
       const random = seeded(1009 * (problemIndex + 1));
-      let checkedInRows = 0;
-      for (const view of BOARDS) {
+      let checked = 0;
+      for (const view of SEEDED_BOARDS) {
         for (let game = 0; game < 6; game++) {
           const assembly = new FragmentAssembly();
           assembly.load(fragmentsForProblem(problem), view);
@@ -174,6 +158,12 @@ describe("1. cards after a join, a break or an undo", () => {
             const label = `${view.width}x${view.height} game ${game} step ${step}`;
             if (roll < 0.12 && assembly.undoStack.length > 0) {
               expect(assembly.undo(view), label).toBe(true);
+            } else if (roll < 0.18) {
+              // A resize: the board shown at another phone size and back, every card checked at each.
+              const other = SEEDED_BOARDS[Math.floor(random() * SEEDED_BOARDS.length)];
+              assembly.relocate(other);
+              expectPlaced(assembly, other, `${problem.name} ${label} resized to ${other.width}x${other.height}`);
+              assembly.relocate(view);
             } else if (roll < 0.24 && assembly.hasJoinedBonds()) {
               const bonds = assembly.joinedBonds();
               const bond = bonds[Math.floor(random() * bonds.length)];
@@ -184,11 +174,12 @@ describe("1. cards after a join, a break or an undo", () => {
             } else {
               break;
             }
-            if (expectPlaced(assembly, view, `${problem.name} ${label}`)) checkedInRows++;
+            expectPlaced(assembly, view, `${problem.name} ${label}`);
+            checked++;
           }
         }
       }
-      expect(checkedInRows).toBeGreaterThan(0);
+      expect(checked).toBeGreaterThan(0);
     });
   }
 });
