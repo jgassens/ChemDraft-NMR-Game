@@ -315,11 +315,14 @@ describe("NMR Match Fragments mode", () => {
     // Break a Bond, then Undo restores the match without scoring the problem twice.
     (document.getElementById("btn-break-bond") as HTMLButtonElement).click();
     expect(text("break-bond-label")).toBe("Cancel Break");
+    expect(document.getElementById("btn-break-bond")!.getAttribute("aria-pressed")).toBe("true");
+    expect(document.getElementById("btn-break-bond")!.classList.contains("bg-rose-600")).toBe(true);
     const { port, otherPort } = game!.assembly.joinedBonds()[0];
     const a = game!.assembly.atomPosition(port.hostAtomId)!;
     const b = game!.assembly.atomPosition(otherPort.hostAtomId)!;
     pointer(canvas(), "pointerdown", (a.x + b.x) / 2, (a.y + b.y) / 2);
     expect(text("break-bond-label")).toBe("Break a Bond");
+    expect(document.getElementById("btn-break-bond")!.getAttribute("aria-pressed")).toBe("false");
     expect(text("match-text")).not.toBe("Spectrum Matched!");
     (document.getElementById("btn-frag-undo") as HTMLButtonElement).click();
     expect(text("match-text")).toBe("Spectrum Matched!");
@@ -508,7 +511,7 @@ describe("NMR Match Fragments mode", () => {
     expect(viewport.classList.contains("hidden")).toBe(false);
     expect(box(overlay)).toEqual(box(viewport));
     expect(box(viewport).maxY).toBeLessThan(spectrumTop());
-    expect(box(viewport).minX).toBeGreaterThan(152);
+    expect(box(viewport).minY).toBeGreaterThanOrEqual(16 + 44 + 4);
 
     // Debug opens beside the fragments, not over them: the viewport ends left of it.
     const wide = box(viewport);
@@ -654,8 +657,8 @@ describe("NMR Match Fragments mode", () => {
     window.dispatchEvent(new Event("resize"));
     (document.getElementById("debug-mode-checkbox") as HTMLInputElement).click();
     const modeSwitch = document.getElementById("mode-switch")!;
-    // No room beside the toolbar: the switch sits under it (16 + 136 + 8), inside the screen.
-    expect(modeSwitch.style.top).toBe("160px");
+    // No room beside the icon row: the switch sits under it (16 + 44 + 8), inside the screen.
+    expect(modeSwitch.style.top).toBe("68px");
     expect(parseFloat(modeSwitch.style.left)).toBeGreaterThanOrEqual(12);
     expect(parseFloat(modeSwitch.style.left) + 142).toBeLessThanOrEqual(320 - 12);
     // The toolbar and the notices column are capped as the layout caps them: the workspace less its 12 px insets.

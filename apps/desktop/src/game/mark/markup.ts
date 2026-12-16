@@ -1,3 +1,5 @@
+import { LANDSCAPE_PHONE_MEDIA_QUERY, UPRIGHT_PHONE_MEDIA_QUERY } from "./phoneLayout";
+
 /**
  * The page body of Mark Elliott's free-draw-version.html, ported as static markup, with the fragment
  * canvas and left toolbar of his v7 fragment-assembly page (Break a Bond, Undo, Reset, Load structures.js)
@@ -77,8 +79,16 @@ export const MARK_BODY_HTML = `
     }
     @media (min-width: 1440px) { .hdr-bar .hdr-drawn { display: flex; } }
     @media (min-width: 1536px) { .hdr-brand .hdr-badge { display: inline-flex; } }
+    /* Every tool is a compact circular icon; its accessible name and tooltip keep the written label. */
+    #draw-toolbar, #fragment-toolbar { flex-direction: row; align-items: center; gap: 4px; padding: 4px; border-radius: 9999px; }
+    #draw-toolbar > .grid, #fragment-toolbar > .grid { display: contents; }
+    #draw-toolbar > .h-px, #fragment-toolbar > .h-px { display: none; }
+    #draw-toolbar button, #fragment-toolbar button { box-sizing: border-box; width: 36px; height: 36px; flex: 0 0 36px; padding: 0; justify-content: center; border-radius: 50%; }
+    #draw-toolbar button span, #fragment-toolbar button span { display: none; }
+    #draw-toolbar button svg, #fragment-toolbar button svg { width: 18px; height: 18px; }
+    #btn-break-bond[aria-pressed="true"] { box-shadow: 0 0 0 3px rgba(244, 63, 94, .28); }
     /* Sideways phones: one 44px header, then a 55/45 board/spectrum split with no page scrolling. */
-    @media (orientation: landscape) and (max-height: 500px) {
+    @media ${LANDSCAPE_PHONE_MEDIA_QUERY} {
       .hdr-bar { height: 44px; min-height: 44px; padding: 2px 6px; flex-wrap: nowrap; gap: 4px; }
       .hdr-brand, .hdr-status > label[for="debug-mode-checkbox"], .hdr-bar .hdr-drawn { display: none; }
       .hdr-problem { flex: 1 1 auto; flex-wrap: nowrap; gap: 2px; padding: 2px 4px; border-radius: 8px; }
@@ -103,23 +113,23 @@ export const MARK_BODY_HTML = `
       .spectrum-header > div:last-child { display: none; }
       .nucleus-btn { padding: 1px 4px; font-size: 9px; }
       #draw-canvas, #draw-editor { right: auto; width: calc(55% - 5px); }
-      #draw-toolbar { left: 4px; top: 40px; gap: 2px; padding: 4px; border-radius: 10px; }
-      #draw-toolbar > .h-px { display: none; }
-      #draw-toolbar .grid { gap: 2px; }
-      #draw-toolbar .tool-btn, #draw-toolbar #btn-undo { width: 24px; height: 24px; border-radius: 6px; }
-      #draw-toolbar #btn-clear { height: 22px; border-radius: 6px; }
+      #draw-toolbar { left: 4px; top: 40px; gap: 2px; padding: 4px; border-radius: 9999px; }
+      #draw-toolbar .tool-btn, #draw-toolbar #btn-undo, #draw-toolbar #btn-clear { width: 24px; height: 24px; flex-basis: 24px; border-radius: 50%; }
       #draw-hint, #debug-panel { display: none !important; }
       #hud-right { right: calc(45% + 5px); max-width: calc(55% - 72px) !important; gap: 2px; }
       #remaining-formula-card { padding: 3px 6px; border-radius: 9px; }
       #remaining-formula-display { font-size: 14px; }
-      #fragment-toolbar { left: 4px; top: 4px; width: 44px; max-width: 44px !important; gap: 2px; padding: 4px; border-radius: 10px; }
-      #fragment-toolbar > .h-px { display: none; }
-      #fragment-toolbar > .grid { grid-template-columns: minmax(0, 1fr); gap: 2px; }
-      #fragment-toolbar button { width: 34px; height: 28px; padding: 0; justify-content: center; border-radius: 7px; }
-      #fragment-toolbar button span { display: none; }
+      #fragment-toolbar { left: 4px; top: 4px; width: 44px; max-width: 44px !important; flex-direction: column; gap: 2px; padding: 4px; border-radius: 12px; }
+      #fragment-toolbar button { width: 34px; height: 34px; flex-basis: 34px; padding: 0; justify-content: center; border-radius: 50%; }
       #fragment-click-notice { padding: 4px 6px; font-size: 11px; }
-      #congrats-overlay { left: calc(55% + 3px); right: 8px; padding-left: 4px; padding-right: 4px; }
-      #congrats-overlay > div { padding: 8px 12px; }
+      #congrats-overlay { padding: 0; }
+      #congrats-overlay > div { max-height: 64px; overflow-y: auto; padding: 4px 8px; pointer-events: none; }
+      #congrats-overlay > div > .inline-flex:first-child { display: none; }
+      #congrats-overlay h2 { font-size: 12px; }
+      #congrats-overlay p { margin-top: 0; font-size: 10px; }
+      #congrats-score-breakdown { margin-top: 2px; padding: 0 4px; }
+      #next-problem-cta-wrap { margin-top: 4px; }
+      #btn-congrats-next { padding: 4px 8px; pointer-events: auto; }
       .tutorial-overlay { padding: 8px; }
       .tutorial-card { display: flex; flex-direction: column; max-height: calc(100dvh - 16px); overflow: hidden; padding: 12px; }
       .tutorial-card[hidden] { display: none; }
@@ -129,6 +139,37 @@ export const MARK_BODY_HTML = `
       #tutorial-demo { flex-shrink: 0; max-height: 56px !important; }
       .tutorial-actions { flex-shrink: 0; gap: 6px; margin-top: 8px; }
       .tutorial-actions button { padding: 6px 8px; }
+    }
+    /* Upright phones: controls occupy their own strips and the shared-axis spectrum needs less height. */
+    @media ${UPRIGHT_PHONE_MEDIA_QUERY} {
+      #mode-switch { top: 4px; }
+      #draw-canvas, #draw-editor { top: 84px; right: 0; bottom: 226px; left: 0; width: auto; height: auto; }
+      #draw-toolbar { left: 8px; right: 8px; top: 42px; max-width: calc(100% - 16px); gap: 2px; padding: 4px; overflow-x: auto; }
+      #draw-toolbar button { width: 28px; height: 28px; flex-basis: 28px; }
+      #draw-toolbar button svg { width: 16px; height: 16px; }
+      #hud-right { left: 4px; right: auto; top: 4px; max-width: 82px !important; }
+      #remaining-formula-card { max-width: 82px; padding: 3px 6px; border-radius: 9999px; align-items: center; }
+      #remaining-formula-card > div:first-child { gap: 0; }
+      #remaining-formula-card > div:first-child > span:first-child { display: none; }
+      #remaining-formula-display { font-size: 13px; line-height: 18px; white-space: nowrap; }
+      #excess-atoms-warning { font-size: 9px; line-height: 10px; text-align: center; }
+      #draw-hint, #debug-panel { display: none !important; }
+      #hud-right > :is(#stereo-badge, #bank-notice, #carry-notice):not(.hidden) { position: absolute; left: 0; top: 78px; box-sizing: border-box; width: min(320px, calc(100vw - 16px)); max-height: 36px; overflow-y: auto; }
+      #workspace-container:has(#hud-right > :is(#stereo-badge, #bank-notice, #carry-notice):not(.hidden)) :is(#draw-canvas, #draw-editor) { top: 124px; }
+      #spectrum-panel { left: 8px; right: 8px; bottom: 8px; height: 210px; }
+      .spectrum-header { padding: 0 6px; }
+      .spectrum-header > div:first-child { min-width: 0; gap: 6px; }
+      .spectrum-header > div:first-child > div { gap: 3px; font-size: 9px; }
+      .spectrum-header > div:last-child { display: none; }
+      .nucleus-btn { padding: 1px 4px; font-size: 9px; }
+      #congrats-overlay { top: auto; bottom: 16px; padding: 0 8px; }
+      #congrats-overlay > div { max-height: 64px; overflow-y: auto; padding: 4px 8px; pointer-events: none; }
+      #congrats-overlay > div > .inline-flex:first-child { display: none; }
+      #congrats-overlay h2 { font-size: 12px; }
+      #congrats-overlay p { margin-top: 0; font-size: 10px; }
+      #congrats-score-breakdown { margin-top: 2px; padding: 0 4px; }
+      #next-problem-cta-wrap { margin-top: 4px; }
+      #btn-congrats-next { padding: 4px 8px; pointer-events: auto; }
     }
   </style>
   <div id="tutorial-overlay" class="tutorial-overlay" hidden>
@@ -339,20 +380,20 @@ export const MARK_BODY_HTML = `
     <aside id="draw-toolbar" class="absolute left-3 top-4 z-20 flex flex-col gap-1.5 bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl p-2 shadow-lg shadow-slate-200/50">
       <!-- Column 1 & 2: Bonds & Ring Template -->
       <div class="grid grid-cols-2 gap-1">
-        <button data-tool="bond-1" title="Single Bond (1)"
+        <button data-tool="bond-1" aria-label="Single Bond" title="Single Bond (1)"
           class="tool-btn active bg-blue-600 text-white shadow-xs w-9 h-9 rounded-xl flex items-center justify-center transition">
           <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
             <line x1="5" y1="19" x2="19" y2="5" stroke-linecap="round" />
           </svg>
         </button>
-        <button data-tool="bond-2" title="Double Bond (2)"
+        <button data-tool="bond-2" aria-label="Double Bond" title="Double Bond (2)"
           class="tool-btn w-9 h-9 rounded-xl flex items-center justify-center text-slate-700 hover:bg-slate-100 transition">
           <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="4.5" y1="16.5" x2="16.5" y2="4.5" stroke-linecap="round" />
             <line x1="7.5" y1="19.5" x2="19.5" y2="7.5" stroke-linecap="round" />
           </svg>
         </button>
-        <button data-tool="bond-3" title="Triple Bond (3)"
+        <button data-tool="bond-3" aria-label="Triple Bond" title="Triple Bond (3)"
           class="tool-btn w-9 h-9 rounded-xl flex items-center justify-center text-slate-700 hover:bg-slate-100 transition">
           <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
             <line x1="4" y1="15" x2="15" y2="4" stroke-linecap="round" />
@@ -360,7 +401,7 @@ export const MARK_BODY_HTML = `
             <line x1="9" y1="20" x2="20" y2="9" stroke-linecap="round" />
           </svg>
         </button>
-        <button data-tool="ring-6" title="Benzene Ring Template"
+        <button data-tool="ring-6" aria-label="Benzene Ring Template" title="Benzene Ring Template"
           class="tool-btn w-9 h-9 rounded-xl flex items-center justify-center text-slate-700 hover:bg-slate-100 transition">
           <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
             <polygon points="12 3 19.5 7.5 19.5 16.5 12 21 4.5 16.5 4.5 7.5" stroke-linejoin="round" />
@@ -373,32 +414,32 @@ export const MARK_BODY_HTML = `
 
       <!-- Atom Element Tools (2 Columns) -->
       <div class="grid grid-cols-2 gap-1">
-        <button data-tool="atom-C" title="Carbon (C)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 transition">C</button>
-        <button data-tool="atom-O" title="Oxygen (O)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-red-600 hover:bg-red-50 transition">O</button>
-        <button data-tool="atom-N" title="Nitrogen (N)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-blue-600 hover:bg-blue-50 transition">N</button>
-        <button data-tool="atom-Cl" title="Chlorine (Cl)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-emerald-600 hover:bg-emerald-50 transition">Cl</button>
-        <button data-tool="atom-Br" title="Bromine (Br)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-amber-700 hover:bg-amber-50 transition">Br</button>
-        <button data-tool="atom-F" title="Fluorine (F)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-teal-600 hover:bg-teal-50 transition">F</button>
+        <button data-tool="atom-C" aria-label="Carbon (C)" title="Carbon (C)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 transition">C</button>
+        <button data-tool="atom-O" aria-label="Oxygen (O)" title="Oxygen (O)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-red-600 hover:bg-red-50 transition">O</button>
+        <button data-tool="atom-N" aria-label="Nitrogen (N)" title="Nitrogen (N)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-blue-600 hover:bg-blue-50 transition">N</button>
+        <button data-tool="atom-Cl" aria-label="Chlorine (Cl)" title="Chlorine (Cl)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-emerald-600 hover:bg-emerald-50 transition">Cl</button>
+        <button data-tool="atom-Br" aria-label="Bromine (Br)" title="Bromine (Br)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-amber-700 hover:bg-amber-50 transition">Br</button>
+        <button data-tool="atom-F" aria-label="Fluorine (F)" title="Fluorine (F)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-teal-600 hover:bg-teal-50 transition">F</button>
       </div>
 
       <div class="h-px bg-slate-200 mx-0.5"></div>
 
       <!-- Edit / Erase / Undo / Clear (2 Columns) -->
       <div class="grid grid-cols-2 gap-1">
-        <button data-tool="erase" title="Erase Atom or Bond (E)"
+        <button data-tool="erase" aria-label="Erase Atom or Bond" title="Erase Atom or Bond (E)"
           class="tool-btn w-9 h-9 rounded-xl flex items-center justify-center text-slate-600 hover:text-rose-600 hover:bg-rose-50 transition">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M20 20H7L3 16c-.8-.8-.8-2 0-2.8L13.4 2.8c.8-.8 2-.8 2.8 0l5 5c.8.8.8 2 0 2.8L12 20" />
           </svg>
         </button>
-        <button id="btn-undo" title="Undo (Ctrl+Z)"
+        <button id="btn-undo" aria-label="Undo" title="Undo (Ctrl+Z)"
           class="w-9 h-9 rounded-xl flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M9 14L4 9l5-5" />
             <path stroke-linecap="round" stroke-linejoin="round" d="M4 9h10.5a5.5 5.5 0 015.5 5.5v0a5.5 5.5 0 01-5.5 5.5H11" />
           </svg>
         </button>
-        <button id="btn-clear" title="Clear Canvas"
+        <button id="btn-clear" aria-label="Clear Canvas" title="Clear Canvas"
           class="col-span-2 h-8 rounded-xl flex items-center justify-center gap-1.5 text-[11px] font-medium text-slate-600 hover:text-rose-600 hover:bg-rose-50 transition">
           <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
@@ -411,7 +452,7 @@ export const MARK_BODY_HTML = `
     <!-- Subtle Top-Right Drawing & Stereochemistry Hint Badge -->
     <div id="hud-right" style="max-width: calc(100% - 24px)" class="absolute right-3 top-4 z-20 flex flex-col items-end gap-1.5 pointer-events-none">
       <!-- Live Remaining Molecular Formula HUD -->
-      <div id="remaining-formula-card" class="bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl px-4 py-2 shadow-md shadow-slate-200/50 flex flex-col items-end transition-colors">
+      <div id="remaining-formula-card" aria-label="Atoms remaining" class="bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl px-4 py-2 shadow-md shadow-slate-200/50 flex flex-col items-end transition-colors">
         <div class="flex items-center gap-2">
           <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Atoms Remaining</span>
           <span id="remaining-formula-display" class="font-mono-code text-xl sm:text-2xl font-bold tracking-tight text-blue-700">C4H8O2</span>
@@ -513,7 +554,7 @@ export const MARK_BODY_HTML = `
     <!-- FRAGMENTS MODE: Floating Left Toolbar (Break a Bond, Undo, Reset)   -->
     <!-- =================================================================== -->
     <aside id="fragment-toolbar" style="max-width: calc(100% - 24px)" class="hidden absolute left-3 top-4 z-20 flex flex-col gap-1.5 bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl p-2 shadow-lg shadow-slate-200/50">
-      <button id="btn-break-bond" title="Break a Bond between joined fragments"
+      <button id="btn-break-bond" aria-label="Break a Bond" aria-pressed="false" title="Break a Bond between joined fragments"
         class="px-3 py-2 rounded-xl flex items-center gap-2 text-xs font-bold text-rose-700 bg-rose-50/80 hover:bg-rose-100 border border-rose-200/90 transition cursor-pointer">
         <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M14.121 14.121L19 19m-7-7l7-7m-7 7l-2.879 2.879M12 12L9.121 9.121m0 5.758a3 3 0 10-4.243 4.243 3 3 0 004.243-4.243zm0-5.758a3 3 0 10-4.243-4.243 3 3 0 004.243 4.243z" />
@@ -524,7 +565,7 @@ export const MARK_BODY_HTML = `
       <div class="h-px bg-slate-200 mx-0.5"></div>
 
       <div class="grid grid-cols-2 gap-1">
-        <button id="btn-frag-undo" title="Undo Last Bond Action (Ctrl+Z)"
+        <button id="btn-frag-undo" aria-label="Undo" title="Undo Last Bond Action (Ctrl+Z)"
           class="h-8 px-2 rounded-xl flex items-center justify-center gap-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer">
           <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M9 14L4 9l5-5" />
@@ -532,7 +573,7 @@ export const MARK_BODY_HTML = `
           </svg>
           <span>Undo</span>
         </button>
-        <button id="btn-frag-reset" title="Reset All Fragments"
+        <button id="btn-frag-reset" aria-label="Reset" title="Reset All Fragments"
           class="h-8 px-2 rounded-xl flex items-center justify-center gap-1 text-[11px] font-medium text-slate-600 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer">
           <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
@@ -544,7 +585,7 @@ export const MARK_BODY_HTML = `
       <div class="h-px bg-slate-200 mx-0.5"></div>
 
       <!-- Load Custom structures.js / .json -->
-      <button id="btn-load-structures" title="Load a custom structures.js or .json file"
+      <button id="btn-load-structures" aria-label="Load structures.js" title="Load structures.js"
         class="px-2.5 py-1.5 rounded-xl flex items-center justify-center gap-1.5 text-[11px] font-medium text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 transition cursor-pointer">
         <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />

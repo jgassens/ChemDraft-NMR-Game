@@ -26,6 +26,8 @@ export interface SpectrumView {
   hoveredMultiplet?: number | null;
   /** The nucleus both traces show (its ppm axis and line widths, nucleus.ts); absent means ¹H. */
   nucleus?: Nucleus;
+  /** Phones: both traces on one axis, target behind the prediction, instead of two stacked tracks. */
+  sharedAxis?: boolean;
 }
 
 export interface Box {
@@ -333,6 +335,7 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
   ctx.clearRect(0, 0, W, H);
 
   const expand = view.expandAnimProgress ?? 0;
+  const sharedAxis = view.sharedAxis === true;
   // His v17.7 tracks (spectrumGeometry): the target over midY, the prediction over h - 24.
   const { padLeft, plotW, midY, topTrackH, botTrackH, topBaseY, bottomBaseY } = spectrumGeometry(W, H, expand);
   const assigned = (view.assignments ?? []).some(assignment => assignment !== null);
@@ -367,17 +370,26 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
     ctx.fillText(String(ppm), gx, H - 8);
   }
 
-  ctx.beginPath();
-  ctx.moveTo(padLeft, midY);
-  ctx.lineTo(padLeft + plotW, midY);
-  ctx.strokeStyle = `rgba(203, 213, 225, ${Math.max(0.15, 1 - overlayAnimProgress * 0.85)})`;
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
+  if (!sharedAxis) {
+    ctx.beginPath();
+    ctx.moveTo(padLeft, midY);
+    ctx.lineTo(padLeft + plotW, midY);
+    ctx.strokeStyle = `rgba(203, 213, 225, ${Math.max(0.15, 1 - overlayAnimProgress * 0.85)})`;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  }
+
+  interface LabelBox { minX: number; maxX: number; minY: number; maxY: number }
+  interface LabelOptions { avoid?: LabelBox[]; record?: LabelBox[]; color?: string }
+  const labelsOverlap = (a: LabelBox, b: LabelBox) =>
+    a.minX < b.maxX + SHIFT_LABEL_GAP && b.minX < a.maxX + SHIFT_LABEL_GAP &&
+    a.minY < b.maxY && b.minY < a.maxY;
 
   /** One trace rising from `baseY` by at most `maxHeight` (his 82% of it for the tallest peak). */
   const drawSingleTrace = (
     multiplets: readonly MarkMultiplet[], baseY: number, maxHeight: number, strokeColor: string, fillGradTop: string,
-    emptyText: string, glowIntensity = 0, hideLabels = false, emptyTextY = baseY - Math.max(0, maxHeight) / 2 + 4
+    emptyText: string, glowIntensity = 0, hideLabels = false, emptyTextY = baseY - Math.max(0, maxHeight) / 2 + 4,
+    labelOptions: LabelOptions = {}
   ) => {
     const height = Math.max(0, maxHeight);
     const topY = baseY - height;
@@ -456,6 +468,12 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
     for (const lbl of labels) {
       if (Number.isNaN(lbl.drawX)) continue;
       const labelY = Math.max(topY + 2, lbl.peakTopY - 5);
+      const labelBox = {
+        minX: lbl.drawX - lbl.width / 2, maxX: lbl.drawX + lbl.width / 2,
+        minY: labelY - 10, maxY: labelY + 2
+      };
+      if (labelOptions.avoid?.some(other => labelsOverlap(labelBox, other))) continue;
+      labelOptions.record?.push(labelBox);
       if (Math.abs(lbl.drawX - lbl.x) > 3) {
         ctx.beginPath();
         ctx.moveTo(lbl.x, lbl.peakTopY - 1);
@@ -464,40 +482,60 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
         ctx.lineWidth = 0.8;
         ctx.stroke();
       }
-      ctx.fillStyle = lbl.isDiastereo ? "#9333ea" : strokeColor;
+      ctx.fillStyle = lbl.isDiastereo ? "#9333ea" : labelOptions.color ?? strokeColor;
       ctx.textAlign = "center";
       ctx.fillText(lbl.text, lbl.drawX, labelY);
     }
   };
 
   const pulse = overlayAnimProgress > 0.85 ? 0.75 + 0.25 * Math.sin(glowPulsePhase) : overlayAnimProgress;
-  // The target glides from the upper track onto the lower one (his baseline midY - 6 -> h - 24).
-  const targetBaseY = topBaseY + (bottomBaseY - topBaseY) * overlayAnimProgress;
-  const targetHeight = topTrackH + (botTrackH - topTrackH) * overlayAnimProgress;
-  // Both tracks empty (say, both still predicting after a ¹H | ¹³C switch once solved): as the target glides
-  // down, its message would land on the prediction's. The same message is written once; two different ones
-  // are kept a line apart, the target's above.
-  let targetEmptyY = targetBaseY - targetHeight / 2 + 4;
-  let targetEmptyText = view.targetEmptyText;
-  const predictedEmptyY = bottomBaseY - botTrackH / 2 + 4;
-  if (view.target.length === 0 && view.predicted.length === 0 && view.predictedEmptyText && Math.abs(targetEmptyY - predictedEmptyY) < EMPTY_TEXT_LINE) {
-    if (targetEmptyText === view.predictedEmptyText) targetEmptyText = "";
-    else targetEmptyY = Math.min(targetEmptyY, predictedEmptyY - EMPTY_TEXT_LINE);
-  }
-  // His v17.7 hides the predicted labels once the assignment pills replace them; with the letters withheld
-  // (no pills) the solved spectrum keeps them.
-  drawSingleTrace(
-    view.predicted, bottomBaseY, botTrackH, "#059669",
-    overlayAnimProgress > 0.6 ? "rgba(16, 185, 129, 0.24)" : "rgba(16, 185, 129, 0.16)",
-    view.predictedEmptyText, pulse * 0.5, showPills, predictedEmptyY
-  );
+  if (sharedAxis) {
+    const sharedHeight = Math.max(0, bottomBaseY - 10);
+    let targetEmptyText = view.targetEmptyText;
+    let targetEmptyY = bottomBaseY - sharedHeight / 2 + 4;
+    let predictedEmptyY = targetEmptyY;
+    if (view.target.length === 0 && view.predicted.length === 0 && view.predictedEmptyText) {
+      if (targetEmptyText === view.predictedEmptyText) targetEmptyText = "";
+      else {
+        targetEmptyY -= EMPTY_TEXT_LINE / 2;
+        predictedEmptyY += EMPTY_TEXT_LINE / 2;
+      }
+    }
+    const targetLabels: LabelBox[] = [];
+    drawSingleTrace(
+      view.target, bottomBaseY, sharedHeight, "rgba(147, 197, 253, 0.72)", "rgba(147, 197, 253, 0.16)",
+      targetEmptyText, 0, overlayAnimProgress > 0.55, targetEmptyY, { record: targetLabels, color: "#2563eb" }
+    );
+    drawSingleTrace(
+      view.predicted, bottomBaseY, sharedHeight, "#059669",
+      overlayAnimProgress > 0.6 ? "rgba(16, 185, 129, 0.24)" : "rgba(16, 185, 129, 0.16)",
+      view.predictedEmptyText, pulse * 0.5, showPills, predictedEmptyY, { avoid: targetLabels }
+    );
+  } else {
+    // The target glides from the upper track onto the lower one (his baseline midY - 6 -> h - 24).
+    const targetBaseY = topBaseY + (bottomBaseY - topBaseY) * overlayAnimProgress;
+    const targetHeight = topTrackH + (botTrackH - topTrackH) * overlayAnimProgress;
+    // Two empty messages that meet are kept a line apart; the same message is written once.
+    let targetEmptyY = targetBaseY - targetHeight / 2 + 4;
+    let targetEmptyText = view.targetEmptyText;
+    const predictedEmptyY = bottomBaseY - botTrackH / 2 + 4;
+    if (view.target.length === 0 && view.predicted.length === 0 && view.predictedEmptyText && Math.abs(targetEmptyY - predictedEmptyY) < EMPTY_TEXT_LINE) {
+      if (targetEmptyText === view.predictedEmptyText) targetEmptyText = "";
+      else targetEmptyY = Math.min(targetEmptyY, predictedEmptyY - EMPTY_TEXT_LINE);
+    }
+    drawSingleTrace(
+      view.predicted, bottomBaseY, botTrackH, "#059669",
+      overlayAnimProgress > 0.6 ? "rgba(16, 185, 129, 0.24)" : "rgba(16, 185, 129, 0.16)",
+      view.predictedEmptyText, pulse * 0.5, showPills, predictedEmptyY
+    );
 
-  const r = Math.round(37 + (16 - 37) * overlayAnimProgress);
-  const g = Math.round(99 + (185 - 99) * overlayAnimProgress);
-  const b = Math.round(235 + (129 - 235) * overlayAnimProgress);
-  const targetStroke = overlayAnimProgress > 0.92 ? "#10b981" : `rgb(${r}, ${g}, ${b})`;
-  const targetFill = overlayAnimProgress > 0.5 ? `rgba(250, 204, 21, ${(0.22 * pulse).toFixed(3)})` : "rgba(37, 99, 235, 0.14)";
-  drawSingleTrace(view.target, targetBaseY, targetHeight, targetStroke, targetFill, targetEmptyText, pulse, overlayAnimProgress > 0.55, targetEmptyY);
+    const r = Math.round(37 + (16 - 37) * overlayAnimProgress);
+    const g = Math.round(99 + (185 - 99) * overlayAnimProgress);
+    const b = Math.round(235 + (129 - 235) * overlayAnimProgress);
+    const targetStroke = overlayAnimProgress > 0.92 ? "#10b981" : `rgb(${r}, ${g}, ${b})`;
+    const targetFill = overlayAnimProgress > 0.5 ? `rgba(250, 204, 21, ${(0.22 * pulse).toFixed(3)})` : "rgba(37, 99, 235, 0.14)";
+    drawSingleTrace(view.target, targetBaseY, targetHeight, targetStroke, targetFill, targetEmptyText, pulse, overlayAnimProgress > 0.55, targetEmptyY);
+  }
 
   if (showPills) {
     // His assignment pills over the merged peaks, with elbow leader lines down to each peak.

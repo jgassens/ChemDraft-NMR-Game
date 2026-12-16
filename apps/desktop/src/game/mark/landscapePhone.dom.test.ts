@@ -2,8 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
 import { mountMarkGame, type MarkGame } from "./app";
-import { fragmentPageLayout, isLandscapePhoneSize } from "./fragmentLayout";
+import { fragmentPageLayout } from "./fragmentLayout";
 import { MARK_BODY_CLASS, MARK_BODY_HTML } from "./markup";
+import { isLandscapePhoneSize, isPhoneSize } from "./phoneLayout";
 import type { MarkPredictor } from "./predictor";
 import { FakeDrawSurface } from "./testSurface";
 import { TUTORIAL_SEEN_KEY } from "./tutorial";
@@ -34,8 +35,8 @@ afterEach(() => {
   Object.defineProperty(window, "innerHeight", { configurable: true, value: originalSize.height });
 });
 
-const mountAt = (height: number) => {
-  resize(750, height);
+const mountSize = (width: number, height: number) => {
+  resize(width, height);
   const workspace = document.getElementById("workspace-container")!;
   Object.defineProperty(workspace, "clientWidth", { configurable: true, get: () => window.innerWidth });
   Object.defineProperty(workspace, "clientHeight", { configurable: true, get: () => window.innerHeight - 44 });
@@ -45,6 +46,7 @@ const mountAt = (height: number) => {
   });
   return game;
 };
+const mountAt = (height: number) => mountSize(750, height);
 
 const box = (id: string) => {
   const style = document.getElementById(id)!.style;
@@ -60,8 +62,17 @@ describe("the sideways-phone media condition", () => {
     expect(isLandscapePhoneSize(750, 326)).toBe(true);
     expect(isLandscapePhoneSize(750, 500)).toBe(true);
     expect(isLandscapePhoneSize(750, 501)).toBe(false);
+    expect(isLandscapePhoneSize(950, 500)).toBe(true);
+    expect(isLandscapePhoneSize(951, 500)).toBe(false);
+    expect(isLandscapePhoneSize(1024, 480)).toBe(false);
+    expect(isLandscapePhoneSize(1440, 480)).toBe(false);
     expect(isLandscapePhoneSize(375, 667)).toBe(false);
     expect(isLandscapePhoneSize(1280, 800)).toBe(false);
+    expect(isPhoneSize(390, 699)).toBe(true);
+    expect(isPhoneSize(844, 390)).toBe(true);
+    expect(isPhoneSize(768, 1024)).toBe(false);
+    expect(isPhoneSize(1024, 480)).toBe(false);
+    expect(isPhoneSize(1440, 480)).toBe(false);
   });
 });
 
@@ -104,6 +115,40 @@ describe.each([280, 326])("the mounted game at 750 x %i", height => {
   });
 });
 
+describe.each([280, 326])("phone rotation with Debug and a solved card at 750 x %i", height => {
+  it("does not reserve the CSS-hidden Debug panel's height", () => {
+    mountAt(height);
+    const before = box("fragment-viewport");
+    const debug = document.getElementById("debug-mode-checkbox") as HTMLInputElement;
+    debug.checked = true;
+    debug.dispatchEvent(new Event("change"));
+    expect(document.getElementById("debug-panel")!.classList.contains("hidden")).toBe(false);
+    expect(box("fragment-viewport")).toEqual(before);
+  });
+
+  it("puts the congratulations card on the board, clear of the spectrum and its nucleus selector", () => {
+    mountAt(height);
+    document.getElementById("congrats-overlay")!.classList.remove("hidden");
+    window.dispatchEvent(new Event("resize"));
+    const congrats = document.getElementById("congrats-overlay")!.style;
+    const spectrum = box("spectrum-panel");
+    const viewport = box("fragment-viewport");
+    expect(parseFloat(congrats.left) + parseFloat(congrats.width)).toBeLessThan(spectrum.minX);
+    expect(parseFloat(congrats.top)).toBeGreaterThanOrEqual(42);
+    expect(viewport.minY).toBeGreaterThan(parseFloat(congrats.top));
+  });
+});
+
+describe("short desktop windows and tablets", () => {
+  it.each([1024, 1440])("keeps the ordinary layout at %i x 480", width => {
+    mountSize(width, 480);
+    const spectrum = box("spectrum-panel");
+    expect(spectrum.minX).toBe(12);
+    expect(spectrum.maxX).toBe(width - 12);
+    expect(document.getElementById("draw-canvas")!.style.width).toBe("");
+  });
+});
+
 describe("the pure side-by-side layout", () => {
   it.each([280, 326])("uses the full workspace at 750 x %i", height => {
     const workspaceHeight = height - 44;
@@ -117,5 +162,17 @@ describe("the pure side-by-side layout", () => {
     expect(layout.viewport.maxY).toBe(workspaceHeight - 8);
     expect(layout.viewport.maxX).toBeLessThan(layout.spectrum.minX);
     expect(layout.viewport.maxY - layout.viewport.minY).toBe(height - 90);
+  });
+
+  it("keeps the solved card and its pop-in clear of both the board and spectrum", () => {
+    const layout = fragmentPageLayout({
+      width: 750, height: 326 - 44, landscapePhone: true,
+      toolbar: { width: 44, height: 150 }, modeSwitch: { width: 142, height: 30 }, hud: { width: 0, height: 0 },
+      congrats: { width: 320, height: 170 }, spectrumHeight: 315
+    });
+    expect(layout.congrats!.maxX).toBeLessThanOrEqual(layout.spectrum.minX);
+    expect(layout.congratsExtent!.maxX).toBeLessThanOrEqual(layout.spectrum.minX);
+    expect(layout.viewport.minY).toBeGreaterThanOrEqual(layout.congratsExtent!.maxY);
+    expect(layout.congrats!.maxY - layout.congrats!.minY).toBeLessThanOrEqual(64);
   });
 });

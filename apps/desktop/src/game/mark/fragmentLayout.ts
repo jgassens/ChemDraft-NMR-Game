@@ -17,6 +17,8 @@
  */
 import type { Box } from "./assembly";
 
+export { isLandscapePhoneSize, LANDSCAPE_PHONE_MAX_HEIGHT } from "./phoneLayout";
+
 export interface Size {
   width: number;
   height: number;
@@ -72,10 +74,6 @@ const VIEW_TOP = 52;
 export const MIN_VIEW_WIDTH = 160;
 export const MIN_VIEW_HEIGHT = 140;
 export const MIN_SPECTRUM_HEIGHT = 140;
-/** The exact viewport bound shared with markup.ts's `(orientation: landscape) and (max-height: 500px)` query. */
-export const LANDSCAPE_PHONE_MAX_HEIGHT = 500;
-export const isLandscapePhoneSize = (width: number, height: number) =>
-  width > height && height <= LANDSCAPE_PHONE_MAX_HEIGHT;
 
 /**
  * The card's pop-in (mark.css @keyframes popBounce, transform-origin at its centre): `scale(s)
@@ -155,13 +153,13 @@ function landscapePhoneFragmentPageLayout(input: FragmentPageInput): FragmentPag
   const hud = shown(input.hud) ? box(contentX, modeSwitch.maxY + UI_GAP, {
     width: Math.min(input.hud.width, Math.max(0, boardRight - contentX)), height: input.hud.height
   }) : null;
-  // The celebration can temporarily use the spectrum it describes; the assembly keeps its whole board.
-  const congrats = shown(input.congrats) ? box(spectrum.minX + 4, 12, {
-    width: Math.min(input.congrats.width, Math.max(0, spectrum.maxX - spectrum.minX - 8)),
-    height: Math.min(input.congrats.height, Math.max(0, height - 24))
+  const controlsBottom = Math.max(modeSwitch.maxY, hud?.maxY ?? 0);
+  const congrats = shown(input.congrats) ? box(contentX + 10, controlsBottom + UI_GAP, {
+    width: Math.max(0, boardRight - contentX - 20),
+    height: Math.min(input.congrats.height, 64, Math.max(0, height - controlsBottom - UI_GAP - VIEW_EDGE))
   }) : null;
   const congratsExtent = congrats ? popExtent(congrats) : null;
-  const top = Math.max(modeSwitch.maxY, hud?.maxY ?? 0) + VIEW_GAP;
+  const top = Math.max(controlsBottom, congratsExtent?.maxY ?? 0) + VIEW_GAP;
   const viewport = { minX: contentX, minY: top, maxX: boardRight, maxY: height - VIEW_EDGE };
   return { toolbar, modeSwitch, hud, congrats, congratsExtent, spectrum, viewport, contentHeight: height };
 }

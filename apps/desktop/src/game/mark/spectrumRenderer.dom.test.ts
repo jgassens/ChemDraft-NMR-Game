@@ -51,6 +51,36 @@ describe("the solved spectrum's peak labels", () => {
   });
 });
 
+describe("the phone shared-axis spectrum", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("keeps the target labels and omits predicted labels at the same shifts", () => {
+    const texts = draw({ sharedAxis: true, overlayAnimProgress: 0 });
+    expect(texts.filter(text => LABELS.includes(text)).sort()).toEqual([...LABELS].sort());
+  });
+
+  it("keeps a predicted label that does not meet a target label", () => {
+    const predicted = [peak(8.5, 1, "s", [8])];
+    const predictedLabel = multipletLabel(predicted[0]);
+    const texts = draw({ sharedAxis: true, overlayAnimProgress: 0, predicted });
+    expect(texts.filter(text => LABELS.includes(text))).toHaveLength(LABELS.length);
+    expect(texts).toContain(predictedLabel);
+  });
+
+  it("uses one baseline and no stacked-track divider", () => {
+    const recorder = fakeContext2d();
+    const canvas = document.createElement("canvas");
+    vi.spyOn(canvas, "getContext").mockReturnValue(recorder.context as never);
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 375, height: 180, right: 375, bottom: 180, x: 0, y: 0, toJSON: () => ({}) });
+    renderDualSpectra(canvas, {
+      target: PEAKS, predicted: PEAKS, targetEmptyText: "", predictedEmptyText: "", overlayAnimProgress: 0,
+      glowPulsePhase: 0, hoverPpm: null, sharedAxis: true
+    });
+    expect(recorder.calls.filter(call => call.name === "moveTo" && call.args[0] === 24 && call.args[1] === 156)).toHaveLength(2);
+    expect(recorder.calls.some(call => call.name === "moveTo" && call.args[0] === 24 && call.args[1] === 180 * 0.48)).toBe(false);
+  });
+});
+
 describe("the ppm axis labels", () => {
   afterEach(() => vi.restoreAllMocks());
 

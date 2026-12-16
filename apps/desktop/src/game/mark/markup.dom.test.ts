@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { MARK_BODY_CLASS, MARK_BODY_HTML } from "./markup";
+import { LANDSCAPE_PHONE_MEDIA_QUERY, UPRIGHT_PHONE_MEDIA_QUERY } from "./phoneLayout";
 
 it("sizes the body to the dynamic viewport height, with the static viewport height as fallback", () => {
   document.body.className = MARK_BODY_CLASS;
@@ -13,7 +14,7 @@ it("sizes the body to the dynamic viewport height, with the static viewport heig
 });
 
 describe("the sideways-phone layout", () => {
-  const query = "@media (orientation: landscape) and (max-height: 500px)";
+  const query = `@media ${LANDSCAPE_PHONE_MEDIA_QUERY}`;
   const css = () => {
     document.body.innerHTML = MARK_BODY_HTML;
     return document.body.querySelector("style")!.textContent!;
@@ -54,6 +55,44 @@ describe("the sideways-phone layout", () => {
     expect(compact).toContain(".hdr-brand, .hdr-status > label[for=\"debug-mode-checkbox\"]");
     expect(compact).toContain(".tutorial-actions { flex-shrink: 0");
     expect(compact).toContain(".tutorial-card { display: flex; flex-direction: column; max-height: calc(100dvh - 16px); overflow: hidden");
+  });
+});
+
+describe("icon-only tools at every size", () => {
+  it("keeps the old accessible names and tooltips on circular buttons", () => {
+    document.body.innerHTML = MARK_BODY_HTML;
+    for (const [id, label] of [
+      ["btn-break-bond", "Break a Bond"], ["btn-frag-undo", "Undo"], ["btn-frag-reset", "Reset"], ["btn-load-structures", "Load structures.js"]
+    ] as const) {
+      const button = document.getElementById(id)!;
+      expect(button.getAttribute("aria-label"), id).toBe(label);
+      expect(button.getAttribute("title"), id).toContain(label);
+      expect(getComputedStyle(button).borderRadius, id).toBe("50%");
+      expect(getComputedStyle(button.querySelector("span")!).display, id).toBe("none");
+    }
+    for (const tool of ["bond-1", "bond-2", "atom-C", "atom-O", "atom-N", "atom-Cl", "atom-Br", "atom-F"]) {
+      const button = document.querySelector<HTMLElement>(`[data-tool="${tool}"]`)!;
+      expect(button.getAttribute("aria-label"), tool).not.toBe("");
+      expect(getComputedStyle(button).borderRadius, tool).toBe("50%");
+    }
+    expect(getComputedStyle(document.getElementById("draw-toolbar")!).flexDirection).toBe("row");
+    expect(getComputedStyle(document.getElementById("fragment-toolbar")!).flexDirection).toBe("row");
+  });
+});
+
+describe("the upright-phone Draw layout", () => {
+  it("reserves separate strips for the controls, editor and shorter spectrum", () => {
+    document.body.innerHTML = MARK_BODY_HTML;
+    const css = document.body.querySelector("style")!.textContent!;
+    expect(css).toContain(`@media ${UPRIGHT_PHONE_MEDIA_QUERY}`);
+    for (const rule of [
+      "#draw-canvas, #draw-editor { top: 84px; right: 0; bottom: 226px; left: 0; width: auto; height: auto; }",
+      "#draw-toolbar { left: 8px; right: 8px; top: 42px;",
+      "#remaining-formula-card { max-width: 82px;",
+      "#draw-hint, #debug-panel { display: none !important; }",
+      "#workspace-container:has(#hud-right > :is(#stereo-badge, #bank-notice, #carry-notice):not(.hidden)) :is(#draw-canvas, #draw-editor) { top: 124px; }",
+      "#spectrum-panel { left: 8px; right: 8px; bottom: 8px; height: 210px; }"
+    ]) expect(css).toContain(rule);
   });
 });
 

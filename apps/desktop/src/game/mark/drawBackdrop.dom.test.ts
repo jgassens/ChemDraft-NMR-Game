@@ -1,0 +1,38 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderDrawBackdrop } from "./drawBackdrop";
+import { fakeContext2d } from "./testContext2d";
+
+function prompt(width: number, height: number) {
+  const recorder = fakeContext2d();
+  const canvas = document.createElement("canvas");
+  vi.spyOn(canvas, "getContext").mockReturnValue(recorder.context as never);
+  vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
+    left: 0, top: 0, width, height, right: width, bottom: height, x: 0, y: 0, toJSON: () => ({})
+  });
+  renderDrawBackdrop(canvas, true, { chiralCenters: [], diastereotopic: [] }, 0);
+  return recorder.calls.filter(call => call.name === "fillText").map(call => ({
+    text: String(call.args[0]), x: Number(call.args[1]), y: Number(call.args[2]),
+    width: String(call.args[0]).length * 14 * 0.6
+  }));
+}
+
+describe("the empty Draw prompt", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("wraps inside a narrow phone drawing surface", () => {
+    const lines = prompt(220, 180);
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.map(line => line.text).join(" ")).toBe("Click or drag anywhere here to start sketching your structure");
+    for (const line of lines) {
+      expect(line.x - line.width / 2).toBeGreaterThanOrEqual(12);
+      expect(line.x + line.width / 2).toBeLessThanOrEqual(220 - 12);
+      expect(line.y).toBeGreaterThan(0);
+      expect(line.y).toBeLessThan(180);
+    }
+  });
+
+  it("stays on one line where it already fits", () => {
+    expect(prompt(900, 500)).toHaveLength(1);
+  });
+});

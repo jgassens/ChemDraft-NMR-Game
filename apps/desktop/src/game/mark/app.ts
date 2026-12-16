@@ -25,6 +25,7 @@ import { renderDrawBackdrop } from "./drawBackdrop";
 import { DRAW_COVER_ATTRIBUTE, markToolForKey, type DrawSurface, type DrawSurfaceFactory, type DrawTool } from "./drawSurface";
 import { renderFragmentCanvas, renderFragmentOverlay } from "./fragmentCanvas";
 import { fragmentPageLayout, isLandscapePhoneSize, MIN_SPECTRUM_HEIGHT, type FragmentPageLayout, type Size } from "./fragmentLayout";
+import { isPhoneSize } from "./phoneLayout";
 import { checkBeforeDeal } from "./fragmentCheck";
 import { fragmentsForProblem, fragmentsSupportTarget } from "./fragments";
 import { createFragmentCarry } from "./fragmentCarry";
@@ -213,6 +214,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   const LAID_OUT = [modeSwitch, hudRight, congratsOverlay, spectrumPanel, fragmentViewport, fragmentOverlay, fragmentCanvas, clickNotice];
   const debounceMs = options.debounceMs ?? 250;
   const landscapePhone = () => isLandscapePhoneSize(win.innerWidth, win.innerHeight);
+  const phone = () => isPhoneSize(win.innerWidth, win.innerHeight);
   const cleanup: (() => void)[] = [];
   const listen = <K extends keyof WindowEventMap>(
     target: Window | HTMLElement, type: K | string, handler: (event: never) => void, opts?: AddEventListenerOptions
@@ -538,12 +540,12 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       // The tutorial shows Draw's page in Fragments mode: the backdrop of Draw's drawing, without the marks
       // of a structure that is read only in Draw mode.
       renderDrawBackdrop(drawCanvas, readDrawing(surface.document).status === "empty", { chiralCenters: [], diastereotopic: [] },
-        landscapePhone() ? 0 : spectrumPanel.offsetHeight);
+        phone() ? 0 : spectrumPanel.offsetHeight);
       return;
     }
     renderDrawBackdrop(drawCanvas, drawnRead.status === "empty", {
       chiralCenters: structureAtomPositions(drawnChiral), diastereotopic: structureAtomPositions(diastereotopicAtoms())
-    }, landscapePhone() ? 0 : spectrumPanel.offsetHeight);
+    }, phone() ? 0 : spectrumPanel.offsetHeight);
   }
 
   function predictedEmptyText(): string {
@@ -605,6 +607,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       overlayAnimProgress,
       glowPulsePhase,
       hoverPpm,
+      sharedAxis: phone(),
       expandAnimProgress,
       ...(showsAssignments() ? { assignments: target.assignments, hoveredMultiplet } : {})
     });
@@ -1232,7 +1235,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
   /** The spectrum panel's height in Draw mode's page: its own, grown by spectrumExpandPx. */
   function applyDrawSpectrumHeight(): void {
-    spectrumPanel.style.height = !landscapePhone() && spectrumExpandPx > 0 ? `${Math.round(baseSpectrumHeight() + spectrumExpandPx)}px` : "";
+    spectrumPanel.style.height = !phone() && spectrumExpandPx > 0 ? `${Math.round(baseSpectrumHeight() + spectrumExpandPx)}px` : "";
   }
 
   /**
@@ -1477,7 +1480,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
   /** The notices / Debug column's size: measured, else his panel sizes for what it shows. */
   function hudSize(): Size {
-    const shown = [...hudRight.children].filter(shownElement) as HTMLElement[];
+    const shown = [...hudRight.children].filter(child =>
+      shownElement(child) && !(landscapePhone() && child.id === "debug-panel")) as HTMLElement[];
     if (shown.length === 0) return { width: 0, height: 0 };
     const fallback = shown.reduce((size, child) => {
       // His w-80 sm:w-96 Debug panel and max-w-xs notice.
@@ -1499,7 +1503,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const compact = landscapePhone();
     const layout = fragmentPageLayout({
       width, height, landscapePhone: compact,
-      toolbar: sizeOf(fragmentToolbar, compact ? { width: 44, height: 126 } : { width: 152, height: 136 }),
+      toolbar: sizeOf(fragmentToolbar, compact ? { width: 44, height: 150 } : { width: 164, height: 44 }),
       modeSwitch: sizeOf(modeSwitch, { width: 142, height: 30 }),
       hud: hudSize(),
       ...(shownElement(congratsOverlay) && card ? { congrats: sizeOf(card, { width: Math.min(448, width - 32), height: 170 }) } : {}),
@@ -1522,6 +1526,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     modeSwitch.style.top = px(layout.modeSwitch.minY);
     modeSwitch.style.transform = "none";
     hudRight.style.top = px(layout.hud?.minY ?? 16);
+    congratsOverlay.style.left = compact && layout.congrats ? px(layout.congrats.minX) : "";
+    congratsOverlay.style.width = compact && layout.congrats ? px(layout.congrats.maxX - layout.congrats.minX) : "";
     if (layout.congrats) congratsOverlay.style.top = px(layout.congrats.minY);
     spectrumPanel.style.left = px(layout.spectrum.minX);
     spectrumPanel.style.top = px(layout.spectrum.minY);
@@ -1633,6 +1639,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   function updateBreakBondButtonUI(): void {
     const btn = $("btn-break-bond");
     const label = $("break-bond-label");
+    btn.setAttribute("aria-pressed", String(breakBondMode));
+    btn.setAttribute("aria-label", breakBondMode ? "Cancel Break" : "Break a Bond");
     if (breakBondMode) {
       btn.className = "px-3 py-2 rounded-xl flex items-center gap-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 border border-rose-700 shadow-xs transition cursor-pointer";
       label.textContent = "Cancel Break";
