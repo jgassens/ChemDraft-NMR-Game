@@ -152,19 +152,12 @@ const within = (a: Box, b: Box) => a.minX >= b.minX && a.minY >= b.minY && a.max
 const clearance = (a: Box, b: Box) => Math.max(b.minX - a.maxX, a.minX - b.maxX, b.minY - a.maxY, a.minY - b.maxY);
 
 /**
- * The build zone: a soft indigo panel, dashed at its edge, a little larger than the primary cluster's card
- * and following it as it grows or moves, with 'Build here' above it. The caller draws it only while the problem
- * is not matched; here it is drawn whenever some other cluster is left (none once everything is one molecule),
- * whether or not the primary cluster has an open valence left, under every card; it is paint only, so it takes
- * no part in hit-testing. Its padding (fragmentDeal.ts buildZonePad) reaches no further than half the way to
- * the nearest other card, but once the player has moved anything never less than MIN_ZONE_PAD, so the panel
- * stays while a card is brought over to attach. The panel stays inside the `visible` part of the world unless
- * the card itself runs past it, and the label goes above the panel, else below it, else inside the panel's top
- * (moved into view), wherever it is seen whole and clear of every card, the primary's included, else not at all; it is returned
- * (world coordinates, top-left) for the caller to draw over the cards.
+ * The build zone's panel, in world coordinates, with what its label and padding were worked out from; null when
+ * there is none to draw (no other cluster left, no anchored cluster, no room for any padding). The page's click
+ * notice (app.ts placeClickNotice) reads it too, to stay off the panel.
  */
-function drawBuildZone(ctx: CanvasRenderingContext2D, assembly: FragmentAssembly, clusters: readonly Set<number>[],
-  visible: Box): { x: number; y: number; font: string } | null {
+function buildZoneGeometry(assembly: FragmentAssembly, clusters: readonly Set<number>[], visible: Box):
+  { zone: Box; card: Box; others: Box[]; pad: number } | null {
   if (clusters.length < 2) return null;
   const primary = clusters.find(cluster => assembly.isAnchored(cluster));
   if (!primary) return null;
@@ -182,6 +175,32 @@ function drawBuildZone(ctx: CanvasRenderingContext2D, assembly: FragmentAssembly
     maxX: Math.min(card.maxX + pad, Math.max(card.maxX, visible.maxX - edge)),
     maxY: Math.min(card.maxY + pad, Math.max(card.maxY, visible.maxY - edge))
   };
+  return { zone, card, others, pad };
+}
+
+/** The build zone's panel as drawn through `visible` (the part of the world seen), or null (see buildZoneGeometry). */
+export function buildZoneBox(assembly: FragmentAssembly, clusters: readonly Set<number>[], visible: Box): Box | null {
+  return buildZoneGeometry(assembly, clusters, visible)?.zone ?? null;
+}
+
+/**
+ * The build zone: a soft indigo panel, dashed at its edge, a little larger than the primary cluster's card
+ * and following it as it grows or moves, with 'Build here' above it. The caller draws it only while the problem
+ * is not matched; here it is drawn whenever some other cluster is left (none once everything is one molecule),
+ * whether or not the primary cluster has an open valence left, under every card; it is paint only, so it takes
+ * no part in hit-testing. Its padding (fragmentDeal.ts buildZonePad) reaches no further than half the way to
+ * the nearest other card, but once the player has moved anything never less than MIN_ZONE_PAD, so the panel
+ * stays while a card is brought over to attach. The panel stays inside the `visible` part of the world unless
+ * the card itself runs past it, and the label goes above the panel, else below it, else inside the panel's top
+ * (moved into view), wherever it is seen whole and clear of every card, the primary's included, else not at all; it is returned
+ * (world coordinates, top-left) for the caller to draw over the cards.
+ */
+function drawBuildZone(ctx: CanvasRenderingContext2D, assembly: FragmentAssembly, clusters: readonly Set<number>[],
+  visible: Box): { x: number; y: number; font: string } | null {
+  const geometry = buildZoneGeometry(assembly, clusters, visible);
+  if (!geometry) return null;
+  const { zone, card, others, pad } = geometry;
+  const scale = assembly.scale;
   const radius = 18 * scale + pad;
   ctx.save();
   ctx.beginPath();

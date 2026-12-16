@@ -571,8 +571,108 @@ describe("where the click notice floats", () => {
     viewport().scrollTop = view.minY + centre.y - 260;
     viewport().dispatchEvent(new Event("scroll"));
     const box = noticeBox();
-    expect(box.minY).toBe(298);
-    expect(box.minY).toBeLessThan(boxOf(byId("spectrum-panel")).minY + 16);
+    // The spectrum panel's top is not seen whole here (it would be pushed up over the viewport), and the valences
+    // scrolled out of the viewport count for nothing: of the places left, the first that covers no card (the
+    // viewport's bottom, where this test used to expect it, covers the cards seen there) is the top of what is seen.
+    expect(box.minY).toBe(4);
+    for (const card of cardBoxes()) expect(overlap(box, card)).toBe(false);
+  });
+
+  /** Every cluster's card as drawn, in page coordinates, clipped to what the viewport shows. */
+  const cardBoxes = () => {
+    const { assembly } = game!;
+    const view = boxOf(viewport());
+    const clientWidth = viewport().clientWidth || view.maxX - view.minX;
+    const clientHeight = viewport().clientHeight || view.maxY - view.minY;
+    return assembly.clusters().map(cluster => assembly.cardBox(cluster)).map(card => ({
+      minX: Math.max(view.minX, view.minX + card.minX - viewport().scrollLeft), minY: Math.max(view.minY, view.minY + card.minY - viewport().scrollTop),
+      maxX: Math.min(view.minX + clientWidth, view.minX + card.maxX - viewport().scrollLeft),
+      maxY: Math.min(view.minY + clientHeight, view.minY + card.maxY - viewport().scrollTop)
+    })).filter(card => card.minX < card.maxX && card.minY < card.maxY);
+  };
+  const overlap = (a: Box, b: Box) => a.minX < b.maxX && b.minX < a.maxX && a.minY < b.maxY && b.minY < a.maxY;
+
+  it("at 390 x 699 (an iPhone): the notice for a CH2 valence then a carbonyl valence hides no card", async () => {
+    await mount();
+    resizeTo(390, 699);
+    game!.loadProblem(0, 0);
+    game!.setMode("fragments");
+    clickPort(1);
+    clickPort(3);
+    expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+    const box = noticeBox();
+    const cards = cardBoxes();
+    // Every card of the deal is seen, the CH2 card just tapped among them, and none is under the notice.
+    expect(cards.length).toBe(game!.assembly.clusters().length);
+    for (const card of cards) expect(overlap(box, card), `${JSON.stringify(card)} under ${JSON.stringify(box)}`).toBe(false);
+    for (const point of valences()) expect(covers(box, point)).toBe(false);
+    const view = boxOf(viewport());
+    const spectrum = boxOf(byId("spectrum-panel"));
+    // Where it went: inside the viewport, else over the top of the spectrum panel; never past the page.
+    const inViewport = box.minY >= view.minY && box.maxY <= view.maxY;
+    const overSpectrum = box.minY === Math.round(view.maxY + 4);
+    expect(inViewport || overSpectrum).toBe(true);
+    expect(box.maxY).toBeLessThanOrEqual(spectrum.maxY);
+  });
+
+  it("prefers the top of the spectrum panel to a place in the viewport that covers a card", async () => {
+    await mount();
+    resizeTo(1440, 900);
+    game!.loadProblem(0, 0);
+    game!.setMode("fragments");
+    clickPort(1);
+    clickPort(3);
+    const view = boxOf(viewport());
+    const noticeHeight = noticeBox().maxY - noticeBox().minY;
+    // Park two cards over the viewport's top and bottom strips: neither is free.
+    const { assembly } = game!;
+    const clusters = assembly.clusters();
+    const strips = [view.minY + 4 + noticeHeight / 2, view.maxY - 4 - noticeHeight / 2];
+    const place = (index: number, centreY: number) => {
+      const card = assembly.cardBox(clusters[index]);
+      const centreX = (view.minX + view.maxX) / 2;
+      assembly.moveCluster([...clusters[index]][0], centreX - view.minX - (card.minX + card.maxX) / 2, centreY - view.minY - (card.minY + card.maxY) / 2);
+    };
+    place(1, strips[0]);
+    place(2, strips[1]);
+    viewport().dispatchEvent(new Event("scroll"));
+    const spectrum = boxOf(byId("spectrum-panel"));
+    expect(noticeBox().minY).toBe(Math.round(view.maxY + 4));
+    expect(noticeBox().minY).toBeLessThan(spectrum.minY + 16);
+    for (const card of cardBoxes()) expect(overlap(noticeBox(), card)).toBe(false);
+  });
+
+  it("on a full board, in a window too short for the spectrum panel to be seen, covers the fewest cards and no open valence", async () => {
+    await mount();
+    resizeTo(360, 300);
+    game!.loadProblem(0, 0);
+    game!.setMode("fragments");
+    clickPort(1);
+    clickPort(3);
+    expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+    const workspace = byId("workspace-container");
+    const seen = 300 - 52;
+    let scrollTop = 0;
+    Object.defineProperty(workspace, "scrollTop", { configurable: true, get: () => scrollTop, set: (value: number) => { scrollTop = value; } });
+    const contentHeight = px(byId("fragment-canvas").style.height);
+    expect(contentHeight).toBeGreaterThan(seen);
+    const view = boxOf(viewport());
+    for (const at of [0, contentHeight - seen]) {
+      scrollTop = at;
+      workspace.dispatchEvent(new Event("scroll"));
+      const box = noticeBox();
+      const height = box.maxY - box.minY;
+      expect(box.minY, `scrolled to ${at}`).toBeGreaterThanOrEqual(at);
+      expect(box.maxY, `scrolled to ${at}`).toBeLessThanOrEqual(at + seen);
+      for (const point of valences()) expect(covers(box, point), `scrolled to ${at}`).toBe(false);
+      // No other seen place of the same size, in the viewport or at the edge of what is seen, covers fewer cards.
+      const count = (minY: number) => cardBoxes().filter(card => overlap({ ...box, minY, maxY: minY + height }, card)).length;
+      for (const other of [view.minY + 4, view.maxY - 4 - height, at + 4, at + seen - 4 - height]) {
+        if (other < at || other + height > at + seen) continue;
+        const clear = valences().every(point => !covers({ ...box, minY: other, maxY: other + height }, point));
+        if (clear) expect(count(box.minY), `scrolled to ${at}, against ${other}`).toBeLessThanOrEqual(count(other));
+      }
+    }
   });
 
   it("moves out of the way when the drawing slides under it (a drag or a scroll redraws it)", async () => {
