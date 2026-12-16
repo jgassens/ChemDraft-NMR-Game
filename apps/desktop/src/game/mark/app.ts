@@ -20,10 +20,10 @@ import { MODEL_DOWNLOAD_MB } from "@nmr-game/core/predictor";
 import { installGameBrowserGuard } from "../browserShortcuts";
 import { readAssembledGraph } from "./assembledStructure";
 import { assignmentReadout, type PeakAssignment } from "./assignments";
-import { DEFAULT_VIEW, FragmentAssembly, type FragmentView, type JoinedBondRef, type PortRef } from "./assembly";
+import { DEFAULT_VIEW, FragmentAssembly, type Box as WorldBox, type FragmentView, type JoinedBondRef, type PortRef } from "./assembly";
 import { renderDrawBackdrop } from "./drawBackdrop";
 import { DRAW_COVER_ATTRIBUTE, markToolForKey, type DrawSurface, type DrawSurfaceFactory, type DrawTool } from "./drawSurface";
-import { renderFragmentCanvas, renderFragmentOverlay } from "./fragmentCanvas";
+import { buildZoneBox, renderFragmentCanvas, renderFragmentOverlay } from "./fragmentCanvas";
 import { fragmentPageLayout, MIN_SPECTRUM_HEIGHT, type FragmentPageLayout, type Size } from "./fragmentLayout";
 import { checkBeforeDeal } from "./fragmentCheck";
 import { fragmentsForProblem, fragmentsSupportTarget } from "./fragments";
@@ -898,14 +898,22 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   }
 
   /**
-   * Float the click notice where it covers no visible open valence of the structure being built (with the reach
-   * of a click on it): over the fragment viewport's client area at its top, else at its bottom, as wide as its text; else over the
-   * top of the spectrum panel, just below the viewport, where no valence can be, as wide as 20rem and the page
-   * allow. Always inside the part of the workspace seen now (a short window scrolls it): a viewport position
-   * counts only when it is seen whole, and the one over the spectrum panel is kept in view; should keeping it in
-   * view put it over an open valence, it goes to the top or the bottom of what is seen, whichever covers none,
-   * else fewer. It never moves a card or the viewport, and never takes a click (pointer-events: none). Called
-   * again whenever the fragments are drawn or the workspace scrolls, so nothing slides under it.
+   * Float the click notice where it hides nothing the player is working with. One list of candidate places, each
+   * kept wholly inside the part of the workspace seen now (a short window scrolls it), and one rule to pick:
+   * the first of the list with the best (rank, valences covered, cards covered).
+   *   rank 0: in the fragment viewport's client area (inside any scrollbars), at its top, else its bottom, as
+   *           wide as its text, covering no card (every cluster's card as drawn, scroll included, and the build
+   *           zone's panel; only what the viewport shows counts) and no open valence of the structure being
+   *           built (with the reach of a click on it);
+   *   rank 1: over the top of the spectrum panel, just below the viewport (as wide as 20rem and the page allow),
+   *           where no card or valence can be, when seen whole there; where it would be pushed up over the viewport
+   *           it is not a place at all;
+   *   rank 2: any other place: the viewport's top or bottom, the top or the bottom of what is seen, pulled into
+   *           view; the fewest open valences covered (by the part of their click reach the viewport shows), then
+   *           the fewest cards.
+   * It never moves a card or the viewport, and never takes a click (pointer-events: none). Called again whenever
+   * the fragments are drawn or the workspace scrolls, so nothing slides under it. A press normally clears it, but
+   * a second finger can raise a new one during a drag, and it is then placed again as the drag redraws.
    */
   function placeClickNotice(): void {
     const page = fragmentPage;
@@ -918,39 +926,73 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       maxY: layout.minY + (fragmentViewport.clientHeight || layout.maxY - layout.minY)
     };
     const reach = Math.max(8, 20 * assembly.scale);
+    const toPage = (point: Point): Point => ({ x: view.minX + point.x - fragmentViewport.scrollLeft, y: view.minY + point.y - fragmentViewport.scrollTop });
+    // What a click on each open valence of the structure being built reaches, clipped to the viewport's client area:
+    // only that part can be clicked, so only that part counts against a place (none of it, when it is scrolled out).
     const valences = [...assembly.cluster(0)].flatMap(id => (assembly.fragment(id)?.ports ?? [])
       .filter(port => !port.connectedTo)
       .map(port => assembly.atomPosition(port.starAtomId))
       .filter((point): point is Point => !!point)
-      .map(point => ({ x: view.minX + point.x - fragmentViewport.scrollLeft, y: view.minY + point.y - fragmentViewport.scrollTop }))
-      .filter(point => point.x + reach > view.minX && point.x - reach < view.maxX && point.y + reach > view.minY && point.y - reach < view.maxY));
+      .map(toPage)
+      .map(point => ({
+        minX: Math.max(view.minX, point.x - reach), minY: Math.max(view.minY, point.y - reach),
+        maxX: Math.min(view.maxX, point.x + reach), maxY: Math.min(view.maxY, point.y + reach)
+      }))
+      .filter(box => box.minX < box.maxX && box.minY < box.maxY));
+    // Every card and the build zone's panel, as seen through the viewport's client area (the part of each the
+    // player sees), in page coordinates.
+    const clusters = assembly.clusters();
+    const seen: WorldBox = { minX: fragmentViewport.scrollLeft, minY: fragmentViewport.scrollTop,
+      maxX: fragmentViewport.scrollLeft + view.maxX - view.minX, maxY: fragmentViewport.scrollTop + view.maxY - view.minY };
+    const cards = [...clusters.map(cluster => assembly.cardBox(cluster)), ...(isMatched ? [] : [buildZoneBox(assembly, clusters, seen)])]
+      .filter((box): box is WorldBox => !!box)
+      .map(box => ({
+        minX: Math.max(view.minX, view.minX + box.minX - fragmentViewport.scrollLeft), minY: Math.max(view.minY, view.minY + box.minY - fragmentViewport.scrollTop),
+        maxX: Math.min(view.maxX, view.minX + box.maxX - fragmentViewport.scrollLeft), maxY: Math.min(view.maxY, view.minY + box.maxY - fragmentViewport.scrollTop)
+      }))
+      .filter(box => box.minX < box.maxX && box.minY < box.maxY);
     // The part of the workspace seen now, in its content's coordinates.
     const shownTop = workspace.scrollTop;
     const shownBottom = Math.min(page.contentHeight, shownTop + (workspace.clientHeight || Math.max(1, win.innerHeight - 52)));
+    // Two sizes: as wide as its text inside the viewport, and as wide as 20rem and the page allow elsewhere.
     const room = Math.max(0, view.maxX - view.minX - 2 * CLICK_NOTICE_INSET);
     clickNotice.style.width = "max-content";
     clickNotice.style.maxWidth = `${Math.min(CLICK_NOTICE_MAX_WIDTH, room)}px`;
-    let width = Math.min(clickNotice.offsetWidth, room);
-    let height = clickNotice.offsetHeight;
-    let left = (view.minX + view.maxX - width) / 2;
-    const covered = (top: number) => valences.filter(point => point.x + reach > left && point.x - reach < left + width &&
-      point.y + reach > top && point.y - reach < top + height).length;
-    let top = [view.minY + CLICK_NOTICE_INSET, view.maxY - CLICK_NOTICE_INSET - height]
-      .find(at => at >= shownTop && at + height <= shownBottom && covered(at) === 0);
-    if (top === undefined) {
-      // Over the spectrum panel (the notice is above it in z-order), on screen however short the panel is.
-      const pageWidth = workspace.clientWidth || win.innerWidth;
-      width = Math.max(0, Math.min(CLICK_NOTICE_MAX_WIDTH, pageWidth - 2 * CLICK_NOTICE_INSET));
-      clickNotice.style.width = clickNotice.style.maxWidth = `${width}px`;
-      height = clickNotice.offsetHeight;
-      left = (pageWidth - width) / 2;
-      const highest = shownTop + CLICK_NOTICE_INSET;
-      const lowest = Math.max(shownTop, shownBottom - CLICK_NOTICE_INSET - height);
-      top = Math.max(shownTop, Math.min(layout.maxY + CLICK_NOTICE_INSET, lowest));
-      if (covered(top) > 0) top = covered(lowest) < covered(Math.min(highest, lowest)) ? lowest : Math.min(highest, lowest);
-    }
-    clickNotice.style.left = `${Math.round(left)}px`;
-    clickNotice.style.top = `${Math.round(top)}px`;
+    const narrow = { width: Math.min(clickNotice.offsetWidth, room), height: clickNotice.offsetHeight, left: 0 };
+    narrow.left = (view.minX + view.maxX - narrow.width) / 2;
+    const pageWidth = workspace.clientWidth || win.innerWidth;
+    const wideWidth = Math.max(0, Math.min(CLICK_NOTICE_MAX_WIDTH, pageWidth - 2 * CLICK_NOTICE_INSET));
+    clickNotice.style.width = clickNotice.style.maxWidth = `${wideWidth}px`;
+    const wide = { width: wideWidth, height: clickNotice.offsetHeight, left: (pageWidth - wideWidth) / 2 };
+    const places = [
+      { size: narrow, top: view.minY + CLICK_NOTICE_INSET, rank: 0 },
+      { size: narrow, top: view.maxY - CLICK_NOTICE_INSET - narrow.height, rank: 0 },
+      { size: wide, top: layout.maxY + CLICK_NOTICE_INSET, rank: 1 },
+      { size: wide, top: shownTop + CLICK_NOTICE_INSET, rank: 2 },
+      { size: wide, top: shownBottom - CLICK_NOTICE_INSET - wide.height, rank: 2 }
+    ].flatMap((place, order) => {
+      const { size } = place;
+      const top = Math.max(shownTop, Math.min(place.top, shownBottom - size.height));
+      // The spectrum panel's place counts only where it is seen whole without being pushed up over the viewport.
+      if (place.rank === 1 && top < layout.maxY) return [];
+      // Scored where it is drawn: at the rounded position.
+      const left = Math.round(size.left);
+      const drawnTop = Math.round(top);
+      const overlaps = (box: WorldBox) => box.minX < left + size.width && box.maxX > left && box.minY < drawnTop + size.height && box.maxY > drawnTop;
+      const coveredValences = valences.filter(overlaps).length;
+      const coveredCards = cards.filter(overlaps).length;
+      const unmoved = top === place.top;
+      // Its own rank when it sits where it was meant to, seen whole and clear (rank 0 also of every card and
+      // inside the viewport); otherwise rank 2, to be judged by what it covers.
+      const clear = unmoved && coveredValences === 0 && (place.rank === 1 || (place.rank === 0 && coveredCards === 0 && drawnTop >= view.minY && drawnTop + size.height <= view.maxY));
+      const rank = clear ? place.rank : 2;
+      return [{ size, left, top: drawnTop, key: [rank, rank === 2 ? coveredValences : 0, rank === 2 ? coveredCards : 0, order] }];
+    }).sort((a, b) => a.key[0] - b.key[0] || a.key[1] - b.key[1] || a.key[2] - b.key[2] || a.key[3] - b.key[3]);
+    const { size, left, top } = places[0];
+    clickNotice.style.width = `${size === narrow ? "max-content" : size.width + "px"}`;
+    clickNotice.style.maxWidth = `${size === narrow ? Math.min(CLICK_NOTICE_MAX_WIDTH, room) : size.width}px`;
+    clickNotice.style.left = `${left}px`;
+    clickNotice.style.top = `${top}px`;
   }
 
   /** The structure being built has no open valence left while the problem is unmatched (DEAD_END_NOTICE). */
