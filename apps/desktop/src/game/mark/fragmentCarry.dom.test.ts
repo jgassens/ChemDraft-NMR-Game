@@ -181,7 +181,8 @@ describe("Fragments -> Draw", () => {
     game!.setMode("fragments");
     // Fragments mode deals its own pieces; the drawing is not taken there.
     expect(game!.assembly.fragments.length).toBeGreaterThan(0);
-    expect(assembledSmiles()).toBe("C");
+    // No card is the current piece yet: nothing is read.
+    expect(game!.assembly.structureGraph()).toBeNull();
   });
 
   it("never carries onto a page holding only a text annotation: it offers, and the replacement keeps the text", () => {

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { MARK_BODY_CLASS, MARK_BODY_HTML } from "./markup";
+import { LANDSCAPE_PHONE_MEDIA_QUERY, UPRIGHT_PHONE_MEDIA_QUERY } from "./phoneLayout";
 
 it("sizes the body to the dynamic viewport height, with the static viewport height as fallback", () => {
   document.body.className = MARK_BODY_CLASS;
@@ -10,6 +11,116 @@ it("sizes the body to the dynamic viewport height, with the static viewport heig
   expect(rule).toBeDefined();
   const heights = [...rule!.matchAll(/(?<![-\w])height:\s*([^;]+);/g)].map(match => match[1]);
   expect(heights).toEqual(["100vh", "100dvh"]);
+});
+
+describe("the sideways-phone layout", () => {
+  const query = `@media ${LANDSCAPE_PHONE_MEDIA_QUERY}`;
+  const css = () => {
+    document.body.innerHTML = MARK_BODY_HTML;
+    return document.body.querySelector("style")!.textContent!;
+  };
+  const compactBlock = () => {
+    const text = css();
+    const at = text.indexOf(query);
+    const open = text.indexOf("{", at);
+    let depth = 0;
+    for (let i = open; i < text.length; i++) {
+      if (text[i] === "{") depth++;
+      else if (text[i] === "}" && --depth === 0) return text.slice(open + 1, i);
+    }
+    return "";
+  };
+
+  it("puts every compact rule under the exact landscape and 500px-height query", () => {
+    const text = css();
+    const compact = compactBlock();
+    expect(compact).not.toBe("");
+    expect(text.split(query)).toHaveLength(2);
+    for (const rule of [
+      ".hdr-bar { box-sizing: border-box; height: 44px", "#spectrum-panel { left: calc(55% + 3px)",
+      "#draw-surface { top: 66px; right: auto; bottom: 8px; left: 84px; width: calc(55% - 89px); height: calc(100% - 74px); }", "#fragment-toolbar { box-sizing: border-box; left: 4px",
+      ".tutorial-card #tutorial-content { flex: 1 1 auto; min-height: 32px; overflow-y: auto; }"
+    ]) expect(compact).toContain(rule);
+    const outside = text.replace(compact, "");
+    expect(outside).not.toContain("height: 44px");
+    expect(outside).not.toContain("left: calc(55% + 3px)");
+    expect(outside).not.toContain("width: calc(55% - 89px)");
+  });
+
+  it("keeps the essential controls in the page and makes the tutorial's buttons independently reachable", () => {
+    const compact = compactBlock();
+    for (const id of ["level-select", "btn-prev-problem", "btn-next-problem", "timer-display", "score-display", "match-pill", "btn-how-to-play"])
+      expect(document.getElementById(id), id).not.toBeNull();
+    expect(document.querySelectorAll(".mode-btn")).toHaveLength(2);
+    expect(compact).toContain(".hdr-brand, .hdr-status > label[for=\"debug-mode-checkbox\"]");
+    expect(compact).toContain(".tutorial-actions { flex-shrink: 0");
+    expect(compact).toContain(".tutorial-card { display: flex; flex-direction: column; max-height: calc(100dvh - 16px); overflow: hidden");
+  });
+});
+
+describe("icon-only tools at every size", () => {
+  it("keeps the old accessible names and tooltips on circular buttons", () => {
+    document.body.innerHTML = MARK_BODY_HTML;
+    for (const [id, label] of [
+      ["btn-break-bond", "Break a Bond"], ["btn-frag-undo", "Undo"], ["btn-frag-reset", "Reset"], ["btn-load-structures", "Load structures.js"]
+    ] as const) {
+      const button = document.getElementById(id)!;
+      expect(button.getAttribute("aria-label"), id).toBe(label);
+      expect(button.getAttribute("title"), id).toContain(label);
+      expect(getComputedStyle(button).borderRadius, id).toBe("50%");
+      expect(getComputedStyle(button.querySelector("span")!).display, id).toBe("none");
+    }
+    for (const tool of ["bond-1", "bond-2", "atom-C", "atom-O", "atom-N", "atom-Cl", "atom-Br", "atom-F"]) {
+      const button = document.querySelector<HTMLElement>(`[data-tool="${tool}"]`)!;
+      expect(button.getAttribute("aria-label"), tool).not.toBe("");
+      expect(getComputedStyle(button).borderRadius, tool).toBe("50%");
+    }
+    expect(getComputedStyle(document.getElementById("draw-toolbar")!).flexDirection).toBe("row");
+    expect(getComputedStyle(document.getElementById("fragment-toolbar")!).flexDirection).toBe("row");
+  });
+});
+
+describe("the upright-phone Draw layout", () => {
+  it("reserves separate strips for the controls, editor and shorter spectrum", () => {
+    document.body.innerHTML = MARK_BODY_HTML;
+    const css = document.body.querySelector("style")!.textContent!;
+    expect(css).toContain(`@media ${UPRIGHT_PHONE_MEDIA_QUERY}`);
+    for (const rule of [
+      "#draw-surface { top: 120px; right: 0; bottom: 226px; left: 0; width: 100%; height: calc(100% - 346px); }",
+      "#draw-toolbar { box-sizing: border-box; left: 8px; right: 8px; top: 66px;",
+      "#remaining-formula-card { box-sizing: border-box; flex: 0 1 auto; min-width: 24px; max-width: 104px; height: 32px;",
+      "#draw-hint, #debug-panel { display: none !important; }",
+      "#workspace-container:has(#draw-toolbar:not(.hidden)) #hud-right > :is(#bank-notice, #carry-notice):not(.hidden)",
+      "#spectrum-panel { left: 8px; right: 8px; bottom: 8px; height: 210px; }"
+    ]) expect(css).toContain(rule);
+    // Nothing shown during Draw moves the drawing surface (phoneLayout6.dom.test.ts checks the cascade).
+    expect(css).not.toMatch(/:has\([^{]*#(stereo-badge|bank-notice|carry-notice)[^{]*\)[^{,]*#draw-surface/);
+  });
+
+  it("keeps every canvas's CSS size independent of its pixel buffer", () => {
+    document.body.innerHTML = MARK_BODY_HTML;
+    const css = document.body.querySelector("style")!.textContent!;
+    const canvasRules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(match => match[1].includes("canvas"));
+    expect(canvasRules.length).toBeGreaterThan(0);
+    for (const [, selector, declarations] of canvasRules) {
+      expect(declarations, selector).not.toMatch(/(?:width|height)\s*:\s*auto\b/);
+    }
+    expect(document.getElementById("draw-canvas")!.parentElement!.id).toBe("draw-surface");
+    expect(css).toContain("#draw-canvas, #draw-editor { width: 100%; height: 100%; }");
+    expect(css).toContain("#draw-surface { width: 100%; height: 100%; }");
+  });
+
+  it("keeps sideways phone tools tappable and the solved bar fully visible", () => {
+    document.body.innerHTML = MARK_BODY_HTML;
+    const css = document.body.querySelector("style")!.textContent!;
+    const phoneRules = css.slice(css.indexOf(`@media ${LANDSCAPE_PHONE_MEDIA_QUERY}`));
+    expect(phoneRules).toContain("#draw-toolbar button { box-sizing: border-box; width: 32px; min-width: 32px; height: 32px; min-height: 32px;");
+    expect(phoneRules).toContain("height: 48px; max-height: none; overflow: hidden;");
+    expect(phoneRules).toContain("#btn-congrats-next { box-sizing: border-box; min-width: 40px; max-width: 100%; min-height: 40px;");
+    expect(phoneRules).toContain("#congrats-overlay.header-solved { box-sizing: border-box; left: 0; top: 0; right: 0; bottom: 0; width: 100%; height: 100%;");
+    expect(phoneRules).not.toContain("#congrats-overlay > div { max-height: 64px");
+  });
 });
 
 describe("Draw's App.css page sizing", () => {

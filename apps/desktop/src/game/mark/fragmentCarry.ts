@@ -2,8 +2,8 @@
  * Fragments -> Draw, one way (Mark Elliott: "I got half way through a problem in 'fragment' mode and then
  * switched to 'draw' ... one would assume that it would 'take the partial structure with it'").
  *
- * On a switch from Fragments mode to Draw mode, the structure Fragments mode predicts and checks (the primary
- * cluster, open valences as hydrogens) is drawn on Draw's page (fragmentsToDraw.ts), as one undoable edit of
+ * On a switch from Fragments mode to Draw mode, the structure Fragments mode predicts and checks (the current
+ * piece, once it holds a join, open valences as hydrogens) is drawn on Draw's page (fragmentsToDraw.ts), as one undoable edit of
  * ChemDraft's editor, so Draw's Undo takes it away again; the page then reads, predicts and checks it as any
  * drawing. Only onto a page with nothing on it (no molecule, text, arrow or other object): a page with
  * anything on it is never changed silently. The Draw notice (#carry-notice) offers "Replace with Fragments

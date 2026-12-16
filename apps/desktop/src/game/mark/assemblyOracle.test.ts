@@ -55,9 +55,9 @@ function reading(molecule: OCL.Molecule, identity: string | undefined): Reading 
  */
 const oracleText = (template: FragmentTemplate) => (template.atoms.some(atom => atom.source !== undefined) ? templateText(template) : template.smiles);
 
-/** The oracle's reading of the assembly's primary cluster (only the fragments' text and the joined pairs). */
+/** The oracle's reading of the assembly's current piece (only the fragments' text and the joined pairs). */
 function oracle(assembly: FragmentAssembly): { smiles: string; reading: Reading } {
-  const primary = assembly.cluster(0);
+  const primary = assembly.currentCluster()!;
   const fragments = new Map([...primary].map(id => [id, oracleText(assembly.fragment(id)!.template)]));
   const joins = assembly.joinedBonds()
     .filter(({ fragment }) => primary.has(fragment.id))
@@ -66,9 +66,9 @@ function oracle(assembly: FragmentAssembly): { smiles: string; reading: Reading 
   return { smiles, reading: reading(oracleMolecule(smiles), predictionInputIdCode({ format: "smiles", value: smiles })) };
 }
 
-function game(assembly: FragmentAssembly): Reading {
+function game(assembly: FragmentAssembly, label?: string): Reading {
   const read = assembledRead(assembly);
-  expect(read.status).toBe("ready");
+  expect(read.status, label).toBe("ready");
   return reading(read.molecule, predictionInputIdCode(read.structure!));
 }
 
@@ -76,8 +76,16 @@ let checks = 0;
 /** Successful edits across all sessions, so the sessions are known to do something. */
 const done = { joins: 0, breaks: 0, undos: 0 };
 function expectOracle(assembly: FragmentAssembly, label: string): void {
+  // No current piece (a fresh deal, or undone back to one), or one of nothing but hydrogens: nothing is read.
+  const piece = assembly.currentCluster();
+  const bareHydrogen = (id: number) => assembly.fragment(id)!.template.atoms.every(atom => ["*", "H", "D"].includes(atom.element));
+  if (piece === null || [...piece].every(bareHydrogen)) {
+    expect(assembledRead(assembly).status, label).toBe("empty");
+    checks++;
+    return;
+  }
   const expected = oracle(assembly);
-  expect(game(assembly), `${label}: oracle ${expected.smiles}`).toEqual(expected.reading);
+  expect(game(assembly, label), `${label}: oracle ${expected.smiles}`).toEqual(expected.reading);
   checks++;
 }
 
@@ -151,6 +159,8 @@ describe("the assembled structure matches the text oracle", () => {
     for (const smiles of MATRIX) {
       const assembly = new FragmentAssembly();
       assembly.load([templateFromSmiles("primary", smiles)]);
+      // The card alone as the current piece (a tap cannot make a card with open valences current before a join).
+      assembly.current = 0;
       expectOracle(assembly, smiles);
       const formula = game(assembly).formula;
       if (smiles in expected) expect(formula, smiles).toBe(expected[smiles]);
@@ -164,6 +174,7 @@ describe("the assembled structure matches the text oracle", () => {
   it("keeps a genuine [1H] label: the oracle adds no label of its own", () => {
     const assembly = new FragmentAssembly();
     assembly.load([templateFromSmiles("labelled", "[1H]C*")]);
+    assembly.current = 0;
     const expected = oracle(assembly);
     expect(expected.smiles).toContain("[1H]");
     expect(expected.reading.idCode).not.toBe(reading(OCL.Molecule.fromSmiles("C"), undefined).idCode);
@@ -178,7 +189,7 @@ describe("the assembled structure matches the text oracle", () => {
         [{ fragmentId: 0, portId: "port-0-0" }, { fragmentId: 1, portId: "port-1-0" }],
         [{ fragmentId: 0, portId: "port-0-1" }, { fragmentId: 1, portId: "port-1-1" }]
       ], "c1ccc2ccccc2c1"],
-      // A ring closed within the fixed fragment after another fragment joined it: 3-methyloxolane.
+      // A ring closed within one fragment after another fragment joined it: 3-methyloxolane.
       [["*CC(*)COC*", "C*"], [
         [{ fragmentId: 0, portId: "port-0-1" }, { fragmentId: 1, portId: "port-1-0" }],
         [{ fragmentId: 0, portId: "port-0-0" }, { fragmentId: 0, portId: "port-0-2" }]
@@ -253,9 +264,11 @@ describe("hydrogen fragments (his v17.7 [H]*) match the text oracle", () => {
       const set = [MATRIX[primary], MATRIX[Math.floor(random() * MATRIX.length)], "[H]*", "*[H]", "[H](*)"];
       const templates = set.map((smiles, index) => templateFromSmiles(`h${index}`, smiles));
       randomSession(templates, 5000 + primary, `${set.join(" ")} (H)`, 6);
-      // Mark's auto-fill on the same deal: the primary alone, every open single valence filled by an H fragment.
+      // Mark's auto-fill on the same deal: the first card alone as the current piece (a tap cannot make it one
+      // before a join), every open single valence filled by an H fragment.
       const assembly = new FragmentAssembly();
       assembly.load(templates);
+      assembly.current = 0;
       if (assembly.fillOpenValencesWithHydrogens()) expectOracle(assembly, `${set.join(" ")} filled`);
     }
     expect(done.joins - before.joins).toBeGreaterThan(MATRIX.length * 2);

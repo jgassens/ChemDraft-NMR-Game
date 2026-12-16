@@ -41,7 +41,9 @@ function doubles(assembly: FragmentAssembly): DrawnDouble[] {
 function expectCentred(drawn: DrawnDouble, label: string) {
   expect(drawn.side, label).toBe("center");
   expect(drawn.strokes, label).toHaveLength(2);
-  expect(drawn.strokes[0], label).toBeCloseTo(drawn.strokes[1], 6);
+  // To within the SVG's rounding of coordinates: a join turns the laid-out piece (assembly.ts alignedTo), so
+  // its strokes no longer lie on round numbers.
+  expect(drawn.strokes[0], label).toBeCloseTo(drawn.strokes[1], 2);
 }
 
 function assembled(smiles: string): FragmentAssembly {

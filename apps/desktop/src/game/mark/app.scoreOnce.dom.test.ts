@@ -72,7 +72,7 @@ describe("scoring a match whose hydrogens are filled in", () => {
     expect(game.assembly.join({ fragmentId: 0, portId: "port-0-0" }, { fragmentId: 1, portId: "port-1-0" })).toBe(true);
     game.refresh();
     expect(text("match-text")).toBe("Spectrum Matched!");
-    expect(game.assembly.openValencesOnPrimary()).toBe(0);
+    expect(game.assembly.openValencesOnCurrent()).toBe(0);
     // Scored now: 500 base plus the speed bonus of the 24 s of 30 left at the match.
     expect(score()).toBe(500 + Math.round((24 / 30) * 500));
     expect(document.getElementById("congrats-overlay")!.classList.contains("hidden")).toBe(true);

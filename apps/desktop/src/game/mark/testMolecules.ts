@@ -30,7 +30,7 @@ export function drawnDocument(elements: readonly TestAtom[], bonds: readonly (re
 export const drawnStructure = (elements: readonly TestAtom[], bonds: readonly (readonly [number, number, number])[]) =>
   readMolecule(drawnDocument(elements, bonds)).structure;
 
-/** The structure Fragments mode reads from an assembly: the primary cluster, open valences as H. */
+/** The structure Fragments mode reads from an assembly: the current piece, open valences as H (empty while there is none). */
 export const assembledRead = (assembly: FragmentAssembly) => readAssembledGraph(assembly.structureGraph());
 export const assembledStructure = (assembly: FragmentAssembly) => assembledRead(assembly).structure;
 

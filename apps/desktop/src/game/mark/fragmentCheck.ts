@@ -1,6 +1,6 @@
 /**
- * Whether a problem's fragments can be assembled into its target in Fragments mode: the fixed fragment
- * and any of the others, each used whole or not at all, joined open valence to open valence (equal bond
+ * Whether a problem's fragments can be assembled into its target in Fragments mode: any of them (no
+ * fragment is special: none has to be used), each used whole or not at all, joined open valence to open valence (equal bond
  * orders; two open valences of one atom never), every open valence left over a hydrogen (assembly.ts's
  * fixed hydrogen counts). A loaded question bank is checked with this so that a fragment list that can
  * never give its target is flagged, never played and never changed.
@@ -149,10 +149,7 @@ function withNeutralNitro(target: Target): Target {
 
 const orderFits = (bond: TargetBond, order: number) => bond.order === order || (bond.aromatic && (order === 1 || order === 2));
 
-/**
- * Check a problem's fragments against its target SMILES (one that states no configuration). The first
- * template is the fixed fragment and must be used.
- */
+/** Check a problem's fragments against its target SMILES (one that states no configuration). Any of them may be left unused. */
 export function checkFragmentsBuildTarget(targetSmiles: string, templates: readonly FragmentTemplate[]): FragmentCheck {
   return checkFragmentsWithin(targetSmiles, templates, NODE_BUDGET).check;
 }
@@ -174,8 +171,8 @@ export function checkFragmentsWithin(
   }
   if (target.atoms.length === 0) return { check: { status: "unbuildable", reason: "the target has no atoms" }, nodes: 0 };
   if (target.components !== 1) return { check: { status: "unbuildable", reason: "the target is not one connected molecule" }, nodes: 0 };
-  // Hydrogen fragments only stand for hydrogens: the fixed piece (index 0) always stays.
-  const pieces = templates.map(pieceOf).filter((piece, index) => index === 0 || !isHydrogenTemplate(templates[index]));
+  // Hydrogen fragments only stand for hydrogens.
+  const pieces = templates.map(pieceOf).filter((_, index) => !isHydrogenTemplate(templates[index]));
 
   const counts = (atoms: readonly { element: string }[]) => {
     const map = new Map<string, number>();
@@ -186,9 +183,6 @@ export function checkFragmentsWithin(
   const have = counts(pieces.flatMap(piece => piece.atoms));
   for (const [element, n] of need) {
     if ((have.get(element) ?? 0) < n) return { check: { status: "unbuildable", reason: `the fragments have too few ${element} atoms for the target` }, nodes: 0 };
-  }
-  for (const element of counts(pieces[0].atoms).keys()) {
-    if (!need.has(element)) return { check: { status: "unbuildable", reason: `the fixed fragment has ${element}, which the target does not` }, nodes: 0 };
   }
 
   const budget: Budget = { nodes: 0, exhausted: false, timedOut: false, deadline };
@@ -389,7 +383,7 @@ function search(targetSmiles: string, target: Target, pieces: readonly Piece[], 
   function place(): boolean {
     if (budget.exhausted) return false;
     const next = owner.findIndex(entry => entry === undefined);
-    if (next < 0) return used.has(0) && joinsWork();
+    if (next < 0) return joinsWork();
     const tried = new Set<string>();
     for (const piece of pieces) {
       if (used.has(piece.index)) continue;

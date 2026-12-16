@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
- * A deal the student has not touched never scores, nor shows as solved: a problem whose primary fragment
- * alone already is the target (benzene dealt as benzene) waits for a join, move or break first.
+ * A deal the student has not touched never scores, nor shows as solved: it has no current piece. A problem whose
+ * one card alone already is the target (benzene dealt as benzene) waits for the card to be dragged or tapped (it
+ * then is the current piece) or for a join or break.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
@@ -43,7 +44,7 @@ describe("an untouched deal", () => {
     localStorage.clear();
   });
 
-  it("never scores or counts as solved, even when its primary fragment alone is the target", async () => {
+  it("never scores or counts as solved, even when one card alone is the target", async () => {
     localStorage.setItem(TUTORIAL_SEEN_KEY, "1");
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance", "Date", "requestAnimationFrame", "cancelAnimationFrame"] });
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
@@ -62,6 +63,7 @@ describe("an untouched deal", () => {
     expect(text("problem-hint-label")).toBe("Benzene");
     expect(game.assembly.fragments.length).toBeGreaterThan(0);
     expect(game.assembly.untouched).toBe(true);
+    expect(game.assembly.current).toBeNull();
     game.refresh();
     await vi.advanceTimersByTimeAsync(1000);
     expect(text("score-display")).toBe("0");

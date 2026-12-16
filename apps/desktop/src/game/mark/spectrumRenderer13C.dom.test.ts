@@ -64,6 +64,11 @@ describe("the ¹³C spectrum", () => {
     for (const label of PEAKS.map(multipletLabel)) expect(texts.filter(text => text === label)).toHaveLength(2);
   });
 
+  it("shares the phone axis without duplicating colliding predicted labels", () => {
+    const texts = draw(375, { sharedAxis: true }).filter(call => call.name === "fillText").map(call => String(call.args[0]));
+    for (const label of PEAKS.map(multipletLabel)) expect(texts.filter(text => text === label)).toHaveLength(1);
+  });
+
   it("draws the 2C line twice as tall as a 1C line", () => {
     const calls = draw(900);
     // The first trace drawn is the prediction (lower track): its lineTo points from the baseline.

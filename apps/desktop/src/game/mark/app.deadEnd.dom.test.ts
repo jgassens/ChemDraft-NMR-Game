@@ -1,31 +1,19 @@
 // @vitest-environment jsdom
 /**
- * Fragments mode's dead end: the structure being built has no open valence left (a join or a ring closure used
- * them all up) and the problem is not matched. The first click on a loose card's valence says so and how to go
- * on, never the unanchored-join notice; like every click notice it lasts until the player's next action (Escape,
- * Undo, Break a Bond); it is never shown once the problem is matched. The build zone follows the real match state.
+ * Fragments mode's dead end, under the rule that any open valence joins any other: only when no two open valences
+ * anywhere can be joined (different bond orders, one atom, atoms already bonded) and neither Break a Bond nor Undo
+ * frees anything (nothing joined, nothing to undo), while the problem is not matched. The first click on a valence
+ * then says so; like every click notice it lasts until the player's next action. A piece with no open valence left
+ * (a join or a ring closure used them up) is no longer a dead end: the other cards still join. A card with no open
+ * valence is a finished structure: a tap makes it the current piece before any join, and may solve the problem.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
-import { DEAD_END_NOTICE, mountMarkGame, UNANCHORED_JOIN_NOTICE, type MarkGame } from "./app";
+import { DEAD_END_NOTICE, mountMarkGame, type MarkGame } from "./app";
 import { MARK_BODY_CLASS, MARK_BODY_HTML } from "./markup";
 import type { MarkPredictor } from "./predictor";
 import { FakeDrawSurface } from "./testSurface";
 import { TUTORIAL_SEEN_KEY } from "./tutorial";
-import type { FragmentCanvasState } from "./fragmentCanvas";
-
-/** What each render of the fragment canvas was told: the build zone's match state among it. */
-const canvasStates: FragmentCanvasState[] = [];
-vi.mock("./fragmentCanvas", async importOriginal => {
-  const actual = await importOriginal<typeof import("./fragmentCanvas")>();
-  return {
-    ...actual,
-    renderFragmentCanvas: (...args: Parameters<typeof actual.renderFragmentCanvas>) => {
-      canvasStates.push({ ...args[2] });
-      actual.renderFragmentCanvas(...args);
-    }
-  };
-});
 
 vi.mock("./structuresFile", async importOriginal => {
   const actual = await importOriginal<typeof import("./structuresFile")>();
@@ -37,9 +25,9 @@ vi.mock("./structuresFile", async importOriginal => {
 });
 
 const BANK = JSON.stringify({ levels: [{ title: "L", problems: [
-  // Matched with no open valence left and a distractor unused: the isMatched guard decides the dead end.
-  { name: "Ethane", smiles: "CC", hint: "Ethane", fragments: [{ smiles: "C*" }, { smiles: "C*" }, { smiles: "O*" }] },
-  // A ring closure can use up the primary's valences: cyclopropane is not the target.
+  // Nothing can join: the lone O* has no partner, nothing is joined and there is nothing to undo.
+  { name: "Ethane", smiles: "CC", hint: "Ethane", fragments: [{ smiles: "CC" }, { smiles: "O*" }] },
+  // A ring closure can use up a piece's valences: cyclopropane is not the target, but C* and O* still join.
   { name: "Propanol", smiles: "CCCO", hint: "Propanol", fragments: [{ smiles: "C(*)*" }, { smiles: "C(*)*" }, { smiles: "C(*)*" }, { smiles: "C*" }, { smiles: "O*" }] }
 ] }] });
 
@@ -51,7 +39,6 @@ describe("the dead end in Fragments mode", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
     document.body.className = MARK_BODY_CLASS;
     document.body.innerHTML = MARK_BODY_HTML;
-    canvasStates.length = 0;
   });
 
   afterEach(() => {
@@ -94,7 +81,6 @@ describe("the dead end in Fragments mode", () => {
     expect(assembly.join({ fragmentId: a, portId: portA.id }, { fragmentId: b, portId: portB.id }), `${a}-${b}`).toBe(true);
     game!.refresh();
   };
-  const lastState = () => canvasStates.at(-1)!;
   /** A press on a button, as a player makes it: the pointer goes down on it, then it is clicked. */
   const press = (id: string) => {
     const button = document.getElementById(id) as HTMLButtonElement;
@@ -103,71 +89,63 @@ describe("the dead end in Fragments mode", () => {
   };
 
   for (const [name, problem, otherMethyl, loose] of [["Ethyl Acetate", 0, 4, 1], ["2-Butanone", 2, 3, 1]] as const) {
-    it(`${name}: the primary CH3 joined to another CH3 says so on the first loose click, and clears`, () => {
+    it(`${name}: a CH3 joined to another CH3 (no open valence left on that piece) is no dead end`, () => {
       mount();
       game!.dismissSplashScreen();
       game!.loadProblem(problem, 0);
       game!.setMode("fragments");
       join(0, otherMethyl);
-      expect(game!.assembly.openValencesOnPrimary()).toBe(0);
+      expect(game!.assembly.openValencesOnCurrent()).toBe(0);
       expect(document.getElementById("match-text")!.textContent).not.toMatch(/Matched/);
-      // The zone stays in the dead end: the problem is not matched.
-      expect(lastState().matched).toBe(false);
-
-      // The first click on a loose valence explains, never the impossible 'Join to the fragment in the Build here zone'.
+      // Any other card's valence still joins any other: no notice, and the two cards join.
       clickPort(loose);
-      expect(shown()).toBe(DEAD_END_NOTICE);
+      expect(shown()).toBeNull();
       clickPort(loose + 1);
-      expect(shown()).toBe(DEAD_END_NOTICE);
-      expect(shown()).not.toBe(UNANCHORED_JOIN_NOTICE);
-      // Cancelled like the other click notice.
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
       expect(shown()).toBeNull();
-
-      // A valence on the structure opens again (Undo): gone, and loose clicks behave as before.
-      clickPort(loose);
-      expect(shown()).toBe(DEAD_END_NOTICE);
-      press("btn-frag-undo");
-      expect(game!.assembly.openValencesOnPrimary()).toBe(1);
-      expect(shown()).toBeNull();
-      clickPort(loose);
-      expect(shown()).toBeNull();
+      expect(game!.assembly.cluster(loose)).toEqual(new Set([loose, loose + 1]));
+      expect(game!.assembly.currentCluster()).toEqual(new Set([loose, loose + 1]));
     });
   }
 
-  it("says so when a ring closure used the primary's valences up, and never once the problem is matched", async () => {
+  it("says so when nothing can be joined, broken or undone, never once matched, and never after a ring closure", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance", "Date", "requestAnimationFrame", "cancelAnimationFrame"] });
     mount(async () => BANK);
     await game!.bankLoaded;
     game!.dismissSplashScreen();
     game!.setMode("fragments");
 
-    // Ethane from C* and C*: matched with no open valence left and O* unused; the zone goes and there is no dead end.
+    // Ethane dealt as CC with a lone O*: the O* valence has nothing to join.
     expect(document.getElementById("problem-hint-label")!.textContent).toBe("Ethane");
-    join(0, 1);
-    expect(document.getElementById("match-text")!.textContent).toBe("Spectrum Matched!");
-    expect(game!.assembly.openValencesOnPrimary()).toBe(0);
-    expect(lastState().matched).toBe(true);
-    const joinedBonds = vi.spyOn(game!.assembly, "hasJoinedBonds");
-    clickPort(2);
+    expect(game!.assembly.canJoinAny()).toBe(false);
+    clickPort(1);
+    expect(shown()).toBe(DEAD_END_NOTICE);
+    // Cancelled like the other click notices.
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     expect(shown()).toBeNull();
-    // Matched means the dead-end path is not evaluated (its notice would also be suppressed later).
-    expect(joinedBonds).not.toHaveBeenCalled();
+    // A tap on the CC card: it has no open valence, so it is a finished structure and becomes the current piece
+    // though nothing is joined and two cards were dealt. It is the answer: matched, so no longer a dead end.
+    const box = game!.assembly.containerBox(game!.assembly.objectOfFragment(0)!);
+    const at = { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 };
+    pointer(document.getElementById("fragment-viewport")!, "pointerdown", at.x, at.y);
+    pointer(window, "pointerup", at.x, at.y);
+    expect(game!.assembly.current).toBe(0);
+    expect(document.getElementById("match-text")!.textContent).toMatch(/Matched/);
+    clickPort(1);
+    expect(shown()).toBeNull();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
 
-    // Propanol's pieces closed into cyclopropane: a dead end, unmatched, so the zone stays.
+    // Propanol's pieces closed into cyclopropane: that piece has no valence left, but C* and O* still join.
     game!.loadProblem(1, 0);
     expect(document.getElementById("problem-hint-label")!.textContent).toBe("Propanol");
     join(0, 1);
     join(1, 2);
     join(2, 0);
-    expect(game!.assembly.openValencesOnPrimary()).toBe(0);
+    expect(game!.assembly.openValencesOnCurrent()).toBe(0);
     expect(game!.assembly.cluster(0).size).toBe(3);
-    expect(lastState().matched).toBe(false);
     clickPort(3);
-    expect(shown()).toBe(DEAD_END_NOTICE);
-    // Break a Bond (the button, then the bond) opens two valences: gone at the button, and still gone after the cut.
-    press("btn-break-bond");
     expect(shown()).toBeNull();
+    // Break a Bond works on the ring: two valences open on it again.
+    press("btn-break-bond");
     const ring = game!.assembly.joinedBonds()[0];
     const a = game!.assembly.atomPosition(ring.port.hostAtomId)!;
     const b = game!.assembly.atomPosition(ring.otherPort.hostAtomId)!;
@@ -175,7 +153,7 @@ describe("the dead end in Fragments mode", () => {
     pointer(document.getElementById("fragment-viewport")!, "pointerdown", (a.x + b.x) / 2, (a.y + b.y) / 2);
     pointer(window, "pointerup", (a.x + b.x) / 2, (a.y + b.y) / 2);
     expect(game!.assembly.joinedBonds()).toHaveLength(bonds - 1);
-    expect(game!.assembly.openValencesOnPrimary()).toBe(2);
+    expect(game!.assembly.openValencesOnCurrent()).toBe(2);
     expect(shown()).toBeNull();
   });
 });

@@ -23,8 +23,9 @@ import { assignmentReadout, type PeakAssignment } from "./assignments";
 import { DEFAULT_VIEW, FragmentAssembly, type Box as WorldBox, type FragmentView, type JoinedBondRef, type PortRef } from "./assembly";
 import { renderDrawBackdrop } from "./drawBackdrop";
 import { DRAW_COVER_ATTRIBUTE, markToolForKey, type DrawSurface, type DrawSurfaceFactory, type DrawTool } from "./drawSurface";
-import { buildZoneBox, renderFragmentCanvas, renderFragmentOverlay } from "./fragmentCanvas";
-import { fragmentPageLayout, MIN_SPECTRUM_HEIGHT, type FragmentPageLayout, type Size } from "./fragmentLayout";
+import { renderFragmentCanvas, renderFragmentOverlay } from "./fragmentCanvas";
+import { fragmentPageLayout, isLandscapePhoneSize, MIN_SPECTRUM_HEIGHT, type FragmentPageLayout, type Size } from "./fragmentLayout";
+import { hasCoarsePrimaryPointer, isPhoneSize, isUprightPhoneSize, landscapeDrawSwitchLeft, UPRIGHT_PHONE_SPECTRUM_HEIGHT } from "./phoneLayout";
 import { checkBeforeDeal } from "./fragmentCheck";
 import { fragmentsForProblem, fragmentsSupportTarget } from "./fragments";
 import { createFragmentCarry } from "./fragmentCarry";
@@ -137,18 +138,19 @@ const BANK_WAIT_MS = 5000;
 /** At most this many bank notices are listed; the rest are counted. */
 const BANK_NOTICE_LINES = 40;
 /**
- * The click notice when two open valences are clicked and neither is on the structure being built. (The zone's
- * 'Build here' label is left out where it does not fit, so the notice never names it.)
+ * The dead end, shown from the first click on an open valence: no two open valences anywhere can be joined (each
+ * pair is of different bond orders, on one atom, or on atoms already bonded), and neither Break a Bond nor Undo
+ * frees anything (nothing is joined and there is nothing to undo), while the problem is not matched. Any valence
+ * can be joined to any other, so this happens only in a deal that can never join (a custom bank's fragments).
  */
-export const UNANCHORED_JOIN_NOTICE = "Join to the highlighted fragment: every new bond needs one end on the structure you are building.";
+export const DEAD_END_NOTICE = "None of these open bonds can be joined to another, and there is nothing to break or undo.";
+/** The predicted spectrum's hint in Fragments mode while there is no current piece (a fresh deal). */
+export const JOIN_TO_PREDICT_TEXT = "Join fragments to see the predicted spectrum";
 /**
- * Shown instead, from the first click on a loose card's open valence, when the structure being built has no open
- * valence left to join to (a join or a ring closure used them all up) and the problem is not matched, while a
- * bond can be broken or an action undone.
+ * The same hint on a deal where a card with no open valence (a finished structure) can be tapped to start
+ * (assembly.ts makeCurrent): short enough for one line on a 360 px phone.
  */
-export const DEAD_END_NOTICE = "Your structure has no open bonds left. Use Break a Bond or Undo to free one.";
-/** The dead end when neither Break a Bond nor Undo can free a valence (a primary dealt with none open). */
-export const DEAD_END_STUCK_NOTICE = "Your structure has no open bonds left.";
+export const TAP_FINISHED_TEXT = "Tap the finished structure or join fragments";
 /**
  * Dealing a problem may spend this long reading targets the loader had no time for (and skipping the ones
  * refused) before it deals the nearest problem already read instead, ms.
@@ -212,10 +214,38 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   const hudRight = $("hud-right");
   const congratsOverlay = $("congrats-overlay");
   const fragmentToolbar = $("fragment-toolbar");
-  /** The click notice (refused join or break, unanchored join, dead end): floats over the page, outside the layout (see updateFragmentNotice). */
+  /** The click notice (refused join or break, dead end): floats over the page, outside the layout (see updateFragmentNotice). */
   const clickNotice = $("fragment-click-notice");
+  const remainingFormulaCard = $("remaining-formula-card");
+  const remainingFormulaHome = doc.createComment("remaining-formula-home");
+  remainingFormulaCard.before(remainingFormulaHome);
+  const bankNoticeElement = $("bank-notice");
+  const bankNoticeHome = doc.createComment("bank-notice-home");
+  bankNoticeElement.before(bankNoticeHome);
+  const congratsHome = doc.createComment("congrats-home");
+  congratsOverlay.before(congratsHome);
+  const problemInfo = doc.querySelector<HTMLElement>(".hdr-problem-info")!;
   const LAID_OUT = [modeSwitch, hudRight, congratsOverlay, spectrumPanel, fragmentViewport, fragmentOverlay, fragmentCanvas, clickNotice];
   const debounceMs = options.debounceMs ?? 250;
+  const landscapePhone = () => isLandscapePhoneSize(win.innerWidth, win.innerHeight);
+  const uprightPhone = () => isUprightPhoneSize(win.innerWidth, win.innerHeight);
+  const phone = () => isPhoneSize(win.innerWidth, win.innerHeight);
+  function syncPhoneSurfaces(): void {
+    const atomsSlot = $("spectrum-atoms-slot");
+    if (phone()) {
+      if (remainingFormulaCard.parentElement !== atomsSlot) atomsSlot.append(remainingFormulaCard);
+    } else if (remainingFormulaCard.parentElement !== hudRight) remainingFormulaHome.after(remainingFormulaCard);
+    const bankInSpectrum = uprightPhone() && shownMode() === "fragments";
+    bankNoticeElement.classList.toggle("phone-spectrum-notice", bankInSpectrum);
+    if (bankInSpectrum) {
+      if (bankNoticeElement.parentElement !== spectrumPanel) spectrumPanel.append(bankNoticeElement);
+    } else if (bankNoticeElement.parentElement !== hudRight) bankNoticeHome.after(bankNoticeElement);
+    const solvedInHeader = landscapePhone() && !congratsOverlay.classList.contains("hidden");
+    congratsOverlay.classList.toggle("header-solved", solvedInHeader);
+    if (solvedInHeader) {
+      if (congratsOverlay.parentElement !== problemInfo) problemInfo.append(congratsOverlay);
+    } else if (congratsOverlay.parentElement !== workspace) congratsHome.after(congratsOverlay);
+  }
   const cleanup: (() => void)[] = [];
   const listen = <K extends keyof WindowEventMap>(
     target: Window | HTMLElement, type: K | string, handler: (event: never) => void, opts?: AddEventListenerOptions
@@ -321,9 +351,9 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   // Fragments -> Draw: the Fragments structure taken along onto an empty Draw page (fragmentCarry.ts).
   // The spectrum panel lies over Draw's canvas: the carried structure is centred clear of it (viewCentre).
   spectrumPanel.setAttribute(DRAW_COVER_ATTRIBUTE, "");
-  // Only a structure the player has built is carried (something joined to the primary fragment): the primary
-  // fragment as dealt (Fragments is the starting mode) is not drawn on Draw's page.
-  const fragmentCarry = createFragmentCarry(doc, { surface, structure: () => (assembly.fragments[0]?.ports.some(port => port.connectedTo) ? assembly.structureGraph() : null) });
+  // Only a structure the player has built is carried: the current piece, once it holds a join. A card as dealt
+  // (Fragments is the starting mode) is not drawn on Draw's page.
+  const fragmentCarry = createFragmentCarry(doc, { surface, structure: () => (assembly.currentHasJoin() ? assembly.structureGraph() : null) });
   cleanup.push(() => fragmentCarry.dispose());
   let assemblyProblem: MarkProblem | null = null;
   /** Why the current problem has no fragments to assemble (shown in Fragments mode), or null. */
@@ -331,8 +361,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   /** That the current problem's fragments wrote stereo marks, which were ignored (shown while nothing else is), or null. */
   let fragmentInfo: string | null = null;
   /**
-   * The click notice: why the player's last action in Fragments mode did nothing (a refused join or break, a join
-   * with neither end on the structure, a dead end), or null. One rule keeps it from going stale: it lives until
+   * The click notice: why the player's last action in Fragments mode did nothing (a refused join or break, a dead
+   * end), or null. One rule keeps it from going stale: it lives until
    * the player's next action. Any press on the page, a click on a control, Escape, Ctrl/Cmd+Z, a key on a select,
    * or Enter/Space on a button or checkbox clears it before the action's own handler runs (capture-phase listeners,
    * see clearClickNotice), as do setMode
@@ -354,6 +384,11 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   let fragmentPan: { pointerId: number; start: Point; last: Point; moved: boolean } | null = null;
   /** Fragments mode's page layout as last applied (null in Draw mode). */
   let fragmentPage: FragmentPageLayout | null = null;
+  /**
+   * Set by Undo and by a new viewport size: the next drawing of the fragment world, once it is sized, scrolls the
+   * current piece wholly into view (revealCurrentPiece), as a join or a break does.
+   */
+  let revealPending = false;
 
   const shownAt = win.performance.now();
   let modelStatus: ModelStatus = { state: "loading" };
@@ -370,7 +405,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     }
   });
 
-  /** The page's drawing as the predictor and the answer check read it: Draw mode's page, or the primary cluster with its open valences as H (structureGraph). */
+  /** The page's drawing as the predictor and the answer check read it: Draw mode's page, or the current piece with its open valences as H (structureGraph; empty while there is none). */
   const readActive = (): ReadMolecule => mode === "draw"
     ? readDrawing(surface.document)
     : readAssembledGraph(assembly.structureGraph());
@@ -519,12 +554,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
   function renderDrawing(): void {
     if (shownMode() === "fragments") {
-      // A tutorial preview reads the assembly's own match, without scoring it or changing the game's state.
-      const matched = previewedMode === "fragments"
-        ? evaluateMatchDiagnostics("fragments", readAssembledGraph(assembly.structureGraph())).matched
-        : isMatched;
-      // The build zone follows the match itself: shown until the problem is matched, hidden once it is.
-      const state = { selectedPort, hoverPort, breakBondMode, hoverJoinedBond, matched };
+      const state = { selectedPort, hoverPort, breakBondMode, hoverJoinedBond };
       // The world fills the viewport's client area (inside any scrollbars) and grows to hold every cluster.
       const view = fragmentView();
       const world = assembly.worldSize({
@@ -532,6 +562,10 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       });
       fragmentWorld.style.width = `${world.width}px`;
       fragmentWorld.style.height = `${world.height}px`;
+      if (revealPending) {
+        revealPending = false;
+        revealCurrentPiece();
+      }
       const scroll = { x: fragmentViewport.scrollLeft, y: fragmentViewport.scrollTop };
       renderFragmentCanvas(fragmentCanvas, assembly, state, {
         viewport: fragmentPage?.viewport ?? { minX: 0, minY: 0, maxX: 0, maxY: 0 },
@@ -545,12 +579,13 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     if (mode !== "draw") {
       // The tutorial shows Draw's page in Fragments mode: the backdrop of Draw's drawing, without the marks
       // of a structure that is read only in Draw mode.
-      renderDrawBackdrop(drawCanvas, readDrawing(surface.document).status === "empty", { chiralCenters: [], diastereotopic: [] }, spectrumPanel.offsetHeight);
+      renderDrawBackdrop(drawCanvas, readDrawing(surface.document).status === "empty", { chiralCenters: [], diastereotopic: [] },
+        phone() ? 0 : spectrumPanel.offsetHeight, { coarsePointer: hasCoarsePrimaryPointer(win) });
       return;
     }
     renderDrawBackdrop(drawCanvas, drawnRead.status === "empty", {
       chiralCenters: structureAtomPositions(drawnChiral), diastereotopic: structureAtomPositions(diastereotopicAtoms())
-    }, spectrumPanel.offsetHeight);
+    }, phone() ? 0 : spectrumPanel.offsetHeight, { coarsePointer: hasCoarsePrimaryPointer(win) });
   }
 
   function predictedEmptyText(): string {
@@ -558,9 +593,10 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     if (liveState === "pending") return `Predicting ${nucleusLabel(nucleus)} NMR...`;
     // A finished prediction with no lines of this nucleus (water on ¹³C): said so, not taken for an empty canvas.
     if (liveState === "ready") return noPeaksText(nucleus, elementCounts(drawnMolecule), mode === "draw" ? "your drawing" : "your assembly");
-    return mode === "draw"
-      ? `Draw a molecule above to see live ${nucleusLabel(nucleus)} NMR prediction`
-      : `Assemble fragments above to see live ${nucleusLabel(nucleus)} NMR prediction`;
+    if (mode === "draw") return `Draw a molecule above to see live ${nucleusLabel(nucleus)} NMR prediction`;
+    // A finished card can start the prediction with a tap, before any join (assembly.ts makeCurrent).
+    const finished = assembly.current === null && assembly.fragments.some(fragment => assembly.closedPiece(fragment.id));
+    return finished ? TAP_FINISHED_TEXT : JOIN_TO_PREDICT_TEXT;
   }
 
   function targetEmptyText(): string {
@@ -603,6 +639,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   }
 
   function renderSpectra(): void {
+    const cardDrawn = renderStructureCard();
     const hits = renderDualSpectra(nmrCanvas, {
       nucleus,
       target: target?.multiplets ?? [],
@@ -612,11 +649,12 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       overlayAnimProgress,
       glowPulsePhase,
       hoverPpm,
+      sharedAxis: phone(),
       expandAnimProgress,
+      structureCardDrawn: cardDrawn,
       ...(showsAssignments() ? { assignments: target.assignments, hoveredMultiplet } : {})
     });
     peakHits = hits.peaks;
-    renderStructureCard();
   }
 
   /** Text widths from the spectrum canvas's own font metrics (the card's pills), or the card's guess without a canvas. */
@@ -633,18 +671,18 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   })();
 
   /** His drawAssignedStructureOnSpectrum, fading in once the panel starts to grow. */
-  function renderStructureCard(): void {
+  function renderStructureCard(): boolean {
     const rect = nmrCanvas.getBoundingClientRect();
     if (!showsAssignments() || expandAnimProgress <= 0.12 || rect.width === 0 || rect.height === 0) {
       structureCard.hide();
-      return;
+      return false;
     }
-    structureCard.show({
+    return structureCard.show({
       width: rect.width, height: rect.height, midY: spectrumGeometry(rect.width, rect.height, expandAnimProgress).midY,
       padLeft: PAD_LEFT, padRight: PAD_RIGHT, name: target.problem.name, nucleus, depiction: depictTarget(target.problem.smiles),
       multiplets: target.multiplets, assignments: target.assignments, note: target.assignmentNote, hovered: hoveredMultiplet,
-      measure: measureText
-    }, Math.min(1, (expandAnimProgress - 0.12) / 0.65));
+      coarsePointer: hasCoarsePrimaryPointer(win), measure: measureText
+    }, Math.min(1, (expandAnimProgress - 0.12) / 0.65)) !== null;
   }
 
   function updateRemainingFormulaHUD(): void {
@@ -654,6 +692,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const drawnCounts = elementCounts(counted);
     const remainingParts: string[] = [];
     const excessWarnings: string[] = [];
+    const excessParts: string[] = [];
     for (const el of hillOrder([...Object.keys(targetCounts), ...Object.keys(drawnCounts)])) {
       const diff = (targetCounts[el] || 0) - (drawnCounts[el] || 0);
       if (diff > 0) {
@@ -661,28 +700,35 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       } else if (diff < 0) {
         const overBy = Math.abs(diff);
         excessWarnings.push(overBy > 1 ? `Used too much ${el} (+${overBy})` : `Used too much ${el}`);
+        excessParts.push(`${el} +${overBy}`);
       }
     }
     const cardEl = $("remaining-formula-card");
     const formulaEl = $("remaining-formula-display");
     const warningEl = $("excess-atoms-warning");
+    let accessibleName: string;
     if (excessWarnings.length > 0) {
       cardEl.className = "bg-rose-50/95 backdrop-blur-md border border-rose-300 rounded-2xl px-4 py-2 shadow-md shadow-rose-200/40 flex flex-col items-end transition-colors";
-      formulaEl.textContent = remainingParts.length > 0 ? remainingParts.join(" ") : "0 left";
+      formulaEl.textContent = phone() ? excessParts.join(" ") : remainingParts.length > 0 ? remainingParts.join(" ") : "0 left";
       formulaEl.className = "font-mono-code text-xl sm:text-2xl font-bold tracking-tight text-rose-700";
       warningEl.textContent = excessWarnings.join(" • ");
       warningEl.classList.remove("hidden");
+      accessibleName = [excessWarnings.join(" • "), remainingParts.length > 0 ? `Atoms remaining: ${remainingParts.join(" ")}` : ""].filter(Boolean).join("; ");
     } else if (remainingParts.length === 0) {
       cardEl.className = "bg-emerald-50/95 backdrop-blur-md border border-emerald-300 rounded-2xl px-4 py-2 shadow-md shadow-emerald-200/40 flex flex-col items-end transition-colors";
-      formulaEl.textContent = "All atoms placed ✓";
+      formulaEl.textContent = phone() ? "✓" : "All atoms placed ✓";
       formulaEl.className = "font-mono-code text-lg sm:text-xl font-bold tracking-tight text-emerald-700";
       warningEl.classList.add("hidden");
+      accessibleName = "All atoms placed";
     } else {
       cardEl.className = "bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl px-4 py-2 shadow-md shadow-slate-200/50 flex flex-col items-end transition-colors";
       formulaEl.textContent = remainingParts.join(" ");
       formulaEl.className = "font-mono-code text-xl sm:text-2xl font-bold tracking-tight text-blue-700";
       warningEl.classList.add("hidden");
+      accessibleName = `Atoms remaining: ${remainingParts.join(" ")}`;
     }
+    cardEl.setAttribute("aria-label", accessibleName);
+    cardEl.title = accessibleName;
     // His v7 page has no atoms-remaining card.
     cardEl.classList.toggle("hidden", shownMode() === "fragments");
   }
@@ -691,7 +737,20 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const stereoBadge = $("stereo-badge");
     if (mode === "draw" && (drawnChiral.size > 0 || predicted.some(m => m.isDiastereotopic))) {
       stereoBadge.classList.remove("hidden");
-      stereoBadge.textContent = nucleus === "13C" ? "Chiral centre in the drawing" : "Chiral / Diastereotopic ¹H splitting active";
+      const [long, short] = nucleus === "13C"
+        ? ["Chiral centre in the drawing", "Chiral centre"]
+        : ["Chiral / Diastereotopic ¹H splitting active", "Chiral / diastereotopic"];
+      // Phones show the short text as a one-line pill (markup.ts); the title keeps the whole of it.
+      if (stereoBadge.title !== long) {
+        const longText = doc.createElement("span");
+        longText.className = "stereo-long";
+        longText.textContent = long;
+        const shortText = doc.createElement("span");
+        shortText.className = "stereo-short";
+        shortText.textContent = short;
+        stereoBadge.replaceChildren(longText, shortText);
+        stereoBadge.title = long;
+      }
     } else {
       stereoBadge.classList.add("hidden");
     }
@@ -701,13 +760,20 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   /* Match diagnostics and debug panel                                   */
   /* ------------------------------------------------------------------ */
   function evaluateMatchDiagnostics(forMode: GameMode = mode, read: ReadMolecule = drawnRead): { matched: boolean; reason: string } {
+    // Nothing is current, so nothing is checked, until the first join, even when one card alone is the target;
+    // a card with no open valence (a finished structure) is checked once it is tapped or dragged (assembly.ts `current`).
+    if (forMode === "fragments" && assembly.current === null) {
+      const finished = assembly.fragments.some(fragment => assembly.closedPiece(fragment.id));
+      return {
+        matched: false,
+        reason: finished ? "Tap the finished structure, or join two open bonds, to start"
+          : assembly.fragments.length === 1 ? "Join two open bonds to start" : "Join two fragments to start"
+      };
+    }
     if (read.status === "empty") return { matched: false, reason: "Canvas is empty" };
     if (!read.structure) return { matched: false, reason: read.message ?? "This drawing cannot be read" };
     const drawnFormula = formulaFromCounts(elementCounts(read.molecule));
     if (forMode === "fragments") {
-      // A deal the student has not touched yet never counts, even when its primary fragment alone is the
-      // target (a benzene problem dealt as benzene): a match needs a join, move or break first.
-      if (assembly.untouched) return { matched: false, reason: "Join, move or break a fragment to start" };
       // His v7 wording; solved still means the same identity, not a spectrum comparison.
       if (drawnFormula !== target.formula) {
         return { matched: false, reason: `Formula mismatch (Target ${target.formula} vs Assembled ${drawnFormula})` };
@@ -813,6 +879,12 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     return solveFor500 ? "Time's Up (Solve for 500 pts)" : "Time's Up (500 pts)";
   }
 
+  function setMatchText(text: string): void {
+    $("match-text").textContent = text;
+    $("match-text").title = text;
+    $("match-pill").setAttribute("aria-label", text);
+  }
+
   function recomputeAndRenderAll(): void {
     if (disposed) return;
     readCurrent();
@@ -833,13 +905,12 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     updateDebugPanel(diag);
     const matchPill = $("match-pill");
     const matchDot = $("match-dot");
-    const matchText = $("match-text");
     if (diag.matched) {
       matchPill.className = mode === "fragments"
         ? "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 transition-colors"
         : "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-300 transition-colors";
       matchDot.className = "w-2 h-2 rounded-full bg-emerald-500 animate-ping";
-      matchText.textContent = mode === "fragments" ? "Spectrum Matched!" : "Matched!";
+      setMatchText(mode === "fragments" ? "Spectrum Matched!" : "Matched!");
       if (!isMatched) {
         isMatched = true;
         // Scored now, with the time left now: leaving before the celebration shows loses nothing.
@@ -864,11 +935,11 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       if (isTimeExpired) {
         matchPill.className = "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-300 transition-colors";
         matchDot.className = "w-2 h-2 rounded-full bg-amber-500";
-        matchText.textContent = timeUpText(false);
+        setMatchText(timeUpText(false));
       } else {
         matchPill.className = "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200 transition-colors";
         matchDot.className = "w-2 h-2 rounded-full bg-slate-400";
-        matchText.textContent = mode === "draw" && drawnRead.status === "empty" ? "Ready" : "In Progress";
+        setMatchText(mode === "draw" && drawnRead.status === "empty" ? "Ready" : "In Progress");
       }
     }
     updateTimerDisplay();
@@ -902,12 +973,12 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
    * kept wholly inside the part of the workspace seen now (a short window scrolls it), and one rule to pick:
    * the first of the list with the best (rank, valences covered, cards covered).
    *   rank 0: in the fragment viewport's client area (inside any scrollbars), at its top, else its bottom, as
-   *           wide as its text, covering no card (every cluster's card as drawn, scroll included, and the build
-   *           zone's panel; only what the viewport shows counts) and no open valence of the structure being
-   *           built (with the reach of a click on it);
-   *   rank 1: over the top of the spectrum panel, just below the viewport (as wide as 20rem and the page allow),
-   *           where no card or valence can be, when seen whole there; where it would be pushed up over the viewport
-   *           it is not a place at all;
+   *           wide as its text, covering no card (every cluster's card as drawn, scroll included; only what
+   *           the viewport shows counts) and no open valence (with the reach of a click on it: any valence can
+   *           be joined to any other, so every one counts);
+   *   rank 1: over the top of the spectrum panel, just below or beside the viewport (as wide as 20rem and the
+   *           panel allow), where no card or valence can be, when seen whole there; where it would be pushed over
+   *           the viewport it is not a place at all;
    *   rank 2: any other place: the viewport's top or bottom, the top or the bottom of what is seen, pulled into
    *           view; the fewest open valences covered (by the part of their click reach the viewport shows), then
    *           the fewest cards.
@@ -927,9 +998,9 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     };
     const reach = Math.max(8, 20 * assembly.scale);
     const toPage = (point: Point): Point => ({ x: view.minX + point.x - fragmentViewport.scrollLeft, y: view.minY + point.y - fragmentViewport.scrollTop });
-    // What a click on each open valence of the structure being built reaches, clipped to the viewport's client area:
-    // only that part can be clicked, so only that part counts against a place (none of it, when it is scrolled out).
-    const valences = [...assembly.cluster(0)].flatMap(id => (assembly.fragment(id)?.ports ?? [])
+    // What a click on each open valence reaches, clipped to the viewport's client area: only that part can be
+    // clicked, so only that part counts against a place (none of it, when it is scrolled out).
+    const valences = assembly.fragments.flatMap(fragment => fragment.ports
       .filter(port => !port.connectedTo)
       .map(port => assembly.atomPosition(port.starAtomId))
       .filter((point): point is Point => !!point)
@@ -939,13 +1010,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
         maxX: Math.min(view.maxX, point.x + reach), maxY: Math.min(view.maxY, point.y + reach)
       }))
       .filter(box => box.minX < box.maxX && box.minY < box.maxY));
-    // Every card and the build zone's panel, as seen through the viewport's client area (the part of each the
-    // player sees), in page coordinates.
-    const clusters = assembly.clusters();
-    const seen: WorldBox = { minX: fragmentViewport.scrollLeft, minY: fragmentViewport.scrollTop,
-      maxX: fragmentViewport.scrollLeft + view.maxX - view.minX, maxY: fragmentViewport.scrollTop + view.maxY - view.minY };
-    const cards = [...clusters.map(cluster => assembly.cardBox(cluster)), ...(isMatched ? [] : [buildZoneBox(assembly, clusters, seen)])]
-      .filter((box): box is WorldBox => !!box)
+    // Every card, as seen through the viewport's client area (the part of each the player sees), in page coordinates.
+    const cards = assembly.clusters().map(cluster => assembly.cardBox(cluster))
       .map(box => ({
         minX: Math.max(view.minX, view.minX + box.minX - fragmentViewport.scrollLeft), minY: Math.max(view.minY, view.minY + box.minY - fragmentViewport.scrollTop),
         maxX: Math.min(view.maxX, view.minX + box.maxX - fragmentViewport.scrollLeft), maxY: Math.min(view.maxY, view.minY + box.maxY - fragmentViewport.scrollTop)
@@ -961,20 +1027,25 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const narrow = { width: Math.min(clickNotice.offsetWidth, room), height: clickNotice.offsetHeight, left: 0 };
     narrow.left = (view.minX + view.maxX - narrow.width) / 2;
     const pageWidth = workspace.clientWidth || win.innerWidth;
-    const wideWidth = Math.max(0, Math.min(CLICK_NOTICE_MAX_WIDTH, pageWidth - 2 * CLICK_NOTICE_INSET));
+    const beside = page.spectrum.minX >= layout.maxX;
+    const wideRoom = beside ? page.spectrum.maxX - page.spectrum.minX : pageWidth;
+    const wideWidth = Math.max(0, Math.min(CLICK_NOTICE_MAX_WIDTH, wideRoom - 2 * CLICK_NOTICE_INSET));
     clickNotice.style.width = clickNotice.style.maxWidth = `${wideWidth}px`;
-    const wide = { width: wideWidth, height: clickNotice.offsetHeight, left: (pageWidth - wideWidth) / 2 };
+    const wideLeft = beside ? page.spectrum.minX : 0;
+    const wide = { width: wideWidth, height: clickNotice.offsetHeight, left: wideLeft + (wideRoom - wideWidth) / 2 };
     const places = [
       { size: narrow, top: view.minY + CLICK_NOTICE_INSET, rank: 0 },
       { size: narrow, top: view.maxY - CLICK_NOTICE_INSET - narrow.height, rank: 0 },
-      { size: wide, top: layout.maxY + CLICK_NOTICE_INSET, rank: 1 },
+      { size: wide, top: beside ? page.spectrum.minY + CLICK_NOTICE_INSET : layout.maxY + CLICK_NOTICE_INSET, rank: 1 },
       { size: wide, top: shownTop + CLICK_NOTICE_INSET, rank: 2 },
       { size: wide, top: shownBottom - CLICK_NOTICE_INSET - wide.height, rank: 2 }
     ].flatMap((place, order) => {
       const { size } = place;
       const top = Math.max(shownTop, Math.min(place.top, shownBottom - size.height));
-      // The spectrum panel's place counts only where it is seen whole without being pushed up over the viewport.
-      if (place.rank === 1 && top < layout.maxY) return [];
+      // The spectrum panel's place counts only where it is seen whole without being pushed over the viewport.
+      if (place.rank === 1 && (beside
+        ? top !== place.top || top + size.height > page.spectrum.maxY - CLICK_NOTICE_INSET
+        : top < layout.maxY)) return [];
       // Scored where it is drawn: at the rounded position.
       const left = Math.round(size.left);
       const drawnTop = Math.round(top);
@@ -995,14 +1066,12 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     clickNotice.style.top = `${top}px`;
   }
 
-  /** The structure being built has no open valence left while the problem is unmatched (DEAD_END_NOTICE). */
+  /**
+   * No join is possible anywhere and neither Break a Bond nor Undo frees anything, while the problem is unmatched
+   * (DEAD_END_NOTICE).
+   */
   function deadEnd(): boolean {
-    return !isMatched && assembly.openValencesOnPrimary() === 0;
-  }
-
-  /** The dead end's notice: how to go on, when a bond can be broken or an action undone. */
-  function deadEndNotice(): string {
-    return assembly.hasJoinedBonds() || assembly.undoStack.length > 0 ? DEAD_END_NOTICE : DEAD_END_STUCK_NOTICE;
+    return !isMatched && !assembly.hasJoinedBonds() && assembly.undoStack.length === 0 && !assembly.canJoinAny();
   }
 
   /** The start of a player action: the click notice answered the previous one, so it goes (see clickNoticeText). */
@@ -1212,9 +1281,16 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       nextBtnText.textContent = "Next Problem";
     }
     subtitle.textContent = congratsSubtitle(nucleus);
+    const compactName = $("congrats-compact-name");
+    compactName.textContent = problem.name;
+    compactName.title = subtitle.textContent;
+    const compactPoints = breakdown.startsWith("Already scored") ? "+0 pts" : breakdown.split(" (")[0];
+    $("congrats-compact-points").textContent = compactPoints;
+    $("congrats-compact-points").title = breakdown;
     const ctaWrap = $("next-problem-cta-wrap");
     ctaWrap.classList.add("hidden");
     $("congrats-overlay").classList.remove("hidden");
+    syncPhoneSurfaces();
     relayoutFragments();
     startConfettiBurst();
     startSpectrumOverlayAnimation();
@@ -1241,7 +1317,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
   /** The spectrum panel's height in Draw mode's page: its own, grown by spectrumExpandPx. */
   function applyDrawSpectrumHeight(): void {
-    spectrumPanel.style.height = spectrumExpandPx > 0 ? `${Math.round(baseSpectrumHeight() + spectrumExpandPx)}px` : "";
+    spectrumPanel.style.height = !phone() && spectrumExpandPx > 0 ? `${Math.round(baseSpectrumHeight() + spectrumExpandPx)}px` : "";
   }
 
   /**
@@ -1294,6 +1370,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const wasShown = !congrats.classList.contains("hidden");
     congrats.classList.add("hidden");
     $("next-problem-cta-wrap").classList.add("hidden");
+    syncPhoneSurfaces();
     if (wasShown) relayoutFragments();
   }
 
@@ -1391,7 +1468,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
         stopProblemTimer();
         $("match-pill").className = "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-300 transition-colors";
         $("match-dot").className = "w-2 h-2 rounded-full bg-amber-500";
-        $("match-text").textContent = timeUpText(true);
+        setMatchText(timeUpText(true));
       }
       updateTimerDisplay();
     }, 100);
@@ -1486,7 +1563,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
   /** The notices / Debug column's size: measured, else his panel sizes for what it shows. */
   function hudSize(): Size {
-    const shown = [...hudRight.children].filter(shownElement) as HTMLElement[];
+    const shown = [...hudRight.children].filter(child =>
+      shownElement(child) && !(phone() && child.id === "debug-panel")) as HTMLElement[];
     if (shown.length === 0) return { width: 0, height: 0 };
     const fallback = shown.reduce((size, child) => {
       // His w-80 sm:w-96 Debug panel and max-w-xs notice.
@@ -1502,19 +1580,21 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
    */
   function applyFragmentLayout(): boolean {
     if (shownMode() !== "fragments") return false;
+    syncPhoneSurfaces();
     const width = workspace.clientWidth || win.innerWidth;
     const height = workspace.clientHeight || Math.max(1, win.innerHeight - 52);
     const card = congratsOverlay.firstElementChild as HTMLElement | null;
+    const compact = landscapePhone();
+    const upright = uprightPhone();
     const layout = fragmentPageLayout({
-      width, height,
-      toolbar: sizeOf(fragmentToolbar, { width: 152, height: 136 }),
-      modeSwitch: sizeOf(modeSwitch, { width: 142, height: 30 }),
+      width, height, landscapePhone: compact, uprightPhone: upright,
+      toolbar: sizeOf(fragmentToolbar, compact ? { width: 50, height: 176 } : upright ? { width: 176, height: 50 } : { width: 164, height: 44 }),
+      modeSwitch: sizeOf(modeSwitch, { width: 142, height: phone() ? 50 : 30 }),
       hud: hudSize(),
-      ...(shownElement(congratsOverlay) && card ? { congrats: sizeOf(card, { width: Math.min(448, width - 32), height: 170 }) } : {}),
-      // His h-[290px] sm:h-[315px], grown for the structure card once solved; while grown, the panel is never
-      // squeezed below its minimum plus the growth (the workspace scrolls instead), so the card has its room.
-      spectrumHeight: baseSpectrumHeight() + spectrumExpandPx,
-      ...(spectrumExpandPx > 0 ? { minSpectrumHeight: MIN_SPECTRUM_HEIGHT + spectrumExpandPx } : {})
+      ...(shownElement(congratsOverlay) && !landscapePhone() && card ? { congrats: sizeOf(card, { width: Math.min(448, width - 32), height: phone() ? 48 : 170 }) } : {}),
+      // Phones keep the shared-axis spectrum compact; desktop growth still gives the structure card its room.
+      spectrumHeight: upright ? UPRIGHT_PHONE_SPECTRUM_HEIGHT : baseSpectrumHeight() + spectrumExpandPx,
+      ...(spectrumExpandPx > 0 && !upright ? { minSpectrumHeight: MIN_SPECTRUM_HEIGHT + spectrumExpandPx } : {})
     });
     const before = JSON.stringify(fragmentPage);
     const oldViewport = fragmentPage?.viewport;
@@ -1530,9 +1610,18 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     modeSwitch.style.top = px(layout.modeSwitch.minY);
     modeSwitch.style.transform = "none";
     hudRight.style.top = px(layout.hud?.minY ?? 16);
-    if (layout.congrats) congratsOverlay.style.top = px(layout.congrats.minY);
+    const compactCongrats = phone() && layout.congrats !== null;
+    congratsOverlay.style.left = compactCongrats ? px(layout.congrats!.minX) : "";
+    congratsOverlay.style.width = compactCongrats ? px(layout.congrats!.maxX - layout.congrats!.minX) : "";
+    congratsOverlay.style.height = compactCongrats ? px(layout.congrats!.maxY - layout.congrats!.minY) : "";
+    congratsOverlay.style.right = compactCongrats ? "auto" : "";
+    congratsOverlay.style.bottom = compactCongrats ? "auto" : "";
+    congratsOverlay.style.top = layout.congrats ? px(layout.congrats.minY) : "";
+    spectrumPanel.style.left = px(layout.spectrum.minX);
     spectrumPanel.style.top = px(layout.spectrum.minY);
+    spectrumPanel.style.width = px(layout.spectrum.maxX - layout.spectrum.minX);
     spectrumPanel.style.height = px(layout.spectrum.maxY - layout.spectrum.minY);
+    spectrumPanel.style.right = "auto";
     spectrumPanel.style.bottom = "auto";
     place(fragmentViewport, layout.viewport);
     place(fragmentOverlay, layout.viewport);
@@ -1545,6 +1634,11 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     if (resized && assembly.refit(fragmentView())) {
       fragmentViewport.scrollLeft = 0;
       fragmentViewport.scrollTop = 0;
+    } else if (resized) {
+      // Cards the player has moved stay put while the new viewport shows them; any it does not go to the
+      // nearest free place in view (assembly.ts relocate); the current piece is scrolled into view when drawn.
+      assembly.relocate(fragmentView());
+      revealPending = true;
     }
     placeClickNotice();
     return JSON.stringify(layout) !== before;
@@ -1553,11 +1647,16 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   /** Back to Mark's page as it is in Draw mode. */
   function clearFragmentLayout(): void {
     for (const element of LAID_OUT) {
-      for (const property of ["left", "top", "width", "height", "bottom", "transform"] as const) element.style[property] = "";
+      for (const property of ["left", "top", "width", "height", "right", "bottom", "transform"] as const) element.style[property] = "";
     }
     workspace.style.overflowY = "";
     workspace.scrollTop = 0;
     fragmentPage = null;
+    if (landscapePhone()) {
+      modeSwitch.style.left = `${landscapeDrawSwitchLeft(win.innerHeight)}px`;
+      modeSwitch.style.top = "12px";
+      modeSwitch.style.transform = "none";
+    }
   }
 
   /** Lay the page out again after something on it changed size or appeared, and redraw what moved. */
@@ -1624,12 +1723,6 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     assembly.load(templates, fragmentView());
     // What the deal itself did (a fragment ChemDraft could not lay out) belongs with the deal, never in the click notice.
     if (assembly.notice !== null) fragmentInfo = fragmentInfo === null ? assembly.notice : `${assembly.notice} ${fragmentInfo}`;
-    if (templates.length > 0 && readAssembledGraph(assembly.structureGraph()).status === "unreadable") {
-      // Never offer a deal whose structure cannot be read back (and so never predicted or checked).
-      fragmentNotice = `The fixed fragment of ${name} cannot be written as a structure. Switch to Draw mode to solve it.`;
-      fragmentInfo = null;
-      assembly.load([], fragmentView());
-    }
     fragmentViewport.scrollLeft = 0;
     fragmentViewport.scrollTop = 0;
     assemblyProblem = target.problem;
@@ -1639,6 +1732,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   function updateBreakBondButtonUI(): void {
     const btn = $("btn-break-bond");
     const label = $("break-bond-label");
+    btn.setAttribute("aria-pressed", String(breakBondMode));
+    btn.setAttribute("aria-label", breakBondMode ? "Cancel Break" : "Break a Bond");
     if (breakBondMode) {
       btn.className = "px-3 py-2 rounded-xl flex items-center gap-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 border border-rose-700 shadow-xs transition cursor-pointer";
       label.textContent = "Cancel Break";
@@ -1650,11 +1745,26 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     }
   }
 
+  /** Scroll the fragment viewport by the least that shows the current piece's card whole (it may be larger). */
+  function revealCurrentPiece(): void {
+    const cluster = assembly.currentCluster();
+    const width = fragmentViewport.clientWidth;
+    const height = fragmentViewport.clientHeight;
+    if (!cluster || !width || !height) return;
+    const box = assembly.cardBox(cluster);
+    const into = (scroll: number, min: number, max: number, size: number) =>
+      min < scroll || max - min > size ? Math.max(0, min) : max > scroll + size ? max - size : scroll;
+    fragmentViewport.scrollLeft = into(fragmentViewport.scrollLeft, box.minX, box.maxX, width);
+    fragmentViewport.scrollTop = into(fragmentViewport.scrollTop, box.minY, box.maxY, height);
+  }
+
   function undoFragmentAction(): void {
-    if (!assembly.undo()) return;
+    if (!assembly.undo(fragmentView())) return;
     selectedPort = null;
     hoverPort = null;
     hoverJoinedBond = null;
+    // As after a join or a break: the current piece is scrolled wholly into view once the world is drawn.
+    revealPending = true;
     recomputeAndRenderAll();
   }
 
@@ -1663,6 +1773,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   /* ------------------------------------------------------------------ */
   /** Show the page of a mode: the switch's pressed button, the mode's toolbar, canvases and cards. */
   function showMode(next: GameMode): void {
+    syncPhoneSurfaces();
     for (const button of doc.querySelectorAll<HTMLButtonElement>(".mode-btn")) {
       const active = button.dataset.mode === next;
       button.setAttribute("aria-pressed", String(active));
@@ -1684,6 +1795,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     // The structure read is always the game's mode's, whichever page the tutorial shows.
     $("drawn-formula-label").textContent = mode === "fragments" ? "Assembled:" : "Drawn:";
     $("debug-drawn-label").textContent = mode === "fragments" ? "Assembled SMILES (per component):" : "Drawn SMILES (OpenChemLib):";
+    updateToolbar();
   }
 
   /**
@@ -1747,7 +1859,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   /*
    * Draw mode: every pointer and key event on the canvas is ChemDraft's (chemdraftSurface.tsx). The page
    * follows the editor: its drawing (read again on every committed edit), its tool (his toolbar shows it,
-   * whichever way it was chosen) and its refusals (shown in his drawing hint).
+   * whichever way it was chosen) and its refusals (his drawing hint on desktop, a brief notice on phones).
    */
   const toolButtons = [...doc.querySelectorAll<HTMLButtonElement>(".tool-btn")];
   const drawToolbar = $("draw-toolbar");
@@ -1757,6 +1869,36 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   let surfaceReady = surface.ready;
   const drawHintText = $("draw-hint-text");
   const drawHintDefault = drawHintText.textContent ?? "";
+  const drawToolNotice = $("draw-tool-notice");
+  let drawNoticeTimer: ReturnType<typeof setTimeout> | undefined;
+  // The shown and the dismissed refusal, each by its id (the same message twice is two refusals, and each
+  // shows), or by its text from a surface whose refusals have no id.
+  let drawNoticeKey: number | string | null = null;
+  let dismissedDrawNotice: number | string | null = null;
+  cleanup.push(() => clearTimeout(drawNoticeTimer));
+  function updateDrawToolNotice(): void {
+    const notice = phone() && shownMode() === "draw" ? surface.notice : undefined;
+    if (!notice) {
+      clearTimeout(drawNoticeTimer);
+      drawNoticeTimer = undefined;
+      drawNoticeKey = null;
+      dismissedDrawNotice = null;
+      drawToolNotice.classList.add("hidden");
+      return;
+    }
+    const key = surface.noticeId ?? notice;
+    if (key === dismissedDrawNotice) return;
+    if (key === drawNoticeKey && !drawToolNotice.classList.contains("hidden")) return;
+    drawNoticeKey = key;
+    drawToolNotice.textContent = notice;
+    drawToolNotice.classList.remove("hidden");
+    clearTimeout(drawNoticeTimer);
+    drawNoticeTimer = setTimeout(() => {
+      dismissedDrawNotice = key;
+      drawNoticeKey = null;
+      drawToolNotice.classList.add("hidden");
+    }, 2400);
+  }
   /** The toolbar follows the editor: its tool and armed element, and nothing to press until it has loaded. */
   function updateToolbar(): void {
     const ready = surface.ready;
@@ -1773,6 +1915,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     drawToolbar.toggleAttribute("aria-busy", !ready);
     drawToolbar.classList.toggle("mark-toolbar-loading", !ready);
     drawHintText.textContent = surface.notice ?? (ready ? drawHintDefault : EDITOR_LOADING_HINT);
+    updateDrawToolNotice();
   }
   cleanup.push(surface.subscribe(() => {
     if (disposed) return;
@@ -1957,6 +2100,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
         breakBondMode = false;
         updateBreakBondButtonUI();
         recomputeAndRenderAll();
+        revealCurrentPiece();
       } else {
         // Refused (assembly.notice says why); the drawing is as it was.
         showClickNotice(assembly.notice);
@@ -1973,19 +2117,21 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
         fragmentDrag = { fragmentId, pointerId: e.pointerId, last: { x: mx, y: my }, start: { x: e.clientX, y: e.clientY }, moved: false };
         capturePointer(e);
         fragmentViewport.style.cursor = "grabbing";
+        // After the first join, a tap or a drag makes the piece under the pointer the current one: it is
+        // predicted and checked now. Before it, nothing happens, except on a card with no open valence (a
+        // finished structure, which may be the answer already: benzene dealt as benzene alone).
+        if (assembly.makeCurrent(fragmentId)) recomputeAndRenderAll();
       } else {
         startPan();
       }
       return;
     }
-    // His v17.7 rule: a join needs exactly one of the two open valences on the anchored (primary) cluster.
-    const anchored = (ref: PortRef) => assembly.isAnchored(assembly.cluster(ref.fragmentId));
-    // Nothing on the structure being built is left to join a loose card to: say so at once, and how to go on
+    // Any open valence joins any other. Nothing anywhere can be joined, broken or undone: say so at once
     // (clicking the selected valence again still cancels it).
     const again = !!selectedPort && selectedPort.fragmentId === hit.fragmentId && selectedPort.portId === hit.portId;
-    if (!again && !anchored(hit) && deadEnd()) {
+    if (!again && deadEnd()) {
       selectedPort = hit;
-      showClickNotice(deadEndNotice());
+      showClickNotice(DEAD_END_NOTICE);
       renderDrawing();
       return;
     }
@@ -1999,19 +2145,12 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       renderDrawing();
       return;
     }
-    // Otherwise the selection moves to the open valence just clicked, with a notice saying why. Kept from
-    // ChemDraft: two open valences both on the anchored cluster close a ring.
-    const firstAnchored = anchored(selectedPort);
-    const secondAnchored = anchored(hit);
-    if (!firstAnchored && !secondAnchored) {
-      selectedPort = hit;
-      showClickNotice(UNANCHORED_JOIN_NOTICE);
-      renderDrawing();
-      return;
-    }
+    // Card to card, piece to piece, or two valences of one piece (a ring closes): the joined piece becomes the
+    // current one.
     if (assembly.join(selectedPort, hit, fragmentView())) {
       selectedPort = null;
       recomputeAndRenderAll();
+      revealCurrentPiece();
     } else {
       // Refused: the click notice says why (already bonded, different orders, same atom, no layout); the drawing
       // is as it was.
@@ -2050,13 +2189,9 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const clientY = rect.height > 0 ? Math.max(rect.top, Math.min(rect.bottom, e.clientY)) : e.clientY;
     const x = clientX - rect.left + fragmentViewport.scrollLeft;
     const y = clientY - rect.top + fragmentViewport.scrollTop;
-    const wasUntouched = assembly.untouched;
     assembly.moveCluster(fragmentDrag.fragmentId, x - fragmentDrag.last.x, y - fragmentDrag.last.y);
     fragmentDrag.last = { x, y };
-    // The first move makes the deal the student's, and it may be their answer already (benzene dealt as
-    // benzene): check it now, not at the next action.
-    if (wasUntouched && !assembly.untouched) recomputeAndRenderAll();
-    else renderDrawing();
+    renderDrawing();
   };
   const endFragmentDrag = (e: PointerEvent, released = e.type === "pointerup") => {
     if (fragmentPan && e.pointerId === fragmentPan.pointerId) {
@@ -2249,11 +2384,19 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   });
 
   // A resize lays the page out again: fragments still where the deal put them are dealt again for the new
-  // viewport (applyFragmentLayout); any the player has moved, joined or broken stay put and the world scrolls.
+  // viewport (applyFragmentLayout); of the rest, any the new viewport does not show whole go to the nearest free
+  // place in view, and the others stay put.
   listen(win, "resize", () => {
-    applyFragmentLayout();
+    syncPhoneSurfaces();
+    if (shownMode() === "fragments") applyFragmentLayout();
+    else {
+      clearFragmentLayout();
+      applyDrawSpectrumHeight();
+    }
+    updateRemainingFormulaHUD();
     renderDrawing();
     renderSpectra();
+    updateToolbar();
   });
   // Whatever changes the size of the toolbar, the notices or the card lays the page out again.
   const ResizeObserverClass = (win as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;

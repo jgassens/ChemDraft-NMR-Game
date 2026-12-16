@@ -16,6 +16,9 @@
  * Pure: the page measures its elements' natural sizes and applies the boxes this returns (app.ts).
  */
 import type { Box } from "./assembly";
+import { UPRIGHT_PHONE_SPECTRUM_HEIGHT } from "./phoneLayout";
+
+export { isLandscapePhoneSize, LANDSCAPE_PHONE_MAX_HEIGHT } from "./phoneLayout";
 
 export interface Size {
   width: number;
@@ -40,6 +43,10 @@ export interface FragmentPageInput {
    * the solved structure card, it keeps that growth and the workspace scrolls instead.
    */
   minSpectrumHeight?: number;
+  /** The phone's sideways layout: board and spectrum side by side (app.ts matches the same media query). */
+  landscapePhone?: boolean;
+  /** The upright layout: one tool/mode strip, a full-width board and a 210px spectrum. */
+  uprightPhone?: boolean;
 }
 
 export interface FragmentPageLayout {
@@ -137,7 +144,71 @@ const maxUiWidth = (width: number) => Math.max(0, width - 2 * INSET);
 
 const capped = (size: Size, width: number): Size => ({ width: Math.min(size.width, maxUiWidth(width)), height: size.height });
 
+function landscapePhoneFragmentPageLayout(input: FragmentPageInput): FragmentPageLayout {
+  const { width, height } = input;
+  const spectrum = { minX: width * 0.55 + 3, minY: 12, maxX: width - VIEW_EDGE, maxY: height - VIEW_EDGE };
+  const boardRight = spectrum.minX - UI_GAP;
+  const toolbar = box(4, 12, input.toolbar);
+  const contentX = toolbar.maxX + UI_GAP;
+  const modeSwitch = box(contentX, 12, {
+    width: Math.min(input.modeSwitch.width, Math.max(0, boardRight - contentX)), height: input.modeSwitch.height
+  });
+  const hud = shown(input.hud) ? box(contentX, modeSwitch.maxY + UI_GAP, {
+    width: Math.min(input.hud.width, Math.max(0, boardRight - contentX)), height: input.hud.height
+  }) : null;
+  const controlsBottom = Math.max(modeSwitch.maxY, hud?.maxY ?? 0);
+  const congrats = shown(input.congrats) ? box(contentX + 10, controlsBottom + UI_GAP, {
+    width: Math.max(0, boardRight - contentX - 20), height: input.congrats.height
+  }) : null;
+  const congratsExtent = congrats ? popExtent(congrats) : null;
+  const top = Math.max(controlsBottom, congratsExtent?.maxY ?? 0) + VIEW_GAP;
+  const viewport = { minX: contentX, minY: top, maxX: boardRight, maxY: height - VIEW_EDGE };
+  return { toolbar, modeSwitch, hud, congrats, congratsExtent, spectrum, viewport, contentHeight: height };
+}
+
+function uprightPhoneFragmentPageLayout(input: FragmentPageInput): FragmentPageLayout {
+  const { width, height } = input;
+  const switchSize = capped(input.modeSwitch, width);
+  const toolbar = box(INSET, 12, {
+    width: Math.min(input.toolbar.width, Math.max(0, width - 2 * INSET - switchSize.width - UI_GAP)),
+    height: input.toolbar.height
+  });
+  const modeSwitch = box(width - INSET - switchSize.width, 12, switchSize);
+  const placed = [toolbar, modeSwitch];
+  const hudSize = capped(input.hud, width);
+  const hud = shown(hudSize) ? box(INSET, modeSwitch.maxY + UI_GAP, hudSize) : null;
+  if (hud) placed.push(hud);
+  const controlsBottom = Math.max(...placed.map(entry => entry.maxY));
+  const congrats = shown(input.congrats) ? box(INSET, controlsBottom + UI_GAP, {
+    width: Math.max(0, width - 2 * INSET), height: input.congrats.height
+  }) : null;
+  const congratsExtent = congrats ? popExtent(congrats) : null;
+  if (congratsExtent) placed.push(congratsExtent);
+  const boardTop = Math.max(controlsBottom, congratsExtent?.maxY ?? 0) + VIEW_GAP;
+
+  let spectrumHeight = UPRIGHT_PHONE_SPECTRUM_HEIGHT;
+  let spectrumTop = height - VIEW_EDGE - spectrumHeight;
+  let viewportBottom = spectrumTop - UI_GAP;
+  if (viewportBottom - boardTop < MIN_VIEW_HEIGHT) {
+    spectrumHeight = Math.max(MIN_SPECTRUM_HEIGHT, height - VIEW_EDGE - boardTop - UI_GAP - MIN_VIEW_HEIGHT);
+    spectrumTop = height - VIEW_EDGE - spectrumHeight;
+    viewportBottom = spectrumTop - UI_GAP;
+  }
+  if (viewportBottom - boardTop < MIN_VIEW_HEIGHT) {
+    viewportBottom = boardTop + MIN_VIEW_HEIGHT;
+    spectrumTop = viewportBottom + UI_GAP;
+  }
+  const viewport = { minX: VIEW_EDGE, minY: boardTop, maxX: width - VIEW_EDGE, maxY: viewportBottom };
+  const spectrum = { minX: VIEW_EDGE, minY: spectrumTop, maxX: width - VIEW_EDGE, maxY: spectrumTop + spectrumHeight };
+  return {
+    toolbar, modeSwitch, hud, congrats, congratsExtent, spectrum, viewport,
+    contentHeight: Math.max(height, spectrum.maxY + VIEW_EDGE)
+  };
+}
+
 export function fragmentPageLayout(input: FragmentPageInput): FragmentPageLayout {
+  if (input.landscapePhone) return landscapePhoneFragmentPageLayout(input);
+  if (input.uprightPhone) return uprightPhoneFragmentPageLayout(input);
   const { width, height } = input;
   const toolbar = box(INSET, UI_TOP, capped(input.toolbar, width));
   // Centred, as his mode switch is, unless that would put it on the toolbar: then beside the toolbar, or,

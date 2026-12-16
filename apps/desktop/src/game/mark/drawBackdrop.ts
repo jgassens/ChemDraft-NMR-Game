@@ -13,7 +13,7 @@ export interface DrawingMarks {
   diastereotopic: readonly Point[];
 }
 
-export function renderDrawBackdrop(canvas: HTMLCanvasElement, empty: boolean, marks: DrawingMarks, spectrumPanelHeight: number): void {
+export function renderDrawBackdrop(canvas: HTMLCanvasElement, empty: boolean, marks: DrawingMarks, spectrumPanelHeight: number, options: { coarsePointer?: boolean } = {}): void {
   const prepared = prepareCanvas(canvas);
   if (!prepared) return;
   const { ctx, width, height } = prepared;
@@ -33,7 +33,24 @@ export function renderDrawBackdrop(canvas: HTMLCanvasElement, empty: boolean, ma
     ctx.fillStyle = "#94a3b8";
     ctx.font = "500 14px 'Inter', sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("Click or drag anywhere here to start sketching your structure", width / 2, Math.max(120, drawAreaHeight * 0.48));
+    const text = `${options.coarsePointer ? "Tap" : "Click"} or drag anywhere here to start sketching your structure`;
+    const maxWidth = Math.max(1, width - 24);
+    const lines: string[] = [];
+    let line = "";
+    for (const word of text.split(" ")) {
+      const candidate = line ? `${line} ${word}` : word;
+      if (line && ctx.measureText(candidate).width > maxWidth) {
+        lines.push(line);
+        line = word;
+      } else line = candidate;
+    }
+    if (line) lines.push(line);
+    const lineHeight = 18;
+    const centreY = lines.length === 1
+      ? Math.max(120, drawAreaHeight * 0.48)
+      : Math.max(50, Math.min(120, drawAreaHeight * 0.48));
+    const firstY = centreY - (lines.length - 1) * lineHeight / 2;
+    lines.forEach((entry, index) => ctx.fillText(entry, width / 2, firstY + index * lineHeight));
   }
 
   const ring = (point: Point, radius: number, fill: string) => {

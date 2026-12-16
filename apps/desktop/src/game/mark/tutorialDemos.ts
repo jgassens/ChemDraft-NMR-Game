@@ -19,6 +19,8 @@ export type TutorialDemoId = "draw" | "ketone" | "elements" | "fragments";
 export interface TutorialDemoOptions {
   platform: ShortcutPlatform;
   reducedMotion: boolean;
+  /** A touch player: no key cap is drawn, and the labels say tap rather than click or press. */
+  coarsePointer?: boolean;
 }
 
 const NS = "http://www.w3.org/2000/svg";
@@ -30,8 +32,6 @@ const PANEL_EDGE = "#e2e8f0";
 const CARD_EDGE = "#cbd5e1";
 const ACCENT = "#2563eb";
 const ACCENT_FILL = "#dbeafe";
-const PIECE_FILL = "#eef2ff";
-const PIECE_EDGE = "#818cf8";
 const OPEN = "#e11d48";
 const OPEN_FILL = "#fff1f2";
 const KEY_EDGE = "#94a3b8";
@@ -53,7 +53,7 @@ class DemoBuilder {
   private readonly tracks: Track[] = [];
   private readonly path: { t: number; p: P }[] = [];
 
-  constructor(private readonly doc: Document, readonly id: TutorialDemoId, readonly duration: number) {}
+  constructor(private readonly doc: Document, readonly id: TutorialDemoId, readonly duration: number, private readonly coarse = false) {}
 
   node(tag: string, attrs: Attrs, ...children: (SVGElement | string)[]): SVGElement {
     const el = this.doc.createElementNS(NS, tag) as SVGElement;
@@ -94,6 +94,8 @@ class DemoBuilder {
 
   /** A key cap centred on `p`. Transient key caps are left out of the reduced-motion frame. */
   key(p: P, text: string, from: number, to = from + 0.8, transient = true) {
+    // A touch player has no keyboard: the demo shows only the atom change the key makes.
+    if (this.coarse) return undefined;
     const width = Math.max(18, text.length * 6 + 10);
     return this.add(LAYER.key, this.node("g", { "data-keycap": text },
       this.node("rect", { x: p[0] - width / 2, y: p[1] - 8, width, height: 18, rx: 4, fill: KEY_EDGE }),
@@ -162,8 +164,8 @@ class DemoBuilder {
 }
 
 /** Card 3: the single bond tool, an atom key and bond cycling. */
-function drawDemo(doc: Document, reduced: boolean) {
-  const d = new DemoBuilder(doc, "draw", 7);
+function drawDemo(doc: Document, reduced: boolean, coarse: boolean) {
+  const d = new DemoBuilder(doc, "draw", 7, coarse);
   const a: P = [104, 74], b: P = [130, 59], c: P = [156, 74];
   d.cursor([0, START], [0.8, a], [1.75, b], [2.6, c], [3.7, c], [4.3, mid(a, b)], [7, mid(a, b)]);
   d.click(a, 0.95);
@@ -174,12 +176,13 @@ function drawDemo(doc: Document, reduced: boolean) {
   d.key([c[0] + 18, c[1] + 26], "o", 2.8, 3.6);
   d.label(c, "O", PANEL, 3.1);
   d.click(mid(a, b), 4.4);
+  if (coarse) return d.build("Animation: tapping empty canvas draws a C-C bond; tapping its end atom adds a bonded carbon; the new end atom changes to O; tapping a bond turns it from single to double.", reduced);
   return d.build("Animation: clicking empty canvas draws a C-C bond; clicking its end atom adds a bonded carbon; pointing at the new end atom and pressing o changes it to O; clicking a bond turns it from single to double.", reduced);
 }
 
 /** Card 4: building the ketone C-C(=O)-C. */
-function ketoneDemo(doc: Document, reduced: boolean) {
-  const d = new DemoBuilder(doc, "ketone", 7.5);
+function ketoneDemo(doc: Document, reduced: boolean, coarse: boolean) {
+  const d = new DemoBuilder(doc, "ketone", 7.5, coarse);
   const a: P = [100, 86], b: P = [126, 71], c: P = [152, 86], o: P = [126, 41];
   d.cursor([0, START], [0.8, a], [1.6, b], [2.1, [136, 82]], [2.45, b], [3.2, o], [4.2, o], [4.6, mid(b, o)], [7.5, mid(b, o)]);
   d.click(a, 0.95);
@@ -192,12 +195,13 @@ function ketoneDemo(doc: Document, reduced: boolean) {
   d.key([o[0] + 18, o[1] + 26], "o", 3.4, 4.2);
   d.label(o, "O", PANEL, 3.7);
   d.click(mid(b, o), 4.75);
+  if (coarse) return d.build("Animation: tapping empty canvas draws one bond, tapping the right carbon adds a second, tapping the middle carbon adds a branch, the branch end changes to O, and tapping the C-O bond makes it C=O, giving the ketone C-C(=O)-C.", reduced);
   return d.build("Animation: clicking empty canvas draws one bond, clicking the right carbon adds a second, clicking the middle carbon adds a branch, pressing o on the branch end makes it O, and clicking the C-O bond makes it C=O, giving the ketone C-C(=O)-C.", reduced);
 }
 
 /** Card 5: element keys, the benzene tool, the eraser and undo. */
-function elementsDemo(doc: Document, reduced: boolean, platform: ShortcutPlatform) {
-  const d = new DemoBuilder(doc, "elements", 7.5);
+function elementsDemo(doc: Document, reduced: boolean, platform: ShortcutPlatform, coarse: boolean) {
+  const d = new DemoBuilder(doc, "elements", 7.5, coarse);
   const undo = platform === "macos" ? "Cmd+Z" : "Ctrl+Z";
   const hexButton: P = [21, 37], eraserButton: P = [21, 67];
   const p: P = [62, 86], q: P = [88, 71];
@@ -254,16 +258,17 @@ function elementsDemo(doc: Document, reduced: boolean, platform: ShortcutPlatfor
   d.click(eraserButton, 4.35);
   d.click(erased, 5.35);
   d.key([226, 92], undo, 5.7, 7.5, false);
+  if (coarse) return d.build("Animation: an atom changes to N, then to Cl; the hexagon tool places a benzene ring; the eraser removes a ring bond; undo brings it back.", reduced);
   return d.build(`Animation: pointing at an atom and pressing n makes it N, then l makes it Cl; the hexagon tool places a benzene ring; the eraser removes a ring bond; ${undo} brings it back.`, reduced);
 }
 
 /** Card 6: joining two fragments by clicking their open bond ends. */
-function fragmentsDemo(doc: Document, reduced: boolean) {
+function fragmentsDemo(doc: Document, reduced: boolean, coarse: boolean) {
   const d = new DemoBuilder(doc, "fragments", 5.5);
   const join = 2.3;
-  const card = (x: number, width: number, highlighted: boolean) => d.node("rect", {
-    x, y: 18, width, height: 84, rx: 8, fill: highlighted ? PIECE_FILL : "#ffffff",
-    stroke: highlighted ? PIECE_EDGE : CARD_EDGE, "stroke-width": highlighted ? 1.6 : 1
+  // Every card alike: no piece is special.
+  const card = (x: number, width: number) => d.node("rect", {
+    x, y: 18, width, height: 84, rx: 8, fill: "#ffffff", stroke: CARD_EDGE, "stroke-width": 1
   });
   const openEnd = (p: P, to: number) => d.add(LAYER.label, d.node("circle", {
     cx: p[0], cy: p[1], r: 5, fill: OPEN_FILL, stroke: OPEN, "stroke-width": 1.6, "data-open-end": ""
@@ -272,11 +277,11 @@ function fragmentsDemo(doc: Document, reduced: boolean) {
     cx: p[0], cy: p[1], r: 10, fill: "rgba(37,99,235,0.22)", stroke: ACCENT, "stroke-width": 1.6
   }), from, join);
 
-  // Before: the highlighted piece (C-C-*) and the other piece (*-C(=O)-C).
+  // Before: two pieces, C-C-* and *-C(=O)-C.
   const l1: P = [34, 63], l2: P = [60, 78], l3: P = [86, 63];
   const r0: P = [174, 78], r1: P = [200, 63], r2: P = [226, 78], ro: P = [200, 35];
-  d.add(LAYER.back, card(14, 96, true), 0, join);
-  d.add(LAYER.back, card(150, 96, false), 0, join);
+  d.add(LAYER.back, card(14, 96), 0, join);
+  d.add(LAYER.back, card(150, 96), 0, join);
   d.bond(l1, l2, 0, join);
   d.bond(l2, l3, 0, join);
   openEnd(l3, join);
@@ -288,28 +293,29 @@ function fragmentsDemo(doc: Document, reduced: boolean) {
 
   // After: one joined piece, C-C-C(=O)-C.
   const j0: P = [91, 63], j1: P = [117, 78], j2: P = [143, 63], j3: P = [169, 78], jo: P = [143, 35];
-  d.add(LAYER.back, card(64, 132, true), join);
+  d.add(LAYER.back, card(64, 132), join);
   d.bond(j0, j1, join);
   d.bond(j1, j2, join);
   d.bond(j2, j3, join);
   d.doubleBond(j2, jo, join);
-  d.label(jo, "O", PIECE_FILL, join);
+  d.label(jo, "O", "#ffffff", join);
 
   d.cursor([0, [130, 110]], [0.8, l3], [1.7, r0], [2.4, r0], [3.1, [236, 98]], [5.5, [236, 98]]);
   d.click(l3, 0.95);
   halo(l3, 1);
   d.click(r0, 1.85);
   halo(r0, 1.9);
-  return d.build("Animation: in Fragments, clicking the red circled open bond end on the highlighted piece, then the red circled open bond end on the other piece, joins the two pieces into one.", reduced);
+  if (coarse) return d.build("Animation: in Fragments, tapping the red circled open bond end on one piece, then the red circled open bond end on the other piece, joins the two pieces into one.", reduced);
+  return d.build("Animation: in Fragments, clicking the red circled open bond end on one piece, then the red circled open bond end on the other piece, joins the two pieces into one.", reduced);
 }
 
 /** Builds the demo SVG for one card; static (final frame only) when reduced motion is on. */
-export function createTutorialDemo(doc: Document, id: TutorialDemoId, { platform, reducedMotion }: TutorialDemoOptions): SVGSVGElement {
+export function createTutorialDemo(doc: Document, id: TutorialDemoId, { platform, reducedMotion, coarsePointer = false }: TutorialDemoOptions): SVGSVGElement {
   switch (id) {
-    case "draw": return drawDemo(doc, reducedMotion);
-    case "ketone": return ketoneDemo(doc, reducedMotion);
-    case "elements": return elementsDemo(doc, reducedMotion, platform);
-    case "fragments": return fragmentsDemo(doc, reducedMotion);
+    case "draw": return drawDemo(doc, reducedMotion, coarsePointer);
+    case "ketone": return ketoneDemo(doc, reducedMotion, coarsePointer);
+    case "elements": return elementsDemo(doc, reducedMotion, platform, coarsePointer);
+    case "fragments": return fragmentsDemo(doc, reducedMotion, coarsePointer);
   }
 }
 

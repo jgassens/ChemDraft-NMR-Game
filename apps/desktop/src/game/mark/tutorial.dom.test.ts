@@ -30,6 +30,7 @@ describe("How to play", () => {
     game?.dispose();
     game = undefined;
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
     document.body.innerHTML = "";
   });
@@ -132,6 +133,39 @@ describe("How to play", () => {
     vi.advanceTimersByTime(1000);
     expect(element("timer-display").textContent).not.toBe(running);
   });
+  it("uses tap instructions when the primary pointer is coarse", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(pointer: coarse)", media: query,
+      addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}
+    }));
+    mount();
+    click("tutorial-next");
+    click("tutorial-next");
+    expect(element("tutorial-content").textContent).toContain("Tap empty canvas");
+    expect(element("tutorial-content").textContent).not.toContain("Click empty canvas");
+  });
+
+  it("describes the shared axis on phones and the stacked tracks on desktop", () => {
+    const original = { width: window.innerWidth, height: window.innerHeight };
+    const resize = (width: number, height: number) => {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: height });
+      window.dispatchEvent(new Event("resize"));
+    };
+    const tutorial = createTutorial(document, () => {});
+    try {
+      resize(390, 699);
+      tutorial.showFirstRun();
+      expect(element("tutorial-content").textContent).toContain("share one spectrum axis");
+      expect(element("tutorial-content").textContent).not.toContain("green spectrum below");
+      resize(1024, 768);
+      expect(element("tutorial-content").textContent).toContain("green spectrum below");
+    } finally {
+      tutorial.dispose();
+      resize(original.width, original.height);
+    }
+  });
+
   it("says switching from Fragments to an empty Draw canvas brings the structure along", () => {
     mount();
     click("tutorial-next");

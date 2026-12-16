@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import * as OCL from "openchemlib";
 import { assignPeaks } from "./assignments";
 import type { MarkMultiplet } from "./multiplets";
-import { StructureCard, structureCardLayout, type CardBadge, type StructureCardInput, type StructureCardLayout } from "./structureCard";
+import { guessWidth, NOTE_FONT, StructureCard, structureCardLayout, type CardBadge, type StructureCardInput, type StructureCardLayout } from "./structureCard";
 import { depictTarget, type TargetDepiction } from "./targetDepiction";
 import type { Box } from "./spectrumRenderer";
 
@@ -93,6 +93,52 @@ describe("the solved card's molecule and badges", () => {
       });
     }
   }
+
+  it("fits every atom label inside a short phone card, including terminal H3C labels", () => {
+    const input = inputOf("CCO", hydrogenPeaks("CCO"), 326);
+    input.height = 244;
+    input.midY = 156;
+    const layout = structureCardLayout(input)!;
+    const molecule = layout.molecule!;
+    for (const label of molecule.labels) {
+      expect(label.x).toBeGreaterThanOrEqual(molecule.box.x);
+      expect(label.x + label.w).toBeLessThanOrEqual(molecule.box.x + molecule.box.w);
+      expect(label.y).toBeGreaterThanOrEqual(molecule.box.y);
+      expect(label.y + label.h).toBeLessThanOrEqual(molecule.box.y + molecule.box.h);
+      expect(label.x).toBeGreaterThanOrEqual(layout.card.x);
+      expect(label.x + label.w).toBeLessThanOrEqual(layout.card.x + layout.card.w);
+    }
+  });
+
+  it("uses tap wording for a coarse primary pointer", () => {
+    const proton = inputOf("CCO", hydrogenPeaks("CCO"), 390);
+    proton.coarsePointer = true;
+    expect(structureCardLayout(proton)!.subtitle).toEqual(["Tap a proton label or peak to highlight"]);
+    proton.nucleus = "13C";
+    expect(structureCardLayout(proton)!.subtitle).toEqual(["Tap a carbon label or peak to highlight"]);
+    proton.coarsePointer = false;
+    expect(structureCardLayout(proton)!.subtitle).toEqual(["Hover a carbon label or peak to highlight"]);
+  });
+
+  it("keeps proton badges clear of the hint line in an upright phone card", () => {
+    const input = inputOf("CCO", hydrogenPeaks("CCO"), 390);
+    input.height = 174;
+    input.midY = 140;
+    input.coarsePointer = true;
+    const layout = structureCardLayout(input)!;
+    const hints = layout.subtitle.map((line, index) => ({
+      x: layout.card.x + 12, y: layout.card.y + 21 + index * 12, w: guessWidth(line, NOTE_FONT), h: 12
+    }));
+    expect(layout.badges.length).toBeGreaterThan(0);
+    for (const badge of layout.badges) for (const hint of hints) expect(overlap(box(badge), hint), badge.text).toBe(false);
+  });
+
+  it("declines a card when the reserved region cannot hold one", () => {
+    const input = inputOf("CCO", hydrogenPeaks("CCO"), 326);
+    input.height = 120;
+    input.midY = 60;
+    expect(structureCardLayout(input)).toBeNull();
+  });
 
   it("provides one hit target for every assigned peak", () => {
     const smiles = "CCOC(C)=O";
@@ -274,5 +320,34 @@ describe("skeletal rings", () => {
     expect(group.querySelector("circle")).not.toBeNull();
     expect(card.hitTargets).toEqual(layout.hitTargets);
     host.remove();
+  });
+});
+
+describe("the solved card's title", () => {
+  /** Ethyl acetate's ¹³C peaks, highest shift first as the game lists them: C=O (Ca), OCH2, C(=O)CH3, CH3. */
+  const ETHYL_ACETATE = "CCOC(=O)C";
+  const carbonInput = (width: number, height: number): StructureCardInput => {
+    const multiplets = [[3], [1], [5], [0]].map((atoms, index) => ({ ...peak(171 - index * 40, atoms), integration: 1 }));
+    const reference = OCL.Molecule.fromSmiles(ETHYL_ACETATE);
+    return {
+      width, height, midY: Math.min(height * 0.64, Math.max(height * 0.48, height - 86)), padLeft: 24, padRight: 24,
+      name: "Ethyl Acetate", nucleus: "13C", depiction: depictTarget(ETHYL_ACETATE), multiplets, coarsePointer: true,
+      assignments: assignPeaks(multiplets, reference.getAllAtoms(), atom => reference.getAtomicNo(atom) === 6, "C"), hovered: null
+    };
+  };
+
+  // The upright phones' spectrum canvas (210px panel less its 36px header and border) at 360, 390 and 430 px,
+  // a sideways phone's, and desktop sizes.
+  it.each([[342, 172], [372, 172], [412, 172], [330, 230], [600, 300], [900, 420]])("keeps every 13C pill off the title and the hint at %i x %i", (width, height) => {
+    const layout = structureCardLayout(carbonInput(width, height))!;
+    expect(layout.title).toBe("✓ Ethyl Acetate — ¹³C Peak Assignments");
+    expect(layout.badges.map(badge => badge.text).sort()).toEqual(["Ca", "Cb", "Cc", "Cd"]);
+    // Where render draws them: the title (10px bold) at the card's top + 8, the hint lines from + 21, 12px each.
+    const title: Box = { x: layout.card.x + 12, y: layout.card.y + 8, w: guessWidth(layout.title, "700 10px 'Inter', sans-serif"), h: 12 };
+    const hints: Box[] = layout.subtitle.map((line, index) => ({ x: layout.card.x + 12, y: layout.card.y + 21 + index * 12, w: guessWidth(line, NOTE_FONT), h: 12 }));
+    for (const badge of layout.badges) {
+      expect(overlap(box(badge), title), `${badge.text} over the title`).toBe(false);
+      for (const hint of hints) expect(overlap(box(badge), hint), `${badge.text} over the hint`).toBe(false);
+    }
   });
 });

@@ -22,18 +22,26 @@ pill (on by default; with it off a solve earns the 500 base points), the model d
 splash screen, and scoring each problem once (re-solving it, in either mode, earns no more points).
 
 **Fragments mode** is the fragment-assembly game of his v7 page
-(`nmr_match_unified_h_nmr_structure_elucidation_v7.html`): fragment 1 (the primary fragment, indigo box)
-and loose fragments with open valences drawn as `*`. Click one open valence and then another of the same
-bond order to join them (clicking the same one again or empty space cancels); joined pieces are drawn as
-one cluster. *Break a Bond* (then click a joined bond's scissors), *Undo* (Ctrl/Cmd+Z), *Reset* and
-Escape work as on his page. Only the cluster joined to fragment 1 is the structure: its remaining open
-valences count as H, the header's *Assembled:* formula and the live spectrum are of that structure, and
-it is solved by the same identity check as Draw mode. Ethyl Acetate and Diethyl Ether use the fragment
+(`nmr_match_unified_h_nmr_structure_elucidation_v7.html`), without his primary fragment: every card is a
+loose fragment with open valences drawn as `*`, and none is special. Click one open valence and then
+another of the same bond order to join them, card to card, piece to piece, or two of one piece to close a
+ring (clicking the same one again or empty space cancels); joined pieces are drawn as one cluster.
+*Break a Bond* (then click a joined bond's scissors), *Undo* (Ctrl/Cmd+Z), *Reset* and Escape work as on
+his page. The structure is the current piece: the one the player last joined into, broke, dragged or
+tapped. Its remaining open valences count as H, the header's *Assembled:* formula and the live spectrum
+are of that structure, and it is solved by the same identity check as Draw mode. Nothing is predicted
+until the first join, however many cards were dealt, and a break that leaves no joined bond anywhere
+empties the predicted trace again. The one exception is a card with no open valence: it is a finished
+structure, so tapping or dragging it makes it the current piece at any time. After a join, a break, an
+Undo or a resize, the piece just made is shown whole, a card that has to move goes to the nearest free
+place inside the visible board, and a card that need not move stays put; only when the cards cannot all
+fit is the board scrollable to what lies outside it. Ethyl Acetate and Diethyl Ether use the fragment
 lists of his `structures.js`; every other problem's fragments are generated from its SMILES
 (`fragments.ts`): one per heavy atom with its hydrogens, except that a carbonyl C=O, a nitrile C≡N, a
 nitro group and an aromatic ring with its ring H stay whole (in an acid or ester only the C=O stays
-merged); each cut bond is one open valence on both sides. The fragment holding the SMILES's first heavy
-atom is fragment 1, the others are shuffled the same way every time. A test reassembles all 60 problems
+merged); each cut bond is one open valence on both sides. The cards are listed in a fixed order (the
+fragment holding the SMILES's first heavy atom, then the others shuffled the same way every time), which
+decides nothing in play. A test reassembles all 60 problems
 from their fragments and checks the identity. Differences from his page: fragments and clusters can be
 dragged to move them, new fragments are laid out without overlap, two fragments already in one cluster
 can be joined (ring closure, so 1,4-dioxane can be built from one-atom fragments), *Reset* deals the
@@ -50,7 +58,7 @@ Everything behind it is ChemDraft:
 | Structure | His drawing graph is converted directly into an OpenChemLib `Molecule` (`molecule.ts`): elements, charges, bond orders, aromatic flags resolved to a Kekulé structure. Implicit hydrogens, formulas, SMILES and stereocentres are OpenChemLib's. |
 | ¹H prediction | Only the ChemDraft predictor, in the game's prediction worker (`predictor.ts`, `../prediction.worker.ts`): the GNN, with the HOSE lookup while the model downloads, where the GNN declines an atom, or if the model cannot load; plus the game's diastereotopic CH2 split and exchangeable-proton estimates. The target is the prediction for the problem's SMILES; the live spectrum is the prediction for the drawing, 250 ms after the last edit (a later edit supersedes an earlier one). Both are refreshed when the GNN finishes loading. His rule-based predictor is not included. |
 | Spectra | `multiplets.ts` turns our peaks (shift, proton count, multiplicity, first-order couplings with partner counts) into his multiplets; couplings are never invented, so an `m` without partner counts and an exchangeable broad singlet are single lines. Rule-estimate peaks are labelled with ≈ in the spectrum and named as rule estimates in the debug panel, which shows each peak's source (GNN, HOSE or rule estimate). |
-| Structure (Fragments) | Fragment SMILES (with `*`) are read by OpenChemLib (`fragments.ts`); the cluster joined to fragment 1 becomes the same kind of graph and the same OpenChemLib `Molecule`, with H on its open valences (`assembly.ts`). |
+| Structure (Fragments) | Fragment SMILES (with `*`) are read by OpenChemLib (`fragments.ts`); the current piece becomes the same kind of graph and the same OpenChemLib `Molecule`, with H on its open valences (`assembly.ts`). |
 | Answers | Solved means the drawing has the answer's identity by `games/nmr-game/src/puzzles/identity.ts` (`predictionInputIdCode`), not a spectrum comparison (`solved.ts`). |
 
 The page has no inline script, loads no script from a CDN and uses no `eval` or `new Function`. The

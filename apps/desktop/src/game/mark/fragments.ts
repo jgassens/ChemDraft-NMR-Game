@@ -175,6 +175,24 @@ export function isHydrogenTemplate(template: FragmentTemplate): boolean {
     template.bonds.length === 1 && template.bonds[0].order === 1;
 }
 
+/** Whether atoms 0..count-1 and the bonds between them form one connected graph. */
+function connected(count: number, bonds: readonly FragmentBond[]): boolean {
+  if (count <= 1) return true;
+  const seen = new Set([0]);
+  const queue = [0];
+  while (queue.length > 0) {
+    const atom = queue.shift()!;
+    for (const bond of bonds) {
+      const other = bond.a1 === atom ? bond.a2 : bond.a2 === atom ? bond.a1 : -1;
+      if (other >= 0 && !seen.has(other)) {
+        seen.add(other);
+        queue.push(other);
+      }
+    }
+  }
+  return seen.size === count;
+}
+
 /**
  * A fragment from a SMILES with '*' open valences (a structures.js `fragments` entry). A hydrogen fragment
  * ([H]*: isHydrogenFragmentSmiles) is one H atom on one single open valence; OpenChemLib would fold that
@@ -213,6 +231,9 @@ export function templateFromSmiles(name: string, smiles: string): FragmentTempla
     }
     bonds.push({ a1, a2, order: Math.min(3, Math.max(1, molecule.getBondOrder(bond))) });
   }
+  // A card is one piece: a fragment of several separate molecules (O*.N*) would be one card whose parts
+  // could come apart into two pieces, which the game cannot follow.
+  if (!connected(atoms.length, bonds)) throw new Error(`Fragment ${smiles} is several separate pieces; each card must be one connected fragment`);
   return { name, smiles, formula: fragmentFormula(atoms), atoms, bonds, ...(writesStereo(smiles) ? { statedStereo: true as const } : {}) };
 }
 
@@ -313,7 +334,7 @@ export function deterministicShuffle<T>(items: readonly T[], key: string): T[] {
 
 /**
  * Fragments of a target SMILES. The fragment holding the SMILES's first atom other than hydrogen comes
- * first (the primary fragment: a [2H] written first is never the fixed piece); the rest follow in a deterministic per-SMILES shuffle. Generated atoms carry their
+ * first (a [2H] written first is not taken for it; the order is only the deal's, no card is special in play); the rest follow in a deterministic per-SMILES shuffle. Generated atoms carry their
  * target atom index in `source` and open-valence bonds the target bond they cut.
  */
 export function generateFragments(smiles: string): FragmentTemplate[] {
@@ -415,11 +436,11 @@ export function fragmentsForProblem(problem: FragmentSource): FragmentTemplate[]
   if (!templates) {
     templates = problem.fragments && problem.fragments.length > 0
       ? problem.fragments.map((definition, index) =>
-        templateFromSmiles(definition.name || (index === 0 ? "Fragment 1 (Fixed)" : `Fragment ${index + 1}`), definition.smiles))
+        templateFromSmiles(definition.name || `Fragment ${index + 1}`, definition.smiles))
       : generateFragments(problem.smiles);
-    // An assembly of nothing but hydrogen has no structure to write: the fixed fragment is its start.
-    if (templates.length > 0 && templates[0].atoms.every(atom => atom.element === OPEN_VALENCE || atom.element === "H")) {
-      throw new Error("its fixed fragment has no atom but hydrogen, which Fragments mode cannot build on");
+    // No fragment is special, but a set of nothing but hydrogen has no structure to write.
+    if (templates.length > 0 && templates.every(template => template.atoms.every(atom => atom.element === OPEN_VALENCE || atom.element === "H"))) {
+      throw new Error("its fragments have no atom but hydrogen, which Fragments mode cannot build on");
     }
     fragmentCache.set(key, templates);
   }

@@ -84,7 +84,7 @@ describe("Fragments is the starting mode", () => {
     expect(hidden("draw-toolbar")).toBe(false);
   });
 
-  it("does not carry the dealt primary fragment into Draw when nothing was joined to it", () => {
+  it("does not carry a dealt card into Draw when nothing was joined", () => {
     const surface = new FakeDrawSurface();
     const predictor: MarkPredictor = { predict: () => new Promise(() => undefined), close: () => undefined };
     game = mountMarkGame(document, { createDrawSurface: () => surface, createPredictor: () => predictor, debounceMs: 0, autoDismissSplash: false });

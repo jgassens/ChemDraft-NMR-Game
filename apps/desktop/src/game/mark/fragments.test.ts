@@ -30,7 +30,7 @@ describe("generated fragments", () => {
     const templates = generateFragments(smiles);
     const assembly = reassemble(templates);
     expect(assembly.cluster(0).size).toBe(templates.length);
-    expect(assembly.openValencesOnPrimary()).toBe(0);
+    expect(assembly.openValencesOnCurrent()).toBe(0);
     expect(assembly.unusedFragments()).toBe(0);
     expect(isSolved(smiles, assembledStructure(assembly))).toBe(true);
   });
@@ -160,9 +160,10 @@ describe("isotope labels and stereochemistry in Fragments mode", () => {
 });
 
 describe("hydrogen-only fragments", () => {
-  it("declines a set whose fixed fragment has no atom but hydrogen, rather than dealing what cannot be read back", () => {
+  it("declines a set of nothing but hydrogen, rather than dealing what cannot be read back; a hydrogen first is no longer special", () => {
     expect(() => fragmentsForProblem({ smiles: "[H][H]", fragments: [{ smiles: "[H][H]" }] })).toThrow(/no atom but hydrogen/);
-    expect(() => fragmentsForProblem({ smiles: "[2H]C(Cl)(Cl)Cl", fragments: [{ smiles: "[2H]*" }, { smiles: "ClC(Cl)(Cl)*" }] })).toThrow(/no atom but hydrogen/);
+    expect(() => fragmentsForProblem({ smiles: "[2H][2H]", fragments: [{ smiles: "[2H]*" }, { smiles: "[2H]*" }] })).toThrow(/no atom but hydrogen/);
+    expect(fragmentsForProblem({ smiles: "[2H]C(Cl)(Cl)Cl", fragments: [{ smiles: "[2H]*" }, { smiles: "ClC(Cl)(Cl)*" }] })).toHaveLength(2);
     expect(() => fragmentsForProblem({ smiles: "[H][H]" })).toThrow();
   });
 
@@ -175,11 +176,11 @@ describe("hydrogen-only fragments", () => {
     expect(isSolved("Cl", assembledStructure(assembly))).toBe(true);
   });
 
-  it("supports a deuterium fragment joined to the fixed one: CDCl3 from ClC(Cl)(Cl)* and [2H]*", () => {
+  it("supports a deuterium fragment joined to another: CDCl3 from ClC(Cl)(Cl)* and [2H]*", () => {
     for (const [target, pieces] of [["[2H]C(Cl)(Cl)Cl", ["ClC(Cl)(Cl)*", "[2H]*"]]] as const) {
       const assembly = new FragmentAssembly();
       assembly.load(fragmentsForProblem({ smiles: target, fragments: pieces.map(smiles => ({ smiles })) }), area);
-      expect(assembledRead(assembly).status, target).toBe("ready");
+      expect(assembledRead(assembly).status, target).toBe("empty");
       expect(assembly.join({ fragmentId: 0, portId: "port-0-0" }, { fragmentId: 1, portId: "port-1-0" }, area)).toBe(true);
       expect(assembledRead(assembly).status, target).toBe("ready");
       expect(isSolved(target, assembledStructure(assembly)), target).toBe(true);

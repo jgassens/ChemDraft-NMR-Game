@@ -62,7 +62,8 @@ describe("header layout", () => {
     const desktop = media(1024);
     expect(desktop).toMatch(/#problem-hint-label \{ min-width: 220px; \}/);
     expect(desktop).toMatch(/\.hdr-problem-info \{ min-width: calc\(220px \+ 1rem\); \}/);
-    expect(style().replace(desktop, "")).not.toMatch(/#problem-hint-label \{[^}]*min-width/);
+    const beforeLandscapePhone = style().split("@media (orientation: landscape)")[0];
+    expect(beforeLandscapePhone.replace(desktop, "")).not.toMatch(/#problem-hint-label \{[^}]*min-width/);
     const hint = byId("problem-hint-label");
     expect(hint.getAttribute("title")).toBe(hint.textContent!.trim());
   });

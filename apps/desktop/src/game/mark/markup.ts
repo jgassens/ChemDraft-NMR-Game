@@ -1,3 +1,16 @@
+import { DESKTOP_DRAW_TOOLBAR_OWN_LINE_MAX_WIDTH, LANDSCAPE_PHONE_MEDIA_QUERY, UPRIGHT_PHONE_MEDIA_QUERY } from "./phoneLayout";
+
+/**
+ * Phones, both ways up (in each phone block below): Draw's stereo badge is a one-line pill with its short text,
+ * always in the same place, inside the drawing area at its bottom left (right of the sideways rail); #hud-right
+ * reaches the area's bottom in Draw for it. It takes no pointer, so strokes pass through it, and showing or
+ * hiding it moves nothing.
+ */
+const PHONE_STEREO_PILL = `
+      #workspace-container:has(#draw-toolbar:not(.hidden)) #hud-right > #stereo-badge { position: absolute; left: 4px; top: auto; bottom: 4px; box-sizing: border-box; width: max-content; height: 20px; padding: 2px 8px; overflow: hidden; border-radius: 9999px; font-size: 10px; line-height: 14px; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; }
+      #stereo-badge .stereo-long { display: none; }
+      #stereo-badge .stereo-short { display: inline; }`;
+
 /**
  * The page body of Mark Elliott's free-draw-version.html, ported as static markup, with the fragment
  * canvas and left toolbar of his v7 fragment-assembly page (Break a Bond, Undo, Reset, Load structures.js)
@@ -77,6 +90,186 @@ export const MARK_BODY_HTML = `
     }
     @media (min-width: 1440px) { .hdr-bar .hdr-drawn { display: flex; } }
     @media (min-width: 1536px) { .hdr-brand .hdr-badge { display: inline-flex; } }
+    /* Every tool is a compact circular icon; its accessible name and tooltip keep the written label. */
+    #draw-toolbar, #fragment-toolbar { flex-direction: row; align-items: center; gap: 4px; padding: 4px; border-radius: 9999px; }
+    #draw-toolbar > .grid, #fragment-toolbar > .grid { display: contents; }
+    #draw-toolbar > .h-px, #fragment-toolbar > .h-px { display: none; }
+    #draw-toolbar button, #fragment-toolbar button { box-sizing: border-box; width: 36px; height: 36px; flex: 0 0 36px; padding: 0; justify-content: center; border-radius: 50%; }
+    #draw-toolbar button span, #fragment-toolbar button span { display: none; }
+    #draw-toolbar button svg, #fragment-toolbar button svg { width: 18px; height: 18px; }
+    #btn-break-bond[aria-pressed="true"] { box-shadow: 0 0 0 3px rgba(244, 63, 94, .28); }
+    #draw-surface { width: 100%; height: 100%; }
+    #draw-canvas, #draw-editor { width: 100%; height: 100%; }
+    #congrats-compact-summary { display: none; }
+    #stereo-badge .stereo-short { display: none; }
+    @media (min-width: 600px) and (max-width: ${DESKTOP_DRAW_TOOLBAR_OWN_LINE_MAX_WIDTH}px) {
+      #draw-toolbar { top: 60px; }
+    }
+    @media (min-width: 951px) and (max-width: ${DESKTOP_DRAW_TOOLBAR_OWN_LINE_MAX_WIDTH}px) and (max-height: 540px) {
+      /* Draw only: Fragments mode sizes the spectrum panel itself (fragmentLayout.ts). */
+      #workspace-container:has(#draw-toolbar:not(.hidden)) #spectrum-panel { height: min(315px, calc(100% - 124px)); max-height: calc(100% - 124px); }
+    }
+    /* Sideways phones: one 44px header, then a 55/45 board/spectrum split with no page scrolling. */
+    @media ${LANDSCAPE_PHONE_MEDIA_QUERY} {
+      .hdr-bar { box-sizing: border-box; height: 44px; min-height: 44px; max-height: 44px; padding: 2px 6px; flex-wrap: nowrap; gap: 4px; overflow: hidden; }
+      .hdr-brand, .hdr-status > label[for="debug-mode-checkbox"], .hdr-bar .hdr-drawn { display: none; }
+      .hdr-problem { flex: 1 1 auto; flex-wrap: nowrap; gap: 2px; padding: 2px 4px; border-radius: 8px; }
+      .hdr-problem > div:not(.hdr-problem-info) { display: none; }
+      .hdr-problem .hdr-problem-info { flex: 0 1 118px; min-width: 0; padding: 0 2px; }
+      .hdr-problem #problem-hint-label { min-width: 0; max-width: 110px; }
+      #level-select { width: 112px; min-width: 52px; max-width: 112px; padding: 2px 4px; }
+      #btn-prev-problem, #btn-next-problem { width: 40px; height: 40px; flex-basis: 40px; }
+      .hdr-status { flex: 0 1 auto; flex-wrap: nowrap; gap: 4px; }
+      .hdr-status > div:first-child { gap: 4px; padding: 2px 5px; border-radius: 8px; }
+      .hdr-status > #match-pill { min-width: 0; max-width: 112px; padding: 2px 6px; }
+      #match-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #btn-how-to-play { width: 40px; height: 40px; padding: 0; }
+      #btn-how-to-play .how-label { display: none; }
+      #workspace-container { flex: 1 1 0%; height: auto; min-height: 0; overflow: hidden; }
+      #mode-switch { box-sizing: border-box; left: 62px; top: 12px; height: 50px; transform: none; padding: 2px; border-radius: 8px; }
+      .mode-btn { height: 40px; padding: 2px 6px; font-size: 10px; border-radius: 6px; }
+      #workspace-container:has(#draw-toolbar:not(.hidden)) #mode-switch { left: 84px; }
+      #spectrum-panel { left: calc(55% + 3px); right: 8px; top: 12px; bottom: 8px; width: auto; height: auto; min-height: 0; border-radius: 12px; }
+      /* The upright phone's short legends ("TARGET ¹H", "PREDICTED ¹H") on one line, without their colour swatches
+         (the text keeps its colour), so the atoms chip beside them is never cut short: it does not shrink, and if
+         anything must give way it is the legend's end. */
+      .spectrum-header { height: 26px; min-height: 26px; padding: 0 3px; flex-wrap: nowrap; }
+      .spectrum-header > div:first-child { min-width: 0; gap: 3px; }
+      .spectrum-header > div:first-child > div { min-width: 0; gap: 4px; font-size: 9px; }
+      .spectrum-header .legend-long, .spectrum-header .legend-swatch { display: none; }
+      .spectrum-header .legend { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #nucleus-switch { flex-shrink: 0; gap: 1px; padding: 1px; }
+      .spectrum-header > div:last-child { display: none; }
+      .nucleus-btn { min-width: 32px; min-height: 32px; padding: 1px 4px; font-size: 9px; }
+      /* Draw's rail: 32px tracks for its 32px tools inside 4px of padding, two columns of seven where the page is
+         at least 280px tall, three or four columns below (the media queries after this one); the mode switch,
+         the drawing surface and its notice start to the rail's right. */
+      #draw-surface { top: 66px; right: auto; bottom: 8px; left: 84px; width: calc(55% - 89px); height: calc(100% - 74px); }
+      #draw-toolbar { box-sizing: border-box; left: 4px; top: 2px; width: 74px; max-width: 74px; height: 234px; display: grid; grid-template-columns: repeat(2, 32px); grid-auto-rows: 32px; gap: 0; padding: 4px; overflow: visible; border-radius: 12px; }
+      #draw-toolbar.hidden { display: none; }
+      #draw-toolbar button { box-sizing: border-box; width: 32px; min-width: 32px; height: 32px; min-height: 32px; flex-basis: 32px; justify-self: center; align-self: center; }
+      #fragment-toolbar button { width: 40px; height: 40px; flex-basis: 40px; }
+      #draw-hint, #debug-panel { display: none !important; }
+      #draw-tool-notice { left: 84px; top: 70px; width: calc(55% - 97px); }
+      #hud-right { right: calc(45% + 5px); max-width: calc(55% - 72px) !important; gap: 2px; }
+      /* In Draw the notices column spans the board's width down to its bottom, where the stereo pill sits. */
+      #workspace-container:has(#draw-toolbar:not(.hidden)) #hud-right { left: 84px; bottom: 8px; }
+      #workspace-container:has(#draw-toolbar:not(.hidden)) #hud-right > #stereo-badge { max-width: calc(100% - 8px); }${PHONE_STEREO_PILL}
+      #spectrum-atoms-slot { display: contents; min-width: 0; }
+      #remaining-formula-card { box-sizing: border-box; flex: 0 0 auto; min-width: 24px; max-width: 104px; height: 26px; padding: 1px 3px; border-radius: 9999px; flex-direction: row; align-items: center; overflow: hidden; }
+      #remaining-formula-card > div:first-child { min-width: 0; }
+      #remaining-formula-card > div:first-child > span:first-child, #excess-atoms-warning { display: none; }
+      #remaining-formula-display { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; line-height: 14px; }
+      #fragment-toolbar { box-sizing: border-box; left: 4px; top: 12px; width: 50px; max-width: 50px !important; flex-direction: column; gap: 2px; padding: 4px; border-radius: 12px; }
+      #btn-dismiss-bank-notice, #btn-dismiss-carry-notice { min-width: 32px; min-height: 32px; }
+      #fragment-click-notice { padding: 4px 6px; font-size: 11px; }
+      .hdr-problem-info { position: relative; }
+      .hdr-problem:has(#congrats-overlay.header-solved) { padding: 0; border: 0; }
+      .hdr-problem-info:has(> #congrats-overlay.header-solved) { flex: 1 1 auto; min-width: 100px; height: 40px; padding: 0; }
+      .hdr-problem-info:has(> #congrats-overlay.header-solved) > :not(#congrats-overlay) { display: none; }
+      #congrats-overlay.header-solved { box-sizing: border-box; left: 0; top: 0; right: 0; bottom: 0; width: 100%; height: 100%; padding: 0; }
+      #congrats-overlay > div { box-sizing: border-box; display: flex; align-items: center; gap: 6px; width: 100%; max-width: none; height: 48px; max-height: none; overflow: hidden; padding: 3px 6px; border-radius: 12px; white-space: nowrap; }
+      #congrats-overlay.header-solved > div { height: 100%; max-height: 40px; padding: 2px 4px; border-radius: 8px; animation: none; }
+      #congrats-overlay > div > .inline-flex:first-child, #congrats-overlay h2, #congrats-subtitle, #congrats-score-breakdown { display: none; }
+      /* One tick only (the summary's), and the problem's name before the Next label: the summary never shrinks
+         below its content but leaves Next its 40px arrow, and it is Next's label that gives way. */
+      #congrats-overlay > div > #congrats-compact-summary + .inline-flex { display: none; }
+      #congrats-compact-summary { display: flex; flex: 1 0 auto; max-width: calc(100% - 46px); align-items: center; gap: 4px; min-width: 0; overflow: hidden; }
+      #congrats-compact-summary > span:first-child { flex-shrink: 0; font-size: 11px; }
+      #congrats-compact-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 700; }
+      #congrats-compact-points { flex-shrink: 0; color: #4f46e5; font: 700 10px 'JetBrains Mono', monospace; }
+      #next-problem-cta-wrap { flex: 0 1 auto; min-width: 0; max-width: 65%; margin-top: 0; }
+      #btn-congrats-next { box-sizing: border-box; min-width: 40px; max-width: 100%; min-height: 40px; padding: 4px 8px; overflow: hidden; pointer-events: auto; }
+      #btn-congrats-next span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #btn-congrats-next svg { flex-shrink: 0; }
+      .tutorial-overlay { padding: 8px; }
+      .tutorial-card { display: flex; flex-direction: column; max-height: calc(100dvh - 16px); overflow: hidden; padding: 12px; }
+      .tutorial-card[hidden] { display: none; }
+      .tutorial-card h2 { margin-bottom: 4px; font-size: 16px; }
+      .tutorial-card p { margin: 6px 0; font-size: 12px; line-height: 1.35; }
+      .tutorial-card #tutorial-content { flex: 1 1 auto; min-height: 32px; overflow-y: auto; }
+      #tutorial-demo { flex-shrink: 0; max-height: 56px !important; }
+      .tutorial-actions { flex-shrink: 0; gap: 6px; margin-top: 8px; }
+      .tutorial-actions button { padding: 6px 8px; }
+      /* Under 280px tall: Draw's rail in three columns of five (it fits from 216px), under 216px in four of four. */
+      @media (max-height: 279px) {
+        #draw-toolbar { width: 106px; max-width: 106px; height: 170px; grid-template-columns: repeat(3, 32px); }
+        #workspace-container:has(#draw-toolbar:not(.hidden)) #mode-switch { left: 116px; }
+        #draw-surface { left: 116px; width: calc(55% - 121px); }
+        #workspace-container:has(#draw-toolbar:not(.hidden)) #hud-right { left: 116px; }
+        #draw-tool-notice { left: 116px; width: calc(55% - 129px); }
+      }
+      @media (max-height: 215px) {
+        #draw-toolbar { width: 138px; max-width: 138px; height: 138px; grid-template-columns: repeat(4, 32px); }
+        #workspace-container:has(#draw-toolbar:not(.hidden)) #mode-switch { left: 148px; }
+        #draw-surface { left: 148px; width: calc(55% - 153px); }
+        #workspace-container:has(#draw-toolbar:not(.hidden)) #hud-right { left: 148px; }
+        #draw-tool-notice { left: 148px; width: calc(55% - 161px); }
+      }
+    }
+    /* Upright phones: controls occupy their own strips and the shared-axis spectrum needs less height. */
+    @media ${UPRIGHT_PHONE_MEDIA_QUERY} {
+      .hdr-bar { box-sizing: border-box; height: 56px; min-height: 56px; max-height: 56px; padding: 2px 4px; flex-wrap: nowrap; gap: 2px; overflow: hidden; }
+      .hdr-brand, .hdr-status > label[for="debug-mode-checkbox"], .hdr-bar .hdr-drawn, .hdr-problem-info { display: none; }
+      .hdr-problem { flex: 0 1 auto; flex-wrap: nowrap; gap: 2px; padding: 2px; border-radius: 8px; }
+      .hdr-problem > div:not(.hdr-problem-info) { display: none; }
+      #level-select { width: 64px; min-width: 48px; max-width: 64px; padding: 2px; }
+      #btn-prev-problem, #btn-next-problem { width: 32px; height: 32px; flex-basis: 32px; }
+      .hdr-status { flex: 0 1 auto; flex-wrap: nowrap; gap: 2px; }
+      .hdr-status > div:first-child { gap: 2px; padding: 2px 4px; border-radius: 8px; }
+      .hdr-status > div:first-child > div:last-child > span:first-child, #timer-pill svg { display: none; }
+      .hdr-status > #match-pill { min-width: 0; max-width: 72px; padding: 2px 4px; }
+      #match-dot { flex-shrink: 0; }
+      #match-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #btn-how-to-play { width: 32px; height: 32px; padding: 0; }
+      #btn-how-to-play .how-label { display: none; }
+      #mode-switch { box-sizing: border-box; top: 12px; height: 50px; padding: 2px; }
+      #workspace-container:has(#draw-toolbar:not(.hidden)) #mode-switch { left: auto; right: 12px; transform: none; }
+      .mode-btn { height: 40px; padding: 2px 6px; font-size: 10px; }
+      #draw-surface { top: 120px; right: 0; bottom: 226px; left: 0; width: 100%; height: calc(100% - 346px); }
+      #draw-toolbar { box-sizing: border-box; left: 8px; right: 8px; top: 66px; height: 50px; max-width: calc(100% - 16px); gap: 1px; padding: 4px; overflow: visible; }
+      #draw-toolbar button { box-sizing: border-box; min-width: 32px; height: 40px; min-height: 40px; flex: 1 1 32px; }
+      #fragment-toolbar button { width: 40px; height: 40px; flex-basis: 40px; }
+      #draw-toolbar button svg { width: 16px; height: 16px; }
+      /* Erase, Undo and Clear: a pill in row 1, level with the mode switch. The id pair outranks the shared
+         "#draw-toolbar > .grid { display: contents }", which would otherwise put them back in row 2. */
+      #draw-toolbar > #draw-action-tools { position: absolute; box-sizing: border-box; left: 4px; top: -54px; width: 134px; height: 50px; display: flex; gap: 2px; padding: 4px; border: 1px solid rgba(226, 232, 240, .9); border-radius: 9999px; background: rgba(255, 255, 255, .95); box-shadow: 0 4px 12px rgba(203, 213, 225, .5); }
+      #hud-right { left: 4px; right: auto; top: 12px; max-width: 82px !important; }
+      #spectrum-atoms-slot { display: contents; min-width: 0; }
+      #remaining-formula-card { box-sizing: border-box; flex: 0 1 auto; min-width: 24px; max-width: 104px; height: 32px; padding: 2px 6px; border-radius: 9999px; flex-direction: row; align-items: center; overflow: hidden; }
+      #remaining-formula-card > div:first-child { min-width: 0; gap: 0; }
+      #remaining-formula-card > div:first-child > span:first-child, #excess-atoms-warning { display: none; }
+      #remaining-formula-display { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 16px; }
+      #draw-hint, #debug-panel { display: none !important; }
+      #draw-tool-notice { left: 8px; top: 120px; width: calc(100% - 16px); }
+      /* Draw's notices overlay the top of the drawing area, below the tools; nothing shown during Draw moves or
+         resizes #draw-surface. The notices column reaches the drawing area's bottom, where the stereo pill sits. */
+      #workspace-container:has(#draw-toolbar:not(.hidden)) #hud-right > :is(#bank-notice, #carry-notice):not(.hidden) { position: absolute; left: 0; top: 108px; box-sizing: border-box; width: min(320px, calc(100vw - 16px)); max-height: 36px; overflow-y: auto; }
+      #workspace-container:has(#draw-toolbar:not(.hidden)) #hud-right { bottom: 226px; }
+      #workspace-container:has(#draw-toolbar:not(.hidden)) #hud-right > #stereo-badge { max-width: calc(100vw - 24px); }${PHONE_STEREO_PILL}
+      #fragment-toolbar { box-sizing: border-box; left: 12px; top: 12px; height: 50px; max-width: calc(100% - 174px) !important; gap: 2px; padding: 4px; overflow-x: auto; }
+      #btn-dismiss-bank-notice, #btn-dismiss-carry-notice { min-width: 32px; min-height: 32px; }
+      #spectrum-panel { left: 8px; right: 8px; bottom: 8px; height: 210px; }
+      .spectrum-header { height: 36px; min-height: 36px; max-height: 36px; padding: 0 6px; flex-wrap: nowrap; }
+      .spectrum-header > div:first-child { flex: 1 1 auto; min-width: 0; gap: 6px; }
+      .spectrum-header > div:first-child > div { gap: 3px; font-size: 9px; }
+      .spectrum-header > div:last-child { display: none; }
+      .nucleus-btn { min-width: 32px; min-height: 32px; padding: 1px 4px; font-size: 9px; }
+      #congrats-overlay { box-sizing: border-box; left: 8px; top: 120px; right: 8px; bottom: auto; height: 48px; padding: 0; }
+      #congrats-overlay > div { box-sizing: border-box; display: flex; align-items: center; gap: 6px; width: 100%; max-width: none; height: 48px; max-height: none; overflow: hidden; padding: 3px 6px; border-radius: 12px; white-space: nowrap; }
+      #congrats-overlay > div > .inline-flex:first-child, #congrats-overlay h2, #congrats-subtitle, #congrats-score-breakdown { display: none; }
+      #congrats-compact-summary { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+      #congrats-compact-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 700; }
+      #congrats-compact-points { flex-shrink: 0; color: #4f46e5; font: 700 10px 'JetBrains Mono', monospace; }
+      #next-problem-cta-wrap { flex: 0 1 auto; min-width: 0; max-width: 65%; margin-top: 0; }
+      #btn-congrats-next { box-sizing: border-box; min-width: 40px; max-width: 100%; min-height: 40px; padding: 4px 8px; overflow: hidden; pointer-events: auto; }
+      #btn-congrats-next span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #btn-congrats-next svg { flex-shrink: 0; }
+      #workspace-container:has(#draw-toolbar:not(.hidden)) #congrats-overlay { top: 66px; height: 50px; }
+      #workspace-container:has(#draw-toolbar:not(.hidden)) #congrats-overlay > div { height: 50px; }
+      #workspace-container:has(#draw-toolbar:not(.hidden)):has(#congrats-overlay:not(.hidden)) #draw-toolbar > :is(#draw-bond-tools, #draw-atom-tools) { visibility: hidden; }
+      #bank-notice.phone-spectrum-notice { position: absolute; left: 6px; right: 6px; top: 40px; z-index: 30; box-sizing: border-box; width: auto; max-width: none !important; max-height: 64px; overflow-y: auto; }
+    }
   </style>
   <div id="tutorial-overlay" class="tutorial-overlay" hidden>
     <div id="tutorial-ring" class="tutorial-ring" hidden></div>
@@ -237,7 +430,7 @@ export const MARK_BODY_HTML = `
         <span id="drawn-formula-label" class="text-xs text-slate-500">Drawn:</span>
         <span id="drawn-formula" class="font-mono-code text-xs font-semibold text-emerald-700">—</span>
       </div>
-      <div id="match-pill" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200 transition-colors">
+      <div id="match-pill" aria-label="In Progress" aria-live="polite" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200 transition-colors">
         <span id="match-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
         <span id="match-text">In Progress</span>
       </div>
@@ -264,9 +457,12 @@ export const MARK_BODY_HTML = `
         class="mode-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition active:scale-95 bg-blue-600 text-white border border-blue-600 shadow-sm">Fragments</button>
     </div>
 
-    <!-- Draw mode: his grid, prompt and stereo rings, under ChemDraft's editor canvas, which takes the pointer -->
-    <canvas id="draw-canvas" class="absolute inset-0 w-full h-full block pointer-events-none"></canvas>
-    <div id="draw-editor" class="absolute inset-0 w-full h-full"></div>
+    <!-- Draw mode: his grid, prompt and stereo rings, under ChemDraft's editor canvas, which takes the pointer.
+         The sized wrapper keeps a canvas's pixel buffer out of its CSS sizing on every viewport. -->
+    <div id="draw-surface" class="absolute inset-0">
+      <canvas id="draw-canvas" class="absolute inset-0 w-full h-full block pointer-events-none"></canvas>
+      <div id="draw-editor" class="absolute inset-0 w-full h-full"></div>
+    </div>
 
     <!-- Interactive 2D Fragment Assembly Canvas (Fragments mode): his grid and the cluster boxes under the -->
     <!-- fragment viewport, which scrolls over the fragment world (ChemDraft's drawing of the molecules), -->
@@ -285,21 +481,21 @@ export const MARK_BODY_HTML = `
     <!-- Floating Left Toolbar: Two-Column Grid of Bonds, Elements & Actions -->
     <aside id="draw-toolbar" class="absolute left-3 top-4 z-20 flex flex-col gap-1.5 bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl p-2 shadow-lg shadow-slate-200/50">
       <!-- Column 1 & 2: Bonds & Ring Template -->
-      <div class="grid grid-cols-2 gap-1">
-        <button data-tool="bond-1" title="Single Bond (1)"
+      <div id="draw-bond-tools" class="grid grid-cols-2 gap-1">
+        <button data-tool="bond-1" aria-label="Single Bond" title="Single Bond (1)"
           class="tool-btn active bg-blue-600 text-white shadow-xs w-9 h-9 rounded-xl flex items-center justify-center transition">
           <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
             <line x1="5" y1="19" x2="19" y2="5" stroke-linecap="round" />
           </svg>
         </button>
-        <button data-tool="bond-2" title="Double Bond (2)"
+        <button data-tool="bond-2" aria-label="Double Bond" title="Double Bond (2)"
           class="tool-btn w-9 h-9 rounded-xl flex items-center justify-center text-slate-700 hover:bg-slate-100 transition">
           <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="4.5" y1="16.5" x2="16.5" y2="4.5" stroke-linecap="round" />
             <line x1="7.5" y1="19.5" x2="19.5" y2="7.5" stroke-linecap="round" />
           </svg>
         </button>
-        <button data-tool="bond-3" title="Triple Bond (3)"
+        <button data-tool="bond-3" aria-label="Triple Bond" title="Triple Bond (3)"
           class="tool-btn w-9 h-9 rounded-xl flex items-center justify-center text-slate-700 hover:bg-slate-100 transition">
           <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
             <line x1="4" y1="15" x2="15" y2="4" stroke-linecap="round" />
@@ -307,7 +503,7 @@ export const MARK_BODY_HTML = `
             <line x1="9" y1="20" x2="20" y2="9" stroke-linecap="round" />
           </svg>
         </button>
-        <button data-tool="ring-6" title="Benzene Ring Template"
+        <button data-tool="ring-6" aria-label="Benzene Ring Template" title="Benzene Ring Template"
           class="tool-btn w-9 h-9 rounded-xl flex items-center justify-center text-slate-700 hover:bg-slate-100 transition">
           <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
             <polygon points="12 3 19.5 7.5 19.5 16.5 12 21 4.5 16.5 4.5 7.5" stroke-linejoin="round" />
@@ -319,33 +515,33 @@ export const MARK_BODY_HTML = `
       <div class="h-px bg-slate-200 mx-0.5"></div>
 
       <!-- Atom Element Tools (2 Columns) -->
-      <div class="grid grid-cols-2 gap-1">
-        <button data-tool="atom-C" title="Carbon (C)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 transition">C</button>
-        <button data-tool="atom-O" title="Oxygen (O)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-red-600 hover:bg-red-50 transition">O</button>
-        <button data-tool="atom-N" title="Nitrogen (N)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-blue-600 hover:bg-blue-50 transition">N</button>
-        <button data-tool="atom-Cl" title="Chlorine (Cl)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-emerald-600 hover:bg-emerald-50 transition">Cl</button>
-        <button data-tool="atom-Br" title="Bromine (Br)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-amber-700 hover:bg-amber-50 transition">Br</button>
-        <button data-tool="atom-F" title="Fluorine (F)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-teal-600 hover:bg-teal-50 transition">F</button>
+      <div id="draw-atom-tools" class="grid grid-cols-2 gap-1">
+        <button data-tool="atom-C" aria-label="Carbon (C)" title="Carbon (C)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 transition">C</button>
+        <button data-tool="atom-O" aria-label="Oxygen (O)" title="Oxygen (O)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-red-600 hover:bg-red-50 transition">O</button>
+        <button data-tool="atom-N" aria-label="Nitrogen (N)" title="Nitrogen (N)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-blue-600 hover:bg-blue-50 transition">N</button>
+        <button data-tool="atom-F" aria-label="Fluorine (F)" title="Fluorine (F)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-teal-600 hover:bg-teal-50 transition">F</button>
+        <button data-tool="atom-Cl" aria-label="Chlorine (Cl)" title="Chlorine (Cl)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-emerald-600 hover:bg-emerald-50 transition">Cl</button>
+        <button data-tool="atom-Br" aria-label="Bromine (Br)" title="Bromine (Br)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-amber-700 hover:bg-amber-50 transition">Br</button>
       </div>
 
       <div class="h-px bg-slate-200 mx-0.5"></div>
 
       <!-- Edit / Erase / Undo / Clear (2 Columns) -->
-      <div class="grid grid-cols-2 gap-1">
-        <button data-tool="erase" title="Erase Atom or Bond (E)"
+      <div id="draw-action-tools" class="grid grid-cols-2 gap-1">
+        <button data-tool="erase" aria-label="Erase Atom or Bond" title="Erase Atom or Bond (E)"
           class="tool-btn w-9 h-9 rounded-xl flex items-center justify-center text-slate-600 hover:text-rose-600 hover:bg-rose-50 transition">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M20 20H7L3 16c-.8-.8-.8-2 0-2.8L13.4 2.8c.8-.8 2-.8 2.8 0l5 5c.8.8.8 2 0 2.8L12 20" />
           </svg>
         </button>
-        <button id="btn-undo" title="Undo (Ctrl+Z)"
+        <button id="btn-undo" aria-label="Undo" title="Undo (Ctrl+Z)"
           class="w-9 h-9 rounded-xl flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M9 14L4 9l5-5" />
             <path stroke-linecap="round" stroke-linejoin="round" d="M4 9h10.5a5.5 5.5 0 015.5 5.5v0a5.5 5.5 0 01-5.5 5.5H11" />
           </svg>
         </button>
-        <button id="btn-clear" title="Clear Canvas"
+        <button id="btn-clear" aria-label="Clear Canvas" title="Clear Canvas"
           class="col-span-2 h-8 rounded-xl flex items-center justify-center gap-1.5 text-[11px] font-medium text-slate-600 hover:text-rose-600 hover:bg-rose-50 transition">
           <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
@@ -358,7 +554,7 @@ export const MARK_BODY_HTML = `
     <!-- Subtle Top-Right Drawing & Stereochemistry Hint Badge -->
     <div id="hud-right" style="max-width: calc(100% - 24px)" class="absolute right-3 top-4 z-20 flex flex-col items-end gap-1.5 pointer-events-none">
       <!-- Live Remaining Molecular Formula HUD -->
-      <div id="remaining-formula-card" class="bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl px-4 py-2 shadow-md shadow-slate-200/50 flex flex-col items-end transition-colors">
+      <div id="remaining-formula-card" aria-label="Atoms remaining" class="bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl px-4 py-2 shadow-md shadow-slate-200/50 flex flex-col items-end transition-colors">
         <div class="flex items-center gap-2">
           <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Atoms Remaining</span>
           <span id="remaining-formula-display" class="font-mono-code text-xl sm:text-2xl font-bold tracking-tight text-blue-700">C4H8O2</span>
@@ -420,18 +616,24 @@ export const MARK_BODY_HTML = `
       </div>
     </div>
 
-    <!-- Fragments mode: why the player's last action did nothing (a refused join or break, an unanchored join,
-         a dead end); it lasts until their next action. Outside the page layout and the notices column, so it
-         never moves, rescales or re-deals the cards; app.ts floats it over the fragment viewport where it
-         covers no open valence of the structure being built, else over the top of the spectrum panel (z-30
+    <!-- Fragments mode: why the player's last action did nothing (a refused join or break, a dead end); it
+         lasts until their next action. Outside the page layout and the notices column, so it never moves,
+         rescales or re-deals the cards; app.ts floats it over the fragment viewport where it covers no card
+         and no open valence, else over the top of the spectrum panel (z-30
          keeps it above the panel). -->
     <div id="fragment-click-notice" role="status" class="hidden absolute z-30 pointer-events-none bg-amber-50/95 backdrop-blur-md border border-amber-300 rounded-xl px-3 py-2 shadow-md text-xs text-amber-800 font-semibold" style="max-width: min(20rem, calc(100% - 24px))"></div>
+    <div id="draw-tool-notice" role="status" aria-live="polite" class="hidden absolute z-30 pointer-events-none bg-amber-50/95 border border-amber-300 rounded-xl px-3 py-2 shadow-md text-xs text-amber-800 font-semibold"></div>
 
     <!-- =================================================================== -->
     <!-- CELEBRATORY CONGRATULATIONS & NEXT PROBLEM OVERLAY                  -->
     <!-- =================================================================== -->
     <div id="congrats-overlay" class="hidden absolute inset-x-0 top-14 z-30 flex justify-center pointer-events-none px-4">
       <div class="animate-congrats pointer-events-auto bg-white/95 backdrop-blur-md border border-emerald-300 rounded-2xl px-6 py-4 max-w-md w-full text-center">
+        <div id="congrats-compact-summary">
+          <span aria-hidden="true" class="text-emerald-600 font-bold">✓</span>
+          <span id="congrats-compact-name"></span>
+          <span id="congrats-compact-points"></span>
+        </div>
         <div class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-emerald-100 text-emerald-600 mb-2">
           <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
@@ -460,7 +662,7 @@ export const MARK_BODY_HTML = `
     <!-- FRAGMENTS MODE: Floating Left Toolbar (Break a Bond, Undo, Reset)   -->
     <!-- =================================================================== -->
     <aside id="fragment-toolbar" style="max-width: calc(100% - 24px)" class="hidden absolute left-3 top-4 z-20 flex flex-col gap-1.5 bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl p-2 shadow-lg shadow-slate-200/50">
-      <button id="btn-break-bond" title="Break a Bond between joined fragments"
+      <button id="btn-break-bond" aria-label="Break a Bond" aria-pressed="false" title="Break a Bond between joined fragments"
         class="px-3 py-2 rounded-xl flex items-center gap-2 text-xs font-bold text-rose-700 bg-rose-50/80 hover:bg-rose-100 border border-rose-200/90 transition cursor-pointer">
         <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M14.121 14.121L19 19m-7-7l7-7m-7 7l-2.879 2.879M12 12L9.121 9.121m0 5.758a3 3 0 10-4.243 4.243 3 3 0 004.243-4.243zm0-5.758a3 3 0 10-4.243-4.243 3 3 0 004.243 4.243z" />
@@ -471,7 +673,7 @@ export const MARK_BODY_HTML = `
       <div class="h-px bg-slate-200 mx-0.5"></div>
 
       <div class="grid grid-cols-2 gap-1">
-        <button id="btn-frag-undo" title="Undo Last Bond Action (Ctrl+Z)"
+        <button id="btn-frag-undo" aria-label="Undo" title="Undo Last Bond Action (Ctrl+Z)"
           class="h-8 px-2 rounded-xl flex items-center justify-center gap-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer">
           <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M9 14L4 9l5-5" />
@@ -479,7 +681,7 @@ export const MARK_BODY_HTML = `
           </svg>
           <span>Undo</span>
         </button>
-        <button id="btn-frag-reset" title="Reset All Fragments"
+        <button id="btn-frag-reset" aria-label="Reset" title="Reset All Fragments"
           class="h-8 px-2 rounded-xl flex items-center justify-center gap-1 text-[11px] font-medium text-slate-600 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer">
           <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
@@ -491,7 +693,7 @@ export const MARK_BODY_HTML = `
       <div class="h-px bg-slate-200 mx-0.5"></div>
 
       <!-- Load Custom structures.js / .json -->
-      <button id="btn-load-structures" title="Load a custom structures.js or .json file"
+      <button id="btn-load-structures" aria-label="Load structures.js" title="Load structures.js"
         class="px-2.5 py-1.5 rounded-xl flex items-center justify-center gap-1.5 text-[11px] font-medium text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 transition cursor-pointer">
         <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
@@ -518,13 +720,14 @@ export const MARK_BODY_HTML = `
               class="nucleus-btn px-1.5 py-0.5 rounded text-[10px] font-semibold transition active:scale-95 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-transparent">¹³C</button>
           </div>
           <div class="flex items-center gap-1.5 font-semibold text-blue-700">
-            <span class="w-2.5 h-2.5 rounded-xs bg-blue-600 inline-block"></span>
-            <span>TARGET <span data-nucleus-label>¹H</span><span class="hidden sm:inline"> NMR</span></span>
+            <span class="legend-swatch w-2.5 h-2.5 rounded-xs bg-blue-600 inline-block"></span>
+            <span class="legend">TARGET <span data-nucleus-label>¹H</span><span class="legend-long hidden sm:inline"> NMR</span></span>
           </div>
           <div class="flex items-center gap-1.5 font-semibold text-emerald-700">
-            <span class="w-2.5 h-2.5 rounded-xs bg-emerald-600 inline-block"></span>
-            <span>PREDICTED <span data-nucleus-label>¹H</span><span class="hidden sm:inline"> NMR (LIVE)</span></span>
+            <span class="legend-swatch w-2.5 h-2.5 rounded-xs bg-emerald-600 inline-block"></span>
+            <span class="legend">PREDICTED <span data-nucleus-label>¹H</span><span class="legend-long hidden sm:inline"> NMR (LIVE)</span></span>
           </div>
+          <div id="spectrum-atoms-slot"></div>
         </div>
         <div class="flex items-center gap-3">
           <span id="model-status" class="hidden font-mono-code text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200/70"></span>

@@ -21,7 +21,7 @@ const smallArea = pageAt(680, 550).view;
 const port = (fragmentId: number, index: number): PortRef => ({ fragmentId, portId: `port-${fragmentId}-${index}` });
 const problems = LEVELS.flatMap(level => level.problems);
 
-/** CH3* (primary), *CH2*, *O*, *C(=O)* and CH3*: ethyl acetate's pieces. */
+/** CH3*, *CH2*, *O*, *C(=O)* and CH3*: ethyl acetate's pieces. */
 function ethylAcetatePieces(): FragmentAssembly {
   const assembly = new FragmentAssembly();
   assembly.load([
@@ -50,15 +50,16 @@ function seeded(seed: number): () => number {
 }
 
 describe("fragment assembly on ChemDraft molecules", () => {
-  it("makes every fragment a ChemDraft molecule in ChemDraft's layout, placed without overlap, fragment 1 fixed", () => {
+  it("makes every fragment a ChemDraft molecule in ChemDraft's layout, placed without overlap, none of them special", () => {
     for (const smiles of ["COC(=O)C(C)c1ccc(CC(C)C)cc1", "CC(C)(Oc1ccc(Cl)cc1)C(=O)O", "CCOC(=O)CC(=O)OCC"]) {
       const assembly = new FragmentAssembly();
       assembly.load(generateFragments(smiles), area);
       expect(assembly.molecules).toHaveLength(assembly.fragments.length);
       expect(assembly.molecules.every(molecule => molecule.type === "molecule" && molecule.style.source === "chemdraft-native-drawing")).toBe(true);
       expect(closestAtoms(assembly)).toBeGreaterThanOrEqual(MIN_ATOM_SEPARATION);
-      expect(assembly.fragments[0].isFixed).toBe(true);
-      expect(assembly.fragments.slice(1).every(fragment => !fragment.isFixed)).toBe(true);
+      // No starting structure: nothing is the current piece, so nothing is predicted or checked yet.
+      expect(assembly.current).toBeNull();
+      expect(assembly.structureGraph()).toBeNull();
       const boxes = assembly.clusters().map(cluster => assembly.cardBox(cluster));
       const world = assembly.worldSize(area);
       for (let i = 0; i < boxes.length; i++) {
@@ -80,8 +81,15 @@ describe("fragment assembly on ChemDraft molecules", () => {
     expect(methyl.bonds[0].display).toBeUndefined();
     expect(methyl.atoms.find(atom => atom.id === "f0a1")).toMatchObject({ labelVisible: false });
     expect(assembly.openValenceBondIds()).toContain(methyl.bonds[0].id);
-    expect(formula(assembly)).toBe("CH4");
+    // Nothing is read until the first join: a tap on a card before it changes nothing.
+    expect(assembly.structureGraph()).toBeNull();
+    expect(assembly.makeCurrent(0)).toBe(false);
+    expect(assembly.structureGraph()).toBeNull();
     expect(assembly.openValenceAtomIds().size).toBe(8);
+    // Once something is joined, the CH3 card tapped alone reads as methane.
+    expect(assembly.join(port(2, 0), port(3, 0), area)).toBe(true);
+    expect(assembly.makeCurrent(0)).toBe(true);
+    expect(formula(assembly)).toBe("CH4");
   });
 
   it("joins open valences into one ChemDraft molecule and counts the rest as H", () => {
@@ -91,7 +99,7 @@ describe("fragment assembly on ChemDraft molecules", () => {
     const joined = assembly.molecules.find(molecule => molecule.atoms.some(atom => atom.id === "f0a0"))!;
     expect(joined.bonds.find(bond => bond.id.startsWith("join_"))).toMatchObject({ fromAtomId: "f0a0", toAtomId: "f1a0", order: "single" });
     expect(formula(assembly)).toBe("C2H6");
-    expect(assembly.openValencesOnPrimary()).toBe(1);
+    expect(assembly.openValencesOnCurrent()).toBe(1);
     expect(assembly.cluster(0)).toEqual(new Set([0, 1]));
     expect(closestAtoms(assembly)).toBeGreaterThanOrEqual(MIN_ATOM_SEPARATION);
   });
@@ -118,7 +126,7 @@ describe("fragment assembly on ChemDraft molecules", () => {
     expect(assembly.undoStack).toHaveLength(1);
     expect(assembly.port(port(0, 1))!.connectedTo).toBeNull();
     expect(assembly.port(port(1, 1))!.connectedTo).toBeNull();
-    expect(assembly.openValencesOnPrimary()).toBe(2);
+    expect(assembly.openValencesOnCurrent()).toBe(2);
     expect(assembly.molecules[0].bonds.filter(bond => bond.id.startsWith("join_"))).toHaveLength(1);
     // The next successful action clears the notice.
     expect(assembly.undo()).toBe(true);
@@ -167,12 +175,15 @@ describe("fragment assembly on ChemDraft molecules", () => {
     expect([...joined.matchAll(/data-atom-label="([^"]*)"/g)].map(match => match[1]).filter(label => /C/.test(label))).toEqual([]);
   });
 
-  it("joins two loose fragments into a cluster that is not part of the structure until it joins fragment 1", () => {
+  it("joins two cards neither of which was dealt first into the current piece, then joins fragment 0 to it", () => {
     const assembly = ethylAcetatePieces();
     expect(assembly.join(port(3, 1), port(4, 0), area)).toBe(true);
     expect(assembly.clusters()).toHaveLength(4);
-    expect(formula(assembly)).toBe("CH4");
+    // The CO and CH3 piece is the current one: acetaldehyde, its open valence counted as H.
+    expect(assembly.currentCluster()).toEqual(new Set([3, 4]));
+    expect(formula(assembly)).toBe("C2H4O");
     expect(assembly.join(port(0, 0), port(3, 0), area)).toBe(true);
+    expect(assembly.currentCluster()).toEqual(new Set([0, 3, 4]));
     expect(formula(assembly)).toBe("C3H6O");
     expect(isSolved("CC(C)=O", assembledStructure(assembly))).toBe(true);
   });
@@ -213,7 +224,9 @@ describe("fragment assembly on ChemDraft molecules", () => {
     expect(formula(assembly)).toBe("C2H6O");
     expect(assembly.undo()).toBe(true);
     expect(assembly.undo()).toBe(true);
-    expect(formula(assembly)).toBe("CH4");
+    // Back to the deal: no current piece, nothing read.
+    expect(assembly.current).toBeNull();
+    expect(assembledRead(assembly).status).toBe("empty");
     expect(assembly.molecules).toHaveLength(5);
     expect(assembly.undo()).toBe(false);
   });
@@ -238,7 +251,6 @@ describe("fragment assembly on ChemDraft molecules", () => {
   it("keeps charges, and an isotope label, through joins", () => {
     const assembly = new FragmentAssembly();
     assembly.load([templateFromSmiles("Ar", "*c1ccc(*)cc1"), templateFromSmiles("NO2", "*[N+](=O)[O-]"), templateFromSmiles("OMe", "*O[13CH3]")], area);
-    expect(formula(assembly)).toBe("C6H6");
     assembly.join(port(0, 0), port(1, 0), area);
     expect(formula(assembly)).toBe("C6H5NO2");
     assembly.join(port(0, 1), port(2, 0), area);
@@ -254,13 +266,13 @@ describe("joined clusters never draw two atoms on one spot", () => {
     const assembly = new FragmentAssembly();
     assembly.load(generateFragments(problem.smiles), area);
     const byFormula = (formulaText: string, ports: number) => assembly.fragments.filter(fragment =>
-      !fragment.isFixed && fragment.template.formula === formulaText && fragment.ports.length === ports);
+      fragment.id !== 0 && fragment.template.formula === formulaText && fragment.ports.length === ports);
     const [methine] = byFormula("CH", 3);
     const [carbonyl] = byFormula("CO", 2);
     const [oxygen] = byFormula("O", 2);
     const [methylA, methylB] = byFormula("CH3", 1);
     const ref = (fragment: { id: number }, index: number) => port(fragment.id, index);
-    // CH3 to the CH piece, then C(=O), then O, then the CH's last valence to the primary CH3 (recorded
+    // CH3 to the CH piece, then C(=O), then O, then the CH's last valence to the first CH3 (recorded
     // live); then the other CH3 on the O.
     const steps: [PortRef, PortRef][] = [
       [ref(methylA, 0), ref(methine, 0)],
@@ -356,17 +368,18 @@ describe("clusters never overlap silently", () => {
     expectSound(assembly, name);
   });
 
-  it("never refuses a join for lack of room: in a tiny view the world grows instead", () => {
+  it("never refuses a join for lack of room: in a tiny view the world's scale goes down instead", () => {
     const assembly = ethylAcetatePieces();
     const tiny: FragmentView = { width: 100, height: 60 };
+    const scale = assembly.scale;
     expect(assembly.join(port(0, 0), port(1, 0), tiny)).toBe(true);
     expect(assembly.notice).toBeNull();
     expect(assembly.undoStack).toHaveLength(1);
     expectSound(assembly, "tiny");
     expect(assembly.allPlacedSoundly()).toBe(true);
-    const world = assembly.worldSize(tiny);
-    expect(world.width).toBeGreaterThan(100);
-    expect(world.height).toBeGreaterThan(60);
+    expect(assembly.scale).toBeLessThan(scale);
+    // Every card in view, so the world is no larger than the view.
+    expect(assembly.worldSize(tiny)).toEqual({ width: 100, height: 60 });
   });
 });
 
@@ -387,7 +400,7 @@ describe("the fragment world grows instead of refusing or overlapping", () => {
     expect(assembly.allPlacedSoundly(), label).toBe(true);
   };
 
-  it("deals in a desktop window with the primary fragment at the viewport's centre, all inside it at full size", () => {
+  it("deals in a desktop window with every card together at the viewport's centre, all inside it at full size", () => {
     const assembly = new FragmentAssembly();
     assembly.load(ethylAcetate(), area);
     expectInWorld(assembly, area, "1280");
@@ -395,9 +408,13 @@ describe("the fragment world grows instead of refusing or overlapping", () => {
     expect(world).toEqual({ width: Math.ceil(area.width), height: Math.ceil(area.height) });
     expect(assembly.scale).toBe(1);
     expect(assembly.untouched).toBe(true);
-    const primary = assembly.containerBox(assembly.objectOfFragment(0)!);
-    expect((primary.minX + primary.maxX) / 2).toBeCloseTo(area.width / 2, 5);
-    expect((primary.minY + primary.maxY) / 2).toBeCloseTo(area.height / 2, 5);
+    const boxes = assembly.molecules.map(molecule => assembly.containerBox(molecule.id));
+    const minX = Math.min(...boxes.map(box => box.minX));
+    const maxX = Math.max(...boxes.map(box => box.maxX));
+    const minY = Math.min(...boxes.map(box => box.minY));
+    const maxY = Math.max(...boxes.map(box => box.maxY));
+    expect((minX + maxX) / 2).toBeCloseTo(area.width / 2, 5);
+    expect((minY + maxY) / 2).toBeCloseTo(area.height / 2, 5);
   });
 
   it("scales a deal down to fit a small viewport rather than putting any card outside it", () => {
@@ -452,7 +469,7 @@ describe("the fragment world grows instead of refusing or overlapping", () => {
       const canvas = document.createElement("canvas");
       vi.spyOn(canvas, "getContext").mockReturnValue(recorder.context as never);
       vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600, x: 0, y: 0, toJSON: () => ({}) });
-      renderFragmentOverlay(canvas, assembly, { selectedPort: null, hoverPort: null, breakBondMode: true, hoverJoinedBond: null, matched: false }, { x: 0, y: 0 });
+      renderFragmentOverlay(canvas, assembly, { selectedPort: null, hoverPort: null, breakBondMode: true, hoverJoinedBond: null }, { x: 0, y: 0 });
       const arcs = recorder.calls.filter(call => call.name === "arc").map(call => call.args as number[]);
       for (const { mid } of bonds) {
         const drawn = arcs.filter(([x, y]) => Math.abs(x - mid.x) < 1e-9 && Math.abs(y - mid.y) < 1e-9);
@@ -521,10 +538,12 @@ describe("open valences and stated hydrogens count as exactly the hydrogens they
     expect(isSolved(problem.smiles, assembledStructure(assembly))).toBe(true);
   });
 
-  it("caps every open valence of the primary cluster with one H whatever the element's default valence", () => {
+  it("caps every open valence of the current piece with one H whatever the element's default valence", () => {
     const read = (smiles: string) => {
       const assembly = new FragmentAssembly();
       assembly.load([templateFromSmiles("X", smiles)], area);
+      // The card alone as the current piece (a tap cannot make a card with open valences current before a join).
+      assembly.current = 0;
       return assembly;
     };
     const phosphine = read("P(C)(C)(C)(*)*");

@@ -1,20 +1,21 @@
 // @vitest-environment jsdom
 /**
- * Fragments mode: a join needs one open valence on the structure being built. Two valences clicked on loose
- * cards move the selection and say why; like every click notice it lasts until the player's next action, so it
- * is gone after the next join, a new problem, a valence on the anchored cluster selected, and the selection
- * cancelled (the same valence again, a tap on empty space, Escape). The notice answers a click, so it floats
- * outside the page layout: it never moves, rescales or re-deals a card, and never takes a click.
+ * Fragments mode: any open valence joins any other, card to card or piece to piece; no card is special. A join
+ * refused by the chemistry (two valences of one atom, here) says why in the click notice; like every click
+ * notice it lasts until the player's next action, so it is gone after the next join, a new problem, a new
+ * selection, a tap on empty space and Escape. The notice answers a click, so it floats outside the page layout:
+ * it never moves, rescales or re-deals a card, and never takes a click.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
-import { mountMarkGame, UNANCHORED_JOIN_NOTICE, type MarkGame } from "./app";
+import { mountMarkGame, type MarkGame } from "./app";
+import { SAME_ATOM_NOTICE } from "./assembly";
 import { MARK_BODY_CLASS, MARK_BODY_HTML } from "./markup";
 import type { MarkPredictor } from "./predictor";
 import { FakeDrawSurface } from "./testSurface";
 import { TUTORIAL_SEEN_KEY } from "./tutorial";
 
-describe("joining two loose cards", () => {
+describe("joining any card to any card", () => {
   let game: MarkGame | undefined;
 
   beforeEach(() => {
@@ -50,40 +51,50 @@ describe("joining two loose cards", () => {
     canvas().dispatchEvent(event);
   };
 
-  it("says why nothing joined, moves the selection, and clears on a join and on a new problem", () => {
+  it("joins two cards neither of which was dealt first, with no notice, and makes them the current piece", () => {
     const { assembly } = game!;
-    // Fragment 0 (CH3) is the anchored one; 1 (CH2) and 3 (CO) are loose.
-    expect(assembly.isAnchored(assembly.cluster(0))).toBe(true);
-    expect(assembly.isAnchored(assembly.cluster(1))).toBe(false);
-    expect(assembly.isAnchored(assembly.cluster(3))).toBe(false);
+    expect(assembly.current).toBeNull();
+    // CH2 (fragment 1) to CO (fragment 3): two cards, neither of them fragment 0.
+    clickPort(1, 0);
+    clickPort(3, 0);
+    expect(assembly.hasJoinedBonds()).toBe(true);
+    expect(shown()).toBeNull();
+    expect(assembly.cluster(1)).toEqual(new Set([1, 3]));
+    expect(assembly.currentCluster()).toEqual(new Set([1, 3]));
+    // Another pair of cards: a second piece, now the current one.
+    clickPort(2, 0);
+    clickPort(4, 0);
+    expect(assembly.cluster(2)).toEqual(new Set([2, 4]));
+    expect(assembly.currentCluster()).toEqual(new Set([2, 4]));
+    // Piece to piece: the two pieces become one.
+    clickPort(1, 1);
+    clickPort(2, 1);
+    expect(assembly.cluster(1)).toEqual(new Set([1, 2, 3, 4]));
+    expect(assembly.currentCluster()).toEqual(new Set([1, 2, 3, 4]));
+  });
+
+  it("says why nothing joined, and clears on a join and on a new problem", () => {
+    const { assembly } = game!;
     expect(shown()).toBeNull();
 
+    // Both valences of the CH2: one atom, so refused, and the selection goes.
     clickPort(1, 0);
     expect(shown()).toBeNull();
-    clickPort(3, 0);
+    clickPort(1, 1);
     expect(assembly.hasJoinedBonds()).toBe(false);
-    expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+    expect(shown()).toBe(SAME_ATOM_NOTICE);
 
-    // The selection moved to the CO valence: the anchored CH3 valence now joins to it, and the notice goes.
+    // The next join clears it.
+    clickPort(3, 0);
     clickPort(0, 0);
     expect(assembly.hasJoinedBonds()).toBe(true);
     expect(shown()).toBeNull();
 
-    // Two other loose cards (CH2 and O): the notice is back, then a new problem clears it.
+    // Refused again, then a new problem clears it.
     clickPort(1, 0);
-    clickPort(2, 0);
-    expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+    clickPort(1, 1);
+    expect(shown()).toBe(SAME_ATOM_NOTICE);
     (document.getElementById("btn-next-problem") as HTMLButtonElement).click();
-    expect(shown()).toBeNull();
-  });
-
-  it("clears when a valence on the anchored cluster is selected", () => {
-    clickPort(1, 0);
-    clickPort(3, 0);
-    expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
-    // Cancel the moved selection by clicking it again, then pick the anchored valence.
-    clickPort(3, 0);
-    clickPort(0, 0);
     expect(shown()).toBeNull();
   });
 
@@ -94,18 +105,19 @@ describe("joining two loose cards", () => {
     target.dispatchEvent(event);
   };
 
-  it("clears when the selection is cancelled: the same valence again, a tap on empty space, Escape", () => {
+  it("clears at the player's next action: a new selection, a tap on empty space, Escape", () => {
     const { assembly } = game!;
-    const selectLoose = () => {
+    const refuse = () => {
       clickPort(1, 0);
-      clickPort(3, 0);
-      expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+      clickPort(1, 1);
+      expect(shown()).toBe(SAME_ATOM_NOTICE);
     };
-    selectLoose();
+    refuse();
     clickPort(3, 0);
     expect(shown()).toBeNull();
+    clickPort(3, 0);
 
-    selectLoose();
+    refuse();
     let empty: { x: number; y: number } | undefined;
     for (let y = 2; y < 1500 && !empty; y += 10) {
       for (let x = 2; x < 2000; x += 10) {
@@ -117,7 +129,7 @@ describe("joining two loose cards", () => {
     press(window, "pointerup", empty.x, empty.y);
     expect(shown()).toBeNull();
 
-    selectLoose();
+    refuse();
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     expect(shown()).toBeNull();
   });
@@ -175,8 +187,8 @@ describe("joining two loose cards", () => {
 
         clickPort(1, 0);
         expect(snapshot()).toBe(before);
-        clickPort(3, 0);
-        expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+        clickPort(1, 1);
+        expect(shown()).toBe(SAME_ATOM_NOTICE);
         // Measured, not 0 x 0 as jsdom would say; floating, clickless and a status.
         expect(notice.classList.contains("hidden")).toBe(false);
         expect(notice.offsetWidth).toBeGreaterThan(0);
@@ -189,6 +201,7 @@ describe("joining two loose cards", () => {
         expect(snapshot()).toBe(before);
 
         // The join that answers it clears it: the structure is joined, and the page is laid out afresh from here.
+        clickPort(3, 0);
         clickPort(0, 0);
         expect(shown()).toBeNull();
         expect(game!.assembly.hasJoinedBonds()).toBe(true);
@@ -200,8 +213,8 @@ describe("joining two loose cards", () => {
         game!.setMode("fragments");
         const before = snapshot();
         clickPort(1, 0);
-        clickPort(3, 0);
-        expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+        clickPort(1, 1);
+        expect(shown()).toBe(SAME_ATOM_NOTICE);
         expect(snapshot()).toBe(before);
         window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
         expect(shown()).toBeNull();

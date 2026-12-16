@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TUTORIAL_SEEN_KEY } from "./tutorial";
 import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
-import { ALREADY_BONDED_NOTICE, BOND_ORDER_NOTICE, DEFAULT_VIEW, SAME_ATOM_NOTICE, type PortRef } from "./assembly";
+import { ALREADY_BONDED_NOTICE, BOND_ORDER_NOTICE, boxInside, DEFAULT_VIEW, rowsInside, SAME_ATOM_NOTICE, visibleArea, type PortRef } from "./assembly";
 import { templateFromSmiles } from "./fragments";
 import { FakeDrawSurface } from "./testSurface";
 import { mountMarkGame, type MarkGame } from "./app";
@@ -116,6 +116,8 @@ describe("NMR Match page", () => {
     expect(text("match-text")).toBe("Matched!");
     expect(document.getElementById("congrats-overlay")!.classList.contains("hidden")).toBe(false);
     expect(text("congrats-subtitle")).toBe("Spot on! You elucidated Ethyl Acetate (C4H8O2).");
+    expect(text("congrats-compact-name")).toBe("Ethyl Acetate");
+    expect(text("congrats-compact-points")).toMatch(/^\+\d+ pts$/);
     expect(Number(text("score-display")!.replace(/,/g, ""))).toBeGreaterThanOrEqual(500);
     expect(text("remaining-formula-display")).toBe("All atoms placed ✓");
 
@@ -257,10 +259,10 @@ describe("NMR Match Fragments mode", () => {
       "CH3 (1 open valency)", "CH2 (2 open valencies)", "O (2 open valencies)", "CO (2 open valencies)",
       "CH3 (1 open valency)", "CH3 (1 open valency)"
     ]);
-    expect(game!.assembly.fragments[0].isFixed).toBe(true);
+    // No starting structure: nothing is assembled until the player joins, drags or taps a card.
+    expect(game!.assembly.current).toBeNull();
     expect(text("drawn-formula-label")).toBe("Assembled:");
-    expect(text("drawn-formula")).toBe("CH4");
-    expect(document.querySelector("#drawn-formula sub")?.textContent).toBe("4");
+    expect(text("drawn-formula")).toBe("—");
     expect(text("target-formula-badge")).toBe("C4H8O2");
     expect(text("match-text")).toBe("In Progress");
     expect(text("break-bond-label")).toBe("Break a Bond");
@@ -315,11 +317,14 @@ describe("NMR Match Fragments mode", () => {
     // Break a Bond, then Undo restores the match without scoring the problem twice.
     (document.getElementById("btn-break-bond") as HTMLButtonElement).click();
     expect(text("break-bond-label")).toBe("Cancel Break");
+    expect(document.getElementById("btn-break-bond")!.getAttribute("aria-pressed")).toBe("true");
+    expect(document.getElementById("btn-break-bond")!.classList.contains("bg-rose-600")).toBe(true);
     const { port, otherPort } = game!.assembly.joinedBonds()[0];
     const a = game!.assembly.atomPosition(port.hostAtomId)!;
     const b = game!.assembly.atomPosition(otherPort.hostAtomId)!;
     pointer(canvas(), "pointerdown", (a.x + b.x) / 2, (a.y + b.y) / 2);
     expect(text("break-bond-label")).toBe("Break a Bond");
+    expect(document.getElementById("btn-break-bond")!.getAttribute("aria-pressed")).toBe("false");
     expect(text("match-text")).not.toBe("Spectrum Matched!");
     (document.getElementById("btn-frag-undo") as HTMLButtonElement).click();
     expect(text("match-text")).toBe("Spectrum Matched!");
@@ -328,7 +333,8 @@ describe("NMR Match Fragments mode", () => {
     // Reset deals the fragments again.
     (document.getElementById("btn-frag-reset") as HTMLButtonElement).click();
     expect(game!.assembly.hasJoinedBonds()).toBe(false);
-    expect(text("drawn-formula")).toBe("CH4");
+    // A fresh deal: no current piece, nothing assembled.
+    expect(text("drawn-formula")).toBe("—");
   });
 
   it("drags a fragment with the pointer", () => {
@@ -435,7 +441,7 @@ describe("NMR Match Fragments mode", () => {
   });
 
   it("refuses a join of two atoms already bonded and says so on the page, keeping the drawing", () => {
-    // The fixed *CH* to *CH2*, then the other two valences of the same pair (both on the anchored cluster).
+    // The *CH* to *CH2*, then the other two valences of the same pair (both on one piece now).
     game!.assembly.load([templateFromSmiles("CH", "C(*)(*)*"), templateFromSmiles("CH2", "C(*)*")], DEFAULT_VIEW);
     game!.refresh();
     join([0, 0], [1, 0]);
@@ -464,7 +470,7 @@ describe("NMR Match Fragments mode", () => {
     join([0, 1], [2, 0]);
     expect(notice.textContent).toBe(BOND_ORDER_NOTICE);
     expect(notice.classList.contains("hidden")).toBe(false);
-    // Two valences of one (anchored) atom: refused, and the notice now says that.
+    // Two valences of one atom: refused, and the notice now says that.
     join([0, 1], [0, 2]);
     expect(notice.textContent).toBe(SAME_ATOM_NOTICE);
     expect(notice.classList.contains("hidden")).toBe(false);
@@ -473,28 +479,28 @@ describe("NMR Match Fragments mode", () => {
     expect(notice.textContent).toBe(ALREADY_BONDED_NOTICE);
   });
 
-  it("joins only when exactly one of the two open valences is on the anchored cluster (his v17.7 rule), and still closes rings there", () => {
+  it("joins any open valence to any other: card to card, piece to piece, and two of one piece close a ring", () => {
     game!.assembly.load(["C(*)*", "C(*)*", "C(*)*", "C(*)*"].map((smiles, index) => templateFromSmiles(`f${index}`, smiles)), DEFAULT_VIEW);
     game!.refresh();
-    // Two loose pieces: no join; the selection moves to the open valence clicked second.
+    const hidden = () => document.getElementById("fragment-click-notice")!.classList.contains("hidden");
+    // Two cards, neither of them fragment 0.
     join([1, 0], [2, 0]);
-    expect(game!.assembly.hasJoinedBonds()).toBe(false);
-    // ...so the next click joins that one (fragment 2) to the anchored piece.
-    clickPort(0, 0);
-    expect(game!.assembly.cluster(0)).toEqual(new Set([0, 2]));
-    // Loose and anchored, either order.
-    join([3, 0], [2, 1]);
-    expect(game!.assembly.cluster(0)).toEqual(new Set([0, 2, 3]));
-    join([0, 1], [1, 0]);
+    expect(game!.assembly.cluster(1)).toEqual(new Set([1, 2]));
+    expect(hidden()).toBe(true);
+    // Two other cards: a second piece.
+    join([3, 0], [0, 0]);
+    expect(game!.assembly.cluster(0)).toEqual(new Set([0, 3]));
+    // Piece to piece.
+    join([2, 1], [3, 1]);
     expect(game!.assembly.cluster(0)).toEqual(new Set([0, 1, 2, 3]));
-    // Both on the anchored cluster: a ring closes (kept from ChemDraft).
+    // Two valences of one piece: a ring closes.
     const bonds = game!.assembly.joinedBonds().length;
-    join([1, 1], [3, 1]);
+    join([1, 1], [0, 1]);
     expect(game!.assembly.joinedBonds()).toHaveLength(bonds + 1);
-    expect(document.getElementById("fragment-click-notice")!.classList.contains("hidden")).toBe(true);
+    expect(hidden()).toBe(true);
   });
 
-  it("lays the page out so nothing covers the fragment viewport, re-deals an untouched deal and never moves a moved fragment on resize", () => {
+  it("lays the page out so nothing covers the fragment viewport, re-deals an untouched deal and on resize moves only the moved fragments it no longer shows", () => {
     const box = (element: HTMLElement) => {
       const left = parseFloat(element.style.left);
       const top = parseFloat(element.style.top);
@@ -507,7 +513,7 @@ describe("NMR Match Fragments mode", () => {
     expect(viewport.classList.contains("hidden")).toBe(false);
     expect(box(overlay)).toEqual(box(viewport));
     expect(box(viewport).maxY).toBeLessThan(spectrumTop());
-    expect(box(viewport).minX).toBeGreaterThan(152);
+    expect(box(viewport).minY).toBeGreaterThanOrEqual(16 + 44 + 4);
 
     // Debug opens beside the fragments, not over them: the viewport ends left of it.
     const wide = box(viewport);
@@ -528,15 +534,28 @@ describe("NMR Match Fragments mode", () => {
     expect(assembly.untouched).toBe(true);
     expect(inView()).toBe(true);
 
-    // Once the player has moved a fragment, a resize lays the page out again but moves no fragment; Draw
-    // mode puts his page back.
+    // Once the player has moved a fragment, a resize lays the page out again without dealing: the cards the
+    // narrow viewport no longer shows are brought into it (they fit there in rows; here not around the cards
+    // that were still in view, so all of them are rearranged), none on another. Draw mode puts his page back.
     assembly.moveCluster(2, 10, 0);
     expect(assembly.untouched).toBe(false);
-    const before = assembly.document;
+    const before = new Map(assembly.molecules.map(molecule => [molecule.id, assembly.containerBox(molecule.id)]));
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 375 });
     Object.defineProperty(window, "innerHeight", { configurable: true, value: 667 });
     window.dispatchEvent(new Event("resize"));
-    expect(assembly.document).toBe(before);
+    const small = box(viewport);
+    const area = visibleArea({ width: small.maxX - small.minX, height: small.maxY - small.minY });
+    const sizes = [...before.values()].map(card => ({ width: card.maxX - card.minX, height: card.maxY - card.minY }))
+      .sort((a, b) => b.height - a.height);
+    expect(rowsInside(sizes, area)).not.toBeNull();
+    expect([...before.values()].some(card => !boxInside(card, area))).toBe(true);
+    const now = assembly.molecules.map(molecule => assembly.containerBox(molecule.id));
+    for (const [index, card] of now.entries()) {
+      expect(boxInside(card, area), `card ${index}`).toBe(true);
+      for (const other of now.slice(index + 1)) {
+        expect(card.minX < other.maxX && other.minX < card.maxX && card.minY < other.maxY && other.minY < card.maxY).toBe(false);
+      }
+    }
     expect(box(viewport).maxX).toBeLessThanOrEqual(375 - 8);
     expect(box(viewport).maxY).toBeLessThan(spectrumTop());
     game!.setMode("draw");
@@ -647,14 +666,14 @@ describe("NMR Match Fragments mode", () => {
     expect(game!.assembly.hasJoinedBonds()).toBe(false);
   });
 
-  it("keeps the mode switch, toolbar and Debug panel on a 320 px phone, and a long file name cut short", async () => {
+  it("keeps one tool/mode strip on a 320 px phone, hides Debug, and cuts a long file name short", async () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 320 });
     Object.defineProperty(window, "innerHeight", { configurable: true, value: 568 });
     window.dispatchEvent(new Event("resize"));
     (document.getElementById("debug-mode-checkbox") as HTMLInputElement).click();
     const modeSwitch = document.getElementById("mode-switch")!;
-    // No room beside the toolbar: the switch sits under it (16 + 136 + 8), inside the screen.
-    expect(modeSwitch.style.top).toBe("160px");
+    // The narrow toolbar scrolls in its own strip; the switch stays beside it and the board keeps full width.
+    expect(modeSwitch.style.top).toBe("12px");
     expect(parseFloat(modeSwitch.style.left)).toBeGreaterThanOrEqual(12);
     expect(parseFloat(modeSwitch.style.left) + 142).toBeLessThanOrEqual(320 - 12);
     // The toolbar and the notices column are capped as the layout caps them: the workspace less its 12 px insets.
@@ -918,15 +937,15 @@ describe("NMR Match loaded banks in Fragments mode", () => {
     game!.refresh();
     expect(text("match-text")).toBe("Spectrum Matched!");
 
-    // A fixed fragment of nothing but hydrogen is flagged when the bank is read, and never dealt.
+    // A fragment set of nothing but hydrogen is flagged when the bank is read, and never dealt.
     game!.loadProblem(2);
     expect(game!.assembly.fragments).toHaveLength(0);
     // It starts in Draw; Fragments mode says why.
     game!.setMode("fragments");
     expect(notice().textContent).toBe(
-      "The question bank's fragments for Hydrogen cannot be used: its fixed (first) fragment has no atom but hydrogen. Switch to Draw mode to solve it."
+      "The question bank's fragments for Hydrogen cannot be used: its fragments have no atom but hydrogen. Switch to Draw mode to solve it."
     );
-    expect(document.getElementById("bank-notice-list")!.textContent).toContain("Level 1, problem 3 (Hydrogen): its fixed (first) fragment has no atom but hydrogen; it can be solved in Draw mode only.");
+    expect(document.getElementById("bank-notice-list")!.textContent).toContain("Level 1, problem 3 (Hydrogen): its fragments have no atom but hydrogen; it can be solved in Draw mode only.");
   });
 });
 
