@@ -946,7 +946,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       left = (pageWidth - width) / 2;
       const highest = shownTop + CLICK_NOTICE_INSET;
       const lowest = Math.max(shownTop, shownBottom - CLICK_NOTICE_INSET - height);
-      top = Math.max(shownTop, Math.min(view.maxY + CLICK_NOTICE_INSET, lowest));
+      top = Math.max(shownTop, Math.min(layout.maxY + CLICK_NOTICE_INSET, lowest));
       if (covered(top) > 0) top = covered(lowest) < covered(Math.min(highest, lowest)) ? lowest : Math.min(highest, lowest);
     }
     clickNotice.style.left = `${Math.round(left)}px`;
@@ -1893,8 +1893,9 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
   listen(fragmentViewport, "pointerdown", (e: PointerEvent) => {
     // A Mac's Ctrl-primary press opens the context menu; on Windows/Linux it remains an ordinary primary press.
-    const macContextClick = e.ctrlKey && shortcutPlatform === "macos" && (e.pointerType === undefined || e.pointerType === "mouse");
-    if (mode !== "fragments" || (e.button !== undefined && e.button !== 0) || macContextClick) return;
+    const mouse = !e.pointerType || e.pointerType === "mouse";
+    const macContextClick = e.ctrlKey && shortcutPlatform === "macos" && mouse;
+    if (mode !== "fragments" || (mouse && e.button !== undefined && e.button !== 0) || macContextClick) return;
     const { x: mx, y: my } = fragmentPointer(e);
     const startPan = () => {
       const at = { x: e.clientX, y: e.clientY };

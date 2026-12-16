@@ -507,6 +507,42 @@ describe("where the click notice floats", () => {
     expect(box.maxY).toBeLessThanOrEqual(view.minY + clientHeight + 1);
   });
 
+  it("starts the spectrum fallback below the viewport layout box, clear of a classic scrollbar", async () => {
+    await mount(bank(
+      { name: "Propane", smiles: "CCC", fragments: ["C(*)(*)*", "C*", "C*"] }
+    ));
+    resizeTo(1440, 900);
+    game!.loadProblem(0, 0);
+    game!.setMode("fragments");
+    clickPort(1);
+    clickPort(2);
+    expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+    const view = boxOf(viewport());
+    const clientHeight = view.maxY - view.minY - 17;
+    vi.spyOn(viewport(), "clientHeight", "get").mockReturnValue(clientHeight);
+    const { assembly } = game!;
+    const ports = assembly.fragments[0].ports;
+    const objectId = assembly.objectOfFragment(0)!;
+    const molecule = assembly.molecules.find(candidate => candidate.id === objectId)!;
+    const noticeHeight = noticeBox().maxY - noticeBox().minY;
+    const centreX = (view.minX + view.maxX) / 2;
+    const centreYs = [view.minY + 4 + noticeHeight / 2, view.minY + clientHeight - 4 - noticeHeight / 2];
+    // Cover both positions inside the client area, leaving the layout-box fallback itself clear.
+    const moved = new Map(ports.slice(0, 2).map((port, index) => {
+      const atom = molecule.atoms.find(candidate => candidate.id === port.starAtomId)!;
+      const point = assembly.atomPosition(atom.id)!;
+      return [atom.id, {
+        x: atom.x + (centreX - view.minX + viewport().scrollLeft - point.x) / assembly.zoom,
+        y: atom.y + (centreYs[index] - view.minY + viewport().scrollTop - point.y) / assembly.zoom
+      }] as const;
+    }));
+    assembly.document = applyPatch(assembly.document, { op: "updateObject", objectId, changes: {
+      atoms: molecule.atoms.map(atom => ({ ...atom, ...moved.get(atom.id) }))
+    } });
+    viewport().dispatchEvent(new Event("scroll"));
+    expect(noticeBox().minY).toBe(view.maxY + 4);
+  });
+
   it("does not count valences scrolled out of the viewport when placing the notice over the spectrum", async () => {
     await mount(bank(
       { name: "Propane", smiles: "CCC", fragments: ["C(*)(*)*", "C*", "C*"] }

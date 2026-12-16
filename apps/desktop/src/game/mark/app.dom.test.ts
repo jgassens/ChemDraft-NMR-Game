@@ -360,6 +360,13 @@ describe("NMR Match Fragments mode", () => {
     expect(game!.assembly.atomPosition(atomId)).toEqual(atom);
   });
 
+  it.each([2, 5])("lets pen button %i select and join open valences", button => {
+    const point = portPoint(0, 0);
+    pointer(canvas(), "pointerdown", point.x, point.y, { button, pointerType: "pen" });
+    clickPort(1, 0);
+    expect(game!.assembly.hasJoinedBonds()).toBe(true);
+  });
+
   it.each([1, 2])("does not break a joined bond on mouse button %i", button => {
     join([0, 0], [1, 0]);
     (document.getElementById("btn-break-bond") as HTMLButtonElement).click();
