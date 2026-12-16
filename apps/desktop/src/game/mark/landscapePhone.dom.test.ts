@@ -126,17 +126,16 @@ describe.each([280, 326])("phone rotation with Debug and a solved card at 750 x 
     expect(box("fragment-viewport")).toEqual(before);
   });
 
-  it("puts the congratulations card on the board, clear of the spectrum and its nucleus selector", () => {
+  it("puts the solved bar in the fixed-height page header without moving the board", () => {
     mountAt(height);
-    document.getElementById("congrats-overlay")!.classList.remove("hidden");
+    const before = box("fragment-viewport");
+    const congrats = document.getElementById("congrats-overlay")!;
+    congrats.classList.remove("hidden");
     window.dispatchEvent(new Event("resize"));
-    const congrats = document.getElementById("congrats-overlay")!.style;
-    const spectrum = box("spectrum-panel");
-    const viewport = box("fragment-viewport");
-    expect(parseFloat(congrats.left) + parseFloat(congrats.width)).toBeLessThan(spectrum.minX);
-    expect(parseFloat(congrats.top)).toBeGreaterThanOrEqual(70);
-    expect(parseFloat(congrats.height)).toBe(48);
-    expect(viewport.minY).toBeGreaterThan(parseFloat(congrats.top));
+    expect(congrats.parentElement).toBe(document.querySelector(".hdr-problem-info"));
+    expect(congrats.classList.contains("header-solved")).toBe(true);
+    expect(box("fragment-viewport")).toEqual(before);
+    expect(congrats.style.height).toBe("");
   });
 });
 

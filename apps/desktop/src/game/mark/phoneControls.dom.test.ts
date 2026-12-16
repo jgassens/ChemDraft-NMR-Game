@@ -88,6 +88,9 @@ describe("phone-only controls and notices", () => {
     expect(notice.classList.contains("hidden")).toBe(false);
     vi.advanceTimersByTime(1);
     expect(notice.classList.contains("hidden")).toBe(true);
+    surface!.selectTool("bond-2");
+    window.dispatchEvent(new Event("resize"));
+    expect(notice.classList.contains("hidden")).toBe(true);
   });
 
   it("reserves no Fragments space for Debug on an upright phone", () => {

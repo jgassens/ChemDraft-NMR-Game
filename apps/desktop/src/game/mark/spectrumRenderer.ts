@@ -20,6 +20,8 @@ export interface SpectrumView {
   hoverPpm: number | null;
   /** His v17.7 second stage once solved (0-1): the upper track grows to hold the structure card. */
   expandAnimProgress?: number;
+  /** Traces give room to the card only when it is actually drawn. */
+  structureCardDrawn?: boolean;
   /** The target peaks' assignments (assignments.ts), drawn as his labelled pills above the peaks once solved. */
   assignments?: readonly (PeakAssignment | null)[];
   /** The target peak under the pointer (his hoveredMultipletIdx), highlighted. */
@@ -348,7 +350,7 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
   const H = rect.height;
   ctx.clearRect(0, 0, W, H);
 
-  const expand = view.expandAnimProgress ?? 0;
+  const expand = view.structureCardDrawn === false ? 0 : view.expandAnimProgress ?? 0;
   const sharedAxis = view.sharedAxis === true;
   // His v17.7 tracks (spectrumGeometry): the target over midY, the prediction over h - 24.
   const { padLeft, plotW, midY, topTrackH, botTrackH, topBaseY, bottomBaseY } = spectrumGeometry(W, H, expand);

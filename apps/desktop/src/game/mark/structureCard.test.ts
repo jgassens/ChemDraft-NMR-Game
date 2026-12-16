@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import * as OCL from "openchemlib";
 import { assignPeaks } from "./assignments";
 import type { MarkMultiplet } from "./multiplets";
-import { StructureCard, structureCardLayout, type CardBadge, type StructureCardInput, type StructureCardLayout } from "./structureCard";
+import { guessWidth, NOTE_FONT, StructureCard, structureCardLayout, type CardBadge, type StructureCardInput, type StructureCardLayout } from "./structureCard";
 import { depictTarget, type TargetDepiction } from "./targetDepiction";
 import type { Box } from "./spectrumRenderer";
 
@@ -108,6 +108,29 @@ describe("the solved card's molecule and badges", () => {
       expect(label.x).toBeGreaterThanOrEqual(layout.card.x);
       expect(label.x + label.w).toBeLessThanOrEqual(layout.card.x + layout.card.w);
     }
+  });
+
+  it("uses tap wording for a coarse primary pointer", () => {
+    const proton = inputOf("CCO", hydrogenPeaks("CCO"), 390);
+    proton.coarsePointer = true;
+    expect(structureCardLayout(proton)!.subtitle).toEqual(["Tap a proton label or peak to highlight"]);
+    proton.nucleus = "13C";
+    expect(structureCardLayout(proton)!.subtitle).toEqual(["Tap a carbon label or peak to highlight"]);
+    proton.coarsePointer = false;
+    expect(structureCardLayout(proton)!.subtitle).toEqual(["Hover a carbon label or peak to highlight"]);
+  });
+
+  it("keeps proton badges clear of the hint line in an upright phone card", () => {
+    const input = inputOf("CCO", hydrogenPeaks("CCO"), 390);
+    input.height = 174;
+    input.midY = 140;
+    input.coarsePointer = true;
+    const layout = structureCardLayout(input)!;
+    const hints = layout.subtitle.map((line, index) => ({
+      x: layout.card.x + 12, y: layout.card.y + 21 + index * 12, w: guessWidth(line, NOTE_FONT), h: 12
+    }));
+    expect(layout.badges.length).toBeGreaterThan(0);
+    for (const badge of layout.badges) for (const hint of hints) expect(overlap(box(badge), hint), badge.text).toBe(false);
   });
 
   it("declines a card when the reserved region cannot hold one", () => {

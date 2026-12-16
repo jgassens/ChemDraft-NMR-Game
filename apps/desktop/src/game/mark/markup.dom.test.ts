@@ -38,13 +38,13 @@ describe("the sideways-phone layout", () => {
     expect(text.split(query)).toHaveLength(2);
     for (const rule of [
       ".hdr-bar { box-sizing: border-box; height: 44px", "#spectrum-panel { left: calc(55% + 3px)",
-      "#draw-surface { top: 0; right: auto; bottom: 0; left: 0; width: calc(55% - 5px); height: 100%; }", "#fragment-toolbar { box-sizing: border-box; left: 4px",
+      "#draw-surface { top: 66px; right: auto; bottom: 8px; left: 76px; width: calc(55% - 81px); height: calc(100% - 74px); }", "#fragment-toolbar { box-sizing: border-box; left: 4px",
       ".tutorial-card #tutorial-content { flex: 1 1 auto; min-height: 32px; overflow-y: auto; }"
     ]) expect(compact).toContain(rule);
     const outside = text.replace(compact, "");
     expect(outside).not.toContain("height: 44px");
     expect(outside).not.toContain("left: calc(55% + 3px)");
-    expect(outside).not.toContain("width: calc(55% - 5px)");
+    expect(outside).not.toContain("width: calc(55% - 81px)");
   });
 
   it("keeps the essential controls in the page and makes the tutorial's buttons independently reachable", () => {
@@ -88,7 +88,7 @@ describe("the upright-phone Draw layout", () => {
     for (const rule of [
       "#draw-surface { top: 120px; right: 0; bottom: 226px; left: 0; width: 100%; height: calc(100% - 346px); }",
       "#draw-toolbar { box-sizing: border-box; left: 8px; right: 8px; top: 66px;",
-      "#remaining-formula-card { max-width: 82px;",
+      "#remaining-formula-card { box-sizing: border-box; flex: 0 1 auto; min-width: 24px; max-width: 104px; height: 32px;",
       "#draw-hint, #debug-panel { display: none !important; }",
       "#workspace-container:has(#draw-toolbar:not(.hidden)) #hud-right > :is(#stereo-badge, #bank-notice, #carry-notice):not(.hidden)",
       "#workspace-container:has(#hud-right > :is(#stereo-badge, #bank-notice, #carry-notice):not(.hidden)) #draw-surface { top: 160px; height: calc(100% - 386px); }",
@@ -110,14 +110,14 @@ describe("the upright-phone Draw layout", () => {
     expect(css).toContain("#draw-surface { width: 100%; height: 100%; }");
   });
 
-  it("keeps phone tools at 40px and the solved bar fully visible", () => {
+  it("keeps sideways phone tools tappable and the solved bar fully visible", () => {
     document.body.innerHTML = MARK_BODY_HTML;
     const css = document.body.querySelector("style")!.textContent!;
     const phoneRules = css.slice(css.indexOf(`@media ${LANDSCAPE_PHONE_MEDIA_QUERY}`));
-    expect(phoneRules).toContain("#draw-toolbar button, #fragment-toolbar button { width: 40px; height: 40px; flex-basis: 40px; }");
-    expect(phoneRules).toContain("height: 48px; max-height: none; overflow: visible;");
-    expect(phoneRules).toContain("#btn-congrats-next { box-sizing: border-box; min-width: 40px; min-height: 40px;");
-    expect(phoneRules).toContain("#workspace-container:has(#draw-toolbar:not(.hidden)) #congrats-overlay { top: 122px; }");
+    expect(phoneRules).toContain("#draw-toolbar button { box-sizing: border-box; width: 32px; min-width: 32px; height: 32px; min-height: 32px;");
+    expect(phoneRules).toContain("height: 48px; max-height: none; overflow: hidden;");
+    expect(phoneRules).toContain("#btn-congrats-next { box-sizing: border-box; min-width: 40px; max-width: 100%; min-height: 40px;");
+    expect(phoneRules).toContain("#congrats-overlay.header-solved { box-sizing: border-box; left: 0; top: 0; right: 0; bottom: 0; width: 100%; height: 100%;");
     expect(phoneRules).not.toContain("#congrats-overlay > div { max-height: 64px");
   });
 });

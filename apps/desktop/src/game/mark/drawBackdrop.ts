@@ -13,7 +13,7 @@ export interface DrawingMarks {
   diastereotopic: readonly Point[];
 }
 
-export function renderDrawBackdrop(canvas: HTMLCanvasElement, empty: boolean, marks: DrawingMarks, spectrumPanelHeight: number): void {
+export function renderDrawBackdrop(canvas: HTMLCanvasElement, empty: boolean, marks: DrawingMarks, spectrumPanelHeight: number, options: { coarsePointer?: boolean } = {}): void {
   const prepared = prepareCanvas(canvas);
   if (!prepared) return;
   const { ctx, width, height } = prepared;
@@ -33,7 +33,7 @@ export function renderDrawBackdrop(canvas: HTMLCanvasElement, empty: boolean, ma
     ctx.fillStyle = "#94a3b8";
     ctx.font = "500 14px 'Inter', sans-serif";
     ctx.textAlign = "center";
-    const text = "Click or drag anywhere here to start sketching your structure";
+    const text = `${options.coarsePointer ? "Tap" : "Click"} or drag anywhere here to start sketching your structure`;
     const maxWidth = Math.max(1, width - 24);
     const lines: string[] = [];
     let line = "";

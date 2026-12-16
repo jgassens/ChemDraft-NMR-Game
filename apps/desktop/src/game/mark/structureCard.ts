@@ -64,6 +64,8 @@ export interface StructureCardInput {
   assignments: readonly (PeakAssignment | null)[];
   /** Why no peak has a letter (targetAssignments), shown on the card, or null. */
   note?: string | null;
+  /** Use touch wording when the device's primary pointer is coarse. */
+  coarsePointer?: boolean;
   hovered: number | null;
   measure?: TextMeasure;
 }
@@ -105,6 +107,8 @@ export interface StructureCardLayout {
 
 const HINT = "Hover a proton label or peak to highlight";
 const CARBON_HINT = "Hover a carbon label or peak to highlight";
+const TOUCH_HINT = "Tap a proton label or peak to highlight";
+const TOUCH_CARBON_HINT = "Tap a carbon label or peak to highlight";
 
 /** Words of `text` in lines no wider than `width`. */
 function wrap(text: string, width: number, measure: TextMeasure): string[] {
@@ -213,7 +217,12 @@ export function structureCardLayout(input: StructureCardInput): StructureCardLay
   const textRight = (legend.length > 0 ? legendX - 8 : card.x + card.w - 12);
   const declined = depiction.status === "declined";
   const note = declined ? depiction.reason : input.note ?? null;
-  const subtitle = note ? wrap(note, textRight - card.x - 12, measure) : [input.nucleus === "13C" ? CARBON_HINT : HINT];
+  const subtitle = note ? wrap(note, textRight - card.x - 12, measure) : [input.coarsePointer
+    ? input.nucleus === "13C" ? TOUCH_CARBON_HINT : TOUCH_HINT
+    : input.nucleus === "13C" ? CARBON_HINT : HINT];
+  const subtitleBoxes = subtitle.map((line, index) => ({
+    x: card.x + 12, y: card.y + 21 + index * 12, w: measure(line, NOTE_FONT), h: 12
+  }));
   const layout: StructureCardLayout = {
     card, title: `✓ ${input.name} — ${nucleusLabel(input.nucleus ?? "1H")} Peak Assignments`, subtitle, legend, molecule: null, badges: [], hitTargets: []
   };
@@ -293,7 +302,9 @@ export function structureCardLayout(input: StructureCardInput): StructureCardLay
     }
     // His place, then (only if it would overlap a pill already placed, a bond, or no free place was found along
     // the direction) the nearest free place on rings around it, so no two pills overlap and none covers a label.
-    const blocked = (px: number, py: number) => hitsLabel(px, py) || hitsBond(px, py) || placed.some(other => overlaps(badgeBox({ x: px, y: py, w, h }), other, BADGE_GAP));
+    const blocked = (px: number, py: number) => hitsLabel(px, py) || hitsBond(px, py) ||
+      subtitleBoxes.some(other => overlaps(badgeBox({ x: px, y: py, w, h }), other, BADGE_GAP)) ||
+      placed.some(other => overlaps(badgeBox({ x: px, y: py, w, h }), other, BADGE_GAP));
     let moved = false;
     if (terminalCarbonLabel && blocked(x, y)) {
       const direction = Math.atan2(vy, vx);

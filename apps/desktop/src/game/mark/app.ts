@@ -25,7 +25,7 @@ import { renderDrawBackdrop } from "./drawBackdrop";
 import { DRAW_COVER_ATTRIBUTE, markToolForKey, type DrawSurface, type DrawSurfaceFactory, type DrawTool } from "./drawSurface";
 import { renderFragmentCanvas, renderFragmentOverlay } from "./fragmentCanvas";
 import { fragmentPageLayout, isLandscapePhoneSize, MIN_SPECTRUM_HEIGHT, type FragmentPageLayout, type Size } from "./fragmentLayout";
-import { isPhoneSize, isUprightPhoneSize, UPRIGHT_PHONE_SPECTRUM_HEIGHT } from "./phoneLayout";
+import { hasCoarsePrimaryPointer, isPhoneSize, isUprightPhoneSize, UPRIGHT_PHONE_SPECTRUM_HEIGHT } from "./phoneLayout";
 import { checkBeforeDeal } from "./fragmentCheck";
 import { fragmentsForProblem, fragmentsSupportTarget } from "./fragments";
 import { createFragmentCarry } from "./fragmentCarry";
@@ -211,11 +211,36 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   const fragmentToolbar = $("fragment-toolbar");
   /** The click notice (refused join or break, dead end): floats over the page, outside the layout (see updateFragmentNotice). */
   const clickNotice = $("fragment-click-notice");
+  const remainingFormulaCard = $("remaining-formula-card");
+  const remainingFormulaHome = doc.createComment("remaining-formula-home");
+  remainingFormulaCard.before(remainingFormulaHome);
+  const bankNoticeElement = $("bank-notice");
+  const bankNoticeHome = doc.createComment("bank-notice-home");
+  bankNoticeElement.before(bankNoticeHome);
+  const congratsHome = doc.createComment("congrats-home");
+  congratsOverlay.before(congratsHome);
+  const problemInfo = doc.querySelector<HTMLElement>(".hdr-problem-info")!;
   const LAID_OUT = [modeSwitch, hudRight, congratsOverlay, spectrumPanel, fragmentViewport, fragmentOverlay, fragmentCanvas, clickNotice];
   const debounceMs = options.debounceMs ?? 250;
   const landscapePhone = () => isLandscapePhoneSize(win.innerWidth, win.innerHeight);
   const uprightPhone = () => isUprightPhoneSize(win.innerWidth, win.innerHeight);
   const phone = () => isPhoneSize(win.innerWidth, win.innerHeight);
+  function syncPhoneSurfaces(): void {
+    const atomsSlot = $("spectrum-atoms-slot");
+    if (phone()) {
+      if (remainingFormulaCard.parentElement !== atomsSlot) atomsSlot.append(remainingFormulaCard);
+    } else if (remainingFormulaCard.parentElement !== hudRight) remainingFormulaHome.after(remainingFormulaCard);
+    const bankInSpectrum = uprightPhone() && shownMode() === "fragments";
+    bankNoticeElement.classList.toggle("phone-spectrum-notice", bankInSpectrum);
+    if (bankInSpectrum) {
+      if (bankNoticeElement.parentElement !== spectrumPanel) spectrumPanel.append(bankNoticeElement);
+    } else if (bankNoticeElement.parentElement !== hudRight) bankNoticeHome.after(bankNoticeElement);
+    const solvedInHeader = landscapePhone() && !congratsOverlay.classList.contains("hidden");
+    congratsOverlay.classList.toggle("header-solved", solvedInHeader);
+    if (solvedInHeader) {
+      if (congratsOverlay.parentElement !== problemInfo) problemInfo.append(congratsOverlay);
+    } else if (congratsOverlay.parentElement !== workspace) congratsHome.after(congratsOverlay);
+  }
   const cleanup: (() => void)[] = [];
   const listen = <K extends keyof WindowEventMap>(
     target: Window | HTMLElement, type: K | string, handler: (event: never) => void, opts?: AddEventListenerOptions
@@ -541,12 +566,12 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       // The tutorial shows Draw's page in Fragments mode: the backdrop of Draw's drawing, without the marks
       // of a structure that is read only in Draw mode.
       renderDrawBackdrop(drawCanvas, readDrawing(surface.document).status === "empty", { chiralCenters: [], diastereotopic: [] },
-        phone() ? 0 : spectrumPanel.offsetHeight);
+        phone() ? 0 : spectrumPanel.offsetHeight, { coarsePointer: hasCoarsePrimaryPointer(win) });
       return;
     }
     renderDrawBackdrop(drawCanvas, drawnRead.status === "empty", {
       chiralCenters: structureAtomPositions(drawnChiral), diastereotopic: structureAtomPositions(diastereotopicAtoms())
-    }, phone() ? 0 : spectrumPanel.offsetHeight);
+    }, phone() ? 0 : spectrumPanel.offsetHeight, { coarsePointer: hasCoarsePrimaryPointer(win) });
   }
 
   function predictedEmptyText(): string {
@@ -599,6 +624,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   }
 
   function renderSpectra(): void {
+    const cardDrawn = renderStructureCard();
     const hits = renderDualSpectra(nmrCanvas, {
       nucleus,
       target: target?.multiplets ?? [],
@@ -610,10 +636,10 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       hoverPpm,
       sharedAxis: phone(),
       expandAnimProgress,
+      structureCardDrawn: cardDrawn,
       ...(showsAssignments() ? { assignments: target.assignments, hoveredMultiplet } : {})
     });
     peakHits = hits.peaks;
-    renderStructureCard();
   }
 
   /** Text widths from the spectrum canvas's own font metrics (the card's pills), or the card's guess without a canvas. */
@@ -630,18 +656,18 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   })();
 
   /** His drawAssignedStructureOnSpectrum, fading in once the panel starts to grow. */
-  function renderStructureCard(): void {
+  function renderStructureCard(): boolean {
     const rect = nmrCanvas.getBoundingClientRect();
     if (!showsAssignments() || expandAnimProgress <= 0.12 || rect.width === 0 || rect.height === 0) {
       structureCard.hide();
-      return;
+      return false;
     }
-    structureCard.show({
+    return structureCard.show({
       width: rect.width, height: rect.height, midY: spectrumGeometry(rect.width, rect.height, expandAnimProgress).midY,
       padLeft: PAD_LEFT, padRight: PAD_RIGHT, name: target.problem.name, nucleus, depiction: depictTarget(target.problem.smiles),
       multiplets: target.multiplets, assignments: target.assignments, note: target.assignmentNote, hovered: hoveredMultiplet,
-      measure: measureText
-    }, Math.min(1, (expandAnimProgress - 0.12) / 0.65));
+      coarsePointer: hasCoarsePrimaryPointer(win), measure: measureText
+    }, Math.min(1, (expandAnimProgress - 0.12) / 0.65)) !== null;
   }
 
   function updateRemainingFormulaHUD(): void {
@@ -651,6 +677,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const drawnCounts = elementCounts(counted);
     const remainingParts: string[] = [];
     const excessWarnings: string[] = [];
+    const excessParts: string[] = [];
     for (const el of hillOrder([...Object.keys(targetCounts), ...Object.keys(drawnCounts)])) {
       const diff = (targetCounts[el] || 0) - (drawnCounts[el] || 0);
       if (diff > 0) {
@@ -658,28 +685,35 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       } else if (diff < 0) {
         const overBy = Math.abs(diff);
         excessWarnings.push(overBy > 1 ? `Used too much ${el} (+${overBy})` : `Used too much ${el}`);
+        excessParts.push(`${el} +${overBy}`);
       }
     }
     const cardEl = $("remaining-formula-card");
     const formulaEl = $("remaining-formula-display");
     const warningEl = $("excess-atoms-warning");
+    let accessibleName: string;
     if (excessWarnings.length > 0) {
       cardEl.className = "bg-rose-50/95 backdrop-blur-md border border-rose-300 rounded-2xl px-4 py-2 shadow-md shadow-rose-200/40 flex flex-col items-end transition-colors";
-      formulaEl.textContent = remainingParts.length > 0 ? remainingParts.join(" ") : "0 left";
+      formulaEl.textContent = phone() ? excessParts.join(" ") : remainingParts.length > 0 ? remainingParts.join(" ") : "0 left";
       formulaEl.className = "font-mono-code text-xl sm:text-2xl font-bold tracking-tight text-rose-700";
       warningEl.textContent = excessWarnings.join(" • ");
       warningEl.classList.remove("hidden");
+      accessibleName = [excessWarnings.join(" • "), remainingParts.length > 0 ? `Atoms remaining: ${remainingParts.join(" ")}` : ""].filter(Boolean).join("; ");
     } else if (remainingParts.length === 0) {
       cardEl.className = "bg-emerald-50/95 backdrop-blur-md border border-emerald-300 rounded-2xl px-4 py-2 shadow-md shadow-emerald-200/40 flex flex-col items-end transition-colors";
-      formulaEl.textContent = "All atoms placed ✓";
+      formulaEl.textContent = phone() ? "✓" : "All atoms placed ✓";
       formulaEl.className = "font-mono-code text-lg sm:text-xl font-bold tracking-tight text-emerald-700";
       warningEl.classList.add("hidden");
+      accessibleName = "All atoms placed";
     } else {
       cardEl.className = "bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl px-4 py-2 shadow-md shadow-slate-200/50 flex flex-col items-end transition-colors";
       formulaEl.textContent = remainingParts.join(" ");
       formulaEl.className = "font-mono-code text-xl sm:text-2xl font-bold tracking-tight text-blue-700";
       warningEl.classList.add("hidden");
+      accessibleName = `Atoms remaining: ${remainingParts.join(" ")}`;
     }
+    cardEl.setAttribute("aria-label", accessibleName);
+    cardEl.title = accessibleName;
     // His v7 page has no atoms-remaining card.
     cardEl.classList.toggle("hidden", shownMode() === "fragments");
   }
@@ -1228,6 +1262,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const ctaWrap = $("next-problem-cta-wrap");
     ctaWrap.classList.add("hidden");
     $("congrats-overlay").classList.remove("hidden");
+    syncPhoneSurfaces();
     relayoutFragments();
     startConfettiBurst();
     startSpectrumOverlayAnimation();
@@ -1307,6 +1342,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const wasShown = !congrats.classList.contains("hidden");
     congrats.classList.add("hidden");
     $("next-problem-cta-wrap").classList.add("hidden");
+    syncPhoneSurfaces();
     if (wasShown) relayoutFragments();
   }
 
@@ -1516,6 +1552,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
    */
   function applyFragmentLayout(): boolean {
     if (shownMode() !== "fragments") return false;
+    syncPhoneSurfaces();
     const width = workspace.clientWidth || win.innerWidth;
     const height = workspace.clientHeight || Math.max(1, win.innerHeight - 52);
     const card = congratsOverlay.firstElementChild as HTMLElement | null;
@@ -1526,7 +1563,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       toolbar: sizeOf(fragmentToolbar, compact ? { width: 50, height: 176 } : upright ? { width: 176, height: 50 } : { width: 164, height: 44 }),
       modeSwitch: sizeOf(modeSwitch, { width: 142, height: phone() ? 50 : 30 }),
       hud: hudSize(),
-      ...(shownElement(congratsOverlay) && card ? { congrats: sizeOf(card, { width: Math.min(448, width - 32), height: phone() ? 48 : 170 }) } : {}),
+      ...(shownElement(congratsOverlay) && !landscapePhone() && card ? { congrats: sizeOf(card, { width: Math.min(448, width - 32), height: phone() ? 48 : 170 }) } : {}),
       // Phones keep the shared-axis spectrum compact; desktop growth still gives the structure card its room.
       spectrumHeight: upright ? UPRIGHT_PHONE_SPECTRUM_HEIGHT : baseSpectrumHeight() + spectrumExpandPx,
       ...(spectrumExpandPx > 0 && !upright ? { minSpectrumHeight: MIN_SPECTRUM_HEIGHT + spectrumExpandPx } : {})
@@ -1551,7 +1588,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     congratsOverlay.style.height = compactCongrats ? px(layout.congrats!.maxY - layout.congrats!.minY) : "";
     congratsOverlay.style.right = compactCongrats ? "auto" : "";
     congratsOverlay.style.bottom = compactCongrats ? "auto" : "";
-    if (layout.congrats) congratsOverlay.style.top = px(layout.congrats.minY);
+    congratsOverlay.style.top = layout.congrats ? px(layout.congrats.minY) : "";
     spectrumPanel.style.left = px(layout.spectrum.minX);
     spectrumPanel.style.top = px(layout.spectrum.minY);
     spectrumPanel.style.width = px(layout.spectrum.maxX - layout.spectrum.minX);
@@ -1705,6 +1742,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   /* ------------------------------------------------------------------ */
   /** Show the page of a mode: the switch's pressed button, the mode's toolbar, canvases and cards. */
   function showMode(next: GameMode): void {
+    syncPhoneSurfaces();
     for (const button of doc.querySelectorAll<HTMLButtonElement>(".mode-btn")) {
       const active = button.dataset.mode === next;
       button.setAttribute("aria-pressed", String(active));
@@ -1803,6 +1841,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   const drawToolNotice = $("draw-tool-notice");
   let drawNoticeTimer: ReturnType<typeof setTimeout> | undefined;
   let drawNoticeText: string | null = null;
+  let dismissedDrawNotice: string | null = null;
   cleanup.push(() => clearTimeout(drawNoticeTimer));
   function updateDrawToolNotice(): void {
     const notice = phone() && shownMode() === "draw" ? surface.notice : undefined;
@@ -1810,15 +1849,18 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       clearTimeout(drawNoticeTimer);
       drawNoticeTimer = undefined;
       drawNoticeText = null;
+      dismissedDrawNotice = null;
       drawToolNotice.classList.add("hidden");
       return;
     }
+    if (notice === dismissedDrawNotice) return;
     if (notice === drawNoticeText && !drawToolNotice.classList.contains("hidden")) return;
     drawNoticeText = notice;
     drawToolNotice.textContent = notice;
     drawToolNotice.classList.remove("hidden");
     clearTimeout(drawNoticeTimer);
     drawNoticeTimer = setTimeout(() => {
+      dismissedDrawNotice = notice;
       drawNoticeText = null;
       drawToolNotice.classList.add("hidden");
     }, 2400);
@@ -2311,11 +2353,13 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   // viewport (applyFragmentLayout); of the rest, any the new viewport does not show whole go to the nearest free
   // place in view, and the others stay put.
   listen(win, "resize", () => {
+    syncPhoneSurfaces();
     if (shownMode() === "fragments") applyFragmentLayout();
     else {
       clearFragmentLayout();
       applyDrawSpectrumHeight();
     }
+    updateRemainingFormulaHUD();
     renderDrawing();
     renderSpectra();
     updateToolbar();

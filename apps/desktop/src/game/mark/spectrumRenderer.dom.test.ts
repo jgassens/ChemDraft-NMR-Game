@@ -104,6 +104,27 @@ describe("the phone shared-axis spectrum", () => {
     expect(geometry.bottomBaseY - geometry.topY).toBeLessThanOrEqual(height - card.midY - 28);
   });
 
+  it("keeps the traces at full height when the structure card is not drawn", () => {
+    const height = 120;
+    const recorder = fakeContext2d();
+    const canvas = document.createElement("canvas");
+    vi.spyOn(canvas, "getContext").mockReturnValue(recorder.context as never);
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 326, height, right: 326, bottom: height, x: 0, y: 0, toJSON: () => ({}) });
+    renderDualSpectra(canvas, {
+      target: PEAKS, predicted: PEAKS, targetEmptyText: "", predictedEmptyText: "", overlayAnimProgress: 1,
+      expandAnimProgress: 1, structureCardDrawn: false, glowPulsePhase: 0, hoverPpm: null, sharedAxis: true
+    });
+    const expected = fakeContext2d();
+    const baseline = document.createElement("canvas");
+    vi.spyOn(baseline, "getContext").mockReturnValue(expected.context as never);
+    vi.spyOn(baseline, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 326, height, right: 326, bottom: height, x: 0, y: 0, toJSON: () => ({}) });
+    renderDualSpectra(baseline, {
+      target: PEAKS, predicted: PEAKS, targetEmptyText: "", predictedEmptyText: "", overlayAnimProgress: 1,
+      expandAnimProgress: 0, glowPulsePhase: 0, hoverPpm: null, sharedAxis: true
+    });
+    expect(recorder.calls).toEqual(expected.calls);
+  });
+
   it("uses one baseline and no stacked-track divider", () => {
     const recorder = fakeContext2d();
     const canvas = document.createElement("canvas");

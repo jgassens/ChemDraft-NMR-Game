@@ -93,6 +93,9 @@ export const MARK_BODY_HTML = `
     @media (min-width: 600px) and (max-width: ${DESKTOP_DRAW_TOOLBAR_OWN_LINE_MAX_WIDTH}px) {
       #draw-toolbar { top: 60px; }
     }
+    @media (min-width: 951px) and (max-width: ${DESKTOP_DRAW_TOOLBAR_OWN_LINE_MAX_WIDTH}px) and (max-height: 540px) {
+      #spectrum-panel { height: min(315px, calc(100% - 124px)); max-height: calc(100% - 124px); }
+    }
     /* Sideways phones: one 44px header, then a 55/45 board/spectrum split with no page scrolling. */
     @media ${LANDSCAPE_PHONE_MEDIA_QUERY} {
       .hdr-bar { box-sizing: border-box; height: 44px; min-height: 44px; max-height: 44px; padding: 2px 6px; flex-wrap: nowrap; gap: 4px; overflow: hidden; }
@@ -118,27 +121,37 @@ export const MARK_BODY_HTML = `
       .spectrum-header > div:first-child > div { gap: 4px; font-size: 9px; }
       .spectrum-header > div:last-child { display: none; }
       .nucleus-btn { min-width: 32px; min-height: 32px; padding: 1px 4px; font-size: 9px; }
-      #draw-surface { top: 0; right: auto; bottom: 0; left: 0; width: calc(55% - 5px); height: 100%; }
-      #draw-toolbar { box-sizing: border-box; left: 4px; top: 68px; width: calc(55% - 16px); max-width: calc(55% - 16px); height: 50px; gap: 2px; padding: 4px; overflow-x: auto; border-radius: 9999px; }
-      #draw-toolbar button, #fragment-toolbar button { width: 40px; height: 40px; flex-basis: 40px; }
+      #draw-surface { top: 66px; right: auto; bottom: 8px; left: 76px; width: calc(55% - 81px); height: calc(100% - 74px); }
+      #draw-toolbar { box-sizing: border-box; left: 4px; top: 2px; width: 62px; max-width: 62px; height: 230px; display: grid; grid-template-columns: repeat(2, 28px); grid-auto-rows: 32px; gap: 0; padding: 2px; overflow: visible; border-radius: 12px; }
+      #draw-toolbar.hidden { display: none; }
+      #draw-toolbar button { box-sizing: border-box; width: 32px; min-width: 32px; height: 32px; min-height: 32px; flex-basis: 32px; justify-self: center; }
+      #fragment-toolbar button { width: 40px; height: 40px; flex-basis: 40px; }
       #draw-hint, #debug-panel { display: none !important; }
-      #draw-tool-notice { left: 4px; top: 122px; width: calc(55% - 16px); }
+      #draw-tool-notice { left: 76px; top: 70px; width: calc(55% - 89px); }
       #hud-right { right: calc(45% + 5px); max-width: calc(55% - 72px) !important; gap: 2px; }
-      #remaining-formula-card { padding: 3px 6px; border-radius: 9px; }
-      #remaining-formula-display { font-size: 14px; }
+      #spectrum-atoms-slot { display: contents; min-width: 0; }
+      #remaining-formula-card { box-sizing: border-box; flex: 0 1 auto; min-width: 24px; max-width: 104px; height: 26px; padding: 1px 5px; border-radius: 9999px; flex-direction: row; align-items: center; overflow: hidden; }
+      #remaining-formula-card > div:first-child { min-width: 0; }
+      #remaining-formula-card > div:first-child > span:first-child, #excess-atoms-warning { display: none; }
+      #remaining-formula-display { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; line-height: 14px; }
       #fragment-toolbar { box-sizing: border-box; left: 4px; top: 12px; width: 50px; max-width: 50px !important; flex-direction: column; gap: 2px; padding: 4px; border-radius: 12px; }
       #btn-dismiss-bank-notice, #btn-dismiss-carry-notice { min-width: 32px; min-height: 32px; }
       #fragment-click-notice { padding: 4px 6px; font-size: 11px; }
-      #congrats-overlay { box-sizing: border-box; left: 62px; top: 70px; right: auto; bottom: auto; width: calc(55% - 75px); height: 48px; padding: 0; }
-      #workspace-container:has(#draw-toolbar:not(.hidden)) #congrats-overlay { top: 122px; }
-      #workspace-container:has(#congrats-overlay:not(.hidden)) #draw-surface { top: 174px; bottom: 8px; height: calc(100% - 182px); }
-      #congrats-overlay > div { box-sizing: border-box; display: flex; align-items: center; gap: 6px; width: 100%; max-width: none; height: 48px; max-height: none; overflow: visible; padding: 3px 6px; border-radius: 12px; white-space: nowrap; }
+      .hdr-problem-info { position: relative; }
+      .hdr-problem:has(#congrats-overlay.header-solved) { padding: 0; border: 0; }
+      .hdr-problem-info:has(> #congrats-overlay.header-solved) { flex: 1 1 auto; min-width: 100px; height: 40px; padding: 0; }
+      .hdr-problem-info:has(> #congrats-overlay.header-solved) > :not(#congrats-overlay) { display: none; }
+      #congrats-overlay.header-solved { box-sizing: border-box; left: 0; top: 0; right: 0; bottom: 0; width: 100%; height: 100%; padding: 0; }
+      #congrats-overlay > div { box-sizing: border-box; display: flex; align-items: center; gap: 6px; width: 100%; max-width: none; height: 48px; max-height: none; overflow: hidden; padding: 3px 6px; border-radius: 12px; white-space: nowrap; }
+      #congrats-overlay.header-solved > div { height: 100%; max-height: 40px; padding: 2px 4px; border-radius: 8px; animation: none; }
       #congrats-overlay > div > .inline-flex:first-child, #congrats-overlay h2, #congrats-subtitle, #congrats-score-breakdown { display: none; }
-      #congrats-compact-summary { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; }
-      #congrats-compact-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 11px; font-weight: 700; }
+      #congrats-compact-summary { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+      #congrats-compact-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 700; }
       #congrats-compact-points { flex-shrink: 0; color: #4f46e5; font: 700 10px 'JetBrains Mono', monospace; }
-      #next-problem-cta-wrap { flex-shrink: 0; margin-top: 0; }
-      #btn-congrats-next { box-sizing: border-box; min-width: 40px; min-height: 40px; padding: 4px 8px; pointer-events: auto; }
+      #next-problem-cta-wrap { flex: 0 1 auto; min-width: 0; max-width: 65%; margin-top: 0; }
+      #btn-congrats-next { box-sizing: border-box; min-width: 40px; max-width: 100%; min-height: 40px; padding: 4px 8px; overflow: hidden; pointer-events: auto; }
+      #btn-congrats-next span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #btn-congrats-next svg { flex-shrink: 0; }
       .tutorial-overlay { padding: 8px; }
       .tutorial-card { display: flex; flex-direction: column; max-height: calc(100dvh - 16px); overflow: hidden; padding: 12px; }
       .tutorial-card[hidden] { display: none; }
@@ -166,17 +179,20 @@ export const MARK_BODY_HTML = `
       #btn-how-to-play { width: 32px; height: 32px; padding: 0; }
       #btn-how-to-play .how-label { display: none; }
       #mode-switch { box-sizing: border-box; top: 12px; height: 50px; padding: 2px; }
+      #workspace-container:has(#draw-toolbar:not(.hidden)) #mode-switch { left: auto; right: 12px; transform: none; }
       .mode-btn { height: 40px; padding: 2px 6px; font-size: 10px; }
       #draw-surface { top: 120px; right: 0; bottom: 226px; left: 0; width: 100%; height: calc(100% - 346px); }
-      #draw-toolbar { box-sizing: border-box; left: 8px; right: 8px; top: 66px; height: 50px; max-width: calc(100% - 16px); gap: 2px; padding: 4px; overflow-x: auto; }
-      #draw-toolbar button, #fragment-toolbar button { width: 40px; height: 40px; flex-basis: 40px; }
+      #draw-toolbar { box-sizing: border-box; left: 8px; right: 8px; top: 66px; height: 50px; max-width: calc(100% - 16px); gap: 1px; padding: 4px; overflow: visible; }
+      #draw-toolbar button { box-sizing: border-box; min-width: 32px; height: 40px; min-height: 40px; flex: 1 1 32px; }
+      #fragment-toolbar button { width: 40px; height: 40px; flex-basis: 40px; }
       #draw-toolbar button svg { width: 16px; height: 16px; }
+      #draw-action-tools { position: absolute; box-sizing: border-box; left: 4px; top: -54px; width: 134px; height: 50px; display: flex; gap: 2px; padding: 4px; border: 1px solid rgba(226, 232, 240, .9); border-radius: 9999px; background: rgba(255, 255, 255, .95); box-shadow: 0 4px 12px rgba(203, 213, 225, .5); }
       #hud-right { left: 4px; right: auto; top: 12px; max-width: 82px !important; }
-      #remaining-formula-card { max-width: 82px; padding: 3px 6px; border-radius: 9999px; align-items: center; }
-      #remaining-formula-card > div:first-child { gap: 0; }
-      #remaining-formula-card > div:first-child > span:first-child { display: none; }
-      #remaining-formula-display { font-size: 13px; line-height: 18px; white-space: nowrap; }
-      #excess-atoms-warning { font-size: 9px; line-height: 10px; text-align: center; }
+      #spectrum-atoms-slot { display: contents; min-width: 0; }
+      #remaining-formula-card { box-sizing: border-box; flex: 0 1 auto; min-width: 24px; max-width: 104px; height: 32px; padding: 2px 6px; border-radius: 9999px; flex-direction: row; align-items: center; overflow: hidden; }
+      #remaining-formula-card > div:first-child { min-width: 0; gap: 0; }
+      #remaining-formula-card > div:first-child > span:first-child, #excess-atoms-warning { display: none; }
+      #remaining-formula-display { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 16px; }
       #draw-hint, #debug-panel { display: none !important; }
       #draw-tool-notice { left: 8px; top: 120px; width: calc(100% - 16px); }
       #workspace-container:has(#draw-toolbar:not(.hidden)) #hud-right > :is(#stereo-badge, #bank-notice, #carry-notice):not(.hidden) { position: absolute; left: 0; top: 108px; box-sizing: border-box; width: min(320px, calc(100vw - 16px)); max-height: 36px; overflow-y: auto; }
@@ -184,20 +200,25 @@ export const MARK_BODY_HTML = `
       #fragment-toolbar { box-sizing: border-box; left: 12px; top: 12px; height: 50px; max-width: calc(100% - 174px) !important; gap: 2px; padding: 4px; overflow-x: auto; }
       #btn-dismiss-bank-notice, #btn-dismiss-carry-notice { min-width: 32px; min-height: 32px; }
       #spectrum-panel { left: 8px; right: 8px; bottom: 8px; height: 210px; }
-      .spectrum-header { padding: 0 6px; }
-      .spectrum-header > div:first-child { min-width: 0; gap: 6px; }
+      .spectrum-header { height: 36px; min-height: 36px; max-height: 36px; padding: 0 6px; flex-wrap: nowrap; }
+      .spectrum-header > div:first-child { flex: 1 1 auto; min-width: 0; gap: 6px; }
       .spectrum-header > div:first-child > div { gap: 3px; font-size: 9px; }
       .spectrum-header > div:last-child { display: none; }
       .nucleus-btn { min-width: 32px; min-height: 32px; padding: 1px 4px; font-size: 9px; }
       #congrats-overlay { box-sizing: border-box; left: 8px; top: 120px; right: 8px; bottom: auto; height: 48px; padding: 0; }
-      #congrats-overlay > div { box-sizing: border-box; display: flex; align-items: center; gap: 6px; width: 100%; max-width: none; height: 48px; max-height: none; overflow: visible; padding: 3px 6px; border-radius: 12px; white-space: nowrap; }
+      #congrats-overlay > div { box-sizing: border-box; display: flex; align-items: center; gap: 6px; width: 100%; max-width: none; height: 48px; max-height: none; overflow: hidden; padding: 3px 6px; border-radius: 12px; white-space: nowrap; }
       #congrats-overlay > div > .inline-flex:first-child, #congrats-overlay h2, #congrats-subtitle, #congrats-score-breakdown { display: none; }
-      #congrats-compact-summary { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; }
-      #congrats-compact-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 11px; font-weight: 700; }
+      #congrats-compact-summary { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+      #congrats-compact-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 700; }
       #congrats-compact-points { flex-shrink: 0; color: #4f46e5; font: 700 10px 'JetBrains Mono', monospace; }
-      #next-problem-cta-wrap { flex-shrink: 0; margin-top: 0; }
-      #btn-congrats-next { box-sizing: border-box; min-width: 40px; min-height: 40px; padding: 4px 8px; pointer-events: auto; }
-      #workspace-container:has(#congrats-overlay:not(.hidden)) #draw-surface { top: 172px; height: calc(100% - 398px); }
+      #next-problem-cta-wrap { flex: 0 1 auto; min-width: 0; max-width: 65%; margin-top: 0; }
+      #btn-congrats-next { box-sizing: border-box; min-width: 40px; max-width: 100%; min-height: 40px; padding: 4px 8px; overflow: hidden; pointer-events: auto; }
+      #btn-congrats-next span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #btn-congrats-next svg { flex-shrink: 0; }
+      #workspace-container:has(#draw-toolbar:not(.hidden)) #congrats-overlay { top: 66px; height: 50px; }
+      #workspace-container:has(#draw-toolbar:not(.hidden)) #congrats-overlay > div { height: 50px; }
+      #workspace-container:has(#draw-toolbar:not(.hidden)):has(#congrats-overlay:not(.hidden)) #draw-toolbar > :is(#draw-bond-tools, #draw-atom-tools) { visibility: hidden; }
+      #bank-notice.phone-spectrum-notice { position: absolute; left: 6px; right: 6px; top: 40px; z-index: 30; box-sizing: border-box; width: auto; max-width: none !important; max-height: 64px; overflow-y: auto; }
     }
   </style>
   <div id="tutorial-overlay" class="tutorial-overlay" hidden>
@@ -410,7 +431,7 @@ export const MARK_BODY_HTML = `
     <!-- Floating Left Toolbar: Two-Column Grid of Bonds, Elements & Actions -->
     <aside id="draw-toolbar" class="absolute left-3 top-4 z-20 flex flex-col gap-1.5 bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl p-2 shadow-lg shadow-slate-200/50">
       <!-- Column 1 & 2: Bonds & Ring Template -->
-      <div class="grid grid-cols-2 gap-1">
+      <div id="draw-bond-tools" class="grid grid-cols-2 gap-1">
         <button data-tool="bond-1" aria-label="Single Bond" title="Single Bond (1)"
           class="tool-btn active bg-blue-600 text-white shadow-xs w-9 h-9 rounded-xl flex items-center justify-center transition">
           <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
@@ -444,19 +465,19 @@ export const MARK_BODY_HTML = `
       <div class="h-px bg-slate-200 mx-0.5"></div>
 
       <!-- Atom Element Tools (2 Columns) -->
-      <div class="grid grid-cols-2 gap-1">
+      <div id="draw-atom-tools" class="grid grid-cols-2 gap-1">
         <button data-tool="atom-C" aria-label="Carbon (C)" title="Carbon (C)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 transition">C</button>
         <button data-tool="atom-O" aria-label="Oxygen (O)" title="Oxygen (O)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-red-600 hover:bg-red-50 transition">O</button>
         <button data-tool="atom-N" aria-label="Nitrogen (N)" title="Nitrogen (N)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-blue-600 hover:bg-blue-50 transition">N</button>
+        <button data-tool="atom-F" aria-label="Fluorine (F)" title="Fluorine (F)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-teal-600 hover:bg-teal-50 transition">F</button>
         <button data-tool="atom-Cl" aria-label="Chlorine (Cl)" title="Chlorine (Cl)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-emerald-600 hover:bg-emerald-50 transition">Cl</button>
         <button data-tool="atom-Br" aria-label="Bromine (Br)" title="Bromine (Br)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-amber-700 hover:bg-amber-50 transition">Br</button>
-        <button data-tool="atom-F" aria-label="Fluorine (F)" title="Fluorine (F)" class="tool-btn w-9 h-9 rounded-xl text-xs font-bold text-teal-600 hover:bg-teal-50 transition">F</button>
       </div>
 
       <div class="h-px bg-slate-200 mx-0.5"></div>
 
       <!-- Edit / Erase / Undo / Clear (2 Columns) -->
-      <div class="grid grid-cols-2 gap-1">
+      <div id="draw-action-tools" class="grid grid-cols-2 gap-1">
         <button data-tool="erase" aria-label="Erase Atom or Bond" title="Erase Atom or Bond (E)"
           class="tool-btn w-9 h-9 rounded-xl flex items-center justify-center text-slate-600 hover:text-rose-600 hover:bg-rose-50 transition">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -656,6 +677,7 @@ export const MARK_BODY_HTML = `
             <span class="w-2.5 h-2.5 rounded-xs bg-emerald-600 inline-block"></span>
             <span>PREDICTED <span data-nucleus-label>¹H</span><span class="hidden sm:inline"> NMR (LIVE)</span></span>
           </div>
+          <div id="spectrum-atoms-slot"></div>
         </div>
         <div class="flex items-center gap-3">
           <span id="model-status" class="hidden font-mono-code text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200/70"></span>

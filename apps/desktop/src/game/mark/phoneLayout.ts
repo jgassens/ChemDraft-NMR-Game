@@ -17,5 +17,9 @@ export const isUprightPhoneSize = (width: number, height: number) =>
 export const isPhoneSize = (width: number, height: number) =>
   isLandscapePhoneSize(width, height) || isUprightPhoneSize(width, height);
 
+export const hasCoarsePrimaryPointer = (win: Pick<Window, "matchMedia">): boolean => {
+  try { return win.matchMedia?.("(pointer: coarse)").matches ?? false; } catch { return false; }
+};
+
 export const drawToolbarOwnLine = (width: number, height: number) =>
   width >= 600 && width <= DESKTOP_DRAW_TOOLBAR_OWN_LINE_MAX_WIDTH && !isPhoneSize(width, height);
