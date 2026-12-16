@@ -1,0 +1,490 @@
+// @vitest-environment jsdom
+/**
+ * Fragments mode's click notice (#fragment-click-notice: a refused join or break, an unanchored join, a dead end)
+ * follows one rule: it lives until the player's next action. Any press anywhere on the page (a second finger's
+ * too), Escape, Ctrl/Cmd+Z, or Enter/Space on a button or checkbox clears it before the action's own handler runs,
+ * and so do a mode switch and a new problem; the action may then set a new one. Hovering never clears it, and it is
+ * never shown while the problem is matched. It floats over the top or the bottom of the fragment viewport where it
+ * covers no open valence of the structure being built, else over the top of the spectrum panel, and never moves a
+ * card or the viewport.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
+import { SAME_ATOM_NOTICE } from "./assembly";
+import { DEAD_END_NOTICE, DEAD_END_STUCK_NOTICE, mountMarkGame, UNANCHORED_JOIN_NOTICE, type MarkGame } from "./app";
+import { MARK_BODY_CLASS, MARK_BODY_HTML } from "./markup";
+import type { MarkPredictor } from "./predictor";
+import { FakeDrawSurface } from "./testSurface";
+import { TUTORIAL_SEEN_KEY } from "./tutorial";
+
+vi.mock("./structuresFile", async importOriginal => {
+  const actual = await importOriginal<typeof import("./structuresFile")>();
+  return {
+    ...actual,
+    parseStructuresFile: (source: string, bounds: Parameters<typeof actual.parseStructuresFile>[1] = {}) =>
+      actual.parseStructuresFile(source, { ...bounds, checkMs: 0 })
+  };
+});
+
+const bank = (...problems: { name: string; smiles: string; fragments: string[] }[]) => JSON.stringify({
+  levels: [{ title: "L", problems: problems.map(({ name, smiles, fragments }) => ({ name, smiles, hint: name, fragments: fragments.map(f => ({ smiles: f })) })) }]
+});
+
+let game: MarkGame | undefined;
+
+beforeEach(() => {
+  localStorage.setItem(TUTORIAL_SEEN_KEY, "1");
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  document.body.className = MARK_BODY_CLASS;
+  document.body.innerHTML = MARK_BODY_HTML;
+});
+
+afterEach(() => {
+  game?.dispose();
+  game = undefined;
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  document.body.innerHTML = "";
+  localStorage.clear();
+});
+
+const mount = async (bankText?: string) => {
+  const predictor: MarkPredictor = { predict: async () => ({ result: fakeResult([]), atomIds: [] }), close: () => undefined };
+  if (bankText !== undefined) {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance", "Date", "requestAnimationFrame", "cancelAnimationFrame"] });
+  }
+  game = mountMarkGame(document, {
+    createDrawSurface: () => new FakeDrawSurface(), createPredictor: () => predictor, debounceMs: 0, autoDismissSplash: false,
+    ...(bankText !== undefined ? { loadBankText: async () => bankText } : {})
+  });
+  if (bankText !== undefined) await game.bankLoaded;
+  game.dismissSplashScreen();
+  game.setMode("fragments");
+  return game;
+};
+
+const viewport = () => document.getElementById("fragment-viewport")!;
+const shown = () => {
+  const notice = document.getElementById("fragment-click-notice")!;
+  return notice.classList.contains("hidden") ? null : notice.textContent;
+};
+const pointer = (target: EventTarget, type: string, x: number, y: number, pointerId = 1) => {
+  const Ctor = (window as unknown as { PointerEvent?: typeof MouseEvent }).PointerEvent ?? MouseEvent;
+  const event = new Ctor(type, { clientX: x, clientY: y, bubbles: true });
+  Object.defineProperty(event, "pointerId", { value: pointerId });
+  target.dispatchEvent(event);
+};
+/** A press on a control, as a player makes it: the pointer goes down on it, then it is clicked. */
+const press = (element: HTMLElement) => {
+  pointer(element, "pointerdown", 0, 0);
+  element.click();
+};
+const byId = (id: string) => document.getElementById(id)!;
+const key = (target: EventTarget, init: KeyboardEventInit) => target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, ...init }));
+const clickPort = (fragmentId: number, index = 0) => {
+  const fragment = game!.assembly.fragments[fragmentId];
+  const point = game!.assembly.portPosition({ fragmentId, portId: fragment.ports[index].id })!;
+  pointer(viewport(), "pointerdown", point.x, point.y);
+  pointer(window, "pointerup", point.x, point.y);
+};
+const modeButton = (mode: "draw" | "fragments") => document.querySelector<HTMLButtonElement>(`.mode-btn[data-mode="${mode}"]`)!;
+const matchText = () => document.getElementById("match-text")!.textContent;
+const escape = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+
+describe("the click notice lives until the player's next action", () => {
+  it("a. Ethyl Acetate: a mode switch, or a click on the mode already shown, clears it, also from a dead end", async () => {
+    await mount();
+    game!.loadProblem(0, 0);
+    game!.setMode("fragments");
+    // Loose CH2, then loose CO.
+    clickPort(1);
+    clickPort(3);
+    expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+    modeButton("draw").click();
+    expect(shown()).toBeNull();
+    modeButton("fragments").click();
+    expect(shown()).toBeNull();
+
+    clickPort(1);
+    clickPort(3);
+    expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+    modeButton("fragments").click();
+    expect(shown()).toBeNull();
+
+    // A dead end: the primary CH3 joined to the other CH3, then a loose valence clicked. Break or Undo can free one.
+    clickPort(0);
+    clickPort(4);
+    expect(game!.assembly.openValencesOnPrimary()).toBe(0);
+    expect(matchText()).not.toMatch(/Matched/);
+    clickPort(1);
+    expect(shown()).toBe(DEAD_END_NOTICE);
+    modeButton("fragments").click();
+    expect(shown()).toBeNull();
+  });
+
+  it("b. never shown while matched: ethane joined, then both open valences of the spare O", async () => {
+    await mount(bank({ name: "Ethane", smiles: "CC", fragments: ["C*", "C*", "O(*)*"] }));
+    expect(document.getElementById("problem-hint-label")!.textContent).toBe("Ethane");
+    clickPort(0);
+    clickPort(1);
+    expect(game!.assembly.hasJoinedBonds()).toBe(true);
+    expect(matchText()).toBe("Spectrum Matched!");
+    clickPort(2, 0);
+    expect(shown()).toBeNull();
+    clickPort(2, 1);
+    expect(shown()).toBeNull();
+    expect(matchText()).toBe("Spectrum Matched!");
+  });
+
+  it("c. a drag that solves the deal clears a notice showing; the stuck dead end says only that", async () => {
+    await mount(bank({ name: "Ethane", smiles: "CC", fragments: ["CC", "O*"] }));
+    expect(document.getElementById("problem-hint-label")!.textContent).toBe("Ethane");
+    expect(game!.assembly.untouched).toBe(true);
+    expect(matchText()).not.toMatch(/Matched/);
+    // Untouched: nothing to break, nothing to undo.
+    clickPort(1);
+    expect(shown()).toBe(DEAD_END_STUCK_NOTICE);
+
+    // Drag the primary CC card: the deal becomes the player's, and is ethane.
+    const box = game!.assembly.containerBox(game!.assembly.objectOfFragment(0)!);
+    const at = { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 };
+    expect(game!.assembly.hitTestCluster(at.x, at.y)).toBe(0);
+    pointer(viewport(), "pointerdown", at.x, at.y);
+    pointer(window, "pointermove", at.x + 30, at.y + 20);
+    pointer(window, "pointerup", at.x + 30, at.y + 20);
+    expect(game!.assembly.untouched).toBe(false);
+    expect(matchText()).toBe("Spectrum Matched!");
+    expect(shown()).toBeNull();
+  });
+
+  it("d. propane: the same-atom refusal goes when a loose valence is selected, and Escape shows nothing", async () => {
+    await mount(bank({ name: "Propane", smiles: "CCC", fragments: ["C(*)*", "C*", "C*"] }));
+    expect(document.getElementById("problem-hint-label")!.textContent).toBe("Propane");
+    clickPort(0, 0);
+    clickPort(0, 1);
+    expect(game!.assembly.hasJoinedBonds()).toBe(false);
+    expect(shown()).toBe(SAME_ATOM_NOTICE);
+    clickPort(1);
+    expect(shown()).toBeNull();
+    escape();
+    expect(shown()).toBeNull();
+  });
+
+  it("e. a refused join's reason stays through pointer moves until the next action", async () => {
+    await mount(bank({ name: "Propane", smiles: "CCC", fragments: ["C(*)*", "C*", "C*"] }));
+    clickPort(0, 0);
+    clickPort(0, 1);
+    expect(shown()).toBe(SAME_ATOM_NOTICE);
+    // Hovering over ports, over cards and over empty space, in the viewport and on the page: still there.
+    const { assembly } = game!;
+    const port = assembly.portPosition({ fragmentId: 1, portId: assembly.fragments[1].ports[0].id })!;
+    for (const [x, y] of [[port.x, port.y], [port.x + 40, port.y + 40], [2, 2], [900, 700]]) {
+      pointer(viewport(), "pointermove", x, y);
+      pointer(window, "pointermove", x, y);
+      expect(shown()).toBe(SAME_ATOM_NOTICE);
+    }
+    // The next action, a press on empty space (a pan), clears it.
+    let empty: { x: number; y: number } | undefined;
+    for (let y = 2; y < 1500 && !empty; y += 10) {
+      for (let x = 2; x < 2000; x += 10) {
+        if (assembly.hitTestCluster(x, y) === null && assembly.hitTestOpenPort(x, y) === null) { empty = { x, y }; break; }
+      }
+    }
+    if (!empty) throw new Error("no empty point in the world");
+    pointer(viewport(), "pointerdown", empty.x, empty.y);
+    expect(shown()).toBeNull();
+    pointer(window, "pointerup", empty.x, empty.y);
+    expect(shown()).toBeNull();
+  });
+
+  it("Undo, Reset and Break a Bond each clear it as they start", async () => {
+    await mount(bank({ name: "Propane", smiles: "CCC", fragments: ["C(*)*", "C*", "C*"] }));
+    const refuse = () => {
+      clickPort(0, 0);
+      clickPort(0, 1);
+      expect(shown()).toBe(SAME_ATOM_NOTICE);
+    };
+    refuse();
+    press(byId("btn-frag-undo"));
+    expect(shown()).toBeNull();
+    refuse();
+    press(byId("btn-frag-reset"));
+    expect(shown()).toBeNull();
+    refuse();
+    // Nothing joined yet, so Break a Bond does nothing else; it is still an action.
+    press(byId("btn-break-bond"));
+    expect(shown()).toBeNull();
+    refuse();
+    // A new problem clears it even with no press (loadProblem).
+    byId("btn-next-problem").click();
+    expect(shown()).toBeNull();
+  });
+
+  it("a bare click (a screen reader's, with no press or key) on Reset or Load structures.js clears it; the click after the press that set it does not", async () => {
+    await mount(bank({ name: "Propane", smiles: "CCC", fragments: ["C(*)*", "C*", "C*"] }));
+    const refuse = () => {
+      clickPort(0, 0);
+      clickPort(0, 1);
+      expect(shown()).toBe(SAME_ATOM_NOTICE);
+    };
+    refuse();
+    // The click that follows the press which set the notice leaves it.
+    viewport().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(shown()).toBe(SAME_ATOM_NOTICE);
+    byId("btn-frag-reset").click();
+    expect(shown()).toBeNull();
+    refuse();
+    byId("btn-load-structures").click();
+    expect(shown()).toBeNull();
+  });
+
+  it("any press on the page clears it: Load structures.js (picker cancelled), 1H/13C, Timer, Debug, How to play", async () => {
+    await mount(bank({ name: "Propane", smiles: "CCC", fragments: ["C(*)*", "C*", "C*"] }));
+    const refuse = () => {
+      clickPort(0, 0);
+      clickPort(0, 1);
+      expect(shown()).toBe(SAME_ATOM_NOTICE);
+    };
+    const controls = [
+      byId("btn-load-structures"),
+      document.querySelector<HTMLElement>('.nucleus-btn[data-nucleus="13C"]')!,
+      byId("timer-toggle-checkbox"),
+      byId("debug-mode-checkbox"),
+      byId("btn-how-to-play")
+    ];
+    for (const control of controls) {
+      refuse();
+      // The press alone ends it: a picker opened and cancelled (or a tutorial shown) changes nothing after.
+      pointer(control, "pointerdown", 0, 0);
+      expect(shown(), control.id || control.textContent!).toBeNull();
+    }
+    // A press on the page off every control.
+    refuse();
+    pointer(byId("workspace-container"), "pointerdown", 0, 0);
+    expect(shown()).toBeNull();
+  });
+
+  it("a second finger's press clears it", async () => {
+    await mount(bank({ name: "Propane", smiles: "CCC", fragments: ["C(*)*", "C*", "C*"] }));
+    const { assembly } = game!;
+    // The first finger taps the same atom's two valences and stays down on the second: refused.
+    clickPort(0, 0);
+    const second = assembly.portPosition({ fragmentId: 0, portId: assembly.fragments[0].ports[1].id })!;
+    pointer(viewport(), "pointerdown", second.x, second.y, 1);
+    expect(shown()).toBe(SAME_ATOM_NOTICE);
+    // A second finger goes down, anywhere: the notice goes.
+    pointer(byId("spectrum-panel"), "pointerdown", 5, 5, 2);
+    expect(shown()).toBeNull();
+    pointer(window, "pointerup", 0, 0, 1);
+  });
+
+  it("Escape (also with a checkbox focused), Ctrl/Cmd+Z and Enter/Space on a focused button or checkbox clear it", async () => {
+    await mount(bank({ name: "Propane", smiles: "CCC", fragments: ["C(*)*", "C*", "C*"] }));
+    const refuse = () => {
+      clickPort(0, 0);
+      clickPort(0, 1);
+      expect(shown()).toBe(SAME_ATOM_NOTICE);
+    };
+    const presses: [EventTarget, KeyboardEventInit][] = [
+      [byId("timer-toggle-checkbox"), { key: "Escape" }],
+      [byId("debug-mode-checkbox"), { key: "Escape" }],
+      [document.body, { key: "Escape" }],
+      [document.body, { key: "z", ctrlKey: true }],
+      [document.body, { key: "Z", metaKey: true }],
+      [byId("timer-toggle-checkbox"), { key: "z", ctrlKey: true }],
+      [byId("btn-frag-reset"), { key: "Enter" }],
+      [byId("btn-load-structures"), { key: " " }],
+      [byId("debug-mode-checkbox"), { key: " " }],
+      [document.querySelector('.nucleus-btn[data-nucleus="1H"]')!, { key: "Enter" }]
+    ];
+    for (const [target, init] of presses) {
+      refuse();
+      key(target, init);
+      expect(shown(), `${(target as HTMLElement).id} ${JSON.stringify(init)}`).toBeNull();
+    }
+    // Other keys are not actions: typing a letter, or Enter on the page itself, leaves it.
+    refuse();
+    key(document.body, { key: "a" });
+    key(document.body, { key: "Enter" });
+    expect(shown()).toBe(SAME_ATOM_NOTICE);
+  });
+
+  it("dispose removes the page-wide listeners", async () => {
+    const removed = vi.spyOn(document.body, "removeEventListener");
+    const removedWin = vi.spyOn(window, "removeEventListener");
+    await mount();
+    game!.dispose();
+    game = undefined;
+    expect(removed.mock.calls.some(([type, , opts]) => type === "pointerdown" && (opts as AddEventListenerOptions)?.capture)).toBe(true);
+    expect(removedWin.mock.calls.some(([type, , opts]) => type === "keydown" && (opts as AddEventListenerOptions)?.capture)).toBe(true);
+  });
+});
+
+describe("where the click notice floats", () => {
+  // jsdom measures every element as 0 x 0, so the page's own sizes are given here. The click notice is measured
+  // from its text: 12 px semibold at about 7 px a character, wrapped to the width the page allows it, 16 px lines
+  // and 8 + 12 px of padding and border.
+  const SIZES: Record<string, [number, number]> = {
+    "fragment-toolbar": [152, 136], "mode-switch": [142, 30], "remaining-formula-card": [240, 60], "fragment-notice": [320, 64]
+  };
+  const noticeSize = (element: HTMLElement): [number, number] => {
+    const maxWidth = parseFloat(element.style.maxWidth) || 320;
+    const text = (element.textContent ?? "").length * 7;
+    const width = Math.min(maxWidth, text + 26);
+    const lines = Math.max(1, Math.ceil(text / (width - 26)));
+    return [Math.round(width), 18 + 16 * lines];
+  };
+  const visibleSize = (element: HTMLElement): [number, number] => {
+    if (element.classList.contains("hidden")) return [0, 0];
+    if (element.id === "fragment-click-notice") return noticeSize(element);
+    if (element.id === "hud-right") {
+      const kids = [...element.children].map(child => visibleSize(child as HTMLElement)).filter(([w]) => w > 0);
+      return kids.length === 0 ? [0, 0] : [Math.max(...kids.map(([w]) => w)), kids.reduce((sum, [, h]) => sum + h, 0) + 6 * (kids.length - 1)];
+    }
+    return SIZES[element.id] ?? [0, 0];
+  };
+
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) { return visibleSize(this)[0]; });
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) { return visibleSize(this)[1]; });
+  });
+
+  const resizeTo = (width: number, height: number) => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: height });
+    window.dispatchEvent(new Event("resize"));
+  };
+  const px = (value: string) => parseFloat(value);
+  const snapshot = () => {
+    const style = (id: string) => {
+      const { left, top, width, height } = document.getElementById(id)!.style;
+      return { left, top, width, height };
+    };
+    return JSON.stringify({
+      cards: game!.assembly.molecules.map(molecule => game!.assembly.containerBox(molecule.id)),
+      document: game!.assembly.document,
+      viewport: style("fragment-viewport"), canvas: style("fragment-canvas"), spectrum: style("spectrum-panel")
+    });
+  };
+
+  /** The page boxes the test reads back from the elements' styles. */
+  const boxOf = (element: HTMLElement, size?: [number, number]) => {
+    const { left, top, width, height } = element.style;
+    const [w, h] = size ?? [px(width), px(height)];
+    return { minX: px(left), minY: px(top), maxX: px(left) + w, maxY: px(top) + h };
+  };
+  /** The primary's open valences, where the page shows them. */
+  const valences = () => {
+    const { assembly } = game!;
+    const view = boxOf(viewport());
+    return [...assembly.cluster(0)].flatMap(id => assembly.fragments[id].ports.filter(port => !port.connectedTo)
+      .map(port => assembly.atomPosition(port.starAtomId)!)
+      .map(point => ({ x: view.minX + point.x - viewport().scrollLeft, y: view.minY + point.y - viewport().scrollTop })));
+  };
+  type Box = ReturnType<typeof boxOf>;
+  const covers = (box: Box, point: { x: number; y: number }) => {
+    const reach = Math.max(8, 20 * game!.assembly.scale);
+    return point.x + reach > box.minX && point.x - reach < box.maxX && point.y + reach > box.minY && point.y - reach < box.maxY;
+  };
+  const noticeBox = () => {
+    const notice = byId("fragment-click-notice");
+    return boxOf(notice, noticeSize(notice));
+  };
+
+  for (const [width, height] of [[360, 568], [375, 568], [350, 600], [390, 550], [320, 568], [1024, 600], [1440, 900]]) {
+    it(`at ${width} x ${height}: Ethyl Acetate's unanchored-join notice covers no open valence of the primary, on screen`, async () => {
+      await mount();
+      resizeTo(width, height);
+      game!.loadProblem(0, 0);
+      game!.setMode("fragments");
+      const before = snapshot();
+      // Loose CH2, then loose CO.
+      clickPort(1);
+      clickPort(3);
+      expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+      expect(snapshot()).toBe(before);
+
+      const notice = byId("fragment-click-notice");
+      expect(notice.classList.contains("pointer-events-none")).toBe(true);
+      // Above the spectrum panel in z-order (z-30 over its z-20, which it may overlap).
+      expect(notice.classList.contains("z-30")).toBe(true);
+      expect(byId("spectrum-panel").classList.contains("z-20")).toBe(true);
+      const view = boxOf(viewport());
+      const spectrum = boxOf(byId("spectrum-panel"));
+      const box = noticeBox();
+      // Fully on the page: never past its sides, its top, or the spectrum panel's foot; at most 20rem wide.
+      expect(box.minX).toBeGreaterThanOrEqual(0);
+      expect(box.maxX).toBeLessThanOrEqual(width);
+      expect(box.minY).toBeGreaterThanOrEqual(0);
+      expect(box.maxY).toBeLessThanOrEqual(spectrum.maxY);
+      expect(box.maxX - box.minX).toBeLessThanOrEqual(320);
+      if (box.minY >= view.maxY) {
+        // Over the spectrum panel, just below the viewport: as wide as 20rem and the page allow, so readable.
+        expect(box.minY).toBeLessThan(spectrum.minY + 16);
+        expect(box.maxX - box.minX).toBe(Math.min(320, width - 8));
+      } else {
+        // Over the viewport, inside it, at its top or its bottom.
+        expect(box.minX).toBeGreaterThanOrEqual(view.minX);
+        expect(box.maxX).toBeLessThanOrEqual(view.maxX + 1);
+        expect([view.minY + 4, Math.round(view.maxY - 4 - (box.maxY - box.minY))]).toContain(box.minY);
+      }
+
+      const points = valences();
+      expect(points.length).toBeGreaterThan(0);
+      for (const point of points) expect(covers(box, point), `${JSON.stringify(point)} under ${JSON.stringify(box)}`).toBe(false);
+    });
+  }
+
+  it("at 360 x 420, a short window whose workspace scrolls: inside the part seen, scrolled or not, covering no open valence", async () => {
+    await mount();
+    resizeTo(360, 420);
+    game!.loadProblem(0, 0);
+    game!.setMode("fragments");
+    // The Debug panel open in the notices column: too tall a page for the window, so the workspace scrolls.
+    byId("debug-mode-checkbox").click();
+    clickPort(1);
+    clickPort(3);
+    expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+    const workspace = byId("workspace-container");
+    // jsdom has no scrolling: the workspace's seen height is the window's less the 52 px header, as the page takes it.
+    const seen = 420 - 52;
+    const contentHeight = px(byId("fragment-canvas").style.height);
+    expect(contentHeight).toBeGreaterThan(seen);
+    expect(workspace.style.overflowY).toBe("auto");
+    let scrollTop = 0;
+    Object.defineProperty(workspace, "scrollTop", { configurable: true, get: () => scrollTop, set: (value: number) => { scrollTop = value; } });
+    for (const at of [0, Math.round((contentHeight - seen) / 2), contentHeight - seen]) {
+      scrollTop = at;
+      workspace.dispatchEvent(new Event("scroll"));
+      expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+      const box = noticeBox();
+      expect(box.minY, `scrolled to ${at}`).toBeGreaterThanOrEqual(at);
+      expect(box.maxY, `scrolled to ${at}`).toBeLessThanOrEqual(at + seen);
+      expect(box.minX).toBeGreaterThanOrEqual(0);
+      expect(box.maxX).toBeLessThanOrEqual(360);
+      for (const point of valences()) expect(covers(box, point), `scrolled to ${at}: ${JSON.stringify(point)} under ${JSON.stringify(box)}`).toBe(false);
+    }
+  });
+
+  it("moves out of the way when the drawing slides under it (a drag or a scroll redraws it)", async () => {
+    await mount();
+    resizeTo(1440, 900);
+    game!.loadProblem(0, 0);
+    game!.setMode("fragments");
+    clickPort(1);
+    clickPort(3);
+    expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+    const old = noticeBox();
+    // Slide the primary's open valence to the middle of where the notice is.
+    const [point] = valences();
+    expect(covers(old, point)).toBe(false);
+    const { assembly } = game!;
+    assembly.moveCluster(0, (old.minX + old.maxX) / 2 - point.x, (old.minY + old.maxY) / 2 - point.y);
+    expect(valences().some(moved => covers(old, moved))).toBe(true);
+    // Redrawn (as a drag or a scroll redraws): placed again, clear of every valence.
+    viewport().dispatchEvent(new Event("scroll"));
+    expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+    const box = noticeBox();
+    for (const moved of valences()) expect(covers(box, moved), `${JSON.stringify(moved)} under ${JSON.stringify(box)}`).toBe(false);
+  });
+});
