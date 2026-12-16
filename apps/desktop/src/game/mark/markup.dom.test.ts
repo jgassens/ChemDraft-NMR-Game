@@ -90,10 +90,11 @@ describe("the upright-phone Draw layout", () => {
       "#draw-toolbar { box-sizing: border-box; left: 8px; right: 8px; top: 66px;",
       "#remaining-formula-card { box-sizing: border-box; flex: 0 1 auto; min-width: 24px; max-width: 104px; height: 32px;",
       "#draw-hint, #debug-panel { display: none !important; }",
-      "#workspace-container:has(#draw-toolbar:not(.hidden)) #hud-right > :is(#stereo-badge, #bank-notice, #carry-notice):not(.hidden)",
-      "#workspace-container:has(#hud-right > :is(#stereo-badge, #bank-notice, #carry-notice):not(.hidden)) #draw-surface { top: 160px; height: calc(100% - 386px); }",
+      "#workspace-container:has(#draw-toolbar:not(.hidden)) #hud-right > :is(#bank-notice, #carry-notice):not(.hidden)",
       "#spectrum-panel { left: 8px; right: 8px; bottom: 8px; height: 210px; }"
     ]) expect(css).toContain(rule);
+    // Nothing shown during Draw moves the drawing surface (phoneLayout6.dom.test.ts checks the cascade).
+    expect(css).not.toMatch(/:has\([^{]*#(stereo-badge|bank-notice|carry-notice)[^{]*\)[^{,]*#draw-surface/);
   });
 
   it("keeps every canvas's CSS size independent of its pixel buffer", () => {

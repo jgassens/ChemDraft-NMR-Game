@@ -35,6 +35,8 @@ const LEGEND_STEP = 14.5;
 export const MIN_CARD_H = 64;
 export const BADGE_FONT = "700 9.5px 'JetBrains Mono', monospace";
 export const NOTE_FONT = "500 9.5px 'Inter', sans-serif";
+/** The card's title line ("✓ <name> — ¹H Peak Assignments"), as render draws it. */
+export const TITLE_FONT = "700 10px 'Inter', sans-serif";
 const BADGE_H = 14;
 const BADGE_GAP = 2;
 /** The room a pill keeps from an atom label, and its ordinary placement radius before a leader line is needed, CSS px. */
@@ -220,12 +222,12 @@ export function structureCardLayout(input: StructureCardInput): StructureCardLay
   const subtitle = note ? wrap(note, textRight - card.x - 12, measure) : [input.coarsePointer
     ? input.nucleus === "13C" ? TOUCH_CARBON_HINT : TOUCH_HINT
     : input.nucleus === "13C" ? CARBON_HINT : HINT];
-  const subtitleBoxes = subtitle.map((line, index) => ({
+  const title = `✓ ${input.name} — ${nucleusLabel(input.nucleus ?? "1H")} Peak Assignments`;
+  // The title and the hint (or note) lines: no pill is placed over them.
+  const textBoxes = [{ x: card.x + 12, y: card.y + 8, w: measure(title, TITLE_FONT), h: 12 }, ...subtitle.map((line, index) => ({
     x: card.x + 12, y: card.y + 21 + index * 12, w: measure(line, NOTE_FONT), h: 12
-  }));
-  const layout: StructureCardLayout = {
-    card, title: `✓ ${input.name} — ${nucleusLabel(input.nucleus ?? "1H")} Peak Assignments`, subtitle, legend, molecule: null, badges: [], hitTargets: []
-  };
+  }))];
+  const layout: StructureCardLayout = { card, title, subtitle, legend, molecule: null, badges: [], hitTargets: [] };
   if (declined || depiction.molecule.atoms.length === 0) return layout;
 
   const { molecule, document, labelScale } = cardMolecule(depiction);
@@ -303,7 +305,7 @@ export function structureCardLayout(input: StructureCardInput): StructureCardLay
     // His place, then (only if it would overlap a pill already placed, a bond, or no free place was found along
     // the direction) the nearest free place on rings around it, so no two pills overlap and none covers a label.
     const blocked = (px: number, py: number) => hitsLabel(px, py) || hitsBond(px, py) ||
-      subtitleBoxes.some(other => overlaps(badgeBox({ x: px, y: py, w, h }), other, BADGE_GAP)) ||
+      textBoxes.some(other => overlaps(badgeBox({ x: px, y: py, w, h }), other, BADGE_GAP)) ||
       placed.some(other => overlaps(badgeBox({ x: px, y: py, w, h }), other, BADGE_GAP));
     let moved = false;
     if (terminalCarbonLabel && blocked(x, y)) {

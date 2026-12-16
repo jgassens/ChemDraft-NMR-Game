@@ -737,7 +737,20 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const stereoBadge = $("stereo-badge");
     if (mode === "draw" && (drawnChiral.size > 0 || predicted.some(m => m.isDiastereotopic))) {
       stereoBadge.classList.remove("hidden");
-      stereoBadge.textContent = nucleus === "13C" ? "Chiral centre in the drawing" : "Chiral / Diastereotopic ¹H splitting active";
+      const [long, short] = nucleus === "13C"
+        ? ["Chiral centre in the drawing", "Chiral centre"]
+        : ["Chiral / Diastereotopic ¹H splitting active", "Chiral / diastereotopic"];
+      // Phones show the short text as a one-line pill (markup.ts); the title keeps the whole of it.
+      if (stereoBadge.title !== long) {
+        const longText = doc.createElement("span");
+        longText.className = "stereo-long";
+        longText.textContent = long;
+        const shortText = doc.createElement("span");
+        shortText.className = "stereo-short";
+        shortText.textContent = short;
+        stereoBadge.replaceChildren(longText, shortText);
+        stereoBadge.title = long;
+      }
     } else {
       stereoBadge.classList.add("hidden");
     }

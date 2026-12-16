@@ -1,6 +1,17 @@
 import { DESKTOP_DRAW_TOOLBAR_OWN_LINE_MAX_WIDTH, LANDSCAPE_PHONE_MEDIA_QUERY, UPRIGHT_PHONE_MEDIA_QUERY } from "./phoneLayout";
 
 /**
+ * Phones, both ways up (in each phone block below): Draw's stereo badge is a one-line pill with its short text,
+ * always in the same place, inside the drawing area at its bottom left (right of the sideways rail); #hud-right
+ * reaches the area's bottom in Draw for it. It takes no pointer, so strokes pass through it, and showing or
+ * hiding it moves nothing.
+ */
+const PHONE_STEREO_PILL = `
+      #workspace-container:has(#draw-toolbar:not(.hidden)) #hud-right > #stereo-badge { position: absolute; left: 4px; top: auto; bottom: 4px; box-sizing: border-box; width: max-content; height: 20px; padding: 2px 8px; overflow: hidden; border-radius: 9999px; font-size: 10px; line-height: 14px; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; }
+      #stereo-badge .stereo-long { display: none; }
+      #stereo-badge .stereo-short { display: inline; }`;
+
+/**
  * The page body of Mark Elliott's free-draw-version.html, ported as static markup, with the fragment
  * canvas and left toolbar of his v7 fragment-assembly page (Break a Bond, Undo, Reset, Load structures.js)
  * for Fragments mode. Changes from his pages: a Draw | Fragments mode switch (floating at the top of the
@@ -90,6 +101,7 @@ export const MARK_BODY_HTML = `
     #draw-surface { width: 100%; height: 100%; }
     #draw-canvas, #draw-editor { width: 100%; height: 100%; }
     #congrats-compact-summary { display: none; }
+    #stereo-badge .stereo-short { display: none; }
     @media (min-width: 600px) and (max-width: ${DESKTOP_DRAW_TOOLBAR_OWN_LINE_MAX_WIDTH}px) {
       #draw-toolbar { top: 60px; }
     }
@@ -140,6 +152,9 @@ export const MARK_BODY_HTML = `
       #draw-hint, #debug-panel { display: none !important; }
       #draw-tool-notice { left: 84px; top: 70px; width: calc(55% - 97px); }
       #hud-right { right: calc(45% + 5px); max-width: calc(55% - 72px) !important; gap: 2px; }
+      /* In Draw the notices column spans the board's width down to its bottom, where the stereo pill sits. */
+      #workspace-container:has(#draw-toolbar:not(.hidden)) #hud-right { left: 84px; bottom: 8px; }
+      #workspace-container:has(#draw-toolbar:not(.hidden)) #hud-right > #stereo-badge { max-width: calc(100% - 8px); }${PHONE_STEREO_PILL}
       #spectrum-atoms-slot { display: contents; min-width: 0; }
       #remaining-formula-card { box-sizing: border-box; flex: 0 0 auto; min-width: 24px; max-width: 104px; height: 26px; padding: 1px 3px; border-radius: 9999px; flex-direction: row; align-items: center; overflow: hidden; }
       #remaining-formula-card > div:first-child { min-width: 0; }
@@ -156,7 +171,11 @@ export const MARK_BODY_HTML = `
       #congrats-overlay > div { box-sizing: border-box; display: flex; align-items: center; gap: 6px; width: 100%; max-width: none; height: 48px; max-height: none; overflow: hidden; padding: 3px 6px; border-radius: 12px; white-space: nowrap; }
       #congrats-overlay.header-solved > div { height: 100%; max-height: 40px; padding: 2px 4px; border-radius: 8px; animation: none; }
       #congrats-overlay > div > .inline-flex:first-child, #congrats-overlay h2, #congrats-subtitle, #congrats-score-breakdown { display: none; }
-      #congrats-compact-summary { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+      /* One tick only (the summary's), and the problem's name before the Next label: the summary never shrinks
+         below its content but leaves Next its 40px arrow, and it is Next's label that gives way. */
+      #congrats-overlay > div > #congrats-compact-summary + .inline-flex { display: none; }
+      #congrats-compact-summary { display: flex; flex: 1 0 auto; max-width: calc(100% - 46px); align-items: center; gap: 4px; min-width: 0; overflow: hidden; }
+      #congrats-compact-summary > span:first-child { flex-shrink: 0; font-size: 11px; }
       #congrats-compact-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 700; }
       #congrats-compact-points { flex-shrink: 0; color: #4f46e5; font: 700 10px 'JetBrains Mono', monospace; }
       #next-problem-cta-wrap { flex: 0 1 auto; min-width: 0; max-width: 65%; margin-top: 0; }
@@ -177,12 +196,14 @@ export const MARK_BODY_HTML = `
         #draw-toolbar { width: 106px; max-width: 106px; height: 170px; grid-template-columns: repeat(3, 32px); }
         #workspace-container:has(#draw-toolbar:not(.hidden)) #mode-switch { left: 116px; }
         #draw-surface { left: 116px; width: calc(55% - 121px); }
+        #workspace-container:has(#draw-toolbar:not(.hidden)) #hud-right { left: 116px; }
         #draw-tool-notice { left: 116px; width: calc(55% - 129px); }
       }
       @media (max-height: 215px) {
         #draw-toolbar { width: 138px; max-width: 138px; height: 138px; grid-template-columns: repeat(4, 32px); }
         #workspace-container:has(#draw-toolbar:not(.hidden)) #mode-switch { left: 148px; }
         #draw-surface { left: 148px; width: calc(55% - 153px); }
+        #workspace-container:has(#draw-toolbar:not(.hidden)) #hud-right { left: 148px; }
         #draw-tool-notice { left: 148px; width: calc(55% - 161px); }
       }
     }
@@ -221,8 +242,11 @@ export const MARK_BODY_HTML = `
       #remaining-formula-display { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 16px; }
       #draw-hint, #debug-panel { display: none !important; }
       #draw-tool-notice { left: 8px; top: 120px; width: calc(100% - 16px); }
-      #workspace-container:has(#draw-toolbar:not(.hidden)) #hud-right > :is(#stereo-badge, #bank-notice, #carry-notice):not(.hidden) { position: absolute; left: 0; top: 108px; box-sizing: border-box; width: min(320px, calc(100vw - 16px)); max-height: 36px; overflow-y: auto; }
-      #workspace-container:has(#hud-right > :is(#stereo-badge, #bank-notice, #carry-notice):not(.hidden)) #draw-surface { top: 160px; height: calc(100% - 386px); }
+      /* Draw's notices overlay the top of the drawing area, below the tools; nothing shown during Draw moves or
+         resizes #draw-surface. The notices column reaches the drawing area's bottom, where the stereo pill sits. */
+      #workspace-container:has(#draw-toolbar:not(.hidden)) #hud-right > :is(#bank-notice, #carry-notice):not(.hidden) { position: absolute; left: 0; top: 108px; box-sizing: border-box; width: min(320px, calc(100vw - 16px)); max-height: 36px; overflow-y: auto; }
+      #workspace-container:has(#draw-toolbar:not(.hidden)) #hud-right { bottom: 226px; }
+      #workspace-container:has(#draw-toolbar:not(.hidden)) #hud-right > #stereo-badge { max-width: calc(100vw - 24px); }${PHONE_STEREO_PILL}
       #fragment-toolbar { box-sizing: border-box; left: 12px; top: 12px; height: 50px; max-width: calc(100% - 174px) !important; gap: 2px; padding: 4px; overflow-x: auto; }
       #btn-dismiss-bank-notice, #btn-dismiss-carry-notice { min-width: 32px; min-height: 32px; }
       #spectrum-panel { left: 8px; right: 8px; bottom: 8px; height: 210px; }
