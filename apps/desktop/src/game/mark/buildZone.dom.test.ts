@@ -126,6 +126,26 @@ describe("the build zone in the visible viewport", () => {
   });
 });
 
+describe("the build zone's label on a phone", () => {
+  it("is never painted over the primary card: inside the panel only clear of it, else left out (Ethyl Acetate)", () => {
+    const problem = LEVELS.flatMap(level => level.problems).find(p => p.name === "Ethyl Acetate")!;
+    let leftOut = 0;
+    for (let width = 300; width <= 420; width += 15) {
+      for (let height = 100; height <= 320; height += 10) {
+        const label = `Ethyl Acetate in ${width} x ${height}`;
+        const assembly = new FragmentAssembly();
+        assembly.load(fragmentsForProblem(problem), view(width, height));
+        const drawn = draw(assembly, width, height);
+        const card = assembly.cardBox(assembly.cluster(0));
+        if (drawn.zone && !drawn.label) leftOut++;
+        if (drawn.label) expect(overlap(drawn.label, card), `${label}: 'Build here' on the primary card`).toBe(false);
+      }
+    }
+    // Some of these viewports have room for the label nowhere but on the card: the panel is drawn without it.
+    expect(leftOut).toBeGreaterThan(0);
+  });
+});
+
 describe("the build zone scrolled away", () => {
   it("draws no label when the primary cluster is scrolled out of view", () => {
     const assembly = new FragmentAssembly();

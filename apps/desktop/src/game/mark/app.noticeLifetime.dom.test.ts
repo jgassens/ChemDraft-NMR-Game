@@ -220,6 +220,24 @@ describe("the click notice lives until the player's next action", () => {
     expect(shown()).toBeNull();
   });
 
+  it("a bare click (a screen reader's, with no press or key) on Reset or Load structures.js clears it; the click after the press that set it does not", async () => {
+    await mount(bank({ name: "Propane", smiles: "CCC", fragments: ["C(*)*", "C*", "C*"] }));
+    const refuse = () => {
+      clickPort(0, 0);
+      clickPort(0, 1);
+      expect(shown()).toBe(SAME_ATOM_NOTICE);
+    };
+    refuse();
+    // The click that follows the press which set the notice leaves it.
+    viewport().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(shown()).toBe(SAME_ATOM_NOTICE);
+    byId("btn-frag-reset").click();
+    expect(shown()).toBeNull();
+    refuse();
+    byId("btn-load-structures").click();
+    expect(shown()).toBeNull();
+  });
+
   it("any press on the page clears it: Load structures.js (picker cancelled), 1H/13C, Timer, Debug, How to play", async () => {
     await mount(bank({ name: "Propane", smiles: "CCC", fragments: ["C(*)*", "C*", "C*"] }));
     const refuse = () => {
@@ -416,6 +434,37 @@ describe("where the click notice floats", () => {
       for (const point of points) expect(covers(box, point), `${JSON.stringify(point)} under ${JSON.stringify(box)}`).toBe(false);
     });
   }
+
+  it("at 360 x 420, a short window whose workspace scrolls: inside the part seen, scrolled or not, covering no open valence", async () => {
+    await mount();
+    resizeTo(360, 420);
+    game!.loadProblem(0, 0);
+    game!.setMode("fragments");
+    // The Debug panel open in the notices column: too tall a page for the window, so the workspace scrolls.
+    byId("debug-mode-checkbox").click();
+    clickPort(1);
+    clickPort(3);
+    expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+    const workspace = byId("workspace-container");
+    // jsdom has no scrolling: the workspace's seen height is the window's less the 52 px header, as the page takes it.
+    const seen = 420 - 52;
+    const contentHeight = px(byId("fragment-canvas").style.height);
+    expect(contentHeight).toBeGreaterThan(seen);
+    expect(workspace.style.overflowY).toBe("auto");
+    let scrollTop = 0;
+    Object.defineProperty(workspace, "scrollTop", { configurable: true, get: () => scrollTop, set: (value: number) => { scrollTop = value; } });
+    for (const at of [0, Math.round((contentHeight - seen) / 2), contentHeight - seen]) {
+      scrollTop = at;
+      workspace.dispatchEvent(new Event("scroll"));
+      expect(shown()).toBe(UNANCHORED_JOIN_NOTICE);
+      const box = noticeBox();
+      expect(box.minY, `scrolled to ${at}`).toBeGreaterThanOrEqual(at);
+      expect(box.maxY, `scrolled to ${at}`).toBeLessThanOrEqual(at + seen);
+      expect(box.minX).toBeGreaterThanOrEqual(0);
+      expect(box.maxX).toBeLessThanOrEqual(360);
+      for (const point of valences()) expect(covers(box, point), `scrolled to ${at}: ${JSON.stringify(point)} under ${JSON.stringify(box)}`).toBe(false);
+    }
+  });
 
   it("moves out of the way when the drawing slides under it (a drag or a scroll redraws it)", async () => {
     await mount();

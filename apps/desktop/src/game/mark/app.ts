@@ -887,8 +887,11 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
    * Float the click notice where it covers no open valence of the structure being built (with the reach of a
    * click on it): over the fragment viewport at its top, else at its bottom, as wide as its text; else over the
    * top of the spectrum panel, just below the viewport, where no valence can be, as wide as 20rem and the page
-   * allow. It never moves a card or the viewport, and never takes a click (pointer-events: none). Called again
-   * whenever the fragments are drawn, so a dragged or scrolled structure never slides under it.
+   * allow. Always inside the part of the workspace seen now (a short window scrolls it): a viewport position
+   * counts only when it is seen whole, and the one over the spectrum panel is kept in view; should keeping it in
+   * view put it over an open valence, it goes to the top or the bottom of what is seen, whichever covers none,
+   * else fewer. It never moves a card or the viewport, and never takes a click (pointer-events: none). Called
+   * again whenever the fragments are drawn or the workspace scrolls, so nothing slides under it.
    */
   function placeClickNotice(): void {
     const page = fragmentPage;
@@ -900,25 +903,32 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       .map(port => assembly.atomPosition(port.starAtomId))
       .filter((point): point is Point => !!point)
       .map(point => ({ x: view.minX + point.x - fragmentViewport.scrollLeft, y: view.minY + point.y - fragmentViewport.scrollTop })));
+    // The part of the workspace seen now, in its content's coordinates.
+    const shownTop = workspace.scrollTop;
+    const shownBottom = Math.min(page.contentHeight, shownTop + (workspace.clientHeight || Math.max(1, win.innerHeight - 52)));
     const room = Math.max(0, view.maxX - view.minX - 2 * CLICK_NOTICE_INSET);
     clickNotice.style.width = "max-content";
     clickNotice.style.maxWidth = `${Math.min(CLICK_NOTICE_MAX_WIDTH, room)}px`;
-    const width = Math.min(clickNotice.offsetWidth, room);
-    const height = clickNotice.offsetHeight;
-    const left = (view.minX + view.maxX - width) / 2;
-    const clear = (top: number) => valences.every(point => point.x + reach <= left || point.x - reach >= left + width ||
-      point.y + reach <= top || point.y - reach >= top + height);
-    let top = [view.minY + CLICK_NOTICE_INSET, view.maxY - CLICK_NOTICE_INSET - height].find(clear);
-    if (top !== undefined) {
-      clickNotice.style.left = `${Math.round(left)}px`;
-    } else {
+    let width = Math.min(clickNotice.offsetWidth, room);
+    let height = clickNotice.offsetHeight;
+    let left = (view.minX + view.maxX - width) / 2;
+    const covered = (top: number) => valences.filter(point => point.x + reach > left && point.x - reach < left + width &&
+      point.y + reach > top && point.y - reach < top + height).length;
+    let top = [view.minY + CLICK_NOTICE_INSET, view.maxY - CLICK_NOTICE_INSET - height]
+      .find(at => at >= shownTop && at + height <= shownBottom && covered(at) === 0);
+    if (top === undefined) {
       // Over the spectrum panel (the notice is above it in z-order), on screen however short the panel is.
       const pageWidth = workspace.clientWidth || win.innerWidth;
-      const fullWidth = Math.max(0, Math.min(CLICK_NOTICE_MAX_WIDTH, pageWidth - 2 * CLICK_NOTICE_INSET));
-      clickNotice.style.width = clickNotice.style.maxWidth = `${fullWidth}px`;
-      top = Math.max(0, Math.min(view.maxY + CLICK_NOTICE_INSET, page.contentHeight - CLICK_NOTICE_INSET - clickNotice.offsetHeight));
-      clickNotice.style.left = `${Math.round((pageWidth - fullWidth) / 2)}px`;
+      width = Math.max(0, Math.min(CLICK_NOTICE_MAX_WIDTH, pageWidth - 2 * CLICK_NOTICE_INSET));
+      clickNotice.style.width = clickNotice.style.maxWidth = `${width}px`;
+      height = clickNotice.offsetHeight;
+      left = (pageWidth - width) / 2;
+      const highest = shownTop + CLICK_NOTICE_INSET;
+      const lowest = Math.max(shownTop, shownBottom - CLICK_NOTICE_INSET - height);
+      top = Math.max(shownTop, Math.min(view.maxY + CLICK_NOTICE_INSET, lowest));
+      if (covered(top) > 0) top = covered(lowest) < covered(Math.min(highest, lowest)) ? lowest : Math.min(highest, lowest);
     }
+    clickNotice.style.left = `${Math.round(left)}px`;
     clickNotice.style.top = `${Math.round(top)}px`;
   }
 
@@ -2000,6 +2010,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   listen(fragmentViewport, "scroll", () => {
     if (shownMode() === "fragments") renderDrawing();
   });
+  // A short window scrolls the workspace: the click notice stays in the part of it seen.
+  listen(workspace, "scroll", placeClickNotice);
 
   listen($("btn-break-bond"), "click", () => {
     if (!breakBondMode && !assembly.hasJoinedBonds()) return;
@@ -2011,6 +2023,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   });
   listen($("btn-frag-undo"), "click", undoFragmentAction);
   listen($("btn-frag-reset"), "click", () => {
+    // A Reset activated with no press (a screen reader's bare click) still ends the notice.
+    clickNoticeText = null;
     dealFragments();
     recomputeAndRenderAll();
   });
@@ -2059,7 +2073,11 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   }
 
   const fileInput = $<HTMLInputElement>("structures-file-input");
-  listen($("btn-load-structures"), "click", () => fileInput.click());
+  listen($("btn-load-structures"), "click", () => {
+    // An action, however it came (a screen reader's bare click has no press): the notice answered the last one.
+    clearClickNotice();
+    fileInput.click();
+  });
   listen(fileInput, "change", async () => {
     const file = fileInput.files?.[0];
     if (!file) return;
