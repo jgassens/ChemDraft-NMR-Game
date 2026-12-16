@@ -38,13 +38,13 @@ describe("the sideways-phone layout", () => {
     expect(text.split(query)).toHaveLength(2);
     for (const rule of [
       ".hdr-bar { box-sizing: border-box; height: 44px", "#spectrum-panel { left: calc(55% + 3px)",
-      "#draw-surface { top: 66px; right: auto; bottom: 8px; left: 76px; width: calc(55% - 81px); height: calc(100% - 74px); }", "#fragment-toolbar { box-sizing: border-box; left: 4px",
+      "#draw-surface { top: 66px; right: auto; bottom: 8px; left: 84px; width: calc(55% - 89px); height: calc(100% - 74px); }", "#fragment-toolbar { box-sizing: border-box; left: 4px",
       ".tutorial-card #tutorial-content { flex: 1 1 auto; min-height: 32px; overflow-y: auto; }"
     ]) expect(compact).toContain(rule);
     const outside = text.replace(compact, "");
     expect(outside).not.toContain("height: 44px");
     expect(outside).not.toContain("left: calc(55% + 3px)");
-    expect(outside).not.toContain("width: calc(55% - 81px)");
+    expect(outside).not.toContain("width: calc(55% - 89px)");
   });
 
   it("keeps the essential controls in the page and makes the tutorial's buttons independently reachable", () => {

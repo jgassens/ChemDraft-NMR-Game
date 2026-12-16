@@ -105,6 +105,11 @@ export interface DrawSurface {
   readonly tool: DrawTool | null;
   /** The editor's latest refusal, if it is recent. */
   readonly notice: string | undefined;
+  /**
+   * The latest refusal's id, new with every refusal, so the same message twice counts as two refusals
+   * (EditorNotice.id). Left out by a surface whose refusals have no id; the page then tells them apart by text.
+   */
+  readonly noticeId?: number;
   selectTool(tool: DrawTool): void;
   undo(): void;
   /** Whether Clear has a drawing to clear (false on an empty canvas and while the editor loads). */

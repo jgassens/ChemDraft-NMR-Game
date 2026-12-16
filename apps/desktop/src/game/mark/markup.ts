@@ -94,7 +94,8 @@ export const MARK_BODY_HTML = `
       #draw-toolbar { top: 60px; }
     }
     @media (min-width: 951px) and (max-width: ${DESKTOP_DRAW_TOOLBAR_OWN_LINE_MAX_WIDTH}px) and (max-height: 540px) {
-      #spectrum-panel { height: min(315px, calc(100% - 124px)); max-height: calc(100% - 124px); }
+      /* Draw only: Fragments mode sizes the spectrum panel itself (fragmentLayout.ts). */
+      #workspace-container:has(#draw-toolbar:not(.hidden)) #spectrum-panel { height: min(315px, calc(100% - 124px)); max-height: calc(100% - 124px); }
     }
     /* Sideways phones: one 44px header, then a 55/45 board/spectrum split with no page scrolling. */
     @media ${LANDSCAPE_PHONE_MEDIA_QUERY} {
@@ -115,22 +116,32 @@ export const MARK_BODY_HTML = `
       #workspace-container { flex: 1 1 0%; height: auto; min-height: 0; overflow: hidden; }
       #mode-switch { box-sizing: border-box; left: 62px; top: 12px; height: 50px; transform: none; padding: 2px; border-radius: 8px; }
       .mode-btn { height: 40px; padding: 2px 6px; font-size: 10px; border-radius: 6px; }
+      #workspace-container:has(#draw-toolbar:not(.hidden)) #mode-switch { left: 84px; }
       #spectrum-panel { left: calc(55% + 3px); right: 8px; top: 12px; bottom: 8px; width: auto; height: auto; min-height: 0; border-radius: 12px; }
-      .spectrum-header { height: 26px; min-height: 26px; padding: 0 6px; flex-wrap: nowrap; }
-      .spectrum-header > div:first-child { min-width: 0; gap: 8px; }
-      .spectrum-header > div:first-child > div { gap: 4px; font-size: 9px; }
+      /* The upright phone's short legends ("TARGET ¹H", "PREDICTED ¹H") on one line, without their colour swatches
+         (the text keeps its colour), so the atoms chip beside them is never cut short: it does not shrink, and if
+         anything must give way it is the legend's end. */
+      .spectrum-header { height: 26px; min-height: 26px; padding: 0 3px; flex-wrap: nowrap; }
+      .spectrum-header > div:first-child { min-width: 0; gap: 3px; }
+      .spectrum-header > div:first-child > div { min-width: 0; gap: 4px; font-size: 9px; }
+      .spectrum-header .legend-long, .spectrum-header .legend-swatch { display: none; }
+      .spectrum-header .legend { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #nucleus-switch { flex-shrink: 0; gap: 1px; padding: 1px; }
       .spectrum-header > div:last-child { display: none; }
       .nucleus-btn { min-width: 32px; min-height: 32px; padding: 1px 4px; font-size: 9px; }
-      #draw-surface { top: 66px; right: auto; bottom: 8px; left: 76px; width: calc(55% - 81px); height: calc(100% - 74px); }
-      #draw-toolbar { box-sizing: border-box; left: 4px; top: 2px; width: 62px; max-width: 62px; height: 230px; display: grid; grid-template-columns: repeat(2, 28px); grid-auto-rows: 32px; gap: 0; padding: 2px; overflow: visible; border-radius: 12px; }
+      /* Draw's rail: 32px tracks for its 32px tools inside 4px of padding, two columns of seven where the page is
+         at least 280px tall, three or four columns below (the media queries after this one); the mode switch,
+         the drawing surface and its notice start to the rail's right. */
+      #draw-surface { top: 66px; right: auto; bottom: 8px; left: 84px; width: calc(55% - 89px); height: calc(100% - 74px); }
+      #draw-toolbar { box-sizing: border-box; left: 4px; top: 2px; width: 74px; max-width: 74px; height: 234px; display: grid; grid-template-columns: repeat(2, 32px); grid-auto-rows: 32px; gap: 0; padding: 4px; overflow: visible; border-radius: 12px; }
       #draw-toolbar.hidden { display: none; }
-      #draw-toolbar button { box-sizing: border-box; width: 32px; min-width: 32px; height: 32px; min-height: 32px; flex-basis: 32px; justify-self: center; }
+      #draw-toolbar button { box-sizing: border-box; width: 32px; min-width: 32px; height: 32px; min-height: 32px; flex-basis: 32px; justify-self: center; align-self: center; }
       #fragment-toolbar button { width: 40px; height: 40px; flex-basis: 40px; }
       #draw-hint, #debug-panel { display: none !important; }
-      #draw-tool-notice { left: 76px; top: 70px; width: calc(55% - 89px); }
+      #draw-tool-notice { left: 84px; top: 70px; width: calc(55% - 97px); }
       #hud-right { right: calc(45% + 5px); max-width: calc(55% - 72px) !important; gap: 2px; }
       #spectrum-atoms-slot { display: contents; min-width: 0; }
-      #remaining-formula-card { box-sizing: border-box; flex: 0 1 auto; min-width: 24px; max-width: 104px; height: 26px; padding: 1px 5px; border-radius: 9999px; flex-direction: row; align-items: center; overflow: hidden; }
+      #remaining-formula-card { box-sizing: border-box; flex: 0 0 auto; min-width: 24px; max-width: 104px; height: 26px; padding: 1px 3px; border-radius: 9999px; flex-direction: row; align-items: center; overflow: hidden; }
       #remaining-formula-card > div:first-child { min-width: 0; }
       #remaining-formula-card > div:first-child > span:first-child, #excess-atoms-warning { display: none; }
       #remaining-formula-display { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; line-height: 14px; }
@@ -161,6 +172,19 @@ export const MARK_BODY_HTML = `
       #tutorial-demo { flex-shrink: 0; max-height: 56px !important; }
       .tutorial-actions { flex-shrink: 0; gap: 6px; margin-top: 8px; }
       .tutorial-actions button { padding: 6px 8px; }
+      /* Under 280px tall: Draw's rail in three columns of five (it fits from 216px), under 216px in four of four. */
+      @media (max-height: 279px) {
+        #draw-toolbar { width: 106px; max-width: 106px; height: 170px; grid-template-columns: repeat(3, 32px); }
+        #workspace-container:has(#draw-toolbar:not(.hidden)) #mode-switch { left: 116px; }
+        #draw-surface { left: 116px; width: calc(55% - 121px); }
+        #draw-tool-notice { left: 116px; width: calc(55% - 129px); }
+      }
+      @media (max-height: 215px) {
+        #draw-toolbar { width: 138px; max-width: 138px; height: 138px; grid-template-columns: repeat(4, 32px); }
+        #workspace-container:has(#draw-toolbar:not(.hidden)) #mode-switch { left: 148px; }
+        #draw-surface { left: 148px; width: calc(55% - 153px); }
+        #draw-tool-notice { left: 148px; width: calc(55% - 161px); }
+      }
     }
     /* Upright phones: controls occupy their own strips and the shared-axis spectrum needs less height. */
     @media ${UPRIGHT_PHONE_MEDIA_QUERY} {
@@ -186,7 +210,9 @@ export const MARK_BODY_HTML = `
       #draw-toolbar button { box-sizing: border-box; min-width: 32px; height: 40px; min-height: 40px; flex: 1 1 32px; }
       #fragment-toolbar button { width: 40px; height: 40px; flex-basis: 40px; }
       #draw-toolbar button svg { width: 16px; height: 16px; }
-      #draw-action-tools { position: absolute; box-sizing: border-box; left: 4px; top: -54px; width: 134px; height: 50px; display: flex; gap: 2px; padding: 4px; border: 1px solid rgba(226, 232, 240, .9); border-radius: 9999px; background: rgba(255, 255, 255, .95); box-shadow: 0 4px 12px rgba(203, 213, 225, .5); }
+      /* Erase, Undo and Clear: a pill in row 1, level with the mode switch. The id pair outranks the shared
+         "#draw-toolbar > .grid { display: contents }", which would otherwise put them back in row 2. */
+      #draw-toolbar > #draw-action-tools { position: absolute; box-sizing: border-box; left: 4px; top: -54px; width: 134px; height: 50px; display: flex; gap: 2px; padding: 4px; border: 1px solid rgba(226, 232, 240, .9); border-radius: 9999px; background: rgba(255, 255, 255, .95); box-shadow: 0 4px 12px rgba(203, 213, 225, .5); }
       #hud-right { left: 4px; right: auto; top: 12px; max-width: 82px !important; }
       #spectrum-atoms-slot { display: contents; min-width: 0; }
       #remaining-formula-card { box-sizing: border-box; flex: 0 1 auto; min-width: 24px; max-width: 104px; height: 32px; padding: 2px 6px; border-radius: 9999px; flex-direction: row; align-items: center; overflow: hidden; }
@@ -670,12 +696,12 @@ export const MARK_BODY_HTML = `
               class="nucleus-btn px-1.5 py-0.5 rounded text-[10px] font-semibold transition active:scale-95 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-transparent">¹³C</button>
           </div>
           <div class="flex items-center gap-1.5 font-semibold text-blue-700">
-            <span class="w-2.5 h-2.5 rounded-xs bg-blue-600 inline-block"></span>
-            <span>TARGET <span data-nucleus-label>¹H</span><span class="hidden sm:inline"> NMR</span></span>
+            <span class="legend-swatch w-2.5 h-2.5 rounded-xs bg-blue-600 inline-block"></span>
+            <span class="legend">TARGET <span data-nucleus-label>¹H</span><span class="legend-long hidden sm:inline"> NMR</span></span>
           </div>
           <div class="flex items-center gap-1.5 font-semibold text-emerald-700">
-            <span class="w-2.5 h-2.5 rounded-xs bg-emerald-600 inline-block"></span>
-            <span>PREDICTED <span data-nucleus-label>¹H</span><span class="hidden sm:inline"> NMR (LIVE)</span></span>
+            <span class="legend-swatch w-2.5 h-2.5 rounded-xs bg-emerald-600 inline-block"></span>
+            <span class="legend">PREDICTED <span data-nucleus-label>¹H</span><span class="legend-long hidden sm:inline"> NMR (LIVE)</span></span>
           </div>
           <div id="spectrum-atoms-slot"></div>
         </div>

@@ -15,6 +15,7 @@ export class FakeDrawSurface implements DrawSurface {
   document: ChemDraftDocument | undefined = emptyGameDocument("nmr-match-draw");
   tool: DrawTool | null = "bond-1";
   notice: string | undefined;
+  noticeId: number | undefined;
   active = true;
   readonly selected: DrawTool[] = [];
   private history: ChemDraftDocument[] = [];
@@ -34,6 +35,20 @@ export class FakeDrawSurface implements DrawSurface {
   commit(next: ChemDraftDocument): void {
     if (this.document) this.history.push(this.document);
     this.document = next;
+    this.emit();
+  }
+
+  /** As the editor: a refusal, with a new id even when its message repeats the last one. */
+  refuse(message: string): void {
+    this.notice = message;
+    this.noticeId = (this.noticeId ?? 0) + 1;
+    this.emit();
+  }
+
+  /** As the editor once its notice time is up: no refusal. */
+  clearNotice(): void {
+    this.notice = undefined;
+    this.noticeId = undefined;
     this.emit();
   }
 

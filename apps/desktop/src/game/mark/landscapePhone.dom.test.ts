@@ -104,7 +104,7 @@ describe.each([280, 326])("the mounted game at 750 x %i", height => {
     const mounted = mountAt(height);
     mounted.setMode("draw");
     const mode = document.getElementById("mode-switch")!;
-    expect(mode.style.left).toBe("62px");
+    expect(mode.style.left).toBe("84px");
     expect(mode.style.top).toBe("12px");
     expect(mode.style.transform).toBe("none");
     expect(document.getElementById("spectrum-panel")!.style.height).toBe("");

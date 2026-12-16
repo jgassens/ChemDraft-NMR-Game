@@ -138,6 +138,9 @@ export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurf
     get notice() {
       return markEditorBridge.editor?.editorNotice?.message;
     },
+    get noticeId() {
+      return markEditorBridge.editor?.editorNotice?.id;
+    },
     selectTool(tool: DrawTool) {
       if (!ready()) return;
       const bar = markEditorBridge.elementBar;

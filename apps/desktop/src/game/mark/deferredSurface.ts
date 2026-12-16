@@ -73,6 +73,7 @@ export function createDeferredDrawSurface(
     get document() { return inner?.document; },
     get tool() { return inner?.tool ?? null; },
     get notice() { return inner ? inner.notice : failed ? EDITOR_LOAD_FAILED_NOTICE : undefined; },
+    get noticeId() { return inner?.noticeId; },
     get canClear() { return inner?.canClear ?? false; },
     selectTool(tool: DrawTool) { inner?.selectTool(tool); },
     undo() { inner?.undo(); },

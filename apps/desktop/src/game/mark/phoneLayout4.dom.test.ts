@@ -89,7 +89,7 @@ describe("round-4 phone Draw controls", () => {
     const tools = [...byId("draw-toolbar").querySelectorAll<HTMLButtonElement>("#draw-bond-tools button, #draw-atom-tools button")];
     expect(tools.map(button => button.dataset.tool)).toEqual(["bond-1", "bond-2", "bond-3", "ring-6", "atom-C", "atom-O", "atom-N", "atom-F", "atom-Cl", "atom-Br"]);
     const css = cssBlock(UPRIGHT_PHONE_MEDIA_QUERY);
-    expect(css).toContain("#draw-action-tools { position: absolute; box-sizing: border-box; left: 4px; top: -54px; width: 134px; height: 50px;");
+    expect(css).toContain("#draw-toolbar > #draw-action-tools { position: absolute; box-sizing: border-box; left: 4px; top: -54px; width: 134px; height: 50px;");
     expect(css).toContain("#draw-toolbar button { box-sizing: border-box; min-width: 32px; height: 40px; min-height: 40px; flex: 1 1 32px; }");
     expect(css).toContain("gap: 1px; padding: 4px; overflow: visible;");
     expect(css).toContain("#workspace-container:has(#draw-toolbar:not(.hidden)) #mode-switch { left: auto; right: 12px; transform: none; }");
@@ -101,23 +101,23 @@ describe("round-4 phone Draw controls", () => {
     const mounted = mount(750, height);
     mounted.setMode("draw");
     expect(byId("draw-toolbar").querySelectorAll("button")).toHaveLength(13);
-    expect(byId("mode-switch").style.left).toBe("62px");
+    expect(byId("mode-switch").style.left).toBe("84px");
     expect(byId("mode-switch").style.top).toBe("12px");
     const css = cssBlock(LANDSCAPE_PHONE_MEDIA_QUERY);
-    expect(css).toContain("grid-template-columns: repeat(2, 28px); grid-auto-rows: 32px;");
-    expect(css).toContain("height: 230px;");
+    expect(css).toContain("grid-template-columns: repeat(2, 32px); grid-auto-rows: 32px;");
+    expect(css).toContain("height: 234px;");
     expect(css).toContain("#draw-toolbar.hidden { display: none; }");
     expect(css).toContain("width: 32px; min-width: 32px; height: 32px; min-height: 32px;");
     expect(css).toContain("overflow: visible;");
-    expect(230).toBeLessThanOrEqual(height - 44);
-    expect(css).toContain("#draw-surface { top: 66px; right: auto; bottom: 8px; left: 76px;");
+    expect(2 + 234).toBeLessThanOrEqual(height - 44);
+    expect(css).toContain("#draw-surface { top: 66px; right: auto; bottom: 8px; left: 84px;");
   });
 
   it("caps only the short desktop spectrum so the 1024 x 480 toolbar stays above it", () => {
     mount(1024, 480).setMode("draw");
     const css = document.querySelector("style")!.textContent!;
     expect(css).toContain("@media (min-width: 951px) and (max-width: 1233px) and (max-height: 540px)");
-    expect(css).toContain("#spectrum-panel { height: min(315px, calc(100% - 124px)); max-height: calc(100% - 124px); }");
+    expect(css).toContain("#workspace-container:has(#draw-toolbar:not(.hidden)) #spectrum-panel { height: min(315px, calc(100% - 124px)); max-height: calc(100% - 124px); }");
     const workspaceHeight = 480 - 52;
     const spectrumHeight = Math.min(315, workspaceHeight - 124);
     const spectrumTop = workspaceHeight - 12 - spectrumHeight;

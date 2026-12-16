@@ -25,7 +25,7 @@ import { renderDrawBackdrop } from "./drawBackdrop";
 import { DRAW_COVER_ATTRIBUTE, markToolForKey, type DrawSurface, type DrawSurfaceFactory, type DrawTool } from "./drawSurface";
 import { renderFragmentCanvas, renderFragmentOverlay } from "./fragmentCanvas";
 import { fragmentPageLayout, isLandscapePhoneSize, MIN_SPECTRUM_HEIGHT, type FragmentPageLayout, type Size } from "./fragmentLayout";
-import { hasCoarsePrimaryPointer, isPhoneSize, isUprightPhoneSize, UPRIGHT_PHONE_SPECTRUM_HEIGHT } from "./phoneLayout";
+import { hasCoarsePrimaryPointer, isPhoneSize, isUprightPhoneSize, landscapeDrawSwitchLeft, UPRIGHT_PHONE_SPECTRUM_HEIGHT } from "./phoneLayout";
 import { checkBeforeDeal } from "./fragmentCheck";
 import { fragmentsForProblem, fragmentsSupportTarget } from "./fragments";
 import { createFragmentCarry } from "./fragmentCarry";
@@ -1640,7 +1640,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     workspace.scrollTop = 0;
     fragmentPage = null;
     if (landscapePhone()) {
-      modeSwitch.style.left = "62px";
+      modeSwitch.style.left = `${landscapeDrawSwitchLeft(win.innerHeight)}px`;
       modeSwitch.style.top = "12px";
       modeSwitch.style.transform = "none";
     }
@@ -1858,28 +1858,31 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   const drawHintDefault = drawHintText.textContent ?? "";
   const drawToolNotice = $("draw-tool-notice");
   let drawNoticeTimer: ReturnType<typeof setTimeout> | undefined;
-  let drawNoticeText: string | null = null;
-  let dismissedDrawNotice: string | null = null;
+  // The shown and the dismissed refusal, each by its id (the same message twice is two refusals, and each
+  // shows), or by its text from a surface whose refusals have no id.
+  let drawNoticeKey: number | string | null = null;
+  let dismissedDrawNotice: number | string | null = null;
   cleanup.push(() => clearTimeout(drawNoticeTimer));
   function updateDrawToolNotice(): void {
     const notice = phone() && shownMode() === "draw" ? surface.notice : undefined;
     if (!notice) {
       clearTimeout(drawNoticeTimer);
       drawNoticeTimer = undefined;
-      drawNoticeText = null;
+      drawNoticeKey = null;
       dismissedDrawNotice = null;
       drawToolNotice.classList.add("hidden");
       return;
     }
-    if (notice === dismissedDrawNotice) return;
-    if (notice === drawNoticeText && !drawToolNotice.classList.contains("hidden")) return;
-    drawNoticeText = notice;
+    const key = surface.noticeId ?? notice;
+    if (key === dismissedDrawNotice) return;
+    if (key === drawNoticeKey && !drawToolNotice.classList.contains("hidden")) return;
+    drawNoticeKey = key;
     drawToolNotice.textContent = notice;
     drawToolNotice.classList.remove("hidden");
     clearTimeout(drawNoticeTimer);
     drawNoticeTimer = setTimeout(() => {
-      dismissedDrawNotice = notice;
-      drawNoticeText = null;
+      dismissedDrawNotice = key;
+      drawNoticeKey = null;
       drawToolNotice.classList.add("hidden");
     }, 2400);
   }
