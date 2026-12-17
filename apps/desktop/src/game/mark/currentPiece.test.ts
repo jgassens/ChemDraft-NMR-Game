@@ -20,7 +20,7 @@ const port = (fragmentId: number, index: number): PortRef => ({ fragmentId, port
 const formula = (assembly: FragmentAssembly) => formulaFromCounts(elementCounts(assembledRead(assembly).molecule));
 const centre = (box: Box) => ({ x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 });
 const distance = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
-/** Mark's Ethyl Acetate set: 0 CH3*, 1 *CH2*, 2 *O*, 3 *C(=O)*, 4 CH3*, 5 CH3*. */
+/** Mark's Ethyl Acetate set: 0 CH3*, 1 *CH2*, 2 *O*, 3 *C(=O)*, 4 CH3*. */
 const ethylAcetate = () => {
   const assembly = new FragmentAssembly();
   assembly.load(fragmentsForProblem(LEVELS[0].problems[0]), area);
@@ -36,7 +36,7 @@ describe("the current piece", () => {
     expect(assembledRead(assembly).status).toBe("empty");
     expect(assembly.currentHasJoin()).toBe(false);
     expect(assembly.openValencesOnCurrent()).toBe(0);
-    expect(assembly.unusedFragments()).toBe(6);
+    expect(assembly.unusedFragments()).toBe(5);
   });
 
   it("follows each join: card to card, then piece to piece", () => {
@@ -54,11 +54,11 @@ describe("the current piece", () => {
   it("is a tapped or dragged piece (makeCurrent) once something is joined, a bare hydrogen included", () => {
     const assembly = ethylAcetate();
     expect(assembly.join(port(1, 0), port(3, 0), area)).toBe(true);
-    expect(assembly.makeCurrent(5)).toBe(true);
-    expect(assembly.currentCluster()).toEqual(new Set([5]));
+    expect(assembly.makeCurrent(0)).toBe(true);
+    expect(assembly.currentCluster()).toEqual(new Set([0]));
     expect(formula(assembly)).toBe("CH4");
     // The same piece again: no change.
-    expect(assembly.makeCurrent(5)).toBe(false);
+    expect(assembly.makeCurrent(0)).toBe(false);
     expect(assembly.makeCurrent(3)).toBe(true);
     expect(assembly.currentCluster()).toEqual(new Set([1, 3]));
 
@@ -101,11 +101,11 @@ describe("the current piece", () => {
     const assembly = ethylAcetate();
     // A join elsewhere, so a joined bond is left after the break (else no piece is current: predicting).
     expect(assembly.join(port(1, 0), port(3, 0), area)).toBe(true);
-    expect(assembly.join(port(4, 0), port(5, 0), area)).toBe(true);
-    const bond = assembly.joinedBonds().find(({ fragment, other }) => new Set([fragment.id, other.id]).has(5))!;
+    expect(assembly.join(port(4, 0), port(0, 0), area)).toBe(true);
+    const bond = assembly.joinedBonds().find(({ fragment, other }) => new Set([fragment.id, other.id]).has(0))!;
     // Ethane cut in two: one CH3 each side. The current fragment is 4 (the valence clicked first), so 4 stays.
     expect(assembly.current).toBe(4);
-    expect(assembly.breakBond(5, bond.fragment.id === 5 ? bond.port.id : bond.otherPort.id, area)).toBe(true);
+    expect(assembly.breakBond(0, bond.fragment.id === 0 ? bond.port.id : bond.otherPort.id, area)).toBe(true);
     expect(assembly.currentCluster()).toEqual(new Set([4]));
   });
 
@@ -136,21 +136,21 @@ describe("the current piece", () => {
 describe("joins with no starting structure", () => {
   it("joins any two cards and any two pieces, the larger piece staying where it is and the smaller moving to it", () => {
     const assembly = ethylAcetate();
-    // A three-card piece built from cards 1, 2, 3, then the lone card 5 joined to it.
+    // A three-card piece built from cards 1, 2, 3, then the lone card 0 joined to it.
     expect(assembly.join(port(1, 1), port(2, 0), area)).toBe(true);
     expect(assembly.join(port(2, 1), port(3, 0), area)).toBe(true);
     const big = centre(assembly.cardBox(assembly.cluster(1)));
-    const small = centre(assembly.cardBox(assembly.cluster(5)));
+    const small = centre(assembly.cardBox(assembly.cluster(0)));
     // The smaller piece's valence clicked first: the larger still stays.
-    expect(assembly.join(port(5, 0), port(1, 0), area)).toBe(true);
+    expect(assembly.join(port(0, 0), port(1, 0), area)).toBe(true);
     const joined = centre(assembly.cardBox(assembly.cluster(1)));
-    expect(assembly.cluster(1)).toEqual(new Set([1, 2, 3, 5]));
+    expect(assembly.cluster(1)).toEqual(new Set([0, 1, 2, 3]));
     expect(distance(joined, big)).toBeLessThan(distance(joined, small));
-    // Piece to piece, then the last card: the answer, built without fragment 0.
+    // Piece to piece, then the last card: the answer.
     expect(assembly.join(port(3, 1), port(4, 0), area)).toBe(true);
-    expect(assembly.currentCluster()).toEqual(new Set([1, 2, 3, 4, 5]));
+    expect(assembly.currentCluster()).toEqual(new Set([0, 1, 2, 3, 4]));
     expect(isSolved("CCOC(C)=O", assembledStructure(assembly))).toBe(true);
-    expect(assembly.unusedFragments()).toBe(1);
+    expect(assembly.unusedFragments()).toBe(0);
     expect(assembly.allPlacedSoundly()).toBe(true);
   });
 

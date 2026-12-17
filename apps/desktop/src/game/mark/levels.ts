@@ -54,7 +54,6 @@ export const LEVELS: readonly MarkLevel[] = [
           { name: "CH2 (2 open valencies)", smiles: "C(*)*", formula: "CH2", openValencies: 2 },
           { name: "O (2 open valencies)", smiles: "O(*)*", formula: "O", openValencies: 2 },
           { name: "CO (2 open valencies)", smiles: "C(*)(=O)*", formula: "CO", openValencies: 2 },
-          { name: "CH3 (1 open valency)", smiles: "C*", formula: "CH3", openValencies: 1 },
           { name: "CH3 (1 open valency)", smiles: "C*", formula: "CH3", openValencies: 1 }
         ]
       },

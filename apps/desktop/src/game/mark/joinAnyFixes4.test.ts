@@ -82,7 +82,7 @@ describe("1. every card inside the board after a join, a break, an undo or a res
       if (step === "resize") {
         assembly.relocate(short);
       } else {
-        expect(assembly.join(port(3, 0), port(5, 0), wide)).toBe(true);
+        expect(assembly.join(port(3, 0), port(0, 0), wide)).toBe(true);
         expect(assembly.undo(short)).toBe(true);
       }
       const piece = assembly.cardBox(assembly.currentCluster()!);

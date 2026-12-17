@@ -17,13 +17,17 @@ import { TUTORIAL_SEEN_KEY } from "./tutorial";
 
 const text = (id: string) => document.getElementById(id)?.textContent?.trim();
 const settle = () => new Promise(resolve => setTimeout(resolve, 5));
+const ETHYL_ACETATE_WITH_DISTRACTOR_BANK = JSON.stringify({ levels: [{ title: "Level 1", problems: [{
+  name: "Ethyl Acetate", smiles: "CCOC(=O)C", hint: "an ester",
+  fragments: ["C*", "C(*)*", "O(*)*", "C(*)(=O)*", "C*", "C*"].map(smiles => ({ smiles }))
+}] }] });
 
 describe("the current piece on the page", () => {
   let game: MarkGame | undefined;
   let surface: FakeDrawSurface;
   let requests: string[];
 
-  beforeEach(() => {
+  beforeEach(async () => {
     localStorage.setItem(TUTORIAL_SEEN_KEY, "1");
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
     document.body.className = MARK_BODY_CLASS;
@@ -40,7 +44,11 @@ describe("the current piece on the page", () => {
         close: vi.fn()
       };
     };
-    game = mountMarkGame(document, { createDrawSurface: () => surface, createPredictor: predictor, debounceMs: 0, autoDismissSplash: false });
+    game = mountMarkGame(document, {
+      createDrawSurface: () => surface, createPredictor: predictor, debounceMs: 0, autoDismissSplash: false,
+      loadBankText: async () => ETHYL_ACETATE_WITH_DISTRACTOR_BANK
+    });
+    await game.bankLoaded;
     game.dismissSplashScreen();
     game.setMode("fragments");
   });
@@ -89,7 +97,7 @@ describe("the current piece on the page", () => {
   };
 
   it("builds Ethyl Acetate from cards none of which was dealt first, and scores, predicts and carries it", async () => {
-    // Mark's set: 0 CH3*, 1 *CH2*, 2 *O*, 3 *C(=O)*, 4 CH3*, 5 CH3*. Fragment 0 is left out.
+    // This bank's set: 0 CH3*, 1 *CH2*, 2 *O*, 3 *C(=O)*, 4 CH3*, 5 CH3*. Fragment 0 is left out.
     await settle();
     expect(requests.filter(format => format !== "smiles")).toEqual([]);
     expect(text("drawn-formula")).toBe("—");
