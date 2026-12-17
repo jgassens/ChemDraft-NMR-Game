@@ -1968,7 +1968,7 @@ function guardedClipboardPasteDecision(read: ClipboardReadPayload): GuardedClipb
   return { kind: "decided", payload, decision: tableClipboardDecisionBeforePicture(payload) };
 }
 
-const CURRENT_BUILD_STAMP = "12.16.15.00-kimi";
+const CURRENT_BUILD_STAMP = "12.16.16.00-kimi";
 /** The game build's starting zoom and centring (initialPageView.ts); undefined in every other build. */
 const buildInitialPageView = initialPageViewForProfile(desktopToolbarProfile);
 
@@ -5142,6 +5142,7 @@ export function MainWindow({
    * covers, at the build's starting zoom (set in the viewport's initial state). Runs at first layout
    * and once more when a panel first docks over the canvas. A new puzzle explicitly resets it.
    */
+  const initialViewInterrupted = useCallback(() => initialPageViewProgressRef.current.settled, []);
   const centreInitialPageView = useCallback((reset = false) => {
     const canvas = canvasRegionRef.current;
     if (!startingPageView || !canvas) return;
@@ -24638,7 +24639,8 @@ export function MainWindow({
           <GameLayout document={document} committedDocument={gameCommittedDocument} tabId={activeDocumentTabId}
             onDockReady={centreInitialPageView} clearDrawing={clearGameDrawing} newDrawing={startNewGameDrawing}
             pane={gamePane} focusDrawing={focusDrawing} editorNotice={gameNotice} replaceDrawing={replaceGamePage}
-            drawingViewScale={() => viewportRef.current.scale} placeDrawingView={placeGameDrawingView} />
+            drawingViewScale={() => viewportRef.current.scale} placeDrawingView={placeGameDrawingView}
+            initialViewInterrupted={initialViewInterrupted} />
         </Suspense>
       )}
       {showAppMenuBar ? <MenuBar sections={appMenuSections} onInvoke={invoke} /> : null}

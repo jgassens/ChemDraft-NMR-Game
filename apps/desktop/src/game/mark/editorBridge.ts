@@ -36,6 +36,8 @@ export interface EditorEndpoint {
   /** NMR Match's initial page placement and resizing: the current zoom and a view-only scroll/zoom placement. */
   drawingViewScale?: () => number;
   placeDrawingView?: (request: DrawingViewRequest) => void;
+  /** A player scroll or zoom has ended MainWindow's own pending initial placement. */
+  initialViewInterrupted?: () => boolean;
 }
 
 /** What MainWindow hands the element bar on the game's tool card. */

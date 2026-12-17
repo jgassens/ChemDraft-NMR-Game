@@ -118,6 +118,63 @@ function expectPageToCoverCanvas(): void {
   expect(page.bottom).toBeGreaterThanOrEqual(canvasBox.bottom);
 }
 
+async function mountPhoneWithPendingCentre() {
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: 375 });
+  Object.defineProperty(window, "innerHeight", { configurable: true, value: 812 });
+  vi.stubGlobal("screen", { width: 375, height: 812 });
+  canvasBox = new DOMRect(0, 176, 375, 410);
+  spectrumBox = new DOMRect(12, 376, 351, 198);
+  const mounted = await mountCanvasGame({ startInFragments: true });
+  const editorHost = document.getElementById("draw-editor")!;
+  const canvasElement = editorHost.querySelector<HTMLElement>(".canvas-region")!;
+  const pageElement = editorHost.querySelector<HTMLElement>(".page")!;
+  installScrollRange(canvasElement);
+  vi.spyOn(pageElement, "getBoundingClientRect").mockImplementation(() => pageLayout(pageElement));
+  return { ...mounted, canvasElement };
+}
+
+describe("Draw's pending start centring", () => {
+  it("runs synchronously before an automatic Fragments carry measures the visible centre", async () => {
+    const mounted = await mountPhoneWithPendingCentre();
+    await act(async () => {
+      expect(mounted.game.assembly.join({ fragmentId: 0, portId: "port-0-0" }, { fragmentId: 1, portId: "port-1-0" })).toBe(true);
+      mounted.game.refresh();
+    });
+
+    await act(async () => mounted.game.setMode("draw"));
+    await flush();
+
+    const sheet = markEditorBridge.editor!.document.pages[0];
+    const [carried] = pageMolecules(markEditorBridge.editor!.document);
+    const xs = carried.atoms.map(atom => atom.x);
+    const ys = carried.atoms.map(atom => atom.y);
+    expect((Math.min(...xs) + Math.max(...xs)) / 2).toBeCloseTo(sheet.width / 2, 6);
+    expect((Math.min(...ys) + Math.max(...ys)) / 2).toBeCloseTo(sheet.height / 2, 6);
+  });
+
+  it("is dropped by a player zoom and pan before its frame, including pointer release", async () => {
+    const mounted = await mountPhoneWithPendingCentre();
+    await act(async () => mounted.game.setMode("draw"));
+    const pointer = (type: string) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, buttons: type === "pointerup" ? 0 : 1 });
+      Object.defineProperties(event, { pointerId: { value: 31 }, pointerType: { value: "touch" }, isPrimary: { value: true } });
+      return event;
+    };
+    await act(async () => mounted.canvasElement.dispatchEvent(pointer("pointerdown")));
+    await act(async () => window.dispatchEvent(new CustomEvent(DOM_COMMAND_EVENT, { detail: { commandId: "view.zoomIn" } })));
+    const playerZoom = Number(document.querySelector<HTMLElement>(".page-stage")!.style.getPropertyValue("--page-scale"));
+    expect(playerZoom).toBeGreaterThan(DRAWING_ZOOM);
+
+    mounted.canvasElement.scrollTop = 147;
+    await act(async () => mounted.canvasElement.dispatchEvent(new Event("scroll")));
+    await act(async () => window.dispatchEvent(pointer("pointerup")));
+    await flush();
+
+    expect(mounted.canvasElement.scrollTop).toBe(147);
+    expect(Number(document.querySelector<HTMLElement>(".page-stage")!.style.getPropertyValue("--page-scale"))).toBe(playerZoom);
+  });
+});
+
 describe("Draw's page covers its canvas", () => {
   it.each(CASES)("at $width x $height on first showing and Next Problem, without disturbing play", async ({ width, height, canvas, spectrum }) => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: width });

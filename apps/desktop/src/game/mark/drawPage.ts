@@ -19,12 +19,9 @@ export function markDrawPageSize(
     environment.windowHeight,
     environment.screenWidth ?? 0,
     environment.screenHeight ?? 0,
-    environment.phone ? 0 : 2560
+    environment.phone ? 0 : 3840
   );
-  const side = longSide * 1.25 / DRAWING_ZOOM;
-  if (side <= defaultPage.width && side <= defaultPage.height) {
-    return { width: defaultPage.width, height: defaultPage.height };
-  }
+  const side = longSide * 1.1 / DRAWING_ZOOM;
   return {
     width: Math.max(defaultPage.width, side),
     height: Math.max(defaultPage.height, side)

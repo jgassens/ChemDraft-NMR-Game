@@ -19,17 +19,17 @@ describe("NMR Match Draw page size", () => {
   it.each([
     [1024, 768],
     [1920, 1000]
-  ])("uses a 2560px minimum long side off phones at %i x %i", (width, height) => {
-    const side = 2560 * 1.25 / DRAWING_ZOOM;
+  ])("uses a 3840px minimum long side off phones at %i x %i", (width, height) => {
+    const side = 3840 * 1.1 / DRAWING_ZOOM;
     expect(markDrawPageSize(environment(width, height, false), DEFAULT_PAGE)).toEqual({ width: side, height: side });
   });
 
   it("uses the larger of the window and screen long sides", () => {
-    const windowSide = 3840 * 1.25 / DRAWING_ZOOM;
+    const windowSide = 3840 * 1.1 / DRAWING_ZOOM;
     expect(markDrawPageSize(environment(3840, 2000, false), DEFAULT_PAGE))
       .toEqual({ width: windowSide, height: windowSide });
 
-    const screenSide = 5120 * 1.25 / DRAWING_ZOOM;
+    const screenSide = 5120 * 1.1 / DRAWING_ZOOM;
     expect(markDrawPageSize(environment(1024, 768, false, 5120, 2880), DEFAULT_PAGE))
       .toEqual({ width: screenSide, height: screenSide });
   });
