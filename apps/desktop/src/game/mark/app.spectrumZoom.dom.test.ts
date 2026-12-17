@@ -33,19 +33,6 @@ function createPredictor(onStatus: (status: ModelStatus) => void): MarkPredictor
   return { predict: async () => ({ result: prediction(), atomIds: [] }), close: vi.fn() };
 }
 
-class TestPointerEvent extends MouseEvent {
-  readonly pointerId: number;
-  readonly pointerType: string;
-  readonly isPrimary: boolean;
-
-  constructor(type: string, init: PointerEventInit) {
-    super(type, init);
-    this.pointerId = init.pointerId ?? 1;
-    this.pointerType = init.pointerType ?? "touch";
-    this.isPrimary = init.isPrimary ?? true;
-  }
-}
-
 const range = () => {
   const text = document.getElementById("spectrum-conditions")!.textContent!;
   const match = /([\d.]+) → ([\d.]+) ppm$/.exec(text)!;
@@ -59,10 +46,9 @@ describe("spectrum touch zoom", () => {
   let game: MarkGame;
   let canvas: HTMLCanvasElement;
   let recorder: FakeContext2d;
-  let originalPointerEvent: typeof PointerEvent | undefined;
 
   const send = (type: string, pointerId: number, x: number, y = 150, options: { pointerType?: string; timeStamp?: number } = {}) => {
-    const event = new TestPointerEvent(type, {
+    const event = new PointerEvent(type, {
       bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId,
       pointerType: options.pointerType ?? "touch", button: 0, buttons: type === "pointerup" ? 0 : 1
     });
@@ -95,8 +81,6 @@ describe("spectrum touch zoom", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance", "Date", "requestAnimationFrame", "cancelAnimationFrame"] });
     localStorage.clear();
     localStorage.setItem(TUTORIAL_SEEN_KEY, "1");
-    originalPointerEvent = window.PointerEvent;
-    Object.defineProperty(window, "PointerEvent", { configurable: true, value: TestPointerEvent });
     recorder = fakeContext2d();
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(recorder.context as never);
     document.body.className = MARK_BODY_CLASS;
@@ -115,7 +99,6 @@ describe("spectrum touch zoom", () => {
 
   afterEach(() => {
     game.dispose();
-    Object.defineProperty(window, "PointerEvent", { configurable: true, value: originalPointerEvent });
     vi.useRealTimers();
     vi.restoreAllMocks();
     document.body.innerHTML = "";
@@ -133,6 +116,16 @@ describe("spectrum touch zoom", () => {
     }
     expect(explanationHidden()).toBe(true);
     expect(document.getElementById("nmr-canvas")!.style.touchAction).toBe("none");
+  });
+
+  it("computes each move from the pinch anchor, without limit clamping accumulating between fingers", () => {
+    send("pointerdown", 1, 200);
+    send("pointerdown", 2, 700);
+    send("pointermove", 1, 300);
+    send("pointermove", 2, 800);
+    expect(range().text).toBe(FULL_RANGE);
+    send("pointerup", 1, 300);
+    send("pointerup", 2, 800);
   });
 
   it("hands a pinch over to one-finger panning without a jump", () => {
@@ -189,6 +182,7 @@ describe("spectrum touch zoom", () => {
     const hb = pill("Hb · 3H (s)");
     send("pointerdown", 7, hb.x, hb.y);
     send("pointerup", 7, hb.x, hb.y);
+    expect(explanationHidden()).toBe(true);
     click(hb.x, hb.y);
     expect(explanationHidden()).toBe(false);
     expect(document.querySelector('[aria-labelledby="peak-explanation-heading"]')!.textContent).toContain("Predicted Hb:");
@@ -200,6 +194,63 @@ describe("spectrum touch zoom", () => {
     send("pointerup", 9, hb.x + 30, hb.y);
     click(hb.x, hb.y);
     expect(explanationHidden()).toBe(true);
+  });
+
+  it("keeps zoomed hit testing inside the plot while preserving structure-card priority", async () => {
+    await solve();
+    pinch([xAt(2.05) - 75, xAt(2.05) + 75], [xAt(2.05) - 150, xAt(2.05) + 150]);
+    click(400, 35);
+    recorder.reset();
+    game.refresh();
+    const hb = pill("Hb · 3H (s)");
+
+    click(hb.x, HEIGHT - 8);
+    expect(explanationHidden()).toBe(true);
+    click(2, hb.y);
+    expect(explanationHidden()).toBe(true);
+
+    const badge = document.querySelector("#spectrum-structure g[data-atom='5'] rect")!;
+    const x = Number(badge.getAttribute("x")) + Number(badge.getAttribute("width")) / 2;
+    const y = Number(badge.getAttribute("y")) + Number(badge.getAttribute("height")) / 2;
+    click(x, y);
+    expect(explanationHidden()).toBe(false);
+    expect(document.querySelector('[aria-labelledby="peak-explanation-heading"]')!.textContent).toContain("Predicted Hb:");
+  });
+
+  it("lets the next mouse pointerdown clear a cancelled touch's click suppression", async () => {
+    await solve();
+    recorder.reset();
+    game.refresh();
+    const hb = pill("Hb · 3H (s)");
+    send("pointerdown", 1, hb.x, hb.y);
+    send("pointercancel", 1, hb.x, hb.y);
+    send("pointerdown", 2, hb.x, hb.y, { pointerType: "mouse" });
+    send("pointerup", 2, hb.x, hb.y, { pointerType: "mouse" });
+    click(hb.x, hb.y);
+    expect(explanationHidden()).toBe(false);
+  });
+
+  it("uses the gesture's furthest travel, including there-and-back movement, for its own click and double-tap test", async () => {
+    await solve();
+    recorder.reset();
+    game.refresh();
+    const hb = pill("Hb · 3H (s)");
+    send("pointerdown", 1, hb.x, hb.y);
+    send("pointermove", 1, hb.x + 30, hb.y);
+    send("pointermove", 1, hb.x, hb.y);
+    send("pointerup", 1, hb.x, hb.y);
+    expect(explanationHidden()).toBe(true);
+    click(hb.x, hb.y);
+    expect(explanationHidden()).toBe(true);
+
+    pinch([300, 600], [200, 700]);
+    send("pointerdown", 2, 60, 35, { timeStamp: 100 });
+    send("pointerup", 2, 60, 35, { timeStamp: 110 });
+    send("pointerdown", 3, 60, 35, { timeStamp: 200 });
+    send("pointermove", 3, 90, 35, { timeStamp: 205 });
+    send("pointermove", 3, 60, 35, { timeStamp: 208 });
+    send("pointerup", 3, 60, 35, { timeStamp: 210 });
+    expect(resetHidden()).toBe(false);
   });
 
   it("resets with the whole-spectrum button and with a double tap away from a peak", () => {
@@ -220,6 +271,25 @@ describe("spectrum touch zoom", () => {
     expect(resetHidden()).toBe(true);
   });
 
+  it("uses only visible peaks for the reset corner and holds that corner until the gesture ends", async () => {
+    await solve();
+    const button = document.getElementById("spectrum-reset") as HTMLButtonElement;
+    pinch([xAt(1.2) - 40, xAt(1.2) + 40], [xAt(1.2) - 160, xAt(1.2) + 160]);
+    expect(range().min).toBeCloseTo(0.9, 1);
+    expect(range().max).toBeCloseTo(3.9, 1);
+    expect(button.style.left).toBe("6px");
+    expect(button.style.right).toBe("");
+
+    send("pointerdown", 1, 400);
+    send("pointermove", 1, 600);
+    expect(range().min).toBeGreaterThan(1);
+    expect(button.style.left).toBe("6px");
+    expect(button.style.right).toBe("");
+    send("pointerup", 1, 600);
+    expect(button.style.left).toBe("");
+    expect(button.style.right).toBe("6px");
+  });
+
   it("resets on a new problem and on a nucleus change", () => {
     pinch([300, 600], [200, 700]);
     game.loadProblem(1);
@@ -232,11 +302,26 @@ describe("spectrum touch zoom", () => {
     expect(resetHidden()).toBe(true);
   });
 
-  it("resets when a solve starts and allows zooming again afterwards", async () => {
-    pinch([300, 600], [200, 700]);
-    await solve();
+  it("keeps the axis whole and ignores touches until the solve glide and letters finish", async () => {
+    send("pointerdown", 1, 300);
+    send("pointerdown", 2, 600);
+    send("pointermove", 1, 200);
+    send("pointermove", 2, 700);
+    expect(resetHidden()).toBe(false);
+    (game.surface as FakeDrawSurface).commit(drawnDocument(
+      ["C", "C", "O", "C", "O", "C"], [[0, 1, 1], [1, 2, 1], [2, 3, 1], [3, 4, 2], [3, 5, 1]]
+    ));
+    await vi.advanceTimersByTimeAsync(0);
     expect(range().text).toBe(FULL_RANGE);
-    expect(resetHidden()).toBe(true);
+    send("pointermove", 1, 100);
+    send("pointermove", 2, 800);
+    pinch([300, 600], [200, 700]);
+    expect(range().text).toBe(FULL_RANGE);
+
+    await vi.advanceTimersByTimeAsync(500);
+    pinch([300, 600], [200, 700]);
+    expect(range().text).toBe(FULL_RANGE);
+    await vi.advanceTimersByTimeAsync(1300);
     pinch([300, 600], [200, 700]);
     expect(resetHidden()).toBe(false);
   });

@@ -367,6 +367,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   const setSpectrumWindow = (next: SpectrumWindow) => {
     spectrumWindow = clampSpectrumWindow(next, spectrumAxis(nucleus), minimumSpectrumSpan());
   };
+  const spectrumSolveLocked = () => isMatched &&
+    (glideWait !== null || overlayAnimProgress < 1 || expandAnimProgress < 1);
   function resetSpectrumWindow(): void {
     spectrumWindow = fullSpectrumWindow(spectrumAxis(nucleus));
     clearSpectrumGesture();
@@ -683,13 +685,16 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     spectrumResetButton.classList.toggle("hidden", !zoomed);
     $("spectrum-conditions").textContent = spectrumConditions(nucleus, spectrumWindow);
     if (zoomed) {
-      const span = spectrumWindow.ppmMax - spectrumWindow.ppmMin;
-      const edgePeaks = (high: boolean) => [...(target?.multiplets ?? []), ...predicted].filter(multiplet => high
-        ? multiplet.shift >= spectrumWindow.ppmMax - span * 0.22
-        : multiplet.shift <= spectrumWindow.ppmMin + span * 0.22).length;
-      const left = edgePeaks(true) < edgePeaks(false);
-      spectrumResetButton.style.left = left ? "6px" : "";
-      spectrumResetButton.style.right = left ? "" : "6px";
+      if (spectrumTouches.size === 0) {
+        const span = spectrumWindow.ppmMax - spectrumWindow.ppmMin;
+        const edgePeaks = (high: boolean) => [...(target?.multiplets ?? []), ...predicted].filter(multiplet =>
+          multiplet.shift >= spectrumWindow.ppmMin && multiplet.shift <= spectrumWindow.ppmMax && (high
+            ? multiplet.shift >= spectrumWindow.ppmMax - span * 0.22
+            : multiplet.shift <= spectrumWindow.ppmMin + span * 0.22)).length;
+        const left = edgePeaks(true) < edgePeaks(false);
+        spectrumResetButton.style.left = left ? "6px" : "";
+        spectrumResetButton.style.right = left ? "" : "6px";
+      }
       spectrumResetButton.style.top = cardDrawn ? "" : "6px";
       spectrumResetButton.style.bottom = cardDrawn ? "28px" : "";
     }
@@ -2038,10 +2043,12 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
    * peak within 0.22 ppm, shown only when it has an assignment: an unassigned peak never borrows a
    * neighbour's.
    */
-  function multipletAt(x: number, y: number, height: number, ppm: number): number | null {
+  function multipletAt(x: number, y: number, width: number, height: number, ppm: number): number | null {
     if (!showsAssignments()) return null;
     const onBadge = structureCard.hitTargets.find(hit => inBox(hit.box, x, y)) ?? peakHits.find(hit => inBox(hit.box, x, y));
     if (onBadge) return onBadge.multiplet;
+    const zoomed = !isFullSpectrumWindow(spectrumWindow, spectrumAxis(nucleus));
+    if (zoomed && (x < PAD_LEFT || x > width - PAD_RIGHT || y < 10 || y > height - 22)) return null;
     if (y <= height * 0.45) return null;
     let nearest: number | null = null;
     const axis = spectrumAxis(nucleus);
@@ -2067,10 +2074,10 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   }
   const spectrumTouches = new Map<number, SpectrumTouch>();
   const ignoredSpectrumTouches = new Set<number>();
+  let spectrumPinch: { window: SpectrumWindow; firstX: number; secondX: number } | null = null;
   let spectrumHadPinch = false;
   let spectrumPanning = false;
-  let spectrumPanned = false;
-  let spectrumPanLast: SpectrumTouch | null = null;
+  let spectrumMaxDistance = 0;
   let suppressSpectrumClick = false;
   let lastSpectrumTap: { time: number; x: number; y: number } | null = null;
 
@@ -2086,10 +2093,10 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const pointers = [...spectrumTouches.keys()];
     spectrumTouches.clear();
     ignoredSpectrumTouches.clear();
+    spectrumPinch = null;
     spectrumHadPinch = false;
     spectrumPanning = false;
-    spectrumPanned = false;
-    spectrumPanLast = null;
+    spectrumMaxDistance = 0;
     lastSpectrumTap = null;
     for (const pointerId of pointers) {
       try {
@@ -2112,7 +2119,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const x = evt.clientX - rect.left;
     const ppm = Math.max(spectrumWindow.ppmMin, Math.min(spectrumWindow.ppmMax, ppmAtX(x, rect.width, spectrumWindow)));
     hoverPpm = ppm;
-    const underPointer = multipletAt(x, evt.clientY - rect.top, rect.height, ppm);
+    const underPointer = multipletAt(x, evt.clientY - rect.top, rect.width, rect.height, ppm);
     nmrCanvas.style.cursor = underPointer === null ? "" : "pointer";
     hoveredMultiplet = selectedPeak ?? underPointer;
     const assignment = hoveredMultiplet === null ? null : target.assignments[hoveredMultiplet];
@@ -2122,21 +2129,21 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     renderSpectra();
   }
 
-  function panSpectrumTo(touch: SpectrumTouch): void {
-    if (!spectrumPanning) {
-      if (Math.abs(touch.x - touch.startX) <= TAP_SLOP) return;
-      spectrumPanning = true;
-      spectrumPanned = true;
-    }
+  function updateSpectrumDistance(touch: SpectrumTouch): void {
+    spectrumMaxDistance = Math.max(spectrumMaxDistance, Math.hypot(touch.x - touch.startX, touch.y - touch.startY));
+  }
+
+  function panSpectrumTo(touch: SpectrumTouch, previousX: number): void {
+    const starting = !spectrumPanning;
+    if (starting && spectrumMaxDistance <= TAP_SLOP) return;
+    spectrumPanning = true;
     const rect = nmrCanvas.getBoundingClientRect();
     const plotW = rect.width - PAD_LEFT - PAD_RIGHT;
-    const previousX = spectrumPanLast?.x ?? touch.startX;
-    const dx = touch.x - previousX;
+    const dx = touch.x - (starting ? touch.startX : previousX);
     if (plotW > 0 && dx !== 0) {
       const span = spectrumWindow.ppmMax - spectrumWindow.ppmMin;
       setSpectrumWindow(panSpectrumWindow(spectrumWindow, dx * span / plotW, spectrumAxis(nucleus), minimumSpectrumSpan()));
     }
-    spectrumPanLast = touch;
     suppressSpectrumClick = true;
     lastSpectrumTap = null;
     updateSpectrumHover({ clientX: touch.clientX, clientY: touch.clientY } as PointerEvent);
@@ -2154,11 +2161,9 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
   function finishSpectrumTap(evt: PointerEvent, touch: SpectrumTouch): void {
     const rect = nmrCanvas.getBoundingClientRect();
-    const index = multipletAt(touch.x, touch.y, rect.height, ppmAtX(touch.x, rect.width, spectrumWindow));
+    const index = multipletAt(touch.x, touch.y, rect.width, rect.height, ppmAtX(touch.x, rect.width, spectrumWindow));
     if (index !== null) {
       lastSpectrumTap = null;
-      suppressSpectrumClick = true;
-      openPeak(index, touch.clientX, touch.clientY);
       return;
     }
     const time = evt.timeStamp || win.performance.now();
@@ -2174,34 +2179,36 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   }
 
   listen(nmrCanvas, "pointerdown", (evt: PointerEvent) => {
+    suppressSpectrumClick = false;
     if (evt.pointerType !== "touch") return;
     evt.preventDefault();
+    if (spectrumSolveLocked()) {
+      clearSpectrumGesture();
+      return;
+    }
     if (spectrumTouches.size >= 2) {
       ignoredSpectrumTouches.add(evt.pointerId);
       return;
     }
     if (spectrumTouches.size === 0) {
-      suppressSpectrumClick = false;
+      spectrumPinch = null;
       spectrumHadPinch = false;
       spectrumPanning = false;
-      spectrumPanned = false;
-      spectrumPanLast = null;
+      spectrumMaxDistance = 0;
     }
     const touch = spectrumTouchAt(evt);
     spectrumTouches.set(evt.pointerId, touch);
     captureSpectrumPointer(evt);
     if (spectrumTouches.size === 2) {
+      const [first, second] = [...spectrumTouches.values()];
+      spectrumPinch = { window: spectrumWindow, firstX: first.x, secondX: second.x };
       spectrumHadPinch = true;
       spectrumPanning = false;
-      spectrumPanned = true;
-      spectrumPanLast = null;
       lastSpectrumTap = null;
       suppressSpectrumClick = true;
       peakPopover.close();
       selectedPeak = null;
       hoveredMultiplet = null;
-    } else if (!isFullSpectrumWindow(spectrumWindow, spectrumAxis(nucleus))) {
-      spectrumPanLast = touch;
     }
   }, { passive: false });
 
@@ -2211,29 +2218,29 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       updateSpectrumHover(evt);
       return;
     }
+    evt.preventDefault();
+    if (spectrumSolveLocked()) return;
     const current = spectrumTouches.get(evt.pointerId);
     if (!current) return;
-    evt.preventDefault();
-    if (spectrumTouches.size === 2) {
-      const before = [...spectrumTouches.values()];
-      const touch = spectrumTouchAt(evt);
-      spectrumTouches.set(evt.pointerId, touch);
-      const after = [...spectrumTouches.values()];
-      const rect = nmrCanvas.getBoundingClientRect();
-      setSpectrumWindow(pinchSpectrumWindow(spectrumWindow,
-        { firstX: before[0].x, secondX: before[1].x }, { firstX: after[0].x, secondX: after[1].x },
-        { left: PAD_LEFT, width: rect.width - PAD_LEFT - PAD_RIGHT }, spectrumAxis(nucleus), minimumSpectrumSpan()));
-      suppressSpectrumClick = true;
-      spectrumPanned = true;
-      renderSpectra();
-      return;
-    }
     const touch = spectrumTouchAt(evt);
     touch.startX = current.startX;
     touch.startY = current.startY;
     spectrumTouches.set(evt.pointerId, touch);
+    updateSpectrumDistance(touch);
+    if (spectrumTouches.size === 2 && spectrumPinch) {
+      const after = [...spectrumTouches.values()];
+      const rect = nmrCanvas.getBoundingClientRect();
+      setSpectrumWindow(pinchSpectrumWindow(spectrumPinch.window,
+        { firstX: spectrumPinch.firstX, secondX: spectrumPinch.secondX },
+        { firstX: after[0].x, secondX: after[1].x },
+        { left: PAD_LEFT, width: rect.width - PAD_LEFT - PAD_RIGHT }, spectrumAxis(nucleus), minimumSpectrumSpan()));
+      suppressSpectrumClick = true;
+      lastSpectrumTap = null;
+      renderSpectra();
+      return;
+    }
     if (spectrumHadPinch || !isFullSpectrumWindow(spectrumWindow, spectrumAxis(nucleus))) {
-      panSpectrumTo(touch);
+      panSpectrumTo(touch, current.x);
     } else {
       updateSpectrumHover(evt);
     }
@@ -2241,8 +2248,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
   function endSpectrumPointer(evt: PointerEvent, cancelled: boolean): void {
     if (ignoredSpectrumTouches.delete(evt.pointerId)) return;
-    const touch = spectrumTouches.get(evt.pointerId);
-    if (!touch) return;
+    const current = spectrumTouches.get(evt.pointerId);
+    if (!current) return;
     evt.preventDefault();
     if (cancelled) {
       suppressSpectrumClick = true;
@@ -2250,33 +2257,28 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       renderSpectra();
       return;
     }
+    const touch = spectrumTouchAt(evt);
+    touch.startX = current.startX;
+    touch.startY = current.startY;
+    updateSpectrumDistance(touch);
     spectrumTouches.delete(evt.pointerId);
     if (spectrumTouches.size === 1) {
-      const remaining = [...spectrumTouches.values()][0];
-      remaining.startX = remaining.x;
-      remaining.startY = remaining.y;
+      spectrumPinch = null;
       spectrumPanning = spectrumHadPinch || !isFullSpectrumWindow(spectrumWindow, spectrumAxis(nucleus));
-      spectrumPanned = true;
-      spectrumPanLast = remaining;
       suppressSpectrumClick = true;
       lastSpectrumTap = null;
       return;
     }
-    const moved = Math.hypot(touch.x - touch.startX, touch.y - touch.startY) > TAP_SLOP;
-    const tap = !spectrumHadPinch && !spectrumPanning && !spectrumPanned && !moved;
-    if (spectrumHadPinch || spectrumPanning || spectrumPanned) {
-      suppressSpectrumClick = true;
-      lastSpectrumTap = null;
-    } else if (tap) {
-      finishSpectrumTap(evt, touch);
-    } else if (moved) {
+    if (!spectrumHadPinch && spectrumMaxDistance <= TAP_SLOP) finishSpectrumTap(evt, touch);
+    else {
       suppressSpectrumClick = true;
       lastSpectrumTap = null;
     }
+    spectrumPinch = null;
     spectrumHadPinch = false;
     spectrumPanning = false;
-    spectrumPanned = false;
-    spectrumPanLast = null;
+    spectrumMaxDistance = 0;
+    renderSpectra();
   }
   listen(nmrCanvas, "pointerup", (evt: PointerEvent) => endSpectrumPointer(evt, false), { passive: false });
   listen(nmrCanvas, "pointercancel", (evt: PointerEvent) => endSpectrumPointer(evt, true), { passive: false });
@@ -2304,7 +2306,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     }
     const rect = nmrCanvas.getBoundingClientRect();
     const x = evt.clientX - rect.left;
-    const index = multipletAt(x, evt.clientY - rect.top, rect.height, ppmAtX(x, rect.width, spectrumWindow));
+    const index = multipletAt(x, evt.clientY - rect.top, rect.width, rect.height, ppmAtX(x, rect.width, spectrumWindow));
     if (index !== null) { evt.stopPropagation(); openPeak(index, evt.clientX, evt.clientY); }
   });
   listen(spectrumResetButton, "click", () => {
