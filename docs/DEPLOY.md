@@ -4,6 +4,9 @@ The game is a static site on Cloudflare Workers (static assets, no Worker script
 `wrangler.jsonc` at the repo root: Worker `chemdraft-game`, assets from `apps/desktop/dist` (the
 output of `pnpm build:game`), custom domain `game.chemdraft.ai`, preview URLs on, `workers_dev` off.
 Security headers and caching are in `apps/desktop/public/_headers`, which Vite copies into `dist/`.
+Every path uses `Cache-Control: no-cache`, including `/assets/*`: browsers may store responses but must
+revalidate them by ETag. Workers applies these headers to 404 responses too, so this prevents an asset
+that is briefly missing during a deploy from being cached as a year-long immutable failure.
 
 Nothing in this repo can deploy to chemdraft.ai: the ChemDraft website config (`cloudflare/`,
 `site/`) was removed. Do not rename the Worker: `chemdraft-game` is the existing Worker that owns the
