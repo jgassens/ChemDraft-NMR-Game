@@ -17,6 +17,18 @@ const ETHYL_ACETATE_PEAKS = [
   { ppm: 1.26, nH: 3, multiplicity: "t", jHz: [7.1] }
 ];
 
+const ETHYL_ACETATE_WITH_DISTRACTOR_BANK = JSON.stringify({ levels: [{ title: "Level 1", problems: [{
+  name: "Ethyl Acetate", smiles: "CCOC(=O)C", hint: "Target: Ester (IHD = 1)", timeLimit: 20,
+  fragments: [
+    ["CH3 (1 open valency)", "C*"],
+    ["CH2 (2 open valencies)", "C(*)*"],
+    ["O (2 open valencies)", "O(*)*"],
+    ["CO (2 open valencies)", "C(*)(=O)*"],
+    ["CH3 (1 open valency)", "C*"],
+    ["CH3 (1 open valency)", "C*"]
+  ].map(([name, smiles]) => ({ name, smiles }))
+}, { name: "Ethane", smiles: "CC", hint: "Ethane" }] }] });
+
 function fakePredictor(requests: string[]) {
   let status: ((status: ModelStatus) => void) | undefined;
   const predictor: MarkPredictor = {
@@ -247,7 +259,6 @@ describe("NMR Match Fragments mode", () => {
     clickPort(...b);
   };
   const assembleEthylAcetate = () => {
-    // Mark's list: CH3*, *CH2*, *O*, *C(=O)*, CH3*, CH3* (one CH3 is a distractor).
     join([0, 0], [1, 0]);
     join([1, 1], [2, 0]);
     join([2, 1], [3, 0]);
@@ -257,7 +268,7 @@ describe("NMR Match Fragments mode", () => {
   it("deals Mark's fragments for problem 1 with his toolbar and labels", () => {
     expect(game!.assembly.fragments.map(fragment => fragment.name)).toEqual([
       "CH3 (1 open valency)", "CH2 (2 open valencies)", "O (2 open valencies)", "CO (2 open valencies)",
-      "CH3 (1 open valency)", "CH3 (1 open valency)"
+      "CH3 (1 open valency)"
     ]);
     // No starting structure: nothing is assembled until the player joins, drags or taps a card.
     expect(game!.assembly.current).toBeNull();
@@ -293,6 +304,15 @@ describe("NMR Match Fragments mode", () => {
   });
 
   it("joins by clicking two open valences, solves by identity and predicts with ChemDraft", async () => {
+    game!.dispose();
+    game = mountMarkGame(document, {
+      createDrawSurface: () => new FakeDrawSurface(), createPredictor: fakePredictor(requests).create,
+      debounceMs: 0, autoDismissSplash: false, loadBankText: async () => ETHYL_ACETATE_WITH_DISTRACTOR_BANK
+    });
+    await game.bankLoaded;
+    game.dismissSplashScreen();
+    game.setMode("fragments");
+
     // Clicking the same open valence twice, or tapping empty space, cancels the selection.
     clickPort(0, 0);
     clickPort(0, 0);
@@ -704,7 +724,7 @@ describe("NMR Match Fragments mode", () => {
     expect(host.innerHTML).toContain("<svg");
     const labels = [...host.innerHTML.matchAll(/data-atom-label="([^"]*)"/g)].map(match => match[1]);
     expect(labels).not.toContain("OH2");
-    expect(labels.filter(label => /^(CH3|H3C)$/.test(label))).toHaveLength(3);
+    expect(labels.filter(label => /^(CH3|H3C)$/.test(label))).toHaveLength(2);
     expect(host.innerHTML).toContain('data-open-valence="true"');
   });
 

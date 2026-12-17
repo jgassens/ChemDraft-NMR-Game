@@ -97,7 +97,7 @@ describe("fragments from SMILES with open valences", () => {
     const acetate = fragmentsForProblem(ethylAcetate);
     expect(acetate.map(t => t.name)).toEqual(ethylAcetate.fragments!.map(f => f.name));
     const assembly = new FragmentAssembly();
-    assembly.load(acetate, area);
+    assembly.load([...acetate, templateFromSmiles("CH3 (1 open valency)", "C*")], area);
     // CH3(0) - CH2(1) - O(2) - C(=O)(3) - CH3(4); CH3(5) is the distractor.
     const port = (fragmentId: number, index: number): PortRef => ({ fragmentId, portId: `port-${fragmentId}-${index}` });
     expect(assembly.join(port(0, 0), port(1, 0))).toBe(true);

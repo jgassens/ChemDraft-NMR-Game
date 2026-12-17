@@ -1,6 +1,7 @@
 import * as OCL from "openchemlib";
 import { describe, expect, it } from "vitest";
 import { LEVELS, problemTimeLimit } from "./levels";
+import { fragmentsForProblem } from "./fragments";
 import { elementCounts, formulaFromCounts } from "./molecule";
 
 describe("Mark's question bank", () => {
@@ -22,6 +23,21 @@ describe("Mark's question bank", () => {
       expect(molecule.getAllAtoms(), problem.name).toBeGreaterThan(0);
     }
     expect(new Set(problems.map(problem => OCL.Molecule.fromSmiles(problem.smiles).getIDCode())).size).toBe(60);
+  });
+
+  it("deals exactly the target formula for every built-in problem with its own fragments", () => {
+    for (const problem of problems.filter(problem => problem.fragments)) {
+      const counts: Record<string, number> = {};
+      for (const fragment of fragmentsForProblem(problem)) {
+        for (const atom of fragment.atoms) {
+          if (atom.element === "*") continue;
+          counts[atom.element] = (counts[atom.element] ?? 0) + 1;
+          counts.H = (counts.H ?? 0) + atom.hCount;
+        }
+      }
+      const target = OCL.Molecule.fromSmiles(problem.smiles);
+      expect(formulaFromCounts(counts), problem.name).toBe(formulaFromCounts(elementCounts(target)));
+    }
   });
 
   it("has diethyl malonate, not ethyl methyl malonate", () => {
