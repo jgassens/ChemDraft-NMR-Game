@@ -33,7 +33,7 @@ export interface EditorEndpoint {
    * then carries nothing and says so.
    */
   replaceDrawing?: (molecule: MoleculeObject, undoLabel: string) => boolean;
-  /** NMR Match phone resizing only: the editor's current zoom and a view-only scroll/zoom placement. */
+  /** NMR Match's initial page placement and resizing: the current zoom and a view-only scroll/zoom placement. */
   drawingViewScale?: () => number;
   placeDrawingView?: (request: DrawingViewRequest) => void;
 }

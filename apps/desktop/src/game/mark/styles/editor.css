@@ -26,6 +26,7 @@
   background: transparent;
   border-color: transparent;
   box-shadow: none;
+  contain: layout;
 }
 .mark-editor-host .web-floating-palette,
 .mark-editor-host .object-context-menu,

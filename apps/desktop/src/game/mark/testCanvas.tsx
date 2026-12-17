@@ -76,7 +76,7 @@ export function useCanvasTestEnvironment(): void {
  * Mount the page and wait until ChemDraft's editor has loaded and published its document and element bar.
  * The editor's keyboard platform is macOS unless one is given.
  */
-export async function mountCanvasGame(options: { shortcutPlatform?: ShortcutPlatform } = {}): Promise<CanvasHarness> {
+export async function mountCanvasGame(options: { shortcutPlatform?: ShortcutPlatform; startInFragments?: boolean } = {}): Promise<CanvasHarness> {
   await act(async () => {
     harness.game = mountMarkGame(document, {
       createDrawSurface: host => createChemDraftSurface(host, {
@@ -85,8 +85,8 @@ export async function mountCanvasGame(options: { shortcutPlatform?: ShortcutPlat
       createPredictor: () => silentPredictor, debounceMs: 0, autoDismissSplash: false,
       shortcutPlatform: options.shortcutPlatform ?? "macos"
     });
-    // The game starts in Fragments mode; the canvas tests begin in Draw.
-    harness.game.setMode("draw");
+    // The game starts in Fragments mode; most canvas tests begin in Draw.
+    if (!options.startInFragments) harness.game.setMode("draw");
   });
   // The editor loads lazily: let React render between waits until MainWindow has published.
   for (let wait = 0; wait < 600 && !(markEditorBridge.editor && markEditorBridge.elementBar); wait++) {

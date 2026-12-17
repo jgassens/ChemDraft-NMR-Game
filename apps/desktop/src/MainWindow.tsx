@@ -1968,7 +1968,7 @@ function guardedClipboardPasteDecision(read: ClipboardReadPayload): GuardedClipb
   return { kind: "decided", payload, decision: tableClipboardDecisionBeforePicture(payload) };
 }
 
-const CURRENT_BUILD_STAMP = "12.16.14.00-kimi";
+const CURRENT_BUILD_STAMP = "12.16.15.00-kimi";
 /** The game build's starting zoom and centring (initialPageView.ts); undefined in every other build. */
 const buildInitialPageView = initialPageViewForProfile(desktopToolbarProfile);
 
@@ -5092,7 +5092,7 @@ export function MainWindow({
     });
   }, []);
 
-  /** NMR Match's hosted phone layout: place a page point without editing the document or its history. */
+  /** NMR Match's hosted layout: place a page point without editing the document or its history. */
   const placeGameDrawingView = useCallback((request: {
     scale: number;
     pagePoint: { x: number; y: number };
