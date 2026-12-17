@@ -194,6 +194,13 @@ describe("Fragments -> Draw on the real page: the carried structure shows above 
       const top = parseFloat(panel.style.top);
       return Number.isFinite(top) ? new DOMRect(12, HOST.top + top, 1000, parseFloat(panel.style.height) || 311) : DRAW_PANEL;
     });
+    // This check measures the carry after the starting view has already been placed.
+    await act(async () => {
+      game!.surface.setActive(true);
+      game!.surface.viewCentre();
+      game!.surface.setActive(false);
+    });
+    expect(host.querySelector<HTMLElement>(".canvas-region")!.scrollTop).toBeGreaterThan(0);
 
     const button = (mode: string) => document.querySelector<HTMLButtonElement>(`.mode-btn[data-mode="${mode}"]`)!;
     await act(async () => button("fragments").click());

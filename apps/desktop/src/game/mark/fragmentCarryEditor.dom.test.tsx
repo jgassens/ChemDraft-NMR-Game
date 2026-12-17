@@ -177,6 +177,7 @@ describe("Fragments -> Draw on ChemDraft's editor", () => {
     vi.spyOn(host, "getBoundingClientRect").mockReturnValue(new DOMRect(editor.minX, editor.minY, editor.maxX - editor.minX, editor.maxY - editor.minY));
     vi.spyOn(document.getElementById("spectrum-panel")!, "getBoundingClientRect")
       .mockReturnValue(new DOMRect(spectrum.minX, spectrum.minY, spectrum.maxX - spectrum.minX, spectrum.maxY - spectrum.minY));
+    await act(async () => window.dispatchEvent(new Event("resize")));
     // The page as mountCanvasGame lays it out (its top left at the client origin).
     const page = document.querySelector<HTMLElement>("#draw-editor .page")!.getBoundingClientRect();
     expect(page.bottom).toBeGreaterThan(spectrum.minY);

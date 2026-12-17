@@ -16,6 +16,7 @@ import type { ShortcutPlatform } from "@chemdraft/shortcut-engine";
 import { MemoryStorage } from "../../testSupport/memoryStorage";
 import { mountMarkGame, type MarkGame } from "./app";
 import { createChemDraftSurface } from "./chemdraftSurface";
+import { createDeferredDrawSurface } from "./deferredSurface";
 import { markEditorBridge } from "./editorBridge";
 import { MARK_BODY_CLASS, MARK_BODY_HTML } from "./markup";
 import { pageMolecules, type Point } from "./molecule";
@@ -76,18 +77,26 @@ export function useCanvasTestEnvironment(): void {
  * Mount the page and wait until ChemDraft's editor has loaded and published its document and element bar.
  * The editor's keyboard platform is macOS unless one is given.
  */
-export async function mountCanvasGame(options: { shortcutPlatform?: ShortcutPlatform } = {}): Promise<CanvasHarness> {
+export async function mountCanvasGame(options: { shortcutPlatform?: ShortcutPlatform; startInFragments?: boolean; deferredSurface?: boolean } = {}): Promise<CanvasHarness> {
   await act(async () => {
     harness.game = mountMarkGame(document, {
-      createDrawSurface: host => createChemDraftSurface(host, {
-        mainWindowProps: { shortcutPlatform: options.shortcutPlatform ?? "macos", tourMode: "suppress" }
-      }),
+      createDrawSurface: host => {
+        const factory = (editorHost: HTMLElement) => createChemDraftSurface(editorHost, {
+          mainWindowProps: { shortcutPlatform: options.shortcutPlatform ?? "macos", tourMode: "suppress" }
+        });
+        return options.deferredSurface
+          ? createDeferredDrawSurface(host, async () => factory, {
+            whenPainted: start => { const timer = setTimeout(start, 0); return () => clearTimeout(timer); }
+          })
+          : factory(host);
+      },
       createPredictor: () => silentPredictor, debounceMs: 0, autoDismissSplash: false,
       shortcutPlatform: options.shortcutPlatform ?? "macos"
     });
-    // The game starts in Fragments mode; the canvas tests begin in Draw.
-    harness.game.setMode("draw");
+    // The game starts in Fragments mode; most canvas tests begin in Draw.
+    if (!options.startInFragments) harness.game.setMode("draw");
   });
+  if (options.deferredSurface && options.startInFragments) return { game: harness.game!, scale: 1 };
   // The editor loads lazily: let React render between waits until MainWindow has published.
   for (let wait = 0; wait < 600 && !(markEditorBridge.editor && markEditorBridge.elementBar); wait++) {
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });

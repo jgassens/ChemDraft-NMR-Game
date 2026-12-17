@@ -13,9 +13,18 @@ import type { ToolbarProfileName } from "./toolbars/toolbarProfileName";
  * `dev:web:game` / `build:web:game`) has one; every other build, desktop included (a Tauri build
  * refuses any toolbar profile), keeps the ordinary 100%, CSS-centred start.
  */
+export interface InitialPageCentreBox {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 export interface InitialPageView {
   /** Starting zoom: 1.2 shows as 120% in the zoom widget. */
   scale: number;
+  /** The uncovered client box whose centre receives the page's centre at every initial-view reset. */
+  centreWithin?: () => InitialPageCentreBox | undefined;
 }
 
 export const GAME_INITIAL_PAGE_VIEW: InitialPageView = { scale: 1.2 };
@@ -40,11 +49,13 @@ export const CANVAS_OCCLUDER_ATTRIBUTE = "data-canvas-occluder";
 export interface InitialPageViewProgress {
   centred: boolean;
   centredWithOccluder: boolean;
+  /** The layout effect has placed the page; until then a carry belongs at the page's centre. */
+  placed: boolean;
   settled: boolean;
 }
 
 export function createInitialPageViewProgress(): InitialPageViewProgress {
-  return { centred: false, centredWithOccluder: false, settled: false };
+  return { centred: false, centredWithOccluder: false, placed: false, settled: false };
 }
 
 export function shouldCentreInitialPageView(progress: InitialPageViewProgress, occluderPresent: boolean): boolean {
@@ -55,6 +66,7 @@ export function shouldCentreInitialPageView(progress: InitialPageViewProgress, o
 
 export function recordInitialPageViewCentred(progress: InitialPageViewProgress, occluderPresent: boolean): void {
   progress.centred = true;
+  progress.placed = true;
   if (occluderPresent) progress.centredWithOccluder = true;
 }
 
@@ -143,22 +155,28 @@ export interface ScrollBox {
 
 /**
  * Place the page's center in the game drawing area above the spectrum. With a side panel only,
- * keep the existing horizontal fit and bring the canvas back to the top of the page.
+ * keep the existing horizontal fit and bring the canvas back to the top of the page. A supplied
+ * `centreWithin` box instead receives the page's centre in both axes.
  */
 export function initialPageScroll(
   canvas: ScrollBox,
   page: { left: number; top: number; width: number; height?: number },
-  measurement: InitialPageViewMeasurement
+  measurement: InitialPageViewMeasurement,
+  centreWithin?: InitialPageCentreBox
 ): { scrollLeft: number; scrollTop: number } {
   const { visible, aboveBottomDock } = measurement;
-  const top = aboveBottomDock && page.height !== undefined
-    ? (aboveBottomDock.top + aboveBottomDock.bottom - page.height) / 2
-    : page.top + canvas.scrollTop;
+  const top = centreWithin && page.height !== undefined
+    ? (centreWithin.top + centreWithin.bottom - page.height) / 2
+    : aboveBottomDock && page.height !== undefined
+      ? (aboveBottomDock.top + aboveBottomDock.bottom - page.height) / 2
+      : page.top + canvas.scrollTop;
   const next = scrollToPlacePage(
     { x: canvas.scrollLeft, y: canvas.scrollTop },
     { x: page.left, y: page.top },
     {
-      x: aboveBottomDock ? (visible.left + visible.right - page.width) / 2 : centredPageLeft(visible, page.width),
+      x: centreWithin
+        ? (centreWithin.left + centreWithin.right - page.width) / 2
+        : aboveBottomDock ? (visible.left + visible.right - page.width) / 2 : centredPageLeft(visible, page.width),
       y: top
     }
   );

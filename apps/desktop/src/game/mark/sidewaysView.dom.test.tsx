@@ -69,7 +69,7 @@ const notifyHostResize = () => {
   window.dispatchEvent(new Event("resize"));
 };
 const resizeHost = async () => {
-  notifyHostResize();
+  await act(async () => { notifyHostResize(); });
   await flush();
 };
 const manualAnimationFrames = () => {
@@ -327,7 +327,8 @@ describe("phone host resizing on ChemDraft's real editor", () => {
 
   it("leaves a visible edge bond still on a five-pixel toolbar-height change", async () => {
     const mounted = await mountWithBoxes();
-    await addMolecule([{ x: 50, y: 200 }, { x: 72, y: 200 }], false);
+    const centre = markEditorBridge.editor!.document.pages[0].width / 2;
+    await addMolecule([{ x: centre - 11, y: 200 }, { x: centre + 11, y: 200 }], false);
     const pageRect = mounted.pageElement.getBoundingClientRect();
     canvas().scrollTop += pageRect.top + 200 * scale() - (host().getBoundingClientRect().bottom - 10);
     expect(mounted.pageElement.getBoundingClientRect().top + 200 * scale()).toBeLessThanOrEqual(host().getBoundingClientRect().bottom);

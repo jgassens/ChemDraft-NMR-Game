@@ -31,6 +31,7 @@ import { DOM_COMMAND_EVENT } from "../../window-manager";
 import type { GameElement } from "../ui/GameElementBar";
 import { markEditorBridge } from "./editorBridge";
 import { DRAW_COVER_ATTRIBUTE, drawToolForCommand, TOOL_COMMANDS, uncoveredBox, type DrawSurface, type DrawTool } from "./drawSurface";
+import { createMarkDrawDocument } from "./drawPage";
 import { DRAWING_ZOOM, pageMolecules, type Point } from "./molecule";
 import {
   LANDSCAPE_PHONE_MEDIA_QUERY, UPRIGHT_PHONE_MEDIA_QUERY, isLandscapePhoneSize, isPhoneSize, phoneDrawingViewPlan
@@ -125,44 +126,55 @@ export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurf
     phoneMatches(UPRIGHT_PHONE_MEDIA_QUERY, false) || isPhoneSize(win.innerWidth, win.innerHeight);
   const landscapePhone = () => phoneMatches(LANDSCAPE_PHONE_MEDIA_QUERY,
     isLandscapePhoneSize(win.innerWidth, win.innerHeight));
-
-  const fitDrawing = () => {
-    fitFrame = undefined;
-    if (disposed || !fitPending || !surfaceActive || activePointers.size) return;
-    if (!phoneLayout()) {
-      fitPending = false;
-      preferredZoom = undefined;
-      automaticZoom = undefined;
-      return;
-    }
-    const editor = markEditorBridge.editor;
-    const place = editor?.placeDrawingView;
-    const pageElement = host.querySelector<HTMLElement>(".page");
-    const page = editor?.document ? activeMoleculePage(editor.document) : undefined;
-    if (!editor || !place || !pageElement || !page) return;
-    const clientBounds = (bounds: DOMRect) => ({
-      left: bounds.left, top: bounds.top, right: bounds.right, bottom: bounds.bottom
-    });
-    const viewRect = host.getBoundingClientRect();
-    const rect = pageElement.getBoundingClientRect();
-    if (!(viewRect.width > 0) || !(viewRect.height > 0) || !(rect.width > 0) || !(rect.height > 0)) return;
-    const view = clientBounds(viewRect);
-    const scale = rect.width / page.width;
-    if (preferredZoom !== undefined && automaticZoom !== undefined && Math.abs(scale - automaticZoom) > 0.001) {
-      preferredZoom = undefined;
-      automaticZoom = undefined;
-    }
+  const clientBounds = (bounds: DOMRect) => ({
+    left: bounds.left, top: bounds.top, right: bounds.right, bottom: bounds.bottom
+  });
+  const visibleView = (viewRect: DOMRect, includeModeSwitch: boolean) => {
     const covered = [...host.ownerDocument.querySelectorAll(`[${DRAW_COVER_ATTRIBUTE}]`)]
       .filter(element => !host.contains(element)).map(element => clientBounds(element.getBoundingClientRect()));
-    let visible = uncoveredBox(view, covered);
-    if (landscapePhone()) {
+    let visible = uncoveredBox(clientBounds(viewRect), covered);
+    if (includeModeSwitch) {
       const switchElement = host.ownerDocument.getElementById("mode-switch");
       if (switchElement) {
         const uncovered = uncoveredBox(visible, [clientBounds(switchElement.getBoundingClientRect())]);
         if (uncovered.right - uncovered.left >= 64 && uncovered.bottom - uncovered.top >= 64) visible = uncovered;
       }
     }
+    return visible;
+  };
+
+  const fitDrawing = () => {
+    fitFrame = undefined;
+    if (disposed || !fitPending || !surfaceActive || activePointers.size) return;
+    const editor = markEditorBridge.editor;
+    const place = editor?.placeDrawingView;
+    const pageElement = host.querySelector<HTMLElement>(".page");
+    const page = editor?.document ? activeMoleculePage(editor.document) : undefined;
+    if (!editor || !place || !pageElement || !page) return;
+    const viewRect = host.getBoundingClientRect();
+    const rect = pageElement.getBoundingClientRect();
+    if (!(viewRect.width > 0) || !(viewRect.height > 0) || !(rect.width > 0) || !(rect.height > 0)) return;
+    const scale = rect.width / page.width;
     const molecules = pageMolecules(editor.document);
+    if (!phoneLayout()) {
+      fitPending = false;
+      preferredZoom = undefined;
+      automaticZoom = undefined;
+      const pageCoversCanvas = rect.left <= viewRect.left + 0.5 && rect.top <= viewRect.top + 0.5 &&
+        rect.right >= viewRect.right - 0.5 && rect.bottom >= viewRect.bottom - 0.5;
+      if (!page.objects.length && !pageCoversCanvas) {
+        const visible = visibleView(viewRect, false);
+        place({ scale, pagePoint: { x: page.width / 2, y: page.height / 2 },
+          clientPoint: { x: (visible.left + visible.right) / 2, y: (visible.top + visible.bottom) / 2 } });
+        emitView();
+      }
+      return;
+    }
+    if (preferredZoom !== undefined && automaticZoom !== undefined && Math.abs(scale - automaticZoom) > 0.001) {
+      preferredZoom = undefined;
+      automaticZoom = undefined;
+    }
+    const visible = visibleView(viewRect, landscapePhone());
     fitPending = false;
     if (!molecules.length) {
       place({ scale, pagePoint: { x: page.width / 2, y: page.height / 2 },
@@ -215,6 +227,8 @@ export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurf
       fitPending = true;
     }
     lastHostSize = { width: rect.width, height: rect.height };
+    const editor = markEditorBridge.editor;
+    if (surfaceActive && editor?.initialViewPending?.()) editor.placeInitialDrawingView?.();
     scheduleFit();
   };
   const ResizeObserverClass = (win as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
@@ -242,9 +256,20 @@ export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurf
     win.removeEventListener("pointercancel", onCanvasPointerEnd, true);
   });
 
+  const initialDocument = createMarkDrawDocument({
+    windowWidth: win.innerWidth,
+    windowHeight: win.innerHeight,
+    screenWidth: win.screen?.width,
+    screenHeight: win.screen?.height,
+    phone: phoneLayout()
+  });
   const root = createRoot(host);
+  const initialPageView: InitialPageView = {
+    ...MARK_DRAW_PAGE_VIEW,
+    centreWithin: () => visibleView(host.getBoundingClientRect(), false)
+  };
   root.render(<StrictMode>
-    <Suspense fallback={null}><MainWindow initialPageView={MARK_DRAW_PAGE_VIEW} {...options.mainWindowProps} /></Suspense>
+    <Suspense fallback={null}><MainWindow initialPageView={initialPageView} initialDocument={initialDocument} {...options.mainWindowProps} /></Suspense>
   </StrictMode>);
 
   const command = (commandId: string) => {
@@ -310,10 +335,13 @@ export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurf
     viewCentre() {
       // The part of the page the host shows and nothing covers (the page's marked elements: the spectrum
       // panel), its middle mapped back to page units (pageToHost's inverse). All in client pixels, read now.
-      const document = markEditorBridge.editor?.document;
+      const editor = markEditorBridge.editor;
+      const document = editor?.document;
       const pageElement = host.querySelector<HTMLElement>(".page");
       const page = document ? activeMoleculePage(document) : undefined;
       if (!page || !pageElement || !(page.width > 0) || !(page.height > 0)) return undefined;
+      // MainWindow will put the page's centre in the uncovered box. A carry before that layout belongs there.
+      if (editor?.initialViewPending?.()) return { x: page.width / 2, y: page.height / 2 };
       const rect = pageElement.getBoundingClientRect();
       const view = host.getBoundingClientRect();
       if (!rect.width || !rect.height || !view.width || !view.height) return undefined;

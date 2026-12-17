@@ -4,6 +4,7 @@
  * replaceDrawing endpoint (markEditorBridge), or is declined when the editor offers none; the structure is
  * centred on the middle of the visible part of the page.
  */
+import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TUTORIAL_SEEN_KEY } from "./tutorial";
 import { DRAW_COVER_ATTRIBUTE } from "./drawSurface";
@@ -43,6 +44,7 @@ describe("the Draw surface's replaceDrawing and viewCentre", () => {
     const { game, scale } = await mountCanvasGame();
     const host = document.getElementById("draw-editor")!;
     vi.spyOn(host, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 300));
+    await act(async () => window.dispatchEvent(new Event("resize")));
     const centre = game.surface.viewCentre()!;
     expect(centre.x).toBeCloseTo(200 / scale, 3);
     expect(centre.y).toBeCloseTo(150 / scale, 3);
@@ -52,6 +54,7 @@ describe("the Draw surface's replaceDrawing and viewCentre", () => {
     const { game, scale } = await mountCanvasGame();
     const host = document.getElementById("draw-editor")!;
     vi.spyOn(host, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 300));
+    await act(async () => window.dispatchEvent(new Event("resize")));
     const panel = document.getElementById("spectrum-panel")!;
     expect(panel.hasAttribute(DRAW_COVER_ATTRIBUTE)).toBe(true);
     const box = vi.spyOn(panel, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 200, 380, 100));

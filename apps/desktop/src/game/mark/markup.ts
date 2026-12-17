@@ -756,6 +756,12 @@ export const MARK_BODY_HTML = `
         <canvas id="nmr-canvas" class="w-full h-full block cursor-crosshair"></canvas>
         <!-- Solved: the answer's structure card with its peak assignments, over the canvas (structureCard.ts) -->
         <div id="spectrum-structure" aria-hidden="true" style="opacity: 0" class="hidden absolute inset-0 pointer-events-none overflow-hidden"></div>
+        <button id="spectrum-reset" type="button" aria-label="Show the whole spectrum" title="Show the whole spectrum"
+          class="spectrum-reset-button hidden absolute rounded-full border border-slate-200 bg-white/95 text-slate-600 shadow-sm hover:text-blue-700 hover:bg-blue-50 transition items-center justify-center">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M3 3l6 6m12-6-6 6M3 21l6-6m12 6-6-6" />
+          </svg>
+        </button>
       </div>
     </section>
 

@@ -58,6 +58,25 @@ describe("the ¹³C spectrum", () => {
     }
   });
 
+  it("does not coarsen a phone's 10 ppm grid when the window first narrows", () => {
+    const drawn = draw(360, { axisWindow: { ppmMin: 0, ppmMax: 219.9 } });
+    const xs = drawn.flatMap((call, index) => call.name === "moveTo" && call.args[1] === 10 &&
+      drawn[index + 1]?.name === "lineTo" && drawn[index + 1].args[1] === 293 ? [Number(call.args[0])] : []).sort((a, b) => a - b);
+    const gaps = xs.slice(1).map((x, index) => x - xs[index]);
+    expect(Math.min(...gaps)).toBeCloseTo((360 - 48) * 10 / 219.9, 8);
+  });
+
+  it("keeps zoomed phone labels on their own grid lines while the window slides", () => {
+    const labels = (axisWindow: { ppmMin: number; ppmMax: number }) => draw(360, { axisWindow })
+      .filter(call => call.name === "fillText" && call.args[2] === 315 - 8 && /^\d+$/.test(String(call.args[0])))
+      .map(call => String(call.args[0]));
+    const initial = labels({ ppmMin: 0, ppmMax: 219.9 });
+    const slid = labels({ ppmMin: 10, ppmMax: 220 });
+    expect(initial.length).toBeGreaterThan(3);
+    expect(slid).toEqual(initial);
+    for (const label of slid) expect(Number(label) % 20).toBe(0);
+  });
+
   it("labels each line with its shift (≈ on a rule estimate) on both traces", () => {
     const texts = draw(375).filter(call => call.name === "fillText").map(call => String(call.args[0]));
     expect(PEAKS.map(multipletLabel)).toEqual(["≈171.1", "128.5 (2C)", "60.4", "14.2"]);

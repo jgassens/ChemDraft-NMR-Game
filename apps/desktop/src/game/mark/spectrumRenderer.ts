@@ -2,13 +2,17 @@
  * Mark Elliott's high-DPI dual ¹H spectrum renderer (v17.7 renderNmrSpectrum): his tracks, margins, ppm
  * grid and amber hover line, the target trace gliding onto the predicted one when solved, and his
  * assignment pills. The traces are 4,800-point Lorentzians of the multiplets it is given (multiplets.ts
- * builds them from the ChemDraft predictor's peaks) with ChemDraft's collision-avoiding peak labels (a
- * rule-estimate peak's label starts with ≈), its empty-track texts and its aligned badge. With the ¹³C
+ * builds them from the ChemDraft predictor's peaks); a zoomed window also samples every visible stick exactly
+ * and normalizes by the whole spectrum. ChemDraft's collision-avoiding peak labels (a rule-estimate peak's
+ * label starts with ≈), its empty-track texts and its aligned badge follow the same window. With the ¹³C
  * toggle (nucleus.ts) the same tracks show proton-decoupled ¹³C singlets on a 220-0 ppm axis.
  */
 import type { PeakAssignment } from "./assignments";
 import { multipletCount, multipletLabel, type MarkMultiplet } from "./multiplets";
 import { spectrumAxis, type Nucleus, type SpectrumAxis } from "./nucleus";
+import {
+  formatSpectrumGridPpm, isFullSpectrumWindow, spectrumGridStep, type SpectrumWindow
+} from "./spectrumWindow";
 
 export interface SpectrumView {
   target: readonly MarkMultiplet[];
@@ -30,6 +34,8 @@ export interface SpectrumView {
   nucleus?: Nucleus;
   /** Phones: both traces on one axis, target behind the prediction, instead of two stacked tracks. */
   sharedAxis?: boolean;
+  /** The visible ppm window; absent or the nucleus's full axis keeps the original renderer path. */
+  axisWindow?: SpectrumWindow;
 }
 
 export interface Box {
@@ -190,7 +196,8 @@ const MIN_ROW_STEP = PILL_H + 2;
  */
 export function layoutPeakPills(
   assignments: readonly (PeakAssignment | null)[], multiplets: readonly MarkMultiplet[], width: number,
-  ppmToX: (ppm: number) => number, rows: PillRows, measure: (text: string) => number
+  ppmToX: (ppm: number) => number, rows: PillRows, measure: (text: string) => number,
+  include: (multiplet: MarkMultiplet, index: number) => boolean = () => true
 ): PillItem[] {
   const { minTopY } = rows;
   let baseRowY = rows.baseRowY;
@@ -199,7 +206,7 @@ export function layoutPeakPills(
   const ideal = (item: PillItem) => Math.max(left, Math.min(right - item.pw, item.mx - item.pw / 2));
   const items: PillItem[] = assignments.flatMap((assignment, index) => {
     const multiplet = multiplets[index];
-    if (!assignment || !multiplet) return [];
+    if (!assignment || !multiplet || !include(multiplet, index)) return [];
     const mx = ppmToX(multiplet.shift);
     // A ¹³C line is a decoupled singlet: "Ca · 2C", its carbon count and no multiplicity. Once solved the
     // shift labels give way to the pills, and on a phone neither the legend nor the hover readout shows, so
@@ -301,6 +308,66 @@ export function xAtPpm(ppm: number, width: number, axis: Pick<SpectrumAxis, "ppm
   return PAD_LEFT + ((axis.ppmMax - ppm) / (axis.ppmMax - axis.ppmMin)) * plotW;
 }
 
+const traceMaximumCache = new WeakMap<readonly MarkMultiplet[], { axis: SpectrumAxis; maximum: number }>();
+
+/** The highest value of the complete sum of Lorentzians, including merged maxima between stick centres. */
+function wholeTraceMaximum(multiplets: readonly MarkMultiplet[], axis: SpectrumAxis): number {
+  const cached = traceMaximumCache.get(multiplets);
+  if (cached?.axis === axis) return cached.maximum;
+  const intensityAt = (ppm: number) => {
+    let val = 0;
+    for (const m of multiplets) {
+      const gamma = m.isExchangeable ? axis.broadGamma : axis.gamma;
+      const gammaSq = gamma * gamma;
+      const normFactor = gamma / Math.PI;
+      for (const stick of m.sticks) {
+        const diff = ppm - stick.ppm;
+        if (Math.abs(diff) < axis.window) val += stick.intensity * (normFactor / (diff * diff + gammaSq));
+      }
+    }
+    return val;
+  };
+  const derivativeAt = (ppm: number) => {
+    let value = 0;
+    for (const m of multiplets) {
+      const gamma = m.isExchangeable ? axis.broadGamma : axis.gamma;
+      const gammaSq = gamma * gamma;
+      for (const stick of m.sticks) {
+        const diff = ppm - stick.ppm;
+        if (Math.abs(diff) < axis.window) {
+          value -= 2 * stick.intensity * (gamma / Math.PI) * diff / ((diff * diff + gammaSq) ** 2);
+        }
+      }
+    }
+    return value;
+  };
+  const N = 4800;
+  let maximum = 0;
+  for (let i = 0; i < N; i++) {
+    maximum = Math.max(maximum, intensityAt(axis.ppmMax - (i / (N - 1)) * (axis.ppmMax - axis.ppmMin)));
+  }
+  const centres = [...new Set(multiplets.flatMap(multiplet => multiplet.sticks.map(stick => stick.ppm)))].sort((a, b) => a - b);
+  for (const centre of centres) maximum = Math.max(maximum, intensityAt(centre));
+  for (let index = 1; index < centres.length; index++) {
+    const left = centres[index - 1];
+    const right = centres[index];
+    for (let part = 0; part < 4; part++) {
+      let low = left + (right - left) * part / 4;
+      let high = left + (right - left) * (part + 1) / 4;
+      maximum = Math.max(maximum, intensityAt((low + high) / 2));
+      if (derivativeAt(low) < 0 || derivativeAt(high) > 0) continue;
+      for (let iteration = 0; iteration < 32; iteration++) {
+        const mid = (low + high) / 2;
+        if (derivativeAt(mid) > 0) low = mid;
+        else high = mid;
+      }
+      maximum = Math.max(maximum, intensityAt((low + high) / 2));
+    }
+  }
+  traceMaximumCache.set(multiplets, { axis, maximum });
+  return maximum;
+}
+
 export interface PillRows {
   /** His base row's centre (bottomBaseY - 0.9 x the lower track). */
   baseRowY: number;
@@ -357,33 +424,71 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
   const assigned = (view.assignments ?? []).some(assignment => assignment !== null);
   const showPills = assigned && overlayAnimProgress > 0.45;
   const axis = spectrumAxis(view.nucleus);
-  const { ppmMax, ppmMin } = axis;
+  const zoomed = view.axisWindow !== undefined && !isFullSpectrumWindow(view.axisWindow, axis);
+  const ppmMax = view.axisWindow?.ppmMax ?? axis.ppmMax;
+  const ppmMin = view.axisWindow?.ppmMin ?? axis.ppmMin;
   const ppmToX = (ppm: number) => padLeft + ((ppmMax - ppm) / (ppmMax - ppmMin)) * plotW;
+  const inWindow = (multiplet: MarkMultiplet) => !zoomed || (multiplet.shift >= ppmMin && multiplet.shift <= ppmMax);
 
-  // His grid: a line per ppm (¹³C: per 10 ppm) from 10 px to h - 22, labelled at h - 8. The labels are
-  // whole numbers, and only every 2nd, 3rd or 4th line where the lines are too close for each to have its
-  // own (a phone).
   ctx.font = AXIS_LABEL_FONT;
-  const gridLines = Math.round((ppmMax - ppmMin) / axis.gridStep);
-  const gridPpm = (line: number) => ppmMin + line * axis.gridStep;
-  const lineGap = Math.abs(ppmToX(ppmMin) - ppmToX(ppmMin + axis.gridStep));
-  const labelWidth = Math.max(...Array.from({ length: gridLines + 1 }, (_, line) => ctx.measureText(String(gridPpm(line))).width));
-  let labelEvery = 1;
-  while (labelEvery < axis.maxLabelEvery && lineGap * labelEvery < labelWidth + AXIS_LABEL_GAP) labelEvery++;
-  for (let line = 0; line <= gridLines; line++) {
-    const ppm = gridPpm(line);
-    const gx = ppmToX(ppm);
-    ctx.beginPath();
-    ctx.moveTo(gx, 10);
-    ctx.lineTo(gx, H - 22);
-    ctx.strokeStyle = line % 2 === 0 ? "rgba(203, 213, 225, 0.55)" : "rgba(226, 232, 240, 0.45)";
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    if (line % labelEvery !== 0) continue;
-    ctx.fillStyle = "#64748b";
-    ctx.font = AXIS_LABEL_FONT;
-    ctx.textAlign = "center";
-    ctx.fillText(String(ppm), gx, H - 8);
+  if (!zoomed) {
+    // His grid: a line per ppm (¹³C: per 10 ppm) from 10 px to h - 22, labelled at h - 8. The labels are
+    // whole numbers, and only every 2nd, 3rd or 4th line where the lines are too close for each to have its
+    // own (a phone).
+    const gridLines = Math.round((ppmMax - ppmMin) / axis.gridStep);
+    const gridPpm = (line: number) => ppmMin + line * axis.gridStep;
+    const lineGap = Math.abs(ppmToX(ppmMin) - ppmToX(ppmMin + axis.gridStep));
+    const labelWidth = Math.max(...Array.from({ length: gridLines + 1 }, (_, line) => ctx.measureText(String(gridPpm(line))).width));
+    let labelEvery = 1;
+    while (labelEvery < axis.maxLabelEvery && lineGap * labelEvery < labelWidth + AXIS_LABEL_GAP) labelEvery++;
+    for (let line = 0; line <= gridLines; line++) {
+      const ppm = gridPpm(line);
+      const gx = ppmToX(ppm);
+      ctx.beginPath();
+      ctx.moveTo(gx, 10);
+      ctx.lineTo(gx, H - 22);
+      ctx.strokeStyle = line % 2 === 0 ? "rgba(203, 213, 225, 0.55)" : "rgba(226, 232, 240, 0.45)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      if (line % labelEvery !== 0) continue;
+      ctx.fillStyle = "#64748b";
+      ctx.font = AXIS_LABEL_FONT;
+      ctx.textAlign = "center";
+      ctx.fillText(String(ppm), gx, H - 8);
+    }
+  } else {
+    const gridStep = Math.min(axis.gridStep, spectrumGridStep(view.axisWindow!, plotW, step => {
+      const first = Math.ceil(ppmMin / step) * step;
+      let widest = 0;
+      for (let ppm = first; ppm <= ppmMax + step * 1e-6; ppm += step) {
+        widest = Math.max(widest, ctx.measureText(formatSpectrumGridPpm(ppm, step)).width);
+      }
+      return widest;
+    }));
+    const first = Math.ceil(ppmMin / gridStep - 1e-9) * gridStep;
+    const gridPpms: number[] = [];
+    for (let ppm = first; ppm <= ppmMax + gridStep * 1e-6; ppm += gridStep) gridPpms.push(ppm);
+    const labelWidth = Math.max(0, ...gridPpms.map(ppm => ctx.measureText(formatSpectrumGridPpm(ppm, gridStep)).width));
+    const lineGap = plotW * gridStep / (ppmMax - ppmMin);
+    let labelEvery = 1;
+    while (labelEvery < axis.maxLabelEvery && lineGap * labelEvery < labelWidth + AXIS_LABEL_GAP) labelEvery++;
+    gridPpms.forEach((ppm, line) => {
+      const gx = ppmToX(ppm);
+      ctx.beginPath();
+      ctx.moveTo(gx, 10);
+      ctx.lineTo(gx, H - 22);
+      ctx.strokeStyle = line % 2 === 0 ? "rgba(203, 213, 225, 0.55)" : "rgba(226, 232, 240, 0.45)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      if (Math.round(ppm / gridStep) % labelEvery !== 0) return;
+      const text = formatSpectrumGridPpm(ppm, gridStep);
+      const halfWidth = ctx.measureText(text).width / 2;
+      if (gx - halfWidth < padLeft || gx + halfWidth > padLeft + plotW) return;
+      ctx.fillStyle = "#64748b";
+      ctx.font = AXIS_LABEL_FONT;
+      ctx.textAlign = "center";
+      ctx.fillText(text, gx, H - 8);
+    });
   }
 
   if (!sharedAxis) {
@@ -419,10 +524,7 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
     }
 
     const N = 4800;
-    const intensities = new Float64Array(N);
-    let globalMax = 0;
-    for (let i = 0; i < N; i++) {
-      const ppm = ppmMax - (i / (N - 1)) * (ppmMax - ppmMin);
+    const intensityAt = (ppm: number) => {
       let val = 0;
       for (const m of multiplets) {
         const gamma = m.isExchangeable ? axis.broadGamma : axis.gamma;
@@ -433,15 +535,29 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
           if (Math.abs(diff) < axis.window) val += stick.intensity * (normFactor / (diff * diff + gammaSq));
         }
       }
+      return val;
+    };
+    // Zoomed sampling includes every visible stick exactly: a narrow line cannot miss the grid and lose height.
+    // Its normalization is always measured over the whole spectrum, independently of the visible window.
+    const samples = zoomed
+      ? [...Array.from({ length: N }, (_, i) => ppmMax - (i / (N - 1)) * (ppmMax - ppmMin)),
+        ...multiplets.flatMap(m => m.sticks.filter(stick => stick.ppm >= ppmMin && stick.ppm <= ppmMax).map(stick => stick.ppm))]
+        .sort((a, b) => b - a)
+      : Array.from({ length: N }, (_, i) => ppmMax - (i / (N - 1)) * (ppmMax - ppmMin));
+    const intensities = new Float64Array(samples.length);
+    let globalMax = zoomed ? wholeTraceMaximum(multiplets, axis) : 0;
+    for (let i = 0; i < samples.length; i++) {
+      const val = intensityAt(samples[i]);
       intensities[i] = val;
-      if (val > globalMax) globalMax = val;
+      if (!zoomed && val > globalMax) globalMax = val;
     }
     const scaleY = globalMax > 0 ? (height * 0.82) / globalMax : 0;
 
     ctx.beginPath();
     ctx.moveTo(padLeft, baseY);
-    for (let i = 0; i < N; i++) {
-      ctx.lineTo(padLeft + (i / (N - 1)) * plotW, baseY - intensities[i] * scaleY);
+    for (let i = 0; i < samples.length; i++) {
+      const x = zoomed ? ppmToX(samples[i]) : padLeft + (i / (N - 1)) * plotW;
+      ctx.lineTo(x, baseY - intensities[i] * scaleY);
     }
     ctx.lineTo(padLeft + plotW, baseY);
     const grad = ctx.createLinearGradient(0, topY, 0, Math.max(topY + 1, baseY));
@@ -464,12 +580,20 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
     if (hideLabels) return;
 
     ctx.font = "600 10px 'JetBrains Mono', monospace";
-    const labels = multiplets.map(m => {
+    const labels = multiplets.filter(inWindow).map(m => {
       const x = ppmToX(m.shift);
-      const idxCenter = Math.max(0, Math.min(N - 1, Math.round(((ppmMax - m.shift) / (ppmMax - ppmMin)) * (N - 1))));
       let localMaxVal = 0;
-      for (let k = Math.max(0, idxCenter - 18); k <= Math.min(N - 1, idxCenter + 18); k++) {
-        if (intensities[k] > localMaxVal) localMaxVal = intensities[k];
+      if (zoomed) {
+        const radius = 18 * (ppmMax - ppmMin) / (N - 1);
+        for (let k = 0; k < samples.length; k++) {
+          if (Math.abs(samples[k] - m.shift) <= radius && intensities[k] > localMaxVal) localMaxVal = intensities[k];
+        }
+        localMaxVal = Math.max(localMaxVal, intensityAt(m.shift));
+      } else {
+        const idxCenter = Math.max(0, Math.min(N - 1, Math.round(((ppmMax - m.shift) / (ppmMax - ppmMin)) * (N - 1))));
+        for (let k = Math.max(0, idxCenter - 18); k <= Math.min(N - 1, idxCenter + 18); k++) {
+          if (intensities[k] > localMaxVal) localMaxVal = intensities[k];
+        }
       }
       const peakTopY = baseY - localMaxVal * scaleY;
       const text = multipletLabel(m);
@@ -504,6 +628,12 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
     }
   };
 
+  if (zoomed) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(padLeft, 0, plotW, H - 22);
+    ctx.clip();
+  }
   const pulse = overlayAnimProgress > 0.85 ? 0.75 + 0.25 * Math.sin(glowPulsePhase) : overlayAnimProgress;
   if (sharedAxis) {
     let targetEmptyText = view.target.length === 0 ? view.targetEmptyText : "";
@@ -563,7 +693,7 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
         maxBaseRowY: Math.max(shared.bottomBaseY - shared.traceHeight * 0.9, shared.bottomBaseY - PILL_H / 2 - 4)
       }
       : pillRows(W, H, expand);
-    const items = layoutPeakPills(view.assignments!, view.target, W, ppmToX, rows, text => ctx.measureText(text).width);
+    const items = layoutPeakPills(view.assignments!, view.target, W, ppmToX, rows, text => ctx.measureText(text).width, inWindow);
     const hovered = view.hoveredMultiplet ?? null;
     const peakAnchorY = shared ? shared.bottomBaseY - shared.traceHeight * 0.72 : bottomBaseY - botTrackH * 0.72;
     for (const item of [...items].sort((a, b) => Number(a.multiplet === hovered) - Number(b.multiplet === hovered))) {
@@ -627,6 +757,8 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
     ctx.fillText(badgeText, padLeft + plotW / 2, by + 13.5);
     ctx.restore();
   }
+
+  if (zoomed) ctx.restore();
 
   // His hover line: amber, dashed, from 10 px to h - 22 (the header reads the ppm out).
   if (hoverPpm !== null && hoverPpm >= ppmMin && hoverPpm <= ppmMax) {
