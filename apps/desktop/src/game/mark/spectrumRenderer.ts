@@ -480,7 +480,7 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
       ctx.strokeStyle = line % 2 === 0 ? "rgba(203, 213, 225, 0.55)" : "rgba(226, 232, 240, 0.45)";
       ctx.lineWidth = 1;
       ctx.stroke();
-      if (line % labelEvery !== 0) return;
+      if (Math.round(ppm / gridStep) % labelEvery !== 0) return;
       const text = formatSpectrumGridPpm(ppm, gridStep);
       const halfWidth = ctx.measureText(text).width / 2;
       if (gx - halfWidth < padLeft || gx + halfWidth > padLeft + plotW) return;

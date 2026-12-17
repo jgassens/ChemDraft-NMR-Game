@@ -54,7 +54,9 @@ describe("spectrum window arithmetic", () => {
     const plot = { left: 0, width: 800 };
     const before = { firstX: 300, secondX: 500 };
     expect(pinchSpectrumWindow(zoomed, before, { firstX: 399, secondX: 401 }, plot, FULL, 0.5)).toEqual(zoomed);
-    expect(pinchSpectrumWindow(zoomed, { firstX: 400, secondX: 400 + MIN_PINCH_DISTANCE_PX - 0.1 }, { firstX: 200, secondX: 600 }, plot, FULL, 0.5)).toEqual(zoomed);
+    const closePositions = { firstX: 400, secondX: 400 + MIN_PINCH_DISTANCE_PX - 0.1 };
+    const closeMid = (closePositions.firstX + closePositions.secondX) / 2;
+    expect(pinchSpectrumWindow(zoomed, closePositions, { firstX: closeMid - 200, secondX: closeMid + 200 }, plot, FULL, 0.5)).toEqual(zoomed);
     const close = pinchSpectrumWindow({ ppmMin: 3, ppmMax: 4 }, { firstX: 390, secondX: 410 }, { firstX: 100, secondX: 700 }, plot, FULL, 0.5);
     expect(span(close)).toBeCloseTo(0.5);
     expect(close.ppmMin).toBeGreaterThanOrEqual(0);

@@ -66,10 +66,13 @@ export function pinchSpectrumWindow(
   const current = clampSpectrumWindow(window, full, minSpan);
   const oldDistance = Math.abs(before.secondX - before.firstX);
   const newDistance = Math.abs(after.secondX - after.firstX);
-  if (!(plot.width > 0) || oldDistance < MIN_PINCH_DISTANCE_PX || newDistance < MIN_PINCH_DISTANCE_PX) return current;
+  if (!(plot.width > 0)) return current;
   const oldMid = (before.firstX + before.secondX) / 2;
   const newMid = (after.firstX + after.secondX) / 2;
   const oldSpan = current.ppmMax - current.ppmMin;
+  if (oldDistance < MIN_PINCH_DISTANCE_PX || newDistance < MIN_PINCH_DISTANCE_PX) {
+    return panSpectrumWindow(current, (newMid - oldMid) * oldSpan / plot.width, full, minSpan);
+  }
   const anchorRatio = (oldMid - plot.left) / plot.width;
   const anchorPpm = current.ppmMax - anchorRatio * oldSpan;
   return zoomSpectrumWindowAt(current, anchorPpm, (newMid - plot.left) / plot.width, oldDistance / newDistance, full, minSpan);
