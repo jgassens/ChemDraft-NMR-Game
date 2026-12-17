@@ -44,8 +44,8 @@ import { createMarkPredictor, type MarkPredictor, type ModelStatus } from "./pre
 import { isSolved, targetIdentity } from "./solved";
 import { PAD_LEFT, PAD_RIGHT, ppmAtX, renderDualSpectra, spectrumGeometry, type Box, type SpectrumHits } from "./spectrumRenderer";
 import {
-  clampSpectrumWindow, fullSpectrumWindow, isFullSpectrumWindow, panSpectrumWindow, pinchSpectrumWindow,
-  revealSpectrumPoint, type SpectrumWindow
+  clampSpectrumWindow, fullSpectrumWindow, isFullSpectrumWindow, MIN_PINCH_DISTANCE_PX, panSpectrumWindow,
+  pinchSpectrumWindow, revealSpectrumPoint, type SpectrumWindow
 } from "./spectrumWindow";
 import { StructureCard, type TextMeasure } from "./structureCard";
 import { MAX_FILE_BYTES, MAX_FILE_CHARS, parseStructuresFile, problemEntryName, StructuresFileError, validateBeforeDeal, type StructuresBank } from "./structuresFile";
@@ -682,10 +682,11 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   function renderSpectra(): void {
     const cardDrawn = renderStructureCard();
     const zoomed = !isFullSpectrumWindow(spectrumWindow, spectrumAxis(nucleus));
+    const resetWasHidden = spectrumResetButton.classList.contains("hidden");
     spectrumResetButton.classList.toggle("hidden", !zoomed);
     $("spectrum-conditions").textContent = spectrumConditions(nucleus, spectrumWindow);
     if (zoomed) {
-      if (spectrumTouches.size === 0) {
+      if (spectrumTouches.size === 0 || resetWasHidden) {
         const span = spectrumWindow.ppmMax - spectrumWindow.ppmMin;
         const edgePeaks = (high: boolean) => [...(target?.multiplets ?? []), ...predicted].filter(multiplet =>
           multiplet.shift >= spectrumWindow.ppmMin && multiplet.shift <= spectrumWindow.ppmMax && (high
@@ -2230,10 +2231,14 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     if (spectrumTouches.size === 2 && spectrumPinch) {
       const after = [...spectrumTouches.values()];
       const rect = nmrCanvas.getBoundingClientRect();
-      setSpectrumWindow(pinchSpectrumWindow(spectrumPinch.window,
-        { firstX: spectrumPinch.firstX, secondX: spectrumPinch.secondX },
-        { firstX: after[0].x, secondX: after[1].x },
+      const before = { firstX: spectrumPinch.firstX, secondX: spectrumPinch.secondX };
+      const current = { firstX: after[0].x, secondX: after[1].x };
+      setSpectrumWindow(pinchSpectrumWindow(spectrumPinch.window, before, current,
         { left: PAD_LEFT, width: rect.width - PAD_LEFT - PAD_RIGHT }, spectrumAxis(nucleus), minimumSpectrumSpan()));
+      if (Math.abs(before.secondX - before.firstX) < MIN_PINCH_DISTANCE_PX
+        || Math.abs(current.secondX - current.firstX) < MIN_PINCH_DISTANCE_PX) {
+        spectrumPinch = { window: spectrumWindow, ...current };
+      }
       suppressSpectrumClick = true;
       lastSpectrumTap = null;
       renderSpectra();

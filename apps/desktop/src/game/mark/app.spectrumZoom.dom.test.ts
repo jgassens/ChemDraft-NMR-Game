@@ -118,6 +118,40 @@ describe("spectrum touch zoom", () => {
     expect(document.getElementById("nmr-canvas")!.style.touchAction).toBe("none");
   });
 
+  it("positions the whole-spectrum button as soon as the first pinch makes it visible", () => {
+    const button = document.getElementById("spectrum-reset") as HTMLButtonElement;
+    send("pointerdown", 1, 300);
+    send("pointerdown", 2, 600);
+    send("pointermove", 1, 250);
+    send("pointermove", 2, 650);
+    expect(resetHidden()).toBe(false);
+    const visibleCorner = `${button.style.left}/${button.style.right}`;
+    expect(["6px/", "/6px"]).toContain(visibleCorner);
+    send("pointerup", 1, 250);
+    send("pointerup", 2, 650);
+    expect(`${button.style.left}/${button.style.right}`).toBe(visibleCorner);
+  });
+
+  it("reanchors a vertically stacked pinch to pan while close and zoom after separating", () => {
+    pinch([300, 600], [250, 650]);
+    const initial = range();
+    send("pointerdown", 1, 400, 100);
+    send("pointerdown", 2, 406, 200);
+    send("pointermove", 1, 350, 100);
+    send("pointermove", 2, 356, 200);
+    const panned = range();
+    expect(initial.max - panned.max).toBeCloseTo(50 * (initial.max - initial.min) / PLOT_WIDTH, 1);
+    expect(panned.max - panned.min).toBeCloseTo(initial.max - initial.min, 1);
+
+    send("pointermove", 1, 300, 100);
+    const separated = range();
+    expect(separated.max - separated.min).toBeCloseTo(panned.max - panned.min, 1);
+    send("pointermove", 1, 290, 100);
+    expect(range().max - range().min).toBeLessThan(separated.max - separated.min);
+    send("pointerup", 1, 290, 100);
+    send("pointerup", 2, 356, 200);
+  });
+
   it("computes each move from the pinch anchor, without limit clamping accumulating between fingers", () => {
     send("pointerdown", 1, 200);
     send("pointerdown", 2, 700);
