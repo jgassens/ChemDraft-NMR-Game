@@ -127,10 +127,21 @@ describe("game build initial page view", () => {
       .toBe(0);
   });
 
+  it("puts the page's centre at a supplied uncovered box's centre in both axes", () => {
+    const measurement = measureInitialPageView(canvas(375, 410, 176), [], 0);
+    const page = { left: 68, top: 236, width: 979.2, height: 1267.2 };
+    const centreWithin = { left: 0, top: 176, right: 375, bottom: 376 };
+    const scroll = initialPageScroll({ scrollLeft: 0, scrollTop: 0 }, page, measurement, centreWithin);
+    expect(page.left + page.width / 2 - scroll.scrollLeft).toBeCloseTo(187.5, 10);
+    expect(page.top + page.height / 2 - scroll.scrollTop).toBeCloseTo(276, 10);
+  });
+
   it("centres at first layout, once more when the panel first appears, and never after the user acts", () => {
     const progress = createInitialPageViewProgress();
+    expect(progress.placed).toBe(false);
     expect(shouldCentreInitialPageView(progress, false)).toBe(true);
     recordInitialPageViewCentred(progress, false);
+    expect(progress.placed).toBe(true);
     expect(shouldCentreInitialPageView(progress, false)).toBe(false);
     expect(shouldCentreInitialPageView(progress, true)).toBe(true);
     recordInitialPageViewCentred(progress, true);

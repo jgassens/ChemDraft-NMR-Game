@@ -69,7 +69,7 @@ const notifyHostResize = () => {
   window.dispatchEvent(new Event("resize"));
 };
 const resizeHost = async () => {
-  notifyHostResize();
+  await act(async () => { notifyHostResize(); });
   await flush();
 };
 const manualAnimationFrames = () => {

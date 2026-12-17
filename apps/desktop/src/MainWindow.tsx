@@ -976,6 +976,7 @@ import {
   recordInitialPageViewCentred,
   settleInitialPageView,
   shouldCentreInitialPageView,
+  type InitialPageCentreBox,
   type InitialPageView,
   type InitialPageViewMeasurement,
   type PageStageInset
@@ -3302,7 +3303,10 @@ export function MainWindow({
   // Bumped when a new puzzle resets the game's view, so a zoom's pending anchoring frame from before
   // the reset cannot move the restored scroll position (see zoomCanvasAtClientPoint).
   const viewResetGenerationRef = useRef(0);
-  const pendingInitialPageViewRef = useRef<InitialPageViewMeasurement | undefined>(undefined);
+  const pendingInitialPageViewRef = useRef<{
+    measurement: InitialPageViewMeasurement;
+    centreWithin?: InitialPageCentreBox;
+  } | undefined>(undefined);
   const [rulerFrame, setRulerFrame] = useState<RulerFrame>(() => ({
     horizontalScrollPx: 0,
     verticalScrollPx: 0,
@@ -5139,10 +5143,14 @@ export function MainWindow({
 
   /**
    * The game build's initial view: the page centred in the part of the canvas no docked panel
-   * covers, at the build's starting zoom (set in the viewport's initial state). Runs at first layout
-   * and once more when a panel first docks over the canvas. A new puzzle explicitly resets it.
+   * covers, at the build's starting zoom (set in the viewport's initial state). A hosted surface may
+   * instead name the uncovered box for both axes. Runs at first layout and once more when a panel
+   * first docks over the canvas. A new puzzle explicitly resets it.
    */
-  const initialViewInterrupted = useCallback(() => initialPageViewProgressRef.current.settled, []);
+  const initialViewPending = useCallback(() => {
+    const progress = initialPageViewProgressRef.current;
+    return !progress.placed && !progress.settled;
+  }, []);
   const centreInitialPageView = useCallback((reset = false) => {
     const canvas = canvasRegionRef.current;
     if (!startingPageView || !canvas) return;
@@ -5155,12 +5163,18 @@ export function MainWindow({
     }
     const progress = initialPageViewProgressRef.current;
     if (progress.settled) return;
+    const centreWithin = startingPageView.centreWithin?.();
+    if (startingPageView.centreWithin) {
+      const pageRect = pageRef.current?.getBoundingClientRect();
+      if (!(pageRect && pageRect.width > 0 && pageRect.height > 0)
+        || !(centreWithin && centreWithin.right > centreWithin.left && centreWithin.bottom > centreWithin.top)) return;
+    }
     const occluders = Array.from(globalThis.document.querySelectorAll(`[${CANVAS_OCCLUDER_ATTRIBUTE}]`));
     const measurement = measureInitialPageView(canvas, occluders, rulersVisible ? RULER_THICKNESS : 0);
     if (!shouldCentreInitialPageView(progress, measurement.occluderPresent)) return;
-    recordInitialPageViewCentred(progress, measurement.occluderPresent);
+    if (!startingPageView.centreWithin) recordInitialPageViewCentred(progress, measurement.occluderPresent);
     // The stage takes the new inset on the next commit; the layout effect below then scrolls.
-    pendingInitialPageViewRef.current = measurement;
+    pendingInitialPageViewRef.current = { measurement, centreWithin };
     setPageStageInset(measurement.inset);
   }, [rulersVisible, startingPageView]);
 
@@ -5255,16 +5269,19 @@ export function MainWindow({
   }, [disarmGameElement]);
 
   useLayoutEffect(() => {
-    const measurement = pendingInitialPageViewRef.current;
+    const pending = pendingInitialPageViewRef.current;
     pendingInitialPageViewRef.current = undefined;
     const canvas = canvasRegionRef.current;
     const page = pageRef.current;
-    if (!measurement || !canvas || !page || initialPageViewProgressRef.current.settled) return;
-    const next = initialPageScroll(canvas, page.getBoundingClientRect(), measurement);
+    if (!pending || !canvas || !page || initialPageViewProgressRef.current.settled) return;
+    const pageRect = page.getBoundingClientRect();
+    if (pending.centreWithin && (!(pageRect.width > 0) || !(pageRect.height > 0))) return;
+    const next = initialPageScroll(canvas, pageRect, pending.measurement, pending.centreWithin);
     canvas.scrollLeft = next.scrollLeft;
     canvas.scrollTop = next.scrollTop;
     // The container clamps to its scroll range; remember what it actually took.
     initialPageViewScrollRef.current = { left: canvas.scrollLeft, top: canvas.scrollTop };
+    if (pending.centreWithin) recordInitialPageViewCentred(initialPageViewProgressRef.current, pending.measurement.occluderPresent);
     updateRulerFrame();
   }, [pageStageInset, updateRulerFrame]);
 
@@ -24640,7 +24657,7 @@ export function MainWindow({
             onDockReady={centreInitialPageView} clearDrawing={clearGameDrawing} newDrawing={startNewGameDrawing}
             pane={gamePane} focusDrawing={focusDrawing} editorNotice={gameNotice} replaceDrawing={replaceGamePage}
             drawingViewScale={() => viewportRef.current.scale} placeDrawingView={placeGameDrawingView}
-            initialViewInterrupted={initialViewInterrupted} />
+            initialViewPending={initialViewPending} placeInitialDrawingView={centreInitialPageView} />
         </Suspense>
       )}
       {showAppMenuBar ? <MenuBar sections={appMenuSections} onInvoke={invoke} /> : null}

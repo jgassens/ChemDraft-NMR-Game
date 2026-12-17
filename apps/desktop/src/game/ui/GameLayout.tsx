@@ -62,7 +62,8 @@ interface GameLayoutProps {
   replaceDrawing?: (molecule: MoleculeObject, undoLabel: string) => boolean;
   drawingViewScale?: () => number;
   placeDrawingView?: (request: DrawingViewRequest) => void;
-  initialViewInterrupted?: () => boolean;
+  initialViewPending?: () => boolean;
+  placeInitialDrawingView?: () => void;
 }
 
 /**
@@ -76,15 +77,16 @@ export function GameLayout(props: GameLayoutProps) {
 
 /**
  * NMR Match's Draw mode: publish MainWindow's document and game actions to Mark's page, and render
- * nothing. There is no docked panel, so the starting view is centred once, now.
+ * nothing. MainWindow owns the starting view; the dock-ready callback lets it place it after this
+ * endpoint has published.
  */
-function MarkEditorEndpoint({ document, committedDocument, onDockReady, clearDrawing, newDrawing, editorNotice, replaceDrawing, drawingViewScale, placeDrawingView, initialViewInterrupted }: GameLayoutProps) {
+function MarkEditorEndpoint({ document, committedDocument, onDockReady, clearDrawing, newDrawing, editorNotice, replaceDrawing, drawingViewScale, placeDrawingView, initialViewPending, placeInitialDrawingView }: GameLayoutProps) {
   // Mark's page reads and scores committed edits only: a label being typed reaches it once committed.
   const published = committedDocument ?? document;
   const startProblem = newDrawing ?? clearDrawing;
   useLayoutEffect(() => {
-    markEditorBridge.publishEditor({ document: published, newDrawing: startProblem, editorNotice, replaceDrawing, drawingViewScale, placeDrawingView, initialViewInterrupted });
-  }, [published, startProblem, editorNotice, replaceDrawing, drawingViewScale, placeDrawingView, initialViewInterrupted]);
+    markEditorBridge.publishEditor({ document: published, newDrawing: startProblem, editorNotice, replaceDrawing, drawingViewScale, placeDrawingView, initialViewPending, placeInitialDrawingView });
+  }, [published, startProblem, editorNotice, replaceDrawing, drawingViewScale, placeDrawingView, initialViewPending, placeInitialDrawingView]);
   useLayoutEffect(() => () => markEditorBridge.publishEditor(undefined), []);
   const onDockReadyRef = useRef(onDockReady);
   onDockReadyRef.current = onDockReady;

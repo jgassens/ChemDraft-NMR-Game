@@ -33,11 +33,13 @@ export interface EditorEndpoint {
    * then carries nothing and says so.
    */
   replaceDrawing?: (molecule: MoleculeObject, undoLabel: string) => boolean;
-  /** NMR Match's initial page placement and resizing: the current zoom and a view-only scroll/zoom placement. */
+  /** NMR Match's resize fitting: the current zoom and a view-only scroll/zoom placement. */
   drawingViewScale?: () => number;
   placeDrawingView?: (request: DrawingViewRequest) => void;
-  /** A player scroll or zoom has ended MainWindow's own pending initial placement. */
-  initialViewInterrupted?: () => boolean;
+  /** MainWindow has not placed the starting view yet, and no player scroll or zoom has cancelled it. */
+  initialViewPending?: () => boolean;
+  /** Retry MainWindow's starting view after a hidden or zero-sized host becomes measurable. */
+  placeInitialDrawingView?: () => void;
 }
 
 /** What MainWindow hands the element bar on the game's tool card. */

@@ -103,20 +103,14 @@ export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurf
     latestPublished = markEditorBridge.editor?.document;
     watchShell();
     emit();
-    scheduleCentre();
   }));
-  const onScroll = () => {
-    if (markEditorBridge.editor?.initialViewInterrupted?.()) centrePending = false;
-    emitView();
-  };
+  const onScroll = () => emitView();
   host.addEventListener("scroll", onScroll, true);
   cleanup.push(() => host.removeEventListener("scroll", onScroll, true));
 
   let surfaceActive = true;
   let fitPending = false;
   let fitFrame: number | undefined;
-  let centrePending = true;
-  let centreQueued = false;
   let lastHostSize: { width: number; height: number } | undefined;
   let preferredZoom: number | undefined;
   let automaticZoom: number | undefined;
@@ -147,35 +141,6 @@ export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurf
       }
     }
     return visible;
-  };
-
-  const centreStartingPage = () => {
-    centreQueued = false;
-    if (disposed || !centrePending || !surfaceActive || activePointers.size) return;
-    const editor = markEditorBridge.editor;
-    const place = editor?.placeDrawingView;
-    const pageElement = host.querySelector<HTMLElement>(".page");
-    const page = editor?.document ? activeMoleculePage(editor.document) : undefined;
-    if (!editor || !place || !pageElement || !page) return;
-    const scale = editor.drawingViewScale?.();
-    if (editor.initialViewInterrupted?.() || (scale !== undefined && Math.abs(scale - DRAWING_ZOOM) > 0.001)) {
-      centrePending = false;
-      return;
-    }
-    const viewRect = host.getBoundingClientRect();
-    const rect = pageElement.getBoundingClientRect();
-    if (!(viewRect.width > 0) || !(viewRect.height > 0) || !(rect.width > 0) || !(rect.height > 0)) return;
-    centrePending = false;
-    if (page.objects.length) return;
-    const visible = visibleView(viewRect, false);
-    place({ scale: DRAWING_ZOOM, pagePoint: { x: page.width / 2, y: page.height / 2 },
-      clientPoint: { x: (visible.left + visible.right) / 2, y: (visible.top + visible.bottom) / 2 } });
-    emitView();
-  };
-  const scheduleCentre = () => {
-    if (disposed || centreQueued || !centrePending || !surfaceActive || activePointers.size) return;
-    centreQueued = true;
-    queueMicrotask(centreStartingPage);
   };
 
   const fitDrawing = () => {
@@ -262,8 +227,9 @@ export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurf
       fitPending = true;
     }
     lastHostSize = { width: rect.width, height: rect.height };
+    const editor = markEditorBridge.editor;
+    if (surfaceActive && editor?.initialViewPending?.()) editor.placeInitialDrawingView?.();
     scheduleFit();
-    scheduleCentre();
   };
   const ResizeObserverClass = (win as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
   const hostObserver = ResizeObserverClass ? new ResizeObserverClass(checkHostSize) : undefined;
@@ -274,13 +240,7 @@ export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurf
     win.removeEventListener("resize", checkHostSize);
     if (fitFrame !== undefined) win.cancelAnimationFrame(fitFrame);
   });
-  const onCanvasPointerDown = (event: PointerEvent) => {
-    if (centrePending) {
-      centreStartingPage();
-      centrePending = false;
-    }
-    activePointers.add(event.pointerId);
-  };
+  const onCanvasPointerDown = (event: PointerEvent) => { activePointers.add(event.pointerId); };
   const onCanvasPointerEnd = (event: PointerEvent) => {
     activePointers.delete(event.pointerId);
     if (!activePointers.size) scheduleFit();
@@ -304,8 +264,12 @@ export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurf
     phone: phoneLayout()
   });
   const root = createRoot(host);
+  const initialPageView: InitialPageView = {
+    ...MARK_DRAW_PAGE_VIEW,
+    centreWithin: () => visibleView(host.getBoundingClientRect(), false)
+  };
   root.render(<StrictMode>
-    <Suspense fallback={null}><MainWindow initialPageView={MARK_DRAW_PAGE_VIEW} initialDocument={initialDocument} {...options.mainWindowProps} /></Suspense>
+    <Suspense fallback={null}><MainWindow initialPageView={initialPageView} initialDocument={initialDocument} {...options.mainWindowProps} /></Suspense>
   </StrictMode>);
 
   const command = (commandId: string) => {
@@ -369,13 +333,15 @@ export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurf
       return replace ? replace(molecule, undoLabel) : false;
     },
     viewCentre() {
-      centreStartingPage();
       // The part of the page the host shows and nothing covers (the page's marked elements: the spectrum
       // panel), its middle mapped back to page units (pageToHost's inverse). All in client pixels, read now.
-      const document = markEditorBridge.editor?.document;
+      const editor = markEditorBridge.editor;
+      const document = editor?.document;
       const pageElement = host.querySelector<HTMLElement>(".page");
       const page = document ? activeMoleculePage(document) : undefined;
       if (!page || !pageElement || !(page.width > 0) || !(page.height > 0)) return undefined;
+      // MainWindow will put the page's centre in the uncovered box. A carry before that layout belongs there.
+      if (editor?.initialViewPending?.()) return { x: page.width / 2, y: page.height / 2 };
       const rect = pageElement.getBoundingClientRect();
       const view = host.getBoundingClientRect();
       if (!rect.width || !rect.height || !view.width || !view.height) return undefined;
@@ -393,7 +359,6 @@ export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurf
       };
     },
     newProblem() {
-      centrePending = true;
       const editor = markEditorBridge.editor;
       if (!editor) return;
       preferredZoom = undefined;
@@ -401,7 +366,6 @@ export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurf
       fitPending = false;
       cleared = editor.newDrawing();
       latestPublished = editor.document;
-      scheduleCentre();
     },
     setActive(active: boolean) {
       surfaceActive = active;
@@ -412,7 +376,6 @@ export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurf
       if (active) {
         checkHostSize();
         scheduleFit();
-        scheduleCentre();
         emitView();
       }
     },

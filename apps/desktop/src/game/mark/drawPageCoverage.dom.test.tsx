@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { measureObjectDepiction } from "@chemdraft/layout-engine";
 import { DOM_COMMAND_EVENT } from "../../window-manager";
+import { uncoveredBox } from "./drawSurface";
 import { markEditorBridge } from "./editorBridge";
+import { MARK_BODY_HTML } from "./markup";
 import { DRAWING_ZOOM, nativeMolecule, pageMolecules } from "./molecule";
 import { mountCanvasGame, useCanvasTestEnvironment } from "./testCanvas";
 
@@ -28,17 +31,15 @@ const CASES: readonly ViewportCase[] = [
 
 let canvasBox = new DOMRect();
 let spectrumBox = new DOMRect();
+let scrollState = new WeakMap<HTMLElement, { left: number; top: number }>();
 
 function pageLayout(element: HTMLElement): DOMRect {
   const canvas = element.closest<HTMLElement>(".canvas-region")!;
   const stage = element.closest<HTMLElement>(".page-stage")!;
-  const document_ = markEditorBridge.editor?.document;
-  if (!document_) return new DOMRect();
-  const sheet = document_.pages[0];
   const px = (name: string) => Number.parseFloat(stage.style.getPropertyValue(name)) || 0;
   const scale = Number(stage.style.getPropertyValue("--page-scale")) || 1;
-  const width = sheet.width * scale;
-  const height = sheet.height * scale;
+  const width = px("--page-layout-width") * scale;
+  const height = px("--page-layout-height") * scale;
   const insetLeft = px("--page-stage-inset-left");
   const insetRight = px("--page-stage-inset-right");
   const stageWidth = Math.max(canvasBox.width, 900, width + 136 + insetLeft + insetRight);
@@ -53,16 +54,16 @@ function pageLayout(element: HTMLElement): DOMRect {
 
 function stageSize(element: HTMLElement): { width: number; height: number } {
   const stage = element.querySelector<HTMLElement>(".page-stage")!;
-  const sheet = markEditorBridge.editor!.document.pages[0];
   const px = (name: string) => Number.parseFloat(stage.style.getPropertyValue(name)) || 0;
   const scale = Number(stage.style.getPropertyValue("--page-scale")) || 1;
   return {
-    width: Math.max(canvasBox.width, 900, sheet.width * scale + 136 + px("--page-stage-inset-left") + px("--page-stage-inset-right")),
-    height: Math.max(canvasBox.height, 1180, sheet.height * scale + 120)
+    width: Math.max(canvasBox.width, 900, px("--page-layout-width") * scale + 136 + px("--page-stage-inset-left") + px("--page-stage-inset-right")),
+    height: Math.max(canvasBox.height, 1180, px("--page-layout-height") * scale + 120)
   };
 }
 
 beforeEach(() => {
+  scrollState = new WeakMap();
   const originalRect = HTMLElement.prototype.getBoundingClientRect;
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
     if (this.matches("#draw-editor, .canvas-region")) return canvasBox;
@@ -84,6 +85,22 @@ beforeEach(() => {
       return this.matches(".canvas-region") ? stageSize(this)[axis] : descriptor.get!.call(this);
     });
   }
+  for (const [name, axis, range] of [["scrollLeft", "left", "width"], ["scrollTop", "top", "height"]] as const) {
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)
+      ?? Object.getOwnPropertyDescriptor(Element.prototype, name)!;
+    vi.spyOn(HTMLElement.prototype, name, "get").mockImplementation(function (this: HTMLElement) {
+      return this.matches(".canvas-region") ? scrollState.get(this)?.[axis] ?? 0 : descriptor.get!.call(this);
+    });
+    vi.spyOn(HTMLElement.prototype, name, "set").mockImplementation(function (this: HTMLElement, value: number) {
+      if (!this.matches(".canvas-region")) {
+        descriptor.set!.call(this, value);
+        return;
+      }
+      const state = scrollState.get(this) ?? { left: 0, top: 0 };
+      state[axis] = Math.max(0, Math.min(value, stageSize(this)[range] - canvasBox[range]));
+      scrollState.set(this, state);
+    });
+  }
 });
 
 const flush = async () => {
@@ -93,21 +110,8 @@ const flush = async () => {
   });
 };
 
-function installScrollRange(canvas: HTMLElement): void {
-  let left = canvas.scrollLeft;
-  let top = canvas.scrollTop;
-  Object.defineProperties(canvas, {
-    scrollLeft: {
-      configurable: true,
-      get: () => left,
-      set: (value: number) => { left = Math.max(0, Math.min(value, stageSize(canvas).width - canvasBox.width)); }
-    },
-    scrollTop: {
-      configurable: true,
-      get: () => top,
-      set: (value: number) => { top = Math.max(0, Math.min(value, stageSize(canvas).height - canvasBox.height)); }
-    }
-  });
+function clientBox(rect: DOMRect) {
+  return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
 }
 
 function expectPageToCoverCanvas(): void {
@@ -128,12 +132,82 @@ async function mountPhoneWithPendingCentre() {
   const editorHost = document.getElementById("draw-editor")!;
   const canvasElement = editorHost.querySelector<HTMLElement>(".canvas-region")!;
   const pageElement = editorHost.querySelector<HTMLElement>(".page")!;
-  installScrollRange(canvasElement);
   vi.spyOn(pageElement, "getBoundingClientRect").mockImplementation(() => pageLayout(pageElement));
   return { ...mounted, canvasElement };
 }
 
 describe("Draw's pending start centring", () => {
+  it.each(CASES.filter(({ width }) => width === 375 || width === 1920))(
+    "puts a carry made while the editor loads inside the uncovered canvas at $width x $height",
+    async ({ width, height, canvas, spectrum }) => {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: height });
+      vi.stubGlobal("screen", { width, height });
+      canvasBox = new DOMRect(...canvas);
+      spectrumBox = new DOMRect(...spectrum);
+      // Resolve MainWindow's lazy GameLayout before this mount. Otherwise an async act retries it in a
+      // later commit and flushes MainWindow's first effects before the endpoint can publish and carry.
+      const warmed = await mountCanvasGame({ startInFragments: true });
+      await act(async () => warmed.game.dispose());
+      document.body.innerHTML = MARK_BODY_HTML;
+      const mounted = await mountCanvasGame({ startInFragments: true, deferredSurface: true });
+
+      vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+      expect(mounted.game.assembly.join(
+        { fragmentId: 0, portId: "port-0-0" },
+        { fragmentId: 3, portId: "port-3-0" }
+      )).toBe(true);
+      mounted.game.refresh();
+      mounted.game.setMode("draw");
+      for (let wait = 0; wait < 600 && !mounted.game.surface.ready; wait++) {
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      expect(mounted.game.surface.ready, "the deferred editor loaded").toBe(true);
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+
+      expectPageToCoverCanvas();
+      const sheet = markEditorBridge.editor!.document.pages[0];
+      const [carried] = pageMolecules(markEditorBridge.editor!.document);
+      expect(carried, "CH3-C=O was carried").toBeDefined();
+      const bounds = measureObjectDepiction(sheet, carried)!.bounds!;
+      const page = document.querySelector<HTMLElement>("#draw-editor .page")!.getBoundingClientRect();
+      const drawing = {
+        left: page.left + bounds.x * page.width / sheet.width,
+        top: page.top + bounds.y * page.height / sheet.height,
+        right: page.left + (bounds.x + bounds.width) * page.width / sheet.width,
+        bottom: page.top + (bounds.y + bounds.height) * page.height / sheet.height
+      };
+      const visible = uncoveredBox(clientBox(canvasBox), [clientBox(spectrumBox)]);
+      expect(drawing.left).toBeGreaterThanOrEqual(visible.left - 0.5);
+      expect(drawing.top).toBeGreaterThanOrEqual(visible.top - 0.5);
+      expect(drawing.right).toBeLessThanOrEqual(visible.right + 0.5);
+      expect(drawing.bottom).toBeLessThanOrEqual(visible.bottom + 0.5);
+    }
+  );
+
+  it("places the first showing after a zero-sized host becomes visible", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 375 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 812 });
+    vi.stubGlobal("screen", { width: 375, height: 812 });
+    canvasBox = new DOMRect();
+    spectrumBox = new DOMRect();
+    const mounted = await mountCanvasGame({ startInFragments: true });
+    const pageElement = document.querySelector<HTMLElement>("#draw-editor .page")!;
+    vi.spyOn(pageElement, "getBoundingClientRect").mockImplementation(() => pageLayout(pageElement));
+
+    canvasBox = new DOMRect(0, 176, 375, 410);
+    spectrumBox = new DOMRect(12, 376, 351, 198);
+    await act(async () => mounted.game.setMode("draw"));
+    await flush();
+
+    expectPageToCoverCanvas();
+    const page = pageElement.getBoundingClientRect();
+    const visible = uncoveredBox(clientBox(canvasBox), [clientBox(spectrumBox)]);
+    expect(page.left + page.width / 2).toBeCloseTo((visible.left + visible.right) / 2, 6);
+    expect(page.top + page.height / 2).toBeCloseTo((visible.top + visible.bottom) / 2, 6);
+  });
+
   it("runs synchronously before an automatic Fragments carry measures the visible centre", async () => {
     const mounted = await mountPhoneWithPendingCentre();
     await act(async () => {
@@ -187,7 +261,6 @@ describe("Draw's page covers its canvas", () => {
     const editorHost = document.getElementById("draw-editor")!;
     const canvasElement = editorHost.querySelector<HTMLElement>(".canvas-region")!;
     const pageElement = editorHost.querySelector<HTMLElement>(".page")!;
-    installScrollRange(canvasElement);
     vi.spyOn(pageElement, "getBoundingClientRect").mockImplementation(() => pageLayout(pageElement));
     await act(async () => mounted.game.setMode("draw"));
     await flush();
