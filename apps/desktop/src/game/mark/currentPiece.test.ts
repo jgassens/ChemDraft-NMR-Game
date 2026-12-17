@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * Fragments mode with no starting structure: any open valence joins any other, no card is special, and what is
- * predicted, checked and carried is the current piece, the one the player last joined into, broke, dragged or
+ * Fragments mode with no starting structure: any open valence joins any other, a suggested start changes no
+ * joining rule, and what is predicted, checked and carried is the current piece, the one the player last joined into, broke, dragged or
  * tapped. On a join the larger piece stays where it is and the smaller moves to it; on a break the larger part
  * stays (and is the current piece) and the smaller moves off. No build zone is drawn.
  */
@@ -12,6 +12,7 @@ import { fragmentsForProblem, templateFromSmiles } from "./fragments";
 import { LEVELS } from "./levels";
 import { elementCounts, formulaFromCounts } from "./molecule";
 import { isSolved } from "./solved";
+import { suggestedStartFragment } from "./suggestedStart";
 import { fakeContext2d } from "./testContext2d";
 import { assembledRead, assembledStructure, pageAt } from "./testMolecules";
 
@@ -23,7 +24,9 @@ const distance = (a: { x: number; y: number }, b: { x: number; y: number }) => M
 /** Mark's Ethyl Acetate set: 0 CH3*, 1 *CH2*, 2 *O*, 3 *C(=O)*, 4 CH3*. */
 const ethylAcetate = () => {
   const assembly = new FragmentAssembly();
-  assembly.load(fragmentsForProblem(LEVELS[0].problems[0]), area);
+  const problem = LEVELS[0].problems[0];
+  const templates = fragmentsForProblem(problem);
+  assembly.load(templates, area, suggestedStartFragment(problem, templates));
   return assembly;
 };
 
@@ -134,8 +137,9 @@ describe("the current piece", () => {
 });
 
 describe("joins with no starting structure", () => {
-  it("joins any two cards and any two pieces, the larger piece staying where it is and the smaller moving to it", () => {
+  it("joins any two cards and any two pieces, including two unmarked cards first, and solves", () => {
     const assembly = ethylAcetate();
+    expect(assembly.suggestedStart).toBe(3);
     // A three-card piece built from cards 1, 2, 3, then the lone card 0 joined to it.
     expect(assembly.join(port(1, 1), port(2, 0), area)).toBe(true);
     expect(assembly.join(port(2, 1), port(3, 0), area)).toBe(true);
@@ -178,10 +182,9 @@ describe("joins with no starting structure", () => {
   });
 });
 
-describe("no build zone", () => {
-  it("draws one plain card per piece and nothing else: no dashed panel, no 'Build here' label", () => {
+describe("the suggested start and no build zone", () => {
+  it("marks one card before the first join, then draws only plain cards: no dashed panel or 'Build here' label", () => {
     const assembly = ethylAcetate();
-    expect(assembly.join(port(0, 0), port(1, 0), area)).toBe(true);
     const recorder = fakeContext2d();
     // The stroke style in force at each stroke (the recorder keeps only the calls).
     const strokes: unknown[] = [];
@@ -195,13 +198,24 @@ describe("no build zone", () => {
     const canvas = document.createElement("canvas");
     vi.spyOn(canvas, "getContext").mockReturnValue(context as never);
     vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 1280, height: 800, right: 1280, bottom: 800, x: 0, y: 0, toJSON: () => ({}) });
-    renderFragmentCanvas(canvas, assembly, { selectedPort: null, hoverPort: null, breakBondMode: false, hoverJoinedBond: null }, {
-      viewport: { minX: 0, minY: 0, maxX: area.width, maxY: area.height }, scroll: { x: 0, y: 0 }
-    });
+    const paint = () => {
+      recorder.reset();
+      strokes.length = 0;
+      renderFragmentCanvas(canvas, assembly, { selectedPort: null, hoverPort: null, breakBondMode: false, hoverJoinedBond: null }, {
+        viewport: { minX: 0, minY: 0, maxX: area.width, maxY: area.height }, scroll: { x: 0, y: 0 }
+      });
+    };
+
+    paint();
+    expect(recorder.calls.filter(call => call.name === "fillText" && call.args[0] === "Start here")).toHaveLength(1);
+    expect(strokes.filter(style => style === "#4f46e5")).toHaveLength(1);
+    expect(recorder.calls.filter(call => call.name === "setLineDash" && (call.args[0] as number[]).length > 0)).toEqual([]);
+
+    expect(assembly.join(port(0, 0), port(1, 0), area)).toBe(true);
+    paint();
     expect(recorder.calls.filter(call => call.name === "fillText")).toEqual([]);
     expect(recorder.calls.filter(call => call.name === "setLineDash" && (call.args[0] as number[]).length > 0)).toEqual([]);
     expect(recorder.calls.filter(call => call.name === "roundRect")).toHaveLength(assembly.clusters().length);
-    // Every card the same: no card is highlighted.
     const cardStrokes = strokes.filter(style => style !== "rgba(203, 213, 225, 0.35)");
     expect(cardStrokes).toHaveLength(assembly.clusters().length);
     expect(new Set(cardStrokes).size).toBe(1);
