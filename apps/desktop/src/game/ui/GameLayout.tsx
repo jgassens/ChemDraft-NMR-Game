@@ -4,7 +4,7 @@ import type { ChemDraftDocument, MoleculeObject } from "@chemdraft/chem-core";
 import { useGame } from "../useGame";
 import type { GameController } from "../GameController";
 import type { EditorNotice } from "../gameNotice";
-import { markEditorBridge } from "../mark/editorBridge";
+import { markEditorBridge, type DrawingViewRequest } from "../mark/editorBridge";
 import { Celebration } from "./Celebration";
 import { GameDialog, HowToPlay, LoadingCard } from "./GameDialog";
 import { GameHeader, type TeacherAction } from "./GameHeader";
@@ -60,6 +60,8 @@ interface GameLayoutProps {
   editorNotice?: EditorNotice;
   /** NMR Match's Fragments -> Draw carry: the active page replaced by the molecule as one undoable edit. */
   replaceDrawing?: (molecule: MoleculeObject, undoLabel: string) => boolean;
+  drawingViewScale?: () => number;
+  placeDrawingView?: (request: DrawingViewRequest) => void;
 }
 
 /**
@@ -75,13 +77,13 @@ export function GameLayout(props: GameLayoutProps) {
  * NMR Match's Draw mode: publish MainWindow's document and game actions to Mark's page, and render
  * nothing. There is no docked panel, so the starting view is centred once, now.
  */
-function MarkEditorEndpoint({ document, committedDocument, onDockReady, clearDrawing, newDrawing, editorNotice, replaceDrawing }: GameLayoutProps) {
+function MarkEditorEndpoint({ document, committedDocument, onDockReady, clearDrawing, newDrawing, editorNotice, replaceDrawing, drawingViewScale, placeDrawingView }: GameLayoutProps) {
   // Mark's page reads and scores committed edits only: a label being typed reaches it once committed.
   const published = committedDocument ?? document;
   const startProblem = newDrawing ?? clearDrawing;
   useLayoutEffect(() => {
-    markEditorBridge.publishEditor({ document: published, newDrawing: startProblem, editorNotice, replaceDrawing });
-  }, [published, startProblem, editorNotice, replaceDrawing]);
+    markEditorBridge.publishEditor({ document: published, newDrawing: startProblem, editorNotice, replaceDrawing, drawingViewScale, placeDrawingView });
+  }, [published, startProblem, editorNotice, replaceDrawing, drawingViewScale, placeDrawingView]);
   useLayoutEffect(() => () => markEditorBridge.publishEditor(undefined), []);
   const onDockReadyRef = useRef(onDockReady);
   onDockReadyRef.current = onDockReady;

@@ -13,6 +13,12 @@ import type { ChemDraftDocument, MoleculeObject } from "@chemdraft/chem-core";
 import type { EditorNotice } from "../gameNotice";
 import type { GameElement } from "../ui/GameElementBar";
 
+export interface DrawingViewRequest {
+  scale: number;
+  pagePoint: { x: number; y: number };
+  clientPoint: { x: number; y: number };
+}
+
 /** What MainWindow hands the game's layout (GameLayout's props). */
 export interface EditorEndpoint {
   /** The editor's document, as committed (without a label still being typed). */
@@ -27,6 +33,9 @@ export interface EditorEndpoint {
    * then carries nothing and says so.
    */
   replaceDrawing?: (molecule: MoleculeObject, undoLabel: string) => boolean;
+  /** NMR Match phone resizing only: the editor's current zoom and a view-only scroll/zoom placement. */
+  drawingViewScale?: () => number;
+  placeDrawingView?: (request: DrawingViewRequest) => void;
 }
 
 /** What MainWindow hands the element bar on the game's tool card. */

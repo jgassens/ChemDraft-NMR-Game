@@ -26,6 +26,61 @@ export const isUprightPhoneSize = (width: number, height: number) =>
 export const isPhoneSize = (width: number, height: number) =>
   isLandscapePhoneSize(width, height) || isUprightPhoneSize(width, height);
 
+export const PHONE_DRAWING_MIN_SCALE = 0.75;
+export const PHONE_DRAWING_MARGIN = 8;
+
+interface ViewBox {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+export interface PhoneDrawingViewPlan {
+  scale: number;
+  clientCentre: { x: number; y: number };
+}
+
+/** The view change for a drawing left outside the visible box by a phone resize. */
+export function phoneDrawingViewPlan({ drawing, visible, scale, preferredScale, minScale = PHONE_DRAWING_MIN_SCALE, margin = PHONE_DRAWING_MARGIN }: {
+  drawing: ViewBox;
+  visible: ViewBox;
+  scale: number;
+  /** The player's zoom before an earlier automatic zoom-out, if it is still eligible for restoration. */
+  preferredScale?: number;
+  minScale?: number;
+  margin?: number;
+}): PhoneDrawingViewPlan | undefined {
+  const width = drawing.right - drawing.left;
+  const height = drawing.bottom - drawing.top;
+  const visibleWidth = visible.right - visible.left;
+  const visibleHeight = visible.bottom - visible.top;
+  if (!(width >= 0) || !(height >= 0) || !(visibleWidth > 0) || !(visibleHeight > 0) || !(scale > 0)) return undefined;
+  const clientCentre = { x: (visible.left + visible.right) / 2, y: (visible.top + visible.bottom) / 2 };
+  const fitsWithMargin = (candidate: number) => {
+    const factor = candidate / scale;
+    return width * factor + 2 * margin <= visibleWidth && height * factor + 2 * margin <= visibleHeight;
+  };
+  const visibleNow = drawing.left >= visible.left && drawing.right <= visible.right &&
+    drawing.top >= visible.top && drawing.bottom <= visible.bottom;
+  if (preferredScale !== undefined && preferredScale > 0 && fitsWithMargin(preferredScale)) {
+    return { scale: preferredScale, clientCentre };
+  }
+  if (visibleNow) return undefined;
+
+  let nextScale = scale;
+  const fitsAtCurrentSize = width <= visibleWidth && height <= visibleHeight;
+  if (!fitsAtCurrentSize && !fitsWithMargin(scale)) {
+    const fitScale = Math.min(
+      (visibleWidth - 2 * margin) / width * scale,
+      (visibleHeight - 2 * margin) / height * scale
+    );
+    const floor = Math.min(scale, minScale);
+    nextScale = Math.min(preferredScale ?? scale, Math.max(floor, fitScale));
+  }
+  return { scale: nextScale, clientCentre };
+}
+
 export const hasCoarsePrimaryPointer = (win: Pick<Window, "matchMedia">): boolean => {
   try { return win.matchMedia?.("(pointer: coarse)").matches ?? false; } catch { return false; }
 };
