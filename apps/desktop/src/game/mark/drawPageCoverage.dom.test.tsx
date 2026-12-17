@@ -226,7 +226,7 @@ describe("Draw's pending start centring", () => {
     expect((Math.min(...ys) + Math.max(...ys)) / 2).toBeCloseTo(sheet.height / 2, 6);
   });
 
-  it("is dropped by a player zoom and pan before its frame, including pointer release", async () => {
+  it("does not move a view the player has zoomed and panned on a later pointer release or frame", async () => {
     const mounted = await mountPhoneWithPendingCentre();
     await act(async () => mounted.game.setMode("draw"));
     const pointer = (type: string) => {
@@ -238,7 +238,9 @@ describe("Draw's pending start centring", () => {
     await act(async () => window.dispatchEvent(new CustomEvent(DOM_COMMAND_EVENT, { detail: { commandId: "view.zoomIn" } })));
     const playerZoom = Number(document.querySelector<HTMLElement>(".page-stage")!.style.getPropertyValue("--page-scale"));
     expect(playerZoom).toBeGreaterThan(DRAWING_ZOOM);
+    await flush();
 
+    expect(mounted.canvasElement.scrollTop).not.toBe(147);
     mounted.canvasElement.scrollTop = 147;
     await act(async () => mounted.canvasElement.dispatchEvent(new Event("scroll")));
     await act(async () => window.dispatchEvent(pointer("pointerup")));
@@ -321,6 +323,7 @@ describe("Draw's page covers its canvas", () => {
       await act(async () => window.dispatchEvent(new CustomEvent(DOM_COMMAND_EVENT, { detail: { commandId: "view.zoomIn" } })));
       const playerZoom = Number(document.querySelector<HTMLElement>(".page-stage")!.style.getPropertyValue("--page-scale"));
       expect(playerZoom).toBeGreaterThan(DRAWING_ZOOM);
+      await flush();
       canvasElement.scrollLeft = 0;
       canvasElement.scrollTop = 0;
       await act(async () => canvasElement.dispatchEvent(new Event("scroll")));
