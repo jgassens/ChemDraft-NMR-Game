@@ -272,6 +272,7 @@ describe("NMR Match Fragments mode", () => {
     ]);
     // No starting structure: nothing is assembled until the player joins, drags or taps a card.
     expect(game!.assembly.current).toBeNull();
+    expect(game!.assembly.suggestedStart).toBe(3);
     expect(text("drawn-formula-label")).toBe("Assembled:");
     expect(text("drawn-formula")).toBe("—");
     expect(text("target-formula-badge")).toBe("C4H8O2");
@@ -312,6 +313,7 @@ describe("NMR Match Fragments mode", () => {
     await game.bankLoaded;
     game.dismissSplashScreen();
     game.setMode("fragments");
+    expect(game.assembly.suggestedStart).toBe(0);
 
     // Clicking the same open valence twice, or tapping empty space, cancels the selection.
     clickPort(0, 0);
@@ -353,6 +355,7 @@ describe("NMR Match Fragments mode", () => {
     // Reset deals the fragments again.
     (document.getElementById("btn-frag-reset") as HTMLButtonElement).click();
     expect(game!.assembly.hasJoinedBonds()).toBe(false);
+    expect(game!.assembly.suggestedStart).toBe(0);
     // A fresh deal: no current piece, nothing assembled.
     expect(text("drawn-formula")).toBe("—");
   });

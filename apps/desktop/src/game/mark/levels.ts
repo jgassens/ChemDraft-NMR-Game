@@ -15,6 +15,8 @@ export interface MarkProblem {
   timeLimit: number;
   /** Fragments mode: his fragment list (SMILES with '*' open valences); generated when absent. */
   fragments?: FragmentDefinition[];
+  /** Fragments mode: the suggested place to start, as an index into the dealt fragments. */
+  suggestedStart?: number;
   /**
    * Why a loaded bank's fragment list cannot be played (unreadable, or unable to give the target:
    * structuresFile.ts); the problem is then Draw-only, its fragments kept as written.
@@ -49,6 +51,7 @@ export const LEVELS: readonly MarkLevel[] = [
     problems: [
       {
         name: "Ethyl Acetate", smiles: "CCOC(=O)C", hint: "Target: Ester (IHD = 1)", timeLimit: 20,
+        suggestedStart: 3,
         fragments: [
           { name: "CH3 (1 open valency)", smiles: "C*", formula: "CH3", openValencies: 1 },
           { name: "CH2 (2 open valencies)", smiles: "C(*)*", formula: "CH2", openValencies: 2 },
@@ -59,6 +62,7 @@ export const LEVELS: readonly MarkLevel[] = [
       },
       {
         name: "Diethyl Ether", smiles: "CCOCC", hint: "Target: Symmetric Ether (IHD = 0)", timeLimit: 20,
+        suggestedStart: 4,
         fragments: [
           { name: "CH3 (1 open valency)", smiles: "C*", formula: "CH3", openValencies: 1 },
           { name: "CH3 (1 open valency)", smiles: "C*", formula: "CH3", openValencies: 1 },
@@ -135,6 +139,7 @@ export const LEVELS: readonly MarkLevel[] = [
     problems: [
       {
         name: "Methyl Salicylate", smiles: "COC(=O)c1ccccc1O", hint: "Target: ortho-Hydroxy Aryl Ester (IHD = 5)", timeLimit: 40,
+        suggestedStart: 0,
         fragments: [
           { name: "C6H4 (2 open valencies)", smiles: "C1(*)=CC=CC=C1*", formula: "C6H4", openValencies: 2 },
           { name: "CH3 (1 open valency)", smiles: "C*", formula: "CH3", openValencies: 1 },

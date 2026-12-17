@@ -368,6 +368,8 @@ export class FragmentAssembly {
    * never goes under 8 px, nor the scissors' under MIN_SCISSORS_RADIUS.
    */
   scale = 1;
+  /** The card to suggest as a place to start, in dealt order; null for no suggestion. Painting only. */
+  suggestedStart: number | null = null;
   /**
    * Whether the clusters are still where the deal put them: nothing moved, joined or broken since. Only then
    * does a new viewport size deal them again (refit).
@@ -431,8 +433,10 @@ export class FragmentAssembly {
   }
 
   /** His loadProblem fragment set-up: each fragment a ChemDraft molecule in ChemDraft's layout, placed so that no two overlap. */
-  load(templates: readonly FragmentTemplate[], view: FragmentView = DEFAULT_VIEW): void {
+  load(templates: readonly FragmentTemplate[], view: FragmentView = DEFAULT_VIEW, suggestedStart: number | null = null): void {
     this.scale = 1;
+    this.suggestedStart = templates.length > 1 && suggestedStart !== null && Number.isInteger(suggestedStart) &&
+      suggestedStart >= 0 && suggestedStart < templates.length ? suggestedStart : null;
     this.untouched = false;
     this.undoStack = [];
     this.nextClusterId = 0;

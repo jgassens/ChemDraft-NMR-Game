@@ -48,6 +48,7 @@ import {
   pinchSpectrumWindow, revealSpectrumPoint, type SpectrumWindow
 } from "./spectrumWindow";
 import { StructureCard, type TextMeasure } from "./structureCard";
+import { suggestedStartFragment } from "./suggestedStart";
 import { MAX_FILE_BYTES, MAX_FILE_CHARS, parseStructuresFile, problemEntryName, StructuresFileError, validateBeforeDeal, type StructuresBank } from "./structuresFile";
 import { targetAssignments } from "./targetAssignments";
 import { depictTarget } from "./targetDepiction";
@@ -594,7 +595,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
   function renderDrawing(): void {
     if (shownMode() === "fragments") {
-      const state = { selectedPort, hoverPort, breakBondMode, hoverJoinedBond };
+      const state = { selectedPort, hoverPort, breakBondMode, hoverJoinedBond, problemSolved: isMatched };
       // The world fills the viewport's client area (inside any scrollbars) and grows to hold every cluster.
       const view = fragmentView();
       const world = assembly.worldSize({
@@ -1825,7 +1826,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       ? "Stereo marks in this problem's fragments were ignored: Fragments mode builds no stereochemistry."
       : null;
     applyFragmentLayout();
-    assembly.load(templates, fragmentView());
+    assembly.load(templates, fragmentView(), suggestedStartFragment(target.problem, templates));
     // What the deal itself did (a fragment ChemDraft could not lay out) belongs with the deal, never in the click notice.
     if (assembly.notice !== null) fragmentInfo = fragmentInfo === null ? assembly.notice : `${assembly.notice} ${fragmentInfo}`;
     fragmentViewport.scrollLeft = 0;

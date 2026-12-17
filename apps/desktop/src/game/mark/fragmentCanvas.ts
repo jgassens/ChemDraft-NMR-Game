@@ -1,8 +1,9 @@
 /**
  * Mark Elliott's fragment canvas from v7 around the molecules, in two layers either side of ChemDraft's
  * drawing of the clusters (moleculeLayer.ts):
- * - below it (renderFragmentCanvas): the laboratory grid, one container box per connected cluster (all drawn
- *   alike: no card is special) and, in Break a Bond mode, the rose glow along each joined bond;
+ * - below it (renderFragmentCanvas): the laboratory grid, one container box per connected cluster, the
+ *   suggested-start border and pill while nothing is joined, and, in Break a Bond mode, the rose glow along
+ *   each joined bond;
  * - above it (renderFragmentOverlay): his red circled '*' badge on every open valence (blue when
  *   selected, a halo on hover) and, in Break a Bond mode, the scissors on each joined bond.
  * The grid covers the whole workspace, as on his page; everything else is in fragment-world coordinates,
@@ -12,6 +13,7 @@
 import { type Box, type FragmentAssembly, type JoinedBondRef, type PortRef, SCISSORS_RADIUS } from "./assembly";
 import { prepareCanvas } from "./canvasSetup";
 import type { Point } from "./molecule";
+
 
 /** The viewport's box on the canvas, and the world point at its top-left corner. */
 export interface ViewportFrame {
@@ -27,7 +29,13 @@ export interface FragmentCanvasState {
   hoverPort: PortRef | null;
   breakBondMode: boolean;
   hoverJoinedBond: JoinedBondRef | null;
+  problemSolved?: boolean;
 }
+
+const SUGGESTED_START_INDIGO = "#4f46e5";
+const SUGGESTED_START_TEXT = "Start here";
+const SUGGESTED_START_FONT_SIZE = 11;
+const SUGGESTED_START_PILL_HEIGHT = 16;
 
 const samePort = (a: PortRef | null, fragmentId: number, portId: string) => !!a && a.fragmentId === fragmentId && a.portId === portId;
 
@@ -41,6 +49,45 @@ function joinedBondSegments(assembly: FragmentAssembly, state: FragmentCanvasSta
       ((hover.fragAId === fragment.id && hover.portAId === port.id) || (hover.fragAId === other.id && hover.portAId === otherPort.id));
     return [{ a, b, isHoverBreak }];
   });
+}
+
+function paintSuggestedStartPill(
+  ctx: CanvasRenderingContext2D, assembly: FragmentAssembly, box: Box, otherCards: readonly Box[], viewport: Box, scroll: Point
+): void {
+  const scale = assembly.scale;
+  const fontSize = SUGGESTED_START_FONT_SIZE * scale;
+  const height = SUGGESTED_START_PILL_HEIGHT * scale;
+  const top = box.minY - height / 2;
+  if (fontSize < 9) return;
+  ctx.save();
+  ctx.font = `700 ${fontSize}px 'Inter', sans-serif`;
+  const width = ctx.measureText(SUGGESTED_START_TEXT).width + 12 * scale;
+  const pill = { minX: (box.minX + box.maxX - width) / 2, minY: top, maxX: (box.minX + box.maxX + width) / 2, maxY: top + height };
+  const visible = {
+    minX: scroll.x,
+    minY: scroll.y,
+    maxX: scroll.x + viewport.maxX - viewport.minX,
+    maxY: scroll.y + viewport.maxY - viewport.minY
+  };
+  if (pill.minX < visible.minX || pill.maxX > visible.maxX || pill.minY < visible.minY || pill.maxY > visible.maxY) {
+    ctx.restore();
+    return;
+  }
+  const overlapsAnotherCard = otherCards.some(other =>
+    pill.minX < other.maxX && other.minX < pill.maxX && pill.minY < other.maxY && other.minY < pill.maxY);
+  if (overlapsAnotherCard) {
+    ctx.restore();
+    return;
+  }
+  ctx.beginPath();
+  ctx.roundRect(pill.minX, pill.minY, width, height, height / 2);
+  ctx.fillStyle = SUGGESTED_START_INDIGO;
+  ctx.fill();
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(SUGGESTED_START_TEXT, (pill.minX + pill.maxX) / 2, pill.minY + height / 2);
+  ctx.restore();
 }
 
 export function renderFragmentCanvas(canvas: HTMLCanvasElement, assembly: FragmentAssembly, state: FragmentCanvasState, frame: ViewportFrame): void {
@@ -73,19 +120,30 @@ export function renderFragmentCanvas(canvas: HTMLCanvasElement, assembly: Fragme
   ctx.clip();
   ctx.translate(viewport.minX - scroll.x, viewport.minY - scroll.y);
 
-  // One container box per connected cluster (joined pieces read as one fragment), all drawn alike.
-  for (const cluster of assembly.clusters()) {
+  // One container box per connected cluster (joined pieces read as one fragment).
+  const clusters = assembly.clusters();
+  const suggestedStart = state.problemSolved || assembly.hasJoinedBonds() ? null : assembly.suggestedStart;
+  let suggestedBox: Box | null = null;
+  for (const cluster of clusters) {
     // The card holds every atom and every atom label with room to spare (assembly.containerBox).
     const box = assembly.cardBox(cluster);
+    const suggested = suggestedStart !== null && cluster.has(suggestedStart);
+    if (suggested) suggestedBox = box;
     ctx.save();
     ctx.beginPath();
     ctx.roundRect(box.minX, box.minY, box.maxX - box.minX, box.maxY - box.minY, 18 * assembly.scale);
     ctx.fillStyle = "rgba(255, 255, 255, 0.86)";
-    ctx.strokeStyle = "#cbd5e1";
-    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = suggested ? SUGGESTED_START_INDIGO : "#cbd5e1";
+    ctx.lineWidth = suggested ? 2.4 : 1.4;
     ctx.fill();
     ctx.stroke();
     ctx.restore();
+  }
+  // At most half the pill is above the card. The card's 16 px label padding and 28 px atom padding keep
+  // the other half clear of its labels, atoms and open-valence badges at every scale.
+  if (suggestedBox) {
+    const otherCards = clusters.flatMap(cluster => suggestedStart !== null && cluster.has(suggestedStart) ? [] : [assembly.cardBox(cluster)]);
+    paintSuggestedStartPill(ctx, assembly, suggestedBox, otherCards, viewport, scroll);
   }
 
   // Break a Bond: the glow along each joined bond, under ChemDraft's drawing of the bond
