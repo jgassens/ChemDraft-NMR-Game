@@ -162,6 +162,18 @@ export const MARK_BODY_HTML = `
       #remaining-formula-display { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; line-height: 14px; }
       #fragment-toolbar { box-sizing: border-box; left: 4px; top: 12px; width: 50px; max-width: 50px !important; flex-direction: column; gap: 2px; padding: 4px; border-radius: 12px; }
       #btn-dismiss-bank-notice, #btn-dismiss-carry-notice { min-width: 32px; min-height: 32px; }
+      /* Draw's notices start below the switch and share the canvas's right and bottom edges. Long refusals
+         and bank lists scroll inside their own box; neither notice can cover the rail, switch or spectrum. */
+      #workspace-container:has(#draw-toolbar:not(.hidden)) #hud-right > :is(#bank-notice, #carry-notice):not(.hidden) { position: absolute; left: 0; top: 54px; box-sizing: border-box; width: 100%; max-width: none !important; max-height: calc(100% - 54px); overflow-y: auto; overscroll-behavior: contain; }
+      #workspace-container:has(#draw-toolbar:not(.hidden)) #hud-right > #carry-notice:not(.hidden) { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 4px; padding: 2px 4px; }
+      #carry-notice > div { display: contents; }
+      #carry-notice #carry-notice-text { flex: 1 1 88px; min-width: 0; overflow-wrap: anywhere; line-height: 14px; }
+      #carry-notice #btn-carry-replace { order: 1; flex: 0 1 auto; min-width: 32px; min-height: 32px; margin-top: 0; padding: 2px 6px; line-height: 14px; white-space: nowrap; }
+      #carry-notice #btn-dismiss-carry-notice { order: 2; flex: 0 0 32px; }
+      /* The full offer stays in the DOM for assistive technology; only its visual phone label is short. */
+      #carry-notice.carry-offer #carry-notice-text, #carry-notice.carry-offer #btn-carry-replace { font-size: 0px; }
+      #carry-notice.carry-offer #carry-notice-text::after { content: "Draw kept its own drawing."; font-size: 10px; }
+      #carry-notice.carry-offer #btn-carry-replace::after { content: "Use Fragments"; font-size: 10px; font-weight: 600; }
       #fragment-click-notice { padding: 4px 6px; font-size: 11px; }
       .hdr-problem-info { position: relative; }
       .hdr-problem:has(#congrats-overlay.header-solved) { padding: 0; border: 0; }
@@ -586,7 +598,7 @@ export const MARK_BODY_HTML = `
           <span id="carry-notice-text"></span>
           <button id="btn-dismiss-carry-notice" type="button" aria-label="Dismiss" class="text-blue-700 hover:text-blue-900 font-bold leading-none cursor-pointer">×</button>
         </div>
-        <button id="btn-carry-replace" type="button" class="hidden mt-1.5 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Replace with Fragments structure</button>
+        <button id="btn-carry-replace" type="button" aria-label="Replace with Fragments structure" class="hidden mt-1.5 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Replace with Fragments structure</button>
       </div>
 
       <!-- Temporary Debug Inspector Panel (Visible when Debug checkbox is checked) -->

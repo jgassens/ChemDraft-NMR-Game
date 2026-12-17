@@ -1968,7 +1968,7 @@ function guardedClipboardPasteDecision(read: ClipboardReadPayload): GuardedClipb
   return { kind: "decided", payload, decision: tableClipboardDecisionBeforePicture(payload) };
 }
 
-const CURRENT_BUILD_STAMP = "12.16.13.00-sonnet";
+const CURRENT_BUILD_STAMP = "12.16.14.00-kimi";
 /** The game build's starting zoom and centring (initialPageView.ts); undefined in every other build. */
 const buildInitialPageView = initialPageViewForProfile(desktopToolbarProfile);
 
@@ -5090,6 +5090,51 @@ export function MainWindow({
       nextCanvas.scrollLeft += nextClientPoint.x - targetClientPoint.x;
       nextCanvas.scrollTop += nextClientPoint.y - targetClientPoint.y;
     });
+  }, []);
+
+  /** NMR Match's hosted phone layout: place a page point without editing the document or its history. */
+  const placeGameDrawingView = useCallback((request: {
+    scale: number;
+    pagePoint: { x: number; y: number };
+    clientPoint: { x: number; y: number };
+  }) => {
+    const canvas = canvasRegionRef.current;
+    if (!canvas) return;
+    const next = setViewportScale(viewportRef.current, request.scale);
+    if (next.scale !== viewportRef.current.scale) {
+      viewportRef.current = next;
+      flushSync(() => setViewport(next));
+    }
+    const nextCanvas = canvasRegionRef.current;
+    const nextPage = pageRef.current;
+    const page = activeMoleculePage(documentRef.current);
+    if (!nextCanvas || !nextPage || !page) return;
+    const rect = nextPage.getBoundingClientRect();
+    if (!(rect.width > 0) || !(rect.height > 0)) return;
+    const point = {
+      x: rect.left + request.pagePoint.x * rect.width / page.width,
+      y: rect.top + request.pagePoint.y * rect.height / page.height
+    };
+    nextCanvas.scrollLeft += point.x - request.clientPoint.x;
+    nextCanvas.scrollTop += point.y - request.clientPoint.y;
+    const placedRect = nextPage.getBoundingClientRect();
+    const placedPoint = {
+      x: placedRect.left + request.pagePoint.x * placedRect.width / page.width,
+      y: placedRect.top + request.pagePoint.y * placedRect.height / page.height
+    };
+    const residual = {
+      x: placedPoint.x - request.clientPoint.x,
+      y: placedPoint.y - request.clientPoint.y
+    };
+    if (Math.abs(residual.x) > 0.01 || Math.abs(residual.y) > 0.01) {
+      const adjusted = {
+        ...viewportRef.current,
+        translateX: viewportRef.current.translateX - residual.x,
+        translateY: viewportRef.current.translateY - residual.y
+      };
+      viewportRef.current = adjusted;
+      flushSync(() => setViewport(adjusted));
+    }
   }, []);
 
   /**
@@ -24592,7 +24637,8 @@ export function MainWindow({
         <Suspense fallback={<LoadingCard stage="tools" />}>
           <GameLayout document={document} committedDocument={gameCommittedDocument} tabId={activeDocumentTabId}
             onDockReady={centreInitialPageView} clearDrawing={clearGameDrawing} newDrawing={startNewGameDrawing}
-            pane={gamePane} focusDrawing={focusDrawing} editorNotice={gameNotice} replaceDrawing={replaceGamePage} />
+            pane={gamePane} focusDrawing={focusDrawing} editorNotice={gameNotice} replaceDrawing={replaceGamePage}
+            drawingViewScale={() => viewportRef.current.scale} placeDrawingView={placeGameDrawingView} />
         </Suspense>
       )}
       {showAppMenuBar ? <MenuBar sections={appMenuSections} onInvoke={invoke} /> : null}

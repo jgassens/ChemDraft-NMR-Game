@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TUTORIAL_SEEN_KEY } from "./tutorial";
 import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
-import { fetchBankText, mountMarkGame, type MarkGame } from "./app";
+import { fetchBankText, mountMarkGame, SOLVE_PREDICTION_BEAT_MS, type MarkGame } from "./app";
 import { StructuresFileError } from "./structuresFile";
 import { fakeContext2d, type FakeContext2d } from "./testContext2d";
 import { MARK_BODY_CLASS, MARK_BODY_HTML } from "./markup";
@@ -238,8 +238,9 @@ describe("Mark's v17.7 features", () => {
     expect(hidden("next-problem-cta-wrap")).toBe(true);
     await vi.advanceTimersByTimeAsync(1);
     expect(hidden("next-problem-cta-wrap")).toBe(false);
-    // Merge (650 ms), then the expansion (580 ms) from his 315 px panel.
-    await vi.advanceTimersByTimeAsync(150);
+    // The student's prediction lands and shows for a beat, then the merge (650 ms), then the expansion
+    // (580 ms) from his 315 px panel.
+    await vi.advanceTimersByTimeAsync(150 + SOLVE_PREDICTION_BEAT_MS);
     expect(hidden("spectrum-structure")).toBe(true);
     await vi.advanceTimersByTimeAsync(800);
     expect(Number.parseFloat(panel.style.height)).toBeGreaterThan(315 + 94);

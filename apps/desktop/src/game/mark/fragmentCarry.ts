@@ -84,6 +84,7 @@ export function createFragmentCarry(doc: Document, { surface, structure }: Fragm
   function show(text: string, withOffer: Pending | null): void {
     noticeText.textContent = text;
     offer = withOffer;
+    notice.classList.toggle("carry-offer", withOffer !== null);
     replaceButton.classList.toggle("hidden", withOffer === null);
     notice.classList.remove("hidden");
     shownFor = { page: currentPage() };
@@ -92,6 +93,7 @@ export function createFragmentCarry(doc: Document, { surface, structure }: Fragm
   function hide(): void {
     if (notice.classList.contains("hidden") && offer === null) return;
     notice.classList.add("hidden");
+    notice.classList.remove("carry-offer");
     noticeText.textContent = "";
     replaceButton.classList.add("hidden");
     offer = null;

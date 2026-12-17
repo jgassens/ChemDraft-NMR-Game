@@ -131,6 +131,10 @@ const MERGE_MS = 650;
 const EXPAND_MS = 580;
 /** His delay between filling the open valences with hydrogen fragments and the celebration. */
 const AUTO_FILL_CELEBRATION_MS = 380;
+/** On a solve, the student's predicted spectrum is shown on its own track this long before the target glides onto it. */
+export const SOLVE_PREDICTION_BEAT_MS = 400;
+/** On a solve, the glide waits at most this long for the student's prediction, then runs without it. */
+export const SOLVE_PREDICTION_WAIT_MS = 2500;
 /** His delay before the Next Problem button shows on the congratulations card. */
 const NEXT_BUTTON_DELAY_MS = 450;
 /** How long the first problem waits for ./structures.js before the built-in bank is dealt. */
@@ -280,6 +284,11 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   let nextButtonTimer: ReturnType<typeof setTimeout> | undefined;
   let overlayAnimId: number | null = null;
   let overlayAnimProgress = 0;
+  /**
+   * A solve's glide waiting for the student's prediction ("prediction", bounded by SOLVE_PREDICTION_WAIT_MS)
+   * or showing it for a beat first ("beat"); null when no glide is waiting. Moved on where a prediction lands.
+   */
+  let glideWait: { phase: "prediction" | "beat"; timer: ReturnType<typeof setTimeout> } | null = null;
   let expandAnimProgress = 0;
   /** How far the spectrum panel has grown for the structure card (his expandedPanelH - basePanelH), CSS px. */
   let spectrumExpandPx = 0;
@@ -340,6 +349,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   let liveRevision = 0;
   let liveAbort: AbortController | undefined;
   let liveTimer: ReturnType<typeof setTimeout> | undefined;
+  /** What the shown (or pending) live prediction was asked for: mode, nucleus and the structure's atom ids. */
+  let liveKey = "";
   let targetAbort: AbortController | undefined;
   /** The nucleus both spectra show (the ¹H | ¹³C toggle, nucleus.ts), remembered between visits. */
   let nucleus: Nucleus = loadNucleus(win);
@@ -478,8 +489,14 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     });
   }
 
-  /** Predict the current drawing after the debounce; a later edit supersedes it. */
-  function scheduleLivePrediction(delay = debounceMs): void {
+  /**
+   * Predict the current drawing after the debounce; a later edit supersedes it. `sameAnswer`: the drawing is
+   * still the solved answer it was, so a prediction asked for (or landed) for the same atoms in the same mode
+   * and nucleus is left as it is: neither aborted nor asked again (moving the solved drawing, a resize).
+   */
+  function scheduleLivePrediction(delay = debounceMs, sameAnswer = false): void {
+    if (sameAnswer && drawnRead.structure && (liveState === "ready" || liveState === "pending")
+      && JSON.stringify([mode, nucleus, drawnRead.atomIds]) === liveKey) return;
     liveAbort?.abort();
     liveAbort = undefined;
     if (liveTimer !== undefined) clearTimeout(liveTimer);
@@ -487,22 +504,27 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     if (drawnRead.status === "empty") {
       predicted = [];
       liveState = "empty";
+      liveKey = "";
       return;
     }
     if (!drawnRead.structure) {
       // Not something the predictor can be given unchanged (readGameDrawing's lossy decline).
       predicted = [];
       liveState = "failed";
+      liveKey = "";
       return;
     }
-    // The previous peaks belong to the previous drawing (their atom indices to its structure): drop them
-    // now, so they are neither shown nor mapped onto this drawing while its own prediction is pending.
-    predicted = [];
-    liveState = "pending";
     const structure = drawnRead.structure;
     // Structure atom indices, so the multiplets point back at the drawing (drawnRead.atomIds).
     const atomIds = drawnRead.atomIds.map((_, index) => String(index));
     const requested = nucleus;
+    liveKey = JSON.stringify([mode, requested, drawnRead.atomIds]);
+    // The previous peaks belong to the previous drawing (their atom indices to its structure): drop them
+    // now, so they are neither shown nor mapped onto this drawing while its own prediction is pending.
+    predicted = [];
+    liveState = "pending";
+    // A solve's glide in its beat waits for this prediction instead (a mode switch, the model loading).
+    syncGlideWait();
     liveTimer = setTimeout(() => {
       liveTimer = undefined;
       const controller = new AbortController();
@@ -527,6 +549,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     updateDebugPanel();
     renderDrawing();
     renderSpectra();
+    syncGlideWait();
   }
 
   function diastereotopicAtoms(): Set<number> {
@@ -896,7 +919,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       readCurrent();
       diag = evaluateMatchDiagnostics();
     }
-    scheduleLivePrediction();
+    // A new solve asks for its prediction at once (the glide waits for it); a drawing still solved keeps its peaks.
+    scheduleLivePrediction(diag.matched && !isMatched ? 0 : debounceMs, diag.matched && isMatched);
 
     setFormula($("drawn-formula"), formulaFromCounts(elementCounts(drawnMolecule)));
     updateRemainingFormulaHUD();
@@ -1293,7 +1317,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     syncPhoneSurfaces();
     relayoutFragments();
     startConfettiBurst();
-    startSpectrumOverlayAnimation();
+    requestSolveGlide();
     clearTimeout(nextButtonTimer);
     nextButtonTimer = setTimeout(() => {
       ctaWrap.classList.remove("hidden");
@@ -1350,7 +1374,49 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     overlayAnimId = win.requestAnimationFrame(animateOverlay);
   }
 
+  /** A solve's glide: once the student's prediction is drawn and has shown for a beat, or without it (failed, or late). */
+  function requestSolveGlide(): void {
+    cancelGlideWait();
+    glideWait = { phase: "prediction", timer: setTimeout(startGlideNow, SOLVE_PREDICTION_WAIT_MS) };
+    syncGlideWait();
+  }
+
+  /** Move a waiting glide on by the live prediction's state; called where a prediction is asked (scheduleLivePrediction) and lands (afterPrediction). */
+  function syncGlideWait(): void {
+    if (!glideWait) return;
+    if (!isMatched || disposed) return cancelGlideWait();
+    if (liveState === "pending") {
+      // Asked again (a nucleus switch): wait for the new prediction, never the dropped one.
+      if (glideWait.phase !== "prediction") {
+        clearTimeout(glideWait.timer);
+        glideWait = { phase: "prediction", timer: setTimeout(startGlideNow, SOLVE_PREDICTION_WAIT_MS) };
+      }
+      return;
+    }
+    if (liveState === "ready") {
+      // Drawn now (afterPrediction rendered it): shown on its own for a beat, then the target glides onto it.
+      if (glideWait.phase !== "beat") {
+        clearTimeout(glideWait.timer);
+        glideWait = { phase: "beat", timer: setTimeout(startGlideNow, SOLVE_PREDICTION_BEAT_MS) };
+      }
+      return;
+    }
+    // No prediction to wait for (failed, or nothing to predict): the glide runs as it always did.
+    startGlideNow();
+  }
+
+  function startGlideNow(): void {
+    cancelGlideWait();
+    if (isMatched && !disposed) startSpectrumOverlayAnimation();
+  }
+
+  function cancelGlideWait(): void {
+    if (glideWait) clearTimeout(glideWait.timer);
+    glideWait = null;
+  }
+
   function hideMatchCelebration(): void {
+    cancelGlideWait();
     clearTimeout(nextButtonTimer);
     clearTimeout(celebrationDelay);
     celebrationDelay = undefined;
@@ -2493,6 +2559,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       stopProblemTimer();
       clearTimeout(nextButtonTimer);
       clearTimeout(celebrationDelay);
+      cancelGlideWait();
       if (liveTimer !== undefined) clearTimeout(liveTimer);
       liveAbort?.abort();
       targetAbort?.abort();

@@ -16,6 +16,7 @@
  */
 import { lazy, StrictMode, Suspense } from "react";
 import type { ChemDraftDocument, MoleculeObject } from "@chemdraft/chem-core";
+import { measureObjectDepiction } from "@chemdraft/layout-engine";
 import { createRoot } from "react-dom/client";
 import { isBlockedByModalDialog } from "@chemdraft/shortcut-engine";
 import "../../App.css";
@@ -30,7 +31,10 @@ import { DOM_COMMAND_EVENT } from "../../window-manager";
 import type { GameElement } from "../ui/GameElementBar";
 import { markEditorBridge } from "./editorBridge";
 import { DRAW_COVER_ATTRIBUTE, drawToolForCommand, TOOL_COMMANDS, uncoveredBox, type DrawSurface, type DrawTool } from "./drawSurface";
-import { DRAWING_ZOOM, type Point } from "./molecule";
+import { DRAWING_ZOOM, pageMolecules, type Point } from "./molecule";
+import {
+  LANDSCAPE_PHONE_MEDIA_QUERY, UPRIGHT_PHONE_MEDIA_QUERY, isLandscapePhoneSize, isPhoneSize, phoneDrawingViewPlan
+} from "./phoneLayout";
 
 // As App.tsx loads it: after the one-time shortcut-default migration, so the first render uses its keys.
 // The game layout is loaded with it, so MainWindow's own fallback for it (the classic loading card) is
@@ -102,6 +106,141 @@ export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurf
   const onScroll = () => emitView();
   host.addEventListener("scroll", onScroll, true);
   cleanup.push(() => host.removeEventListener("scroll", onScroll, true));
+
+  let surfaceActive = true;
+  let fitPending = false;
+  let fitFrame: number | undefined;
+  let lastHostSize: { width: number; height: number } | undefined;
+  let preferredZoom: number | undefined;
+  let automaticZoom: number | undefined;
+  const activePointers = new Set<number>();
+  const phoneMatches = (query: string, fallback: boolean) => {
+    try {
+      const media = win.matchMedia?.(query);
+      if (media) return media.matches;
+    } catch { /* A test host without media queries uses its dimensions. */ }
+    return fallback;
+  };
+  const phoneLayout = () => phoneMatches(LANDSCAPE_PHONE_MEDIA_QUERY, false) ||
+    phoneMatches(UPRIGHT_PHONE_MEDIA_QUERY, false) || isPhoneSize(win.innerWidth, win.innerHeight);
+  const landscapePhone = () => phoneMatches(LANDSCAPE_PHONE_MEDIA_QUERY,
+    isLandscapePhoneSize(win.innerWidth, win.innerHeight));
+
+  const fitDrawing = () => {
+    fitFrame = undefined;
+    if (disposed || !fitPending || !surfaceActive || activePointers.size) return;
+    if (!phoneLayout()) {
+      fitPending = false;
+      preferredZoom = undefined;
+      automaticZoom = undefined;
+      return;
+    }
+    const editor = markEditorBridge.editor;
+    const place = editor?.placeDrawingView;
+    const pageElement = host.querySelector<HTMLElement>(".page");
+    const page = editor?.document ? activeMoleculePage(editor.document) : undefined;
+    if (!editor || !place || !pageElement || !page) return;
+    const clientBounds = (bounds: DOMRect) => ({
+      left: bounds.left, top: bounds.top, right: bounds.right, bottom: bounds.bottom
+    });
+    const viewRect = host.getBoundingClientRect();
+    const rect = pageElement.getBoundingClientRect();
+    if (!(viewRect.width > 0) || !(viewRect.height > 0) || !(rect.width > 0) || !(rect.height > 0)) return;
+    const view = clientBounds(viewRect);
+    const scale = rect.width / page.width;
+    if (preferredZoom !== undefined && automaticZoom !== undefined && Math.abs(scale - automaticZoom) > 0.001) {
+      preferredZoom = undefined;
+      automaticZoom = undefined;
+    }
+    const covered = [...host.ownerDocument.querySelectorAll(`[${DRAW_COVER_ATTRIBUTE}]`)]
+      .filter(element => !host.contains(element)).map(element => clientBounds(element.getBoundingClientRect()));
+    let visible = uncoveredBox(view, covered);
+    if (landscapePhone()) {
+      const switchElement = host.ownerDocument.getElementById("mode-switch");
+      if (switchElement) {
+        const uncovered = uncoveredBox(visible, [clientBounds(switchElement.getBoundingClientRect())]);
+        if (uncovered.right - uncovered.left >= 64 && uncovered.bottom - uncovered.top >= 64) visible = uncovered;
+      }
+    }
+    const molecules = pageMolecules(editor.document);
+    fitPending = false;
+    if (!molecules.length) {
+      place({ scale, pagePoint: { x: page.width / 2, y: page.height / 2 },
+        clientPoint: { x: (visible.left + visible.right) / 2, y: (visible.top + visible.bottom) / 2 } });
+      emitView();
+      return;
+    }
+    const left = Math.min(...molecules.map(molecule => molecule.x));
+    const top = Math.min(...molecules.map(molecule => molecule.y));
+    const right = Math.max(...molecules.map(molecule => molecule.x + molecule.width));
+    const bottom = Math.max(...molecules.map(molecule => molecule.y + molecule.height));
+    const clientBox = (box: { x: number; y: number; width: number; height: number }) => ({
+      left: rect.left + box.x * rect.width / page.width,
+      top: rect.top + box.y * rect.height / page.height,
+      right: rect.left + (box.x + box.width) * rect.width / page.width,
+      bottom: rect.top + (box.y + box.height) * rect.height / page.height
+    });
+    const drawing = clientBox({ x: left, y: top, width: right - left, height: bottom - top });
+    const measuredInk = molecules.map(molecule => measureObjectDepiction(page, molecule)?.bounds);
+    const ink = measuredInk.every(bounds => bounds != null) ? clientBox({
+      x: Math.min(...measuredInk.map(bounds => bounds!.x)),
+      y: Math.min(...measuredInk.map(bounds => bounds!.y)),
+      width: Math.max(...measuredInk.map(bounds => bounds!.x + bounds!.width)) - Math.min(...measuredInk.map(bounds => bounds!.x)),
+      height: Math.max(...measuredInk.map(bounds => bounds!.y + bounds!.height)) - Math.min(...measuredInk.map(bounds => bounds!.y))
+    }) : drawing;
+    const plan = phoneDrawingViewPlan({ drawing, ink, visible, scale, preferredScale: preferredZoom });
+    if (!plan) return;
+    if (preferredZoom !== undefined && Math.abs(plan.scale - preferredZoom) <= 0.001) {
+      preferredZoom = undefined;
+      automaticZoom = undefined;
+    } else if (plan.scale < scale - 0.001) {
+      preferredZoom ??= scale;
+      automaticZoom = plan.scale;
+    } else if (preferredZoom !== undefined) {
+      automaticZoom = plan.scale;
+    }
+    place({ scale: plan.scale,
+      pagePoint: { x: (left + right) / 2, y: (top + bottom) / 2 },
+      clientPoint: plan.clientCentre });
+    emitView();
+  };
+  const scheduleFit = () => {
+    if (disposed || fitFrame !== undefined || !fitPending || !surfaceActive || activePointers.size) return;
+    fitFrame = win.requestAnimationFrame(fitDrawing);
+  };
+  const checkHostSize = () => {
+    const rect = host.getBoundingClientRect();
+    if (!(rect.width > 0) || !(rect.height > 0)) return;
+    if (lastHostSize && (Math.abs(rect.width - lastHostSize.width) > 0.01 || Math.abs(rect.height - lastHostSize.height) > 0.01)) {
+      fitPending = true;
+    }
+    lastHostSize = { width: rect.width, height: rect.height };
+    scheduleFit();
+  };
+  const ResizeObserverClass = (win as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
+  const hostObserver = ResizeObserverClass ? new ResizeObserverClass(checkHostSize) : undefined;
+  hostObserver?.observe(host);
+  win.addEventListener("resize", checkHostSize);
+  cleanup.push(() => {
+    hostObserver?.disconnect();
+    win.removeEventListener("resize", checkHostSize);
+    if (fitFrame !== undefined) win.cancelAnimationFrame(fitFrame);
+  });
+  const onCanvasPointerDown = (event: PointerEvent) => { activePointers.add(event.pointerId); };
+  const onCanvasPointerEnd = (event: PointerEvent) => {
+    activePointers.delete(event.pointerId);
+    if (!activePointers.size) scheduleFit();
+  };
+  host.addEventListener("pointerdown", onCanvasPointerDown, true);
+  host.addEventListener("lostpointercapture", onCanvasPointerEnd, true);
+  win.addEventListener("pointerup", onCanvasPointerEnd, true);
+  win.addEventListener("pointercancel", onCanvasPointerEnd, true);
+  cleanup.push(() => {
+    host.removeEventListener("pointerdown", onCanvasPointerDown, true);
+    host.removeEventListener("lostpointercapture", onCanvasPointerEnd, true);
+    win.removeEventListener("pointerup", onCanvasPointerEnd, true);
+    win.removeEventListener("pointercancel", onCanvasPointerEnd, true);
+  });
 
   const root = createRoot(host);
   root.render(<StrictMode>
@@ -194,15 +333,23 @@ export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurf
     newProblem() {
       const editor = markEditorBridge.editor;
       if (!editor) return;
+      preferredZoom = undefined;
+      automaticZoom = undefined;
+      fitPending = false;
       cleared = editor.newDrawing();
       latestPublished = editor.document;
     },
     setActive(active: boolean) {
+      surfaceActive = active;
       host.classList.toggle(EDITOR_INACTIVE_CLASS, !active);
       host.setAttribute("aria-hidden", String(!active));
       // Hidden (Fragments mode), nothing in the editor takes focus, Tab or a click.
       host.toggleAttribute("inert", !active);
-      if (active) emitView();
+      if (active) {
+        checkHostSize();
+        scheduleFit();
+        emitView();
+      }
     },
     pageToHost(point: Point) {
       const document = markEditorBridge.editor?.document;
