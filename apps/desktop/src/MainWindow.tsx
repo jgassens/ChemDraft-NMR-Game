@@ -1968,7 +1968,7 @@ function guardedClipboardPasteDecision(read: ClipboardReadPayload): GuardedClipb
   return { kind: "decided", payload, decision: tableClipboardDecisionBeforePicture(payload) };
 }
 
-const CURRENT_BUILD_STAMP = "12.16.13.00-sonnet";
+const CURRENT_BUILD_STAMP = "12.16.14.00-kimi";
 /** The game build's starting zoom and centring (initialPageView.ts); undefined in every other build. */
 const buildInitialPageView = initialPageViewForProfile(desktopToolbarProfile);
 
@@ -3302,6 +3302,7 @@ export function MainWindow({
   // Bumped when a new puzzle resets the game's view, so a zoom's pending anchoring frame from before
   // the reset cannot move the restored scroll position (see zoomCanvasAtClientPoint).
   const viewResetGenerationRef = useRef(0);
+  const hostedDrawingViewRequestRef = useRef(0);
   const pendingInitialPageViewRef = useRef<InitialPageViewMeasurement | undefined>(undefined);
   const [rulerFrame, setRulerFrame] = useState<RulerFrame>(() => ({
     horizontalScrollPx: 0,
@@ -5090,6 +5091,41 @@ export function MainWindow({
       nextCanvas.scrollLeft += nextClientPoint.x - targetClientPoint.x;
       nextCanvas.scrollTop += nextClientPoint.y - targetClientPoint.y;
     });
+  }, []);
+
+  /** NMR Match's hosted phone layout: place a page point without editing the document or its history. */
+  const placeGameDrawingView = useCallback((request: {
+    scale: number;
+    pagePoint: { x: number; y: number };
+    clientPoint: { x: number; y: number };
+  }) => {
+    const canvas = canvasRegionRef.current;
+    if (!canvas) return;
+    const requestId = ++hostedDrawingViewRequestRef.current;
+    const viewResetGeneration = viewResetGenerationRef.current;
+    const next = setViewportScale(viewportRef.current, request.scale);
+    const zoomChanged = next.scale !== viewportRef.current.scale;
+    if (zoomChanged) {
+      viewportRef.current = next;
+      setViewport(next);
+    }
+    const place = () => {
+      const nextCanvas = canvasRegionRef.current;
+      const nextPage = pageRef.current;
+      const page = activeMoleculePage(documentRef.current);
+      if (!nextCanvas || !nextPage || !page || hostedDrawingViewRequestRef.current !== requestId
+        || viewResetGenerationRef.current !== viewResetGeneration) return;
+      const rect = nextPage.getBoundingClientRect();
+      if (!(rect.width > 0) || !(rect.height > 0)) return;
+      const point = {
+        x: rect.left + request.pagePoint.x * rect.width / page.width,
+        y: rect.top + request.pagePoint.y * rect.height / page.height
+      };
+      nextCanvas.scrollLeft += point.x - request.clientPoint.x;
+      nextCanvas.scrollTop += point.y - request.clientPoint.y;
+    };
+    if (zoomChanged) window.requestAnimationFrame(place);
+    else place();
   }, []);
 
   /**
@@ -24592,7 +24628,8 @@ export function MainWindow({
         <Suspense fallback={<LoadingCard stage="tools" />}>
           <GameLayout document={document} committedDocument={gameCommittedDocument} tabId={activeDocumentTabId}
             onDockReady={centreInitialPageView} clearDrawing={clearGameDrawing} newDrawing={startNewGameDrawing}
-            pane={gamePane} focusDrawing={focusDrawing} editorNotice={gameNotice} replaceDrawing={replaceGamePage} />
+            pane={gamePane} focusDrawing={focusDrawing} editorNotice={gameNotice} replaceDrawing={replaceGamePage}
+            drawingViewScale={() => viewportRef.current.scale} placeDrawingView={placeGameDrawingView} />
         </Suspense>
       )}
       {showAppMenuBar ? <MenuBar sections={appMenuSections} onInvoke={invoke} /> : null}
