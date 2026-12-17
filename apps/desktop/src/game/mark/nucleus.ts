@@ -5,6 +5,7 @@
  * are the same for both nuclei: only what is predicted and drawn changes.
  */
 import type { Nucleus } from "@nmr-game/core";
+import type { SpectrumWindow } from "./spectrumWindow";
 
 export type { Nucleus };
 
@@ -66,9 +67,20 @@ export function nucleusLabel(nucleus: Nucleus): string {
   return nucleus === "13C" ? "¹³C" : "¹H";
 }
 
+export function spectrumMinimumSpan(nucleus: Nucleus): number {
+  return nucleus === "13C" ? 10 : 0.5;
+}
+
 /** The spectrum header's conditions line. A ¹³C spectrum here is proton-decoupled: every peak a singlet. */
-export function spectrumConditions(nucleus: Nucleus): string {
-  return nucleus === "13C" ? "101 MHz • CDCl₃ • ¹H-decoupled • 220 → 0 ppm" : "400 MHz • CDCl₃ • 12.0 → 0.0 ppm";
+export function spectrumConditions(nucleus: Nucleus, visible?: SpectrumWindow): string {
+  const axis = spectrumAxis(nucleus);
+  if (!visible || (visible.ppmMin === axis.ppmMin && visible.ppmMax === axis.ppmMax)) {
+    return nucleus === "13C" ? "101 MHz • CDCl₃ • ¹H-decoupled • 220 → 0 ppm" : "400 MHz • CDCl₃ • 12.0 → 0.0 ppm";
+  }
+  const span = visible.ppmMax - visible.ppmMin;
+  const decimals = nucleus === "13C" ? (span < 20 ? 1 : 0) : (span < 2 ? 2 : 1);
+  const range = `${visible.ppmMax.toFixed(decimals)} → ${visible.ppmMin.toFixed(decimals)} ppm`;
+  return nucleus === "13C" ? `101 MHz • CDCl₃ • ¹H-decoupled • ${range}` : `400 MHz • CDCl₃ • ${range}`;
 }
 
 const PRESSED = "nucleus-btn px-1.5 py-0.5 rounded text-[10px] font-semibold transition active:scale-95 bg-blue-600 text-white border border-blue-600 shadow-sm";

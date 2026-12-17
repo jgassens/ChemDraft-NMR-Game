@@ -39,10 +39,14 @@ import {
 import { MoleculeLayer } from "./moleculeLayer";
 import { multipletLabel, sourceLabel, type MarkMultiplet } from "./multiplets";
 import { predictionToNucleusMultiplets } from "./carbonSpectrum";
-import { bindNucleusToggle, loadNucleus, noPeaksText, nucleusLabel, renderNucleusTexts, saveNucleus, spectrumAxis, type Nucleus } from "./nucleus";
+import { bindNucleusToggle, loadNucleus, noPeaksText, nucleusLabel, renderNucleusTexts, saveNucleus, spectrumAxis, spectrumConditions, spectrumMinimumSpan, type Nucleus } from "./nucleus";
 import { createMarkPredictor, type MarkPredictor, type ModelStatus } from "./predictor";
 import { isSolved, targetIdentity } from "./solved";
 import { PAD_LEFT, PAD_RIGHT, ppmAtX, renderDualSpectra, spectrumGeometry, type Box, type SpectrumHits } from "./spectrumRenderer";
+import {
+  clampSpectrumWindow, fullSpectrumWindow, isFullSpectrumWindow, panSpectrumWindow, pinchSpectrumWindow,
+  revealSpectrumPoint, type SpectrumWindow
+} from "./spectrumWindow";
 import { StructureCard, type TextMeasure } from "./structureCard";
 import { MAX_FILE_BYTES, MAX_FILE_CHARS, parseStructuresFile, problemEntryName, StructuresFileError, validateBeforeDeal, type StructuresBank } from "./structuresFile";
 import { targetAssignments } from "./targetAssignments";
@@ -300,6 +304,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   const peakPopover = createPeakPopover(doc, () => { selectedPeak = null; hoveredMultiplet = null; renderSpectra(); });
   cleanup.push(() => peakPopover.dispose());
   nmrCanvas.tabIndex = 0;
+  nmrCanvas.style.touchAction = "none";
   nmrCanvas.setAttribute("aria-label", "Spectrum. After solving, use arrow keys to select a peak and Enter to explain it.");
   /** The celebration waiting for the hydrogens that filled the open valences to show (his 380 ms). */
   let celebrationDelay: ReturnType<typeof setTimeout> | undefined;
@@ -356,6 +361,16 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   let nucleus: Nucleus = loadNucleus(win);
   /** The congratulations card's subtitle for a nucleus (the ¹H | ¹³C toggle rewrites it while the card is up). */
   let congratsSubtitle: ((shown: Nucleus) => string) | null = null;
+  let spectrumWindow: SpectrumWindow = fullSpectrumWindow(spectrumAxis(nucleus));
+  const spectrumResetButton = $<HTMLButtonElement>("spectrum-reset");
+  const minimumSpectrumSpan = () => spectrumMinimumSpan(nucleus);
+  const setSpectrumWindow = (next: SpectrumWindow) => {
+    spectrumWindow = clampSpectrumWindow(next, spectrumAxis(nucleus), minimumSpectrumSpan());
+  };
+  function resetSpectrumWindow(): void {
+    spectrumWindow = fullSpectrumWindow(spectrumAxis(nucleus));
+    clearSpectrumGesture();
+  }
 
   // Fragments mode (his v7 page): the assembly and its pointer state.
   const assembly = new FragmentAssembly();
@@ -639,6 +654,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     peakPopover.close();
     selectedPeak = null;
     nucleus = next;
+    resetSpectrumWindow();
     saveNucleus(win, next);
     renderNucleusTexts(doc, next);
     // A hover ppm belongs to the other axis: the next pointer move reads this one.
@@ -663,8 +679,23 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
   function renderSpectra(): void {
     const cardDrawn = renderStructureCard();
+    const zoomed = !isFullSpectrumWindow(spectrumWindow, spectrumAxis(nucleus));
+    spectrumResetButton.classList.toggle("hidden", !zoomed);
+    $("spectrum-conditions").textContent = spectrumConditions(nucleus, spectrumWindow);
+    if (zoomed) {
+      const span = spectrumWindow.ppmMax - spectrumWindow.ppmMin;
+      const edgePeaks = (high: boolean) => [...(target?.multiplets ?? []), ...predicted].filter(multiplet => high
+        ? multiplet.shift >= spectrumWindow.ppmMax - span * 0.22
+        : multiplet.shift <= spectrumWindow.ppmMin + span * 0.22).length;
+      const left = edgePeaks(true) < edgePeaks(false);
+      spectrumResetButton.style.left = left ? "6px" : "";
+      spectrumResetButton.style.right = left ? "" : "6px";
+      spectrumResetButton.style.top = cardDrawn ? "" : "6px";
+      spectrumResetButton.style.bottom = cardDrawn ? "28px" : "";
+    }
     const hits = renderDualSpectra(nmrCanvas, {
       nucleus,
+      axisWindow: spectrumWindow,
       target: target?.multiplets ?? [],
       predicted,
       targetEmptyText: targetEmptyText(),
@@ -936,6 +967,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       matchDot.className = "w-2 h-2 rounded-full bg-emerald-500 animate-ping";
       setMatchText(mode === "fragments" ? "Spectrum Matched!" : "Matched!");
       if (!isMatched) {
+        resetSpectrumWindow();
         isMatched = true;
         // Scored now, with the time left now: leaving before the celebration shows loses nothing.
         const breakdown = awardMatchPoints();
@@ -1196,6 +1228,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       found = playableProblem(0, 0, 1)!;
     }
     [currentLevelIndex, currentProblemIndex] = found;
+    resetSpectrumWindow();
     const level = levels[currentLevelIndex];
     const problem = level.problems[currentProblemIndex];
     $<HTMLSelectElement>("level-select").value = String(currentLevelIndex);
@@ -2011,8 +2044,10 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     if (onBadge) return onBadge.multiplet;
     if (y <= height * 0.45) return null;
     let nearest: number | null = null;
-    let bestDistance = spectrumAxis(nucleus).hoverTolerance;
+    const axis = spectrumAxis(nucleus);
+    let bestDistance = axis.hoverTolerance * (spectrumWindow.ppmMax - spectrumWindow.ppmMin) / (axis.ppmMax - axis.ppmMin);
     target.multiplets.forEach((multiplet, index) => {
+      if (multiplet.shift < spectrumWindow.ppmMin || multiplet.shift > spectrumWindow.ppmMax) return;
       const distance = Math.abs(multiplet.shift - ppm);
       if (distance < bestDistance) {
         bestDistance = distance;
@@ -2022,12 +2057,60 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     return nearest !== null && target.assignments[nearest] ? nearest : null;
   }
 
-  // His v17.7 pointer events (mouse, pen and touch alike).
-  listen(nmrCanvas, "pointermove", (evt: PointerEvent) => {
+  interface SpectrumTouch {
+    x: number;
+    y: number;
+    startX: number;
+    startY: number;
+    clientX: number;
+    clientY: number;
+  }
+  const spectrumTouches = new Map<number, SpectrumTouch>();
+  const ignoredSpectrumTouches = new Set<number>();
+  let spectrumHadPinch = false;
+  let spectrumPanning = false;
+  let spectrumPanned = false;
+  let spectrumPanLast: SpectrumTouch | null = null;
+  let suppressSpectrumClick = false;
+  let lastSpectrumTap: { time: number; x: number; y: number } | null = null;
+
+  function captureSpectrumPointer(evt: PointerEvent): void {
+    try {
+      nmrCanvas.setPointerCapture?.(evt.pointerId);
+    } catch {
+      // Synthetic events and a pointer that has already ended cannot be captured.
+    }
+  }
+
+  function clearSpectrumGesture(): void {
+    const pointers = [...spectrumTouches.keys()];
+    spectrumTouches.clear();
+    ignoredSpectrumTouches.clear();
+    spectrumHadPinch = false;
+    spectrumPanning = false;
+    spectrumPanned = false;
+    spectrumPanLast = null;
+    lastSpectrumTap = null;
+    for (const pointerId of pointers) {
+      try {
+        if (nmrCanvas.hasPointerCapture?.(pointerId)) nmrCanvas.releasePointerCapture?.(pointerId);
+      } catch {
+        // Capture may already have been released by the browser.
+      }
+    }
+  }
+
+  function spectrumTouchAt(evt: PointerEvent): SpectrumTouch {
     const rect = nmrCanvas.getBoundingClientRect();
     const x = evt.clientX - rect.left;
-    const axis = spectrumAxis(nucleus);
-    const ppm = Math.max(axis.ppmMin, Math.min(axis.ppmMax, ppmAtX(x, rect.width, axis)));
+    const y = evt.clientY - rect.top;
+    return { x, y, startX: x, startY: y, clientX: evt.clientX, clientY: evt.clientY };
+  }
+
+  function updateSpectrumHover(evt: PointerEvent): void {
+    const rect = nmrCanvas.getBoundingClientRect();
+    const x = evt.clientX - rect.left;
+    const ppm = Math.max(spectrumWindow.ppmMin, Math.min(spectrumWindow.ppmMax, ppmAtX(x, rect.width, spectrumWindow)));
     hoverPpm = ppm;
     const underPointer = multipletAt(x, evt.clientY - rect.top, rect.height, ppm);
     nmrCanvas.style.cursor = underPointer === null ? "" : "pointer";
@@ -2037,14 +2120,27 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       ? assignmentReadout(assignment, target.multiplets[assignment.multiplet])
       : `δ ${ppm.toFixed(2)} ppm`;
     renderSpectra();
-  });
-  listen(nmrCanvas, "pointerleave", () => {
-    hoverPpm = null;
-    hoveredMultiplet = selectedPeak;
-    nmrCanvas.style.cursor = "";
-    $("hover-ppm-readout").textContent = "Hover spectrum for δ (ppm)";
-    renderSpectra();
-  });
+  }
+
+  function panSpectrumTo(touch: SpectrumTouch): void {
+    if (!spectrumPanning) {
+      if (Math.abs(touch.x - touch.startX) <= TAP_SLOP) return;
+      spectrumPanning = true;
+      spectrumPanned = true;
+    }
+    const rect = nmrCanvas.getBoundingClientRect();
+    const plotW = rect.width - PAD_LEFT - PAD_RIGHT;
+    const previousX = spectrumPanLast?.x ?? touch.startX;
+    const dx = touch.x - previousX;
+    if (plotW > 0 && dx !== 0) {
+      const span = spectrumWindow.ppmMax - spectrumWindow.ppmMin;
+      setSpectrumWindow(panSpectrumWindow(spectrumWindow, dx * span / plotW, spectrumAxis(nucleus), minimumSpectrumSpan()));
+    }
+    spectrumPanLast = touch;
+    suppressSpectrumClick = true;
+    lastSpectrumTap = null;
+    updateSpectrumHover({ clientX: touch.clientX, clientY: touch.clientY } as PointerEvent);
+  }
 
   function openPeak(index: number, x: number, y: number, keyboard = false): void {
     if (!showsAssignments()) return;
@@ -2055,11 +2151,165 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     peakPopover.show((nucleus === "13C" ? explainCarbonPeak : explainPeak)(target.molecule, assignment, target.multiplets[index]), x, y, keyboard);
     renderSpectra();
   }
+
+  function finishSpectrumTap(evt: PointerEvent, touch: SpectrumTouch): void {
+    const rect = nmrCanvas.getBoundingClientRect();
+    const index = multipletAt(touch.x, touch.y, rect.height, ppmAtX(touch.x, rect.width, spectrumWindow));
+    if (index !== null) {
+      lastSpectrumTap = null;
+      suppressSpectrumClick = true;
+      openPeak(index, touch.clientX, touch.clientY);
+      return;
+    }
+    const time = evt.timeStamp || win.performance.now();
+    const previous = lastSpectrumTap;
+    if (previous && time - previous.time >= 0 && time - previous.time <= 320 && Math.hypot(touch.x - previous.x, touch.y - previous.y) <= 24) {
+      lastSpectrumTap = null;
+      suppressSpectrumClick = true;
+      resetSpectrumWindow();
+      renderSpectra();
+    } else {
+      lastSpectrumTap = { time, x: touch.x, y: touch.y };
+    }
+  }
+
+  listen(nmrCanvas, "pointerdown", (evt: PointerEvent) => {
+    if (evt.pointerType !== "touch") return;
+    evt.preventDefault();
+    if (spectrumTouches.size >= 2) {
+      ignoredSpectrumTouches.add(evt.pointerId);
+      return;
+    }
+    if (spectrumTouches.size === 0) {
+      suppressSpectrumClick = false;
+      spectrumHadPinch = false;
+      spectrumPanning = false;
+      spectrumPanned = false;
+      spectrumPanLast = null;
+    }
+    const touch = spectrumTouchAt(evt);
+    spectrumTouches.set(evt.pointerId, touch);
+    captureSpectrumPointer(evt);
+    if (spectrumTouches.size === 2) {
+      spectrumHadPinch = true;
+      spectrumPanning = false;
+      spectrumPanned = true;
+      spectrumPanLast = null;
+      lastSpectrumTap = null;
+      suppressSpectrumClick = true;
+      peakPopover.close();
+      selectedPeak = null;
+      hoveredMultiplet = null;
+    } else if (!isFullSpectrumWindow(spectrumWindow, spectrumAxis(nucleus))) {
+      spectrumPanLast = touch;
+    }
+  }, { passive: false });
+
+  // His v17.7 pointer events for mouse and pen; touch adds only the spectrum's horizontal pinch and pan.
+  listen(nmrCanvas, "pointermove", (evt: PointerEvent) => {
+    if (evt.pointerType !== "touch") {
+      updateSpectrumHover(evt);
+      return;
+    }
+    const current = spectrumTouches.get(evt.pointerId);
+    if (!current) return;
+    evt.preventDefault();
+    if (spectrumTouches.size === 2) {
+      const before = [...spectrumTouches.values()];
+      const touch = spectrumTouchAt(evt);
+      spectrumTouches.set(evt.pointerId, touch);
+      const after = [...spectrumTouches.values()];
+      const rect = nmrCanvas.getBoundingClientRect();
+      setSpectrumWindow(pinchSpectrumWindow(spectrumWindow,
+        { firstX: before[0].x, secondX: before[1].x }, { firstX: after[0].x, secondX: after[1].x },
+        { left: PAD_LEFT, width: rect.width - PAD_LEFT - PAD_RIGHT }, spectrumAxis(nucleus), minimumSpectrumSpan()));
+      suppressSpectrumClick = true;
+      spectrumPanned = true;
+      renderSpectra();
+      return;
+    }
+    const touch = spectrumTouchAt(evt);
+    touch.startX = current.startX;
+    touch.startY = current.startY;
+    spectrumTouches.set(evt.pointerId, touch);
+    if (spectrumHadPinch || !isFullSpectrumWindow(spectrumWindow, spectrumAxis(nucleus))) {
+      panSpectrumTo(touch);
+    } else {
+      updateSpectrumHover(evt);
+    }
+  }, { passive: false });
+
+  function endSpectrumPointer(evt: PointerEvent, cancelled: boolean): void {
+    if (ignoredSpectrumTouches.delete(evt.pointerId)) return;
+    const touch = spectrumTouches.get(evt.pointerId);
+    if (!touch) return;
+    evt.preventDefault();
+    if (cancelled) {
+      suppressSpectrumClick = true;
+      clearSpectrumGesture();
+      renderSpectra();
+      return;
+    }
+    spectrumTouches.delete(evt.pointerId);
+    if (spectrumTouches.size === 1) {
+      const remaining = [...spectrumTouches.values()][0];
+      remaining.startX = remaining.x;
+      remaining.startY = remaining.y;
+      spectrumPanning = spectrumHadPinch || !isFullSpectrumWindow(spectrumWindow, spectrumAxis(nucleus));
+      spectrumPanned = true;
+      spectrumPanLast = remaining;
+      suppressSpectrumClick = true;
+      lastSpectrumTap = null;
+      return;
+    }
+    const moved = Math.hypot(touch.x - touch.startX, touch.y - touch.startY) > TAP_SLOP;
+    const tap = !spectrumHadPinch && !spectrumPanning && !spectrumPanned && !moved;
+    if (spectrumHadPinch || spectrumPanning || spectrumPanned) {
+      suppressSpectrumClick = true;
+      lastSpectrumTap = null;
+    } else if (tap) {
+      finishSpectrumTap(evt, touch);
+    } else if (moved) {
+      suppressSpectrumClick = true;
+      lastSpectrumTap = null;
+    }
+    spectrumHadPinch = false;
+    spectrumPanning = false;
+    spectrumPanned = false;
+    spectrumPanLast = null;
+  }
+  listen(nmrCanvas, "pointerup", (evt: PointerEvent) => endSpectrumPointer(evt, false), { passive: false });
+  listen(nmrCanvas, "pointercancel", (evt: PointerEvent) => endSpectrumPointer(evt, true), { passive: false });
+  listen(nmrCanvas, "lostpointercapture", (evt: PointerEvent) => {
+    if (spectrumTouches.has(evt.pointerId)) endSpectrumPointer(evt, true);
+    else ignoredSpectrumTouches.delete(evt.pointerId);
+  });
+  cleanup.push(clearSpectrumGesture);
+
+  listen(nmrCanvas, "pointerleave", () => {
+    if (spectrumTouches.size > 0) return;
+    hoverPpm = null;
+    hoveredMultiplet = selectedPeak;
+    nmrCanvas.style.cursor = "";
+    $("hover-ppm-readout").textContent = "Hover spectrum for δ (ppm)";
+    renderSpectra();
+  });
+
   listen(nmrCanvas, "click", (evt: MouseEvent) => {
+    if (suppressSpectrumClick) {
+      suppressSpectrumClick = false;
+      evt.preventDefault();
+      evt.stopPropagation();
+      return;
+    }
     const rect = nmrCanvas.getBoundingClientRect();
     const x = evt.clientX - rect.left;
-    const index = multipletAt(x, evt.clientY - rect.top, rect.height, ppmAtX(x, rect.width, spectrumAxis(nucleus)));
+    const index = multipletAt(x, evt.clientY - rect.top, rect.height, ppmAtX(x, rect.width, spectrumWindow));
     if (index !== null) { evt.stopPropagation(); openPeak(index, evt.clientX, evt.clientY); }
+  });
+  listen(spectrumResetButton, "click", () => {
+    resetSpectrumWindow();
+    renderSpectra();
   });
   listen(nmrCanvas, "keydown", (evt: KeyboardEvent) => {
     if (!showsAssignments()) return;
@@ -2071,6 +2321,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       peakPopover.close();
       const current = indices.indexOf(previous ?? -1);
       hoveredMultiplet = indices[current < 0 ? (evt.key === "ArrowRight" ? 0 : indices.length - 1) : (current + (evt.key === "ArrowRight" ? 1 : -1) + indices.length) % indices.length];
+      setSpectrumWindow(revealSpectrumPoint(spectrumWindow, target.multiplets[hoveredMultiplet].shift, spectrumAxis(nucleus), minimumSpectrumSpan()));
       $("hover-ppm-readout").textContent = assignmentReadout(target.assignments[hoveredMultiplet]!, target.multiplets[hoveredMultiplet]);
       renderSpectra();
     } else if (evt.key === "Enter" && hoveredMultiplet !== null) {
