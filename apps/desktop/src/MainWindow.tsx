@@ -3302,7 +3302,6 @@ export function MainWindow({
   // Bumped when a new puzzle resets the game's view, so a zoom's pending anchoring frame from before
   // the reset cannot move the restored scroll position (see zoomCanvasAtClientPoint).
   const viewResetGenerationRef = useRef(0);
-  const hostedDrawingViewRequestRef = useRef(0);
   const pendingInitialPageViewRef = useRef<InitialPageViewMeasurement | undefined>(undefined);
   const [rulerFrame, setRulerFrame] = useState<RulerFrame>(() => ({
     horizontalScrollPx: 0,
@@ -5101,31 +5100,41 @@ export function MainWindow({
   }) => {
     const canvas = canvasRegionRef.current;
     if (!canvas) return;
-    const requestId = ++hostedDrawingViewRequestRef.current;
-    const viewResetGeneration = viewResetGenerationRef.current;
     const next = setViewportScale(viewportRef.current, request.scale);
-    const zoomChanged = next.scale !== viewportRef.current.scale;
-    if (zoomChanged) {
+    if (next.scale !== viewportRef.current.scale) {
       viewportRef.current = next;
-      setViewport(next);
+      flushSync(() => setViewport(next));
     }
-    const place = () => {
-      const nextCanvas = canvasRegionRef.current;
-      const nextPage = pageRef.current;
-      const page = activeMoleculePage(documentRef.current);
-      if (!nextCanvas || !nextPage || !page || hostedDrawingViewRequestRef.current !== requestId
-        || viewResetGenerationRef.current !== viewResetGeneration) return;
-      const rect = nextPage.getBoundingClientRect();
-      if (!(rect.width > 0) || !(rect.height > 0)) return;
-      const point = {
-        x: rect.left + request.pagePoint.x * rect.width / page.width,
-        y: rect.top + request.pagePoint.y * rect.height / page.height
-      };
-      nextCanvas.scrollLeft += point.x - request.clientPoint.x;
-      nextCanvas.scrollTop += point.y - request.clientPoint.y;
+    const nextCanvas = canvasRegionRef.current;
+    const nextPage = pageRef.current;
+    const page = activeMoleculePage(documentRef.current);
+    if (!nextCanvas || !nextPage || !page) return;
+    const rect = nextPage.getBoundingClientRect();
+    if (!(rect.width > 0) || !(rect.height > 0)) return;
+    const point = {
+      x: rect.left + request.pagePoint.x * rect.width / page.width,
+      y: rect.top + request.pagePoint.y * rect.height / page.height
     };
-    if (zoomChanged) window.requestAnimationFrame(place);
-    else place();
+    nextCanvas.scrollLeft += point.x - request.clientPoint.x;
+    nextCanvas.scrollTop += point.y - request.clientPoint.y;
+    const placedRect = nextPage.getBoundingClientRect();
+    const placedPoint = {
+      x: placedRect.left + request.pagePoint.x * placedRect.width / page.width,
+      y: placedRect.top + request.pagePoint.y * placedRect.height / page.height
+    };
+    const residual = {
+      x: placedPoint.x - request.clientPoint.x,
+      y: placedPoint.y - request.clientPoint.y
+    };
+    if (Math.abs(residual.x) > 0.01 || Math.abs(residual.y) > 0.01) {
+      const adjusted = {
+        ...viewportRef.current,
+        translateX: viewportRef.current.translateX - residual.x,
+        translateY: viewportRef.current.translateY - residual.y
+      };
+      viewportRef.current = adjusted;
+      flushSync(() => setViewport(adjusted));
+    }
   }, []);
 
   /**

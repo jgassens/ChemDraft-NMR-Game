@@ -61,18 +61,37 @@ const flush = async () => {
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
   });
 };
-const resizeHost = async () => {
+const notifyHostResize = () => {
   const element = host();
   for (const observer of observers) {
     if (observer.elements.has(element)) observer.callback([], {} as ResizeObserver);
   }
   window.dispatchEvent(new Event("resize"));
+};
+const resizeHost = async () => {
+  notifyHostResize();
   await flush();
 };
-const addMolecule = async (atoms: Array<{ x: number; y: number }>) => {
+const manualAnimationFrames = () => {
+  let nextId = 0;
+  const frames = new Map<number, FrameRequestCallback>();
+  vi.spyOn(window, "requestAnimationFrame").mockImplementation(callback => {
+    frames.set(++nextId, callback);
+    return nextId;
+  });
+  vi.spyOn(window, "cancelAnimationFrame").mockImplementation(id => { frames.delete(id); });
+  return {
+    run() {
+      const pending = [...frames.values()];
+      frames.clear();
+      for (const callback of pending) callback(0);
+    }
+  };
+};
+const addMolecule = async (atoms: Array<{ x: number; y: number }>, oxygen = true) => {
   const document_ = markEditorBridge.editor!.document;
   const molecule = nativeMolecule(document_, "sideways-test", atoms.map((point, index) => ({
-    id: `a${index}`, element: index === 1 ? "O" : "C", ...point, formalCharge: 0
+    id: `a${index}`, element: oxygen && index === 1 ? "O" : "C", ...point, formalCharge: 0
   })), atoms.slice(1).map((_, index) => ({
     id: `b${index}`, fromAtomId: `a${index}`, toAtomId: `a${index + 1}`, order: "single" as const
   })));
@@ -101,20 +120,48 @@ async function mountWithBoxes() {
   size(375, 667);
   const mounted = await mountCanvasGame();
   let hostBox = new DOMRect(0, 110, 375, 295);
+  let switchBox = new DOMRect(hostBox.left, hostBox.top - 54, 110, 50);
   vi.spyOn(host(), "getBoundingClientRect").mockImplementation(() => hostBox);
   vi.spyOn(document.getElementById("spectrum-panel")!, "getBoundingClientRect")
     .mockImplementation(() => new DOMRect(hostBox.right + 8, hostBox.top, 200, hostBox.height));
-  vi.spyOn(document.getElementById("mode-switch")!, "getBoundingClientRect")
-    .mockImplementation(() => new DOMRect(hostBox.left, hostBox.top - 54, 110, 50));
+  vi.spyOn(document.getElementById("mode-switch")!, "getBoundingClientRect").mockImplementation(() => switchBox);
   const pageElement = document.querySelector<HTMLElement>("#draw-editor .page")!;
+  const stage = document.querySelector<HTMLElement>("#draw-editor .page-stage")!;
   const page = markEditorBridge.editor!.document.pages[0];
-  vi.spyOn(pageElement, "getBoundingClientRect").mockImplementation(() => new DOMRect(
-    -canvas().scrollLeft, 110 - canvas().scrollTop, page.width * scale(), page.height * scale()
-  ));
+  const scroller = canvas();
+  let scrollLeft = scroller.scrollLeft;
+  let scrollTop = scroller.scrollTop;
+  const committedScale = () => Number(stage.style.getPropertyValue("--page-scale"));
+  const committedTranslate = (axis: "x" | "y") => Number.parseFloat(stage.style.getPropertyValue(`--page-translate-${axis}`)) || 0;
+  const stageWidth = () => Math.max(900, page.width * committedScale() + 136);
+  const stageHeight = () => Math.max(1180, page.height * committedScale() + 120);
+  Object.defineProperties(scroller, {
+    clientWidth: { configurable: true, get: () => hostBox.width },
+    clientHeight: { configurable: true, get: () => hostBox.height },
+    scrollWidth: { configurable: true, get: stageWidth },
+    scrollHeight: { configurable: true, get: stageHeight },
+    scrollLeft: {
+      configurable: true,
+      get: () => scrollLeft,
+      set: (value: number) => { scrollLeft = Math.max(0, Math.min(value, stageWidth() - hostBox.width)); }
+    },
+    scrollTop: {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => { scrollTop = Math.max(0, Math.min(value, stageHeight() - hostBox.height)); }
+    }
+  });
+  vi.spyOn(pageElement, "getBoundingClientRect").mockImplementation(() => {
+    const width = page.width * committedScale();
+    const height = page.height * committedScale();
+    return new DOMRect(hostBox.left + (stageWidth() - width) / 2 - scroller.scrollLeft + committedTranslate("x"),
+      hostBox.top + 44 - scroller.scrollTop + committedTranslate("y"), width, height);
+  });
   await resizeHost();
   return {
     ...mounted,
     setHost(box: DOMRect) { hostBox = box; },
+    setSwitch(box: DOMRect) { switchBox = box; },
     pageElement
   };
 }
@@ -208,6 +255,92 @@ describe("phone host resizing on ChemDraft's real editor", () => {
     await act(async () => mounted.game.setMode("draw"));
     await flush();
     expect(scale()).toBe(playerZoom);
+  });
+
+  it("fits a tall drawing once across rapid resize events and restores its first zoom upright", async () => {
+    const mounted = await mountWithBoxes();
+    const molecule = await addMolecule(Array.from({ length: 8 }, (_, index) => ({
+      x: 50 + (index % 2) * 20, y: index * 18
+    })));
+    const frames = manualAnimationFrames();
+    mounted.setSwitch(new DOMRect(65, 110, 80, 44));
+    mounted.setHost(new DOMRect(65, 110, 310, 190));
+    size(750, 326);
+    await act(async () => {
+      notifyHostResize();
+      frames.run();
+      mounted.setHost(new DOMRect(65, 110, 310, 189));
+      size(750, 325);
+      notifyHostResize();
+      mounted.setHost(new DOMRect(65, 110, 310, 190));
+      size(750, 326);
+      frames.run();
+    });
+
+    const expectedScale = Math.max(0.75, Math.min(1.75,
+      (310 - 16) / molecule.width, (146 - 16) / molecule.height));
+    expect(scale()).toBeCloseTo(expectedScale, 8);
+    let fitted = drawingBox();
+    expect(fitted.left).toBeGreaterThanOrEqual(65 + 8);
+    expect(fitted.right).toBeLessThanOrEqual(375 - 8);
+    expect(fitted.top).toBeGreaterThanOrEqual(154 + 8);
+    expect(fitted.bottom).toBeLessThanOrEqual(300 - 8);
+    expect((fitted.left + fitted.right) / 2).toBeCloseTo(220, 6);
+    expect((fitted.top + fitted.bottom) / 2).toBeCloseTo(227, 6);
+
+    mounted.setSwitch(new DOMRect(0, 56, 110, 50));
+    mounted.setHost(new DOMRect(0, 110, 375, 295));
+    size(375, 667);
+    await act(async () => {
+      notifyHostResize();
+      frames.run();
+    });
+    expect(scale()).toBe(1.75);
+    fitted = drawingBox();
+    expect(fitted.left).toBeGreaterThanOrEqual(0);
+    expect(fitted.right).toBeLessThanOrEqual(375);
+    expect(fitted.top).toBeGreaterThanOrEqual(110);
+    expect(fitted.bottom).toBeLessThanOrEqual(405);
+  });
+
+  it("does not scroll after a touch that starts immediately after an automatic zoom", async () => {
+    const mounted = await mountWithBoxes();
+    await addMolecule(Array.from({ length: 8 }, (_, index) => ({
+      x: 50 + (index % 2) * 20, y: index * 18
+    })));
+    const frames = manualAnimationFrames();
+    mounted.setHost(new DOMRect(65, 110, 310, 190));
+    size(750, 326);
+    await act(async () => {
+      notifyHostResize();
+      frames.run();
+    });
+    expect(scale()).toBeLessThan(1.75);
+
+    await pointer(host(), "pointerdown", { x: 200, y: 200 });
+    const before = { left: canvas().scrollLeft, top: canvas().scrollTop };
+    await act(async () => frames.run());
+    expect(canvas().scrollLeft).toBe(before.left);
+    expect(canvas().scrollTop).toBe(before.top);
+    await pointer(window, "pointerup", { x: 200, y: 200 });
+  });
+
+  it("leaves a visible edge bond still on a five-pixel toolbar-height change", async () => {
+    const mounted = await mountWithBoxes();
+    await addMolecule([{ x: 50, y: 200 }, { x: 72, y: 200 }], false);
+    const pageRect = mounted.pageElement.getBoundingClientRect();
+    canvas().scrollTop += pageRect.top + 200 * scale() - (host().getBoundingClientRect().bottom - 10);
+    expect(mounted.pageElement.getBoundingClientRect().top + 200 * scale()).toBeLessThanOrEqual(host().getBoundingClientRect().bottom);
+    expect(drawingBox().bottom).toBeGreaterThan(host().getBoundingClientRect().bottom);
+    const before = { left: canvas().scrollLeft, top: canvas().scrollTop };
+
+    mounted.setHost(new DOMRect(0, 110, 375, 290));
+    size(375, 662);
+    await resizeHost();
+    expect(canvas().scrollLeft).toBe(before.left);
+    expect(canvas().scrollTop).toBe(before.top);
+    const after = mounted.pageElement.getBoundingClientRect();
+    expect(after.top + 200 * scale()).toBeLessThanOrEqual(host().getBoundingClientRect().bottom);
   });
 
   it("puts an empty canvas at a sensible page position after a turn", async () => {

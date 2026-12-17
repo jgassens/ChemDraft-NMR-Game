@@ -16,6 +16,7 @@
  */
 import { lazy, StrictMode, Suspense } from "react";
 import type { ChemDraftDocument, MoleculeObject } from "@chemdraft/chem-core";
+import { measureObjectDepiction } from "@chemdraft/layout-engine";
 import { createRoot } from "react-dom/client";
 import { isBlockedByModalDialog } from "@chemdraft/shortcut-engine";
 import "../../App.css";
@@ -136,25 +137,28 @@ export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurf
     }
     const editor = markEditorBridge.editor;
     const place = editor?.placeDrawingView;
-    const readScale = editor?.drawingViewScale;
     const pageElement = host.querySelector<HTMLElement>(".page");
     const page = editor?.document ? activeMoleculePage(editor.document) : undefined;
-    if (!editor || !place || !readScale || !pageElement || !page) return;
-    const view = host.getBoundingClientRect();
+    if (!editor || !place || !pageElement || !page) return;
+    const clientBounds = (bounds: DOMRect) => ({
+      left: bounds.left, top: bounds.top, right: bounds.right, bottom: bounds.bottom
+    });
+    const viewRect = host.getBoundingClientRect();
     const rect = pageElement.getBoundingClientRect();
-    if (!(view.width > 0) || !(view.height > 0) || !(rect.width > 0) || !(rect.height > 0)) return;
-    const scale = readScale();
+    if (!(viewRect.width > 0) || !(viewRect.height > 0) || !(rect.width > 0) || !(rect.height > 0)) return;
+    const view = clientBounds(viewRect);
+    const scale = rect.width / page.width;
     if (preferredZoom !== undefined && automaticZoom !== undefined && Math.abs(scale - automaticZoom) > 0.001) {
       preferredZoom = undefined;
       automaticZoom = undefined;
     }
     const covered = [...host.ownerDocument.querySelectorAll(`[${DRAW_COVER_ATTRIBUTE}]`)]
-      .filter(element => !host.contains(element)).map(element => element.getBoundingClientRect());
+      .filter(element => !host.contains(element)).map(element => clientBounds(element.getBoundingClientRect()));
     let visible = uncoveredBox(view, covered);
     if (landscapePhone()) {
       const switchElement = host.ownerDocument.getElementById("mode-switch");
       if (switchElement) {
-        const uncovered = uncoveredBox(visible, [switchElement.getBoundingClientRect()]);
+        const uncovered = uncoveredBox(visible, [clientBounds(switchElement.getBoundingClientRect())]);
         if (uncovered.right - uncovered.left >= 64 && uncovered.bottom - uncovered.top >= 64) visible = uncovered;
       }
     }
@@ -170,13 +174,21 @@ export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurf
     const top = Math.min(...molecules.map(molecule => molecule.y));
     const right = Math.max(...molecules.map(molecule => molecule.x + molecule.width));
     const bottom = Math.max(...molecules.map(molecule => molecule.y + molecule.height));
-    const drawing = {
-      left: rect.left + left * rect.width / page.width,
-      top: rect.top + top * rect.height / page.height,
-      right: rect.left + right * rect.width / page.width,
-      bottom: rect.top + bottom * rect.height / page.height
-    };
-    const plan = phoneDrawingViewPlan({ drawing, visible, scale, preferredScale: preferredZoom });
+    const clientBox = (box: { x: number; y: number; width: number; height: number }) => ({
+      left: rect.left + box.x * rect.width / page.width,
+      top: rect.top + box.y * rect.height / page.height,
+      right: rect.left + (box.x + box.width) * rect.width / page.width,
+      bottom: rect.top + (box.y + box.height) * rect.height / page.height
+    });
+    const drawing = clientBox({ x: left, y: top, width: right - left, height: bottom - top });
+    const measuredInk = molecules.map(molecule => measureObjectDepiction(page, molecule)?.bounds);
+    const ink = measuredInk.every(bounds => bounds != null) ? clientBox({
+      x: Math.min(...measuredInk.map(bounds => bounds!.x)),
+      y: Math.min(...measuredInk.map(bounds => bounds!.y)),
+      width: Math.max(...measuredInk.map(bounds => bounds!.x + bounds!.width)) - Math.min(...measuredInk.map(bounds => bounds!.x)),
+      height: Math.max(...measuredInk.map(bounds => bounds!.y + bounds!.height)) - Math.min(...measuredInk.map(bounds => bounds!.y))
+    }) : drawing;
+    const plan = phoneDrawingViewPlan({ drawing, ink, visible, scale, preferredScale: preferredZoom });
     if (!plan) return;
     if (preferredZoom !== undefined && Math.abs(plan.scale - preferredZoom) <= 0.001) {
       preferredZoom = undefined;

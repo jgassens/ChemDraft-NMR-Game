@@ -42,8 +42,10 @@ export interface PhoneDrawingViewPlan {
 }
 
 /** The view change for a drawing left outside the visible box by a phone resize. */
-export function phoneDrawingViewPlan({ drawing, visible, scale, preferredScale, minScale = PHONE_DRAWING_MIN_SCALE, margin = PHONE_DRAWING_MARGIN }: {
+export function phoneDrawingViewPlan({ drawing, ink, visible, scale, preferredScale, minScale = PHONE_DRAWING_MIN_SCALE, margin = PHONE_DRAWING_MARGIN }: {
   drawing: ViewBox;
+  /** Painted atoms and labels; visibility ignores the storage frame's extra padding. */
+  ink?: ViewBox;
   visible: ViewBox;
   scale: number;
   /** The player's zoom before an earlier automatic zoom-out, if it is still eligible for restoration. */
@@ -61,8 +63,9 @@ export function phoneDrawingViewPlan({ drawing, visible, scale, preferredScale, 
     const factor = candidate / scale;
     return width * factor + 2 * margin <= visibleWidth && height * factor + 2 * margin <= visibleHeight;
   };
-  const visibleNow = drawing.left >= visible.left && drawing.right <= visible.right &&
-    drawing.top >= visible.top && drawing.bottom <= visible.bottom;
+  const shown = ink ?? drawing;
+  const visibleNow = shown.left >= visible.left && shown.right <= visible.right &&
+    shown.top >= visible.top && shown.bottom <= visible.bottom;
   if (preferredScale !== undefined && preferredScale > 0 && fitsWithMargin(preferredScale)) {
     return { scale: preferredScale, clientCentre };
   }

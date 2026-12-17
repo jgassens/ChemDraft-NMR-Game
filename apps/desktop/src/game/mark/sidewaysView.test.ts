@@ -13,10 +13,11 @@ describe("the phone drawing-view plan", () => {
     expect(plan).toEqual({ scale: 1.75, clientCentre: centre });
   });
 
-  it("leaves a wholly visible drawing exactly where it is, including a small toolbar-height change", () => {
-    for (const box of [visible, { ...visible, bottom: 294 }, { ...visible, bottom: 306 }]) {
+  it("leaves wholly visible ink alone when its padded frame crosses the edge", () => {
+    for (const box of [visible, { ...visible, bottom: 295 }, { ...visible, bottom: 305 }]) {
       expect(phoneDrawingViewPlan({
-        drawing: { left: 100, top: 130, right: 300, bottom: 270 }, visible: box, scale: 1.75
+        drawing: { left: 100, top: 130, right: 300, bottom: 302 },
+        ink: { left: 105, top: 135, right: 295, bottom: 294 }, visible: box, scale: 1.75
       })).toBeUndefined();
     }
   });
