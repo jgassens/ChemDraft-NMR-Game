@@ -491,10 +491,12 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
   /**
    * Predict the current drawing after the debounce; a later edit supersedes it. `sameAnswer`: the drawing is
-   * still the solved answer it was, so the shown peaks stay until the new ones land when they were asked for
-   * the same atoms in the same mode and nucleus.
+   * still the solved answer it was, so a prediction asked for (or landed) for the same atoms in the same mode
+   * and nucleus is left as it is: neither aborted nor asked again (moving the solved drawing, a resize).
    */
   function scheduleLivePrediction(delay = debounceMs, sameAnswer = false): void {
+    if (sameAnswer && drawnRead.structure && (liveState === "ready" || liveState === "pending")
+      && JSON.stringify([mode, nucleus, drawnRead.atomIds]) === liveKey) return;
     liveAbort?.abort();
     liveAbort = undefined;
     if (liveTimer !== undefined) clearTimeout(liveTimer);
@@ -516,15 +518,13 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     // Structure atom indices, so the multiplets point back at the drawing (drawnRead.atomIds).
     const atomIds = drawnRead.atomIds.map((_, index) => String(index));
     const requested = nucleus;
-    const key = JSON.stringify([mode, requested, drawnRead.atomIds]);
-    const keep = sameAnswer && key === liveKey && (liveState === "ready" || liveState === "pending");
-    liveKey = key;
-    if (!keep) {
-      // The previous peaks belong to the previous drawing (their atom indices to its structure): drop them
-      // now, so they are neither shown nor mapped onto this drawing while its own prediction is pending.
-      predicted = [];
-      liveState = "pending";
-    }
+    liveKey = JSON.stringify([mode, requested, drawnRead.atomIds]);
+    // The previous peaks belong to the previous drawing (their atom indices to its structure): drop them
+    // now, so they are neither shown nor mapped onto this drawing while its own prediction is pending.
+    predicted = [];
+    liveState = "pending";
+    // A solve's glide in its beat waits for this prediction instead (a mode switch, the model loading).
+    syncGlideWait();
     liveTimer = setTimeout(() => {
       liveTimer = undefined;
       const controller = new AbortController();
@@ -1381,7 +1381,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     syncGlideWait();
   }
 
-  /** Move a waiting glide on by the live prediction's state; called where a prediction lands (afterPrediction). */
+  /** Move a waiting glide on by the live prediction's state; called where a prediction is asked (scheduleLivePrediction) and lands (afterPrediction). */
   function syncGlideWait(): void {
     if (!glideWait) return;
     if (!isMatched || disposed) return cancelGlideWait();
