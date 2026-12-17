@@ -174,3 +174,66 @@ describe("the ppm axis labels", () => {
     }
   });
 });
+
+describe("spectrum zoom rendering", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  function calls(view: Partial<SpectrumView>) {
+    const recorder = fakeContext2d();
+    const canvas = document.createElement("canvas");
+    vi.spyOn(canvas, "getContext").mockReturnValue(recorder.context as never);
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 900, height: 315, right: 900, bottom: 315, x: 0, y: 0, toJSON: () => ({}) });
+    renderDualSpectra(canvas, {
+      target: PEAKS, predicted: PEAKS, targetEmptyText: "", predictedEmptyText: "", overlayAnimProgress: 0,
+      glowPulsePhase: 0, hoverPpm: null, ...view
+    });
+    return recorder.calls;
+  }
+
+  it("keeps every unzoomed drawing call unchanged with an explicit full window", () => {
+    expect(calls({ axisWindow: { ppmMin: 0, ppmMax: 12 } })).toEqual(calls({}));
+  });
+
+  it("keeps a multiplet's height constant at several zooms, normalized by the whole spectrum", () => {
+    const multiplet = peak(2.05, 3, "q", [1]);
+    const tallerOutside = peak(8, 6, "s", [2]);
+    const heights = [
+      { ppmMin: 1, ppmMax: 5 },
+      { ppmMin: 1.8, ppmMax: 2.3 },
+      { ppmMin: 1.9, ppmMax: 2.2 }
+    ].map(axisWindow => {
+      const drawn = calls({ target: [multiplet, tallerOutside], predicted: [multiplet, tallerOutside], axisWindow });
+      const start = drawn.findIndex(call => call.name === "moveTo" && call.args[0] === 24 && call.args[1] === 291);
+      const end = drawn.findIndex((call, index) => index > start && call.name === "fill");
+      return Math.max(...drawn.slice(start, end).filter(call => call.name === "lineTo").map(call => 291 - Number(call.args[1])));
+    });
+    expect(heights[0]).toBeGreaterThan(0);
+    expect(heights[1]).toBeCloseTo(heights[0], 8);
+    expect(heights[2]).toBeCloseTo(heights[0], 8);
+  });
+
+  it("omits off-window shift labels and their hit targets", () => {
+    const assignments = PEAKS.map((_, multiplet) => ({ multiplet, label: `H${"abc"[multiplet]}`, color: "#2563eb", atoms: PEAKS[multiplet].atoms }));
+    const drawn = calls({ assignments, overlayAnimProgress: 1, axisWindow: { ppmMin: 1.5, ppmMax: 3 } });
+    const texts = drawn.filter(call => call.name === "fillText").map(call => String(call.args[0]));
+    expect(texts).toContain("Hb · 3H (s)");
+    expect(texts).not.toContain("Ha · 2H (q)");
+    expect(texts).not.toContain("Hc · 3H (t)");
+  });
+
+  it("keeps zoomed axis labels inside the plot and non-overlapping", () => {
+    const labels = calls({ axisWindow: { ppmMin: 1.005, ppmMax: 2.005 } })
+      .filter(call => call.name === "fillText" && call.args[2] === 307 && /^\d+(?:\.\d+)?$/.test(String(call.args[0])))
+      .map(call => {
+        const width = String(call.args[0]).length * 6;
+        return { left: Number(call.args[1]) - width / 2, right: Number(call.args[1]) + width / 2 };
+      })
+      .sort((a, b) => a.left - b.left);
+    expect(labels.length).toBeGreaterThan(2);
+    for (const [index, label] of labels.entries()) {
+      expect(label.left).toBeGreaterThanOrEqual(24);
+      expect(label.right).toBeLessThanOrEqual(876);
+      if (index > 0) expect(label.left).toBeGreaterThanOrEqual(labels[index - 1].right + 4);
+    }
+  });
+});
