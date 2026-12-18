@@ -4,8 +4,8 @@
  * here, and, for every set the tests make, the game's own FragmentAssembly joining the fragments along the
  * bonds they were cut from back into the target.
  */
-import { describe, expect, it } from "vitest";
-import { DEFAULT_VIEW, FragmentAssembly } from "../../mark/assembly";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_VIEW, FragmentAssembly, NO_LAYOUT_NOTICE } from "../../mark/assembly";
 import { OPEN_VALENCE, templateFromSmiles, type FragmentTemplate } from "../../mark/fragments";
 import { isSolved } from "../../mark/solved";
 import { assembledStructure, cutBondPairs } from "../../mark/testMolecules";
@@ -246,6 +246,53 @@ describe("the faithful check", () => {
     const forward = faithfulCheck(smiles, cuts);
     const backward = faithfulCheck(smiles, [...cuts].reverse());
     expect(forward).toBe(backward);
+  });
+
+  describe("(f) joins the read-back cards in the game's own FragmentAssembly, layout included", () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it("deals the read-back cards (not the generated ones) and joins every cut bond", () => {
+      const smiles = canonical("CCOC(C)=O");
+      const cuts = [0, 1, 2];
+      const load = vi.spyOn(FragmentAssembly.prototype, "load");
+      const join = vi.spyOn(FragmentAssembly.prototype, "join");
+      const check = faithfulCheck(smiles, cuts);
+      expect(check.ok, check.ok ? "" : check.failures.join("; ")).toBe(true);
+      if (!check.ok) return;
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(load.mock.calls[0][0]).toBe(check.fragments.readBack);
+      expect(join).toHaveBeenCalledTimes(cuts.length);
+      expect(join.mock.results.every(result => result.value === true)).toBe(true);
+    });
+
+    it("fails when the game refuses a join (ChemDraft cannot lay the piece out without atoms overlapping)", () => {
+      // A target no other test checks: faithfulCheck caches its answers.
+      const smiles = canonical("CCCOC(=O)CCC");
+      const cuts = [1, 3];
+      const original = FragmentAssembly.prototype.join;
+      vi.spyOn(FragmentAssembly.prototype, "join").mockImplementation(function (this: FragmentAssembly, ...args) {
+        // Every join but the last succeeds; the last is refused as the game refuses an overlapping layout.
+        if (this.fragments.filter(fragment => fragment.ports.some(port => !port.connectedTo)).length > 2) return original.apply(this, args);
+        this.notice = NO_LAYOUT_NOTICE;
+        return false;
+      });
+      const check = faithfulCheck(smiles, cuts);
+      expect(check.ok).toBe(false);
+      if (!check.ok) expect(check.failures.join(" ")).toContain(`(f) the game refuses to join the open valences of cut bond 3 (${NO_LAYOUT_NOTICE})`);
+    });
+
+    it("finds a join sequence the game lays out for a strained cage cut everywhere but one bond", () => {
+      // Joined in the deal's port order the game refuses one of these joins as overlapping; pieces first, then
+      // ring closures, every join is laid out, and the finished piece is the target.
+      const smiles = "C1C2C3C4C2C1C1C2C4C3C12";
+      const target = cutTarget(smiles);
+      const cuts = Array.from({ length: target.molecule.getBonds() }, (_, bond) => bond).filter(bond => bond !== 2 && isCuttableBond(target, bond).cuttable);
+      const join = vi.spyOn(FragmentAssembly.prototype, "join");
+      const check = faithfulCheck(smiles, cuts);
+      expect(check.ok, check.ok ? "" : check.failures.join("; ")).toBe(true);
+      expect(join.mock.results.length).toBe(cuts.length);
+      expect(join.mock.results.every(result => result.value === true)).toBe(true);
+    }, 30_000);
   });
 
   it("names the tap refusal for a set the game cannot join", () => {

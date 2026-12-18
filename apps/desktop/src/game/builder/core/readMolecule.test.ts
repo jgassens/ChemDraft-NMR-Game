@@ -50,6 +50,20 @@ describe("one molecule object", () => {
     expect(readBuilderMolecule(pasted("CC(O)CC"))).toMatchObject({ status: "target", smiles: canonical("CC(O)CC") });
   });
 
+  it("refuses a drawn wedge or hash even where OpenChemLib reads no stereocentre from it (wedged ethane)", () => {
+    const ethane = drawn(["C", "C"], [[0, 1, 1]]);
+    expect(readBuilderMolecule(ethane)).toMatchObject({ status: "target", smiles: "CC" });
+    for (const bondStyle of ["wedge", "hashed"] as const) {
+      const styled = { ...ethane, bonds: ethane.bonds.map(bond => ({ ...bond, display: { ...bond.display, bondStyle } })) };
+      expect(readBuilderMolecule(styled)).toMatchObject({ status: "refused", reason: STEREO_REFUSAL, smiles: "CC" });
+    }
+    // A wavy bond states that the configuration is unknown, and a bold one states none: neither is refused for stereo.
+    for (const bondStyle of ["wavy", "bold"] as const) {
+      const styled = { ...ethane, bonds: ethane.bonds.map(bond => ({ ...bond, display: { ...bond.display, bondStyle } })) };
+      expect(readBuilderMolecule(styled)).not.toMatchObject({ reason: STEREO_REFUSAL });
+    }
+  });
+
   it("refuses a salt and separate pieces in one object, never splitting off a counterion", () => {
     expect(readBuilderMolecule(pasted("CC[N+](C)(C)C.[I-]"))).toEqual({ status: "refused", objectId: "m", reason: SEVERAL_PARTS_REFUSAL });
     expect(readBuilderMolecule(drawn(["C", "C", "O", "C"], [[0, 1, 1]]))).toMatchObject({ status: "refused", reason: SEVERAL_PARTS_REFUSAL });

@@ -7,7 +7,8 @@
  *
  * On top of the game's reader the builder refuses (plan decisions 1 and 2):
  * - a molecule that states a configuration (a wedge or hash, '@', or an E/Z double bond outside a small
- *   ring): fragments carry no stereo, so it could only be played in Draw mode;
+ *   ring): fragments carry no stereo, so it could only be played in Draw mode. A drawn wedge or hash bond is
+ *   refused from the drawing's own bond styles, not the canonical SMILES, even where OpenChemLib reads no stereocentre from it;
  * - a molecule of several parts (a salt, or separate pieces drawn as one object): counterions are never
  *   split off;
  * - xenon (the fragment generator's placeholder for an open valence);
@@ -119,6 +120,11 @@ export function readBuilderMolecule(object: MoleculeObject): BuilderMolecule {
     idcode = molecule.getIDCode();
   } catch (error) {
     return { status: "refused", objectId, reason: `This drawing cannot be read (${(error as Error).message}).` };
+  }
+  // A wedge or hash states a configuration as drawn, whether or not OpenChemLib reads a stereocentre from it
+  // (a wedged ethane bond canonicalizes to plain CC): judged on the drawing's own bond styles, not the SMILES.
+  if (object.bonds.some(bond => bond.display?.bondStyle === "wedge" || bond.display?.bondStyle === "hashed")) {
+    return { status: "refused", objectId, reason: STEREO_REFUSAL, smiles };
   }
   if (smilesIdcode(smiles) !== idcode || !isSolved(smiles, read.structure)) return { status: "refused", objectId, reason: ROUND_TRIP_REFUSAL, smiles };
   const refusal = builderTargetRefusal(smiles);

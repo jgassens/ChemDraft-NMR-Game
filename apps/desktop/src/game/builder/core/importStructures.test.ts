@@ -20,8 +20,8 @@ import { pngWithChemDraftSelection } from "../../../../../../packages/clipboard-
 import { createSelectionClipboardPayload, serializeSelectionClipboardPayload } from "../../../documentWorkflow";
 import { emptyGameDocument } from "../../mark/molecule";
 import {
-  FOREIGN_PASTE, importPastedPng, importPastedText, importStructureFile, MAX_IMPORT_BYTES, MAX_PASTE_CHARS, MAX_PASTE_LINES, PASTE_LOSES_CHEMISTRY,
-  pastedSmilesTokens, PNG_WITHOUT_DRAWING, TOO_LARGE, VISIBLE_LAYER_EDITED, type SmilesPasteDeps
+  BRACKET_REFUSAL, CXSMILES_REFUSAL, FOREIGN_PASTE, importPastedPng, importPastedText, importStructureFile, MAX_IMPORT_BYTES, MAX_PASTE_CHARS, MAX_PASTE_LINES, PASTE_LOSES_CHEMISTRY,
+  pastedSmilesTokens, PNG_WITHOUT_DRAWING, TOO_LARGE, UNATTRIBUTED_WARNING, VISIBLE_LAYER_EDITED, type SmilesPasteDeps
 } from "./importStructures";
 import { readBuilderMolecule, STEREO_REFUSAL } from "./readMolecule";
 
@@ -124,7 +124,45 @@ describe("uploaded files", () => {
   });
 });
 
+describe("reader warnings and brackets", () => {
+  /** A binary .cdx of [13CH3]CO whose carbon-13 isotope property is malformed (3 bytes where ChemDraft writes 2). */
+  function malformedIsotopeCdx(): Uint8Array {
+    const molecule = { ...createSmilesMolecule(emptyGameDocument("paste"), { x: 120, y: 120 },
+      pastedStructureDepictionFromMolfile(OCL.Molecule.fromSmiles("[13CH3]CO").toMolfile()), "[13CH3]CO", SMILES_PASTE_SOURCE, {}), id: "m1" };
+    const cdx = Buffer.from(exportDocumentToCdx(documentOf(molecule), { embedNativePayload: false }).bytes);
+    // Property 0x0420 (isotope), length 2, value 13.
+    const at = cdx.indexOf(Buffer.from([0x20, 0x04, 0x02, 0x00, 0x0d, 0x00]));
+    expect(at).toBeGreaterThan(0);
+    return new Uint8Array(Buffer.concat([cdx.subarray(0, at), Buffer.from([0x20, 0x04, 0x03, 0x00, 0x0d, 0x00, 0x00]), cdx.subarray(at + 6)]));
+  }
+
+  it("refuses the file when a chemistry warning names a part it cannot tie to a molecule (a skipped isotope on a CDX atom node)", () => {
+    const result = importStructureFile("isotope.cdx", malformedIsotopeCdx());
+    expect(result.molecules).toEqual([]);
+    expect(result.refused).toHaveLength(1);
+    expect(result.refused[0].reason).toBe(UNATTRIBUTED_WARNING("CDX import: property 0x0420 in object 2 has unsupported or invalid i16 data (3 bytes); skipped"));
+  });
+
+  it("refuses a molecule inside a repeat-unit or a multiple-group bracket, with the reason", () => {
+    const sru = importStructureFile("brackets-native-sru.cdxml", fixture("packages/fixtures/cdxml/brackets-native-sru.cdxml"));
+    expect(sru.molecules).toEqual([]);
+    expect(sru.refused).toEqual([{ item: "brackets-native-sru.cdxml: molecule cdxml_molecule_1_1", reason: BRACKET_REFUSAL("a repeat-unit (polymer) bracket (x-y)") }]);
+    const multiple = importStructureFile("brackets-native-multiple.cdxml", fixture("packages/fixtures/cdxml/brackets-native-multiple.cdxml"));
+    expect(multiple.molecules).toEqual([]);
+    expect(multiple.refused).toEqual([{ item: "brackets-native-multiple.cdxml: molecule cdxml_molecule_1_1", reason: BRACKET_REFUSAL("a multiple-group bracket (x3)") }]);
+  });
+});
+
 describe("pasted text", () => {
+  it("refuses a SMILES with a CXSMILES extension block before reading it, and still takes a name after a plain SMILES", async () => {
+    const radical = await importPastedText("CC |^1:0|", molfileDeps);
+    expect(radical.molecules).toEqual([]);
+    expect(radical.refused).toEqual([{ item: "CC", reason: CXSMILES_REFUSAL }]);
+    const mixed = await importPastedText("CC\tethane\nCCO |$;;OH$|", molfileDeps);
+    expect(mixed.molecules.map(smilesOf)).toEqual(["CC"]);
+    expect(mixed.refused).toEqual([{ item: "CCO", reason: CXSMILES_REFUSAL }]);
+  });
+
   it("adds one molecule per SMILES line (a name may follow it), read as the game reads it", async () => {
     const result = await importPastedText("CCO ethanol\r\nCC(C)=O\n\n  c1ccccc1  ", oclDeps);
     expect(result.refused).toEqual([]);

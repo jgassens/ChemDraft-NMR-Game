@@ -12,6 +12,7 @@
  */
 import * as OCL from "openchemlib";
 import type { AssembledGraph } from "../../mark/assembledStructure";
+import { DEFAULT_VIEW, FragmentAssembly, type PortRef } from "../../mark/assembly";
 import { checkFragmentsWithin, NODE_BUDGET } from "../../mark/fragmentCheck";
 import {
   fragmentsFromCuts, generatedCuts, generatedOrder, OPEN_VALENCE, preparedTarget, smilesStructureError, templateFromSmiles, type FragmentTemplate
@@ -266,7 +267,9 @@ function isomorphism(
  * that is not cut is kept, with its order; (d) each fragment's SMILES reads back (templateFromSmiles) as the
  * same piece, charges, isotope masses and hydrogen counts included; (e) the game's fragment check finds the
  * read-back fragments `buildable`, never `undecided`; (f) joining the read-back fragments' open valences along
- * the bonds they were cut from gives the target, judged as the game judges an assembly (assembledGraphSolves).
+ * the bonds they were cut from gives the target, judged as the game judges an assembly (assembledGraphSolves):
+ * first as a graph, then for real, by the game's own FragmentAssembly dealing the read-back cards and joining
+ * every cut bond with its join, layout included (joinInTheGame).
  */
 export function faithfulCheck(smiles: string, cuts: Iterable<number>, nodeBudget = NODE_BUDGET): FaithfulCheck {
   const list = [...cuts];
@@ -406,7 +409,62 @@ function uncachedFaithfulCheck(smiles: string, cuts: readonly number[], nodeBudg
     solves = false;
   }
   if (!solves) return { ok: false, failures: ["(f) joining the fragments along their cut bonds does not give the target"] };
+  const joined = joinInTheGame(smiles, fragments, [...ports.entries()].map(([bond, pair]) => ({
+    bond, ends: pair.map(port => ({ fragment: port.fragment, star: maps[port.fragment][port.star] }))
+  })));
+  if (joined) return { ok: false, failures: [joined] };
   return { ok: true, fragments };
+}
+
+/**
+ * The read-back cards dealt into the game's own FragmentAssembly, as Fragments mode deals them, and every cut
+ * bond's two open valences joined with its join, layout included (a join the game refuses, such as one ChemDraft
+ * cannot lay out without atoms overlapping, fails the check): joins that bring two pieces together first, in cut
+ * bond order, then the ring closures, in cut bond order. The finished piece must be the target as the game
+ * judges an assembly (assembledGraphSolves on structureGraph). Undefined when it is, else why not.
+ */
+function joinInTheGame(smiles: string, fragments: BuilderFragments,
+  cuts: readonly { bond: number; ends: readonly { fragment: number; star: number }[] }[]): string | undefined {
+  try {
+    const assembly = new FragmentAssembly();
+    assembly.load(fragments.readBack, DEFAULT_VIEW, fragments.startHere);
+    if (assembly.notice) return `(f) the game cannot lay the cards out (${assembly.notice})`;
+    const portOf = (end: { fragment: number; star: number }): PortRef | undefined => {
+      const placed = assembly.fragments[end.fragment];
+      const port = placed?.ports.find(entry => entry.starAtomId === placed.atomIds[end.star]);
+      return port ? { fragmentId: placed.id, portId: port.id } : undefined;
+    };
+    const pairs = [...cuts].sort((a, b) => a.bond - b.bond).map(cut => ({ bond: cut.bond, refs: cut.ends.map(portOf) }));
+    if (pairs.some(pair => pair.refs.length !== 2 || pair.refs.some(ref => !ref))) return "(f) a cut bond has no pair of open valences in the game";
+    // Joins between two pieces first (a spanning tree, in cut bond order), then the ring closures.
+    const group = fragments.readBack.map((_, index) => index);
+    const root = (index: number): number => (group[index] === index ? index : (group[index] = root(group[index])));
+    const tree: typeof pairs = [];
+    const rings: typeof pairs = [];
+    for (const pair of pairs) {
+      const a = root(pair.refs[0]!.fragmentId);
+      const b = root(pair.refs[1]!.fragmentId);
+      if (a === b) rings.push(pair);
+      else {
+        group[a] = b;
+        tree.push(pair);
+      }
+    }
+    for (const pair of [...tree, ...rings]) {
+      if (!assembly.join(pair.refs[0]!, pair.refs[1]!)) {
+        return `(f) the game refuses to join the open valences of cut bond ${pair.bond}${assembly.notice ? ` (${assembly.notice})` : ""}`;
+      }
+    }
+    if (assembly.molecules.length !== 1 || assembly.fragments.some(fragment => fragment.ports.some(port => !port.connectedTo))) {
+      return "(f) joining every cut bond in the game does not give one finished piece";
+    }
+    if (fragments.readBack.length === 1) assembly.makeCurrent(0);
+    const graph = assembly.structureGraph();
+    if (!graph || !assembledGraphSolves(smiles, graph)) return "(f) the piece the game joins is not the target";
+    return undefined;
+  } catch (error) {
+    return `(f) the game's assembly fails (${(error as Error).message})`;
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------

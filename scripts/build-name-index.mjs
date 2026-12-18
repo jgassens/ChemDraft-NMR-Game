@@ -15,6 +15,10 @@
  *   names are capitalised, abbreviations and codes are capitals), no run of three digits (registry codes), no
  *   inverted ", " form, no brackets, no "+"/"±", no German "-benzol/-toluol/-xylol" ending, and none of a few
  *   words that mark a product rather than a compound (waste, homopolymer, patch, salt, hydrate, ...);
+ * - column 5's names (OPSIN understood them: chemical names by provenance) are the candidates; a row with none
+ *   falls back to column 2 only when exactly one eligible name is left there once every name the row also spells
+ *   with a capital (a brand: "Xanax") is set aside, and otherwise gets no name (a lowercase brand name and a
+ *   chemical name cannot be told apart reliably: "xanax|alprazolam" is left for the tutor);
  * - among those: a name in both columns first, then the shortest (spaces and hyphens not counted), then fewer
  *   digits, then fewer words, then alphabetical order;
  * - the chosen name gets a capital first letter when it starts with two lowercase letters ("acetone" →
@@ -62,13 +66,24 @@ const letters = name => name.replace(/[\s-]/g, "").length;
 const digits = name => (name.match(/\d/g) ?? []).length;
 const words = name => name.split(/\s+/).length;
 
-/** The one name a dictionary row gives its compound, or undefined (see the module comment). */
+/**
+ * The one name a dictionary row gives its compound, or undefined (see the module comment). Column 5 holds names
+ * OPSIN already understood (data/names/README.md): those are chemical names by provenance, and are taken first.
+ * Column 2 mixes labels, aliases and single-ingredient brand names that the eligibility rule cannot always tell
+ * apart ("xanax|alprazolam"), so a row with no eligible column-5 name is named from column 2 only when exactly one
+ * eligible candidate is left once every candidate the row also spells with a capital ("Xanax") is set aside;
+ * otherwise the row gets no name and the tutor types one.
+ */
 export function chooseName(nameColumn = "", opsinColumn = "") {
   const strip = raw => raw.replace(/^!/, "").trim();
   const second = new Set(nameColumn.split("|").map(strip).filter(Boolean));
   const fifth = new Set(opsinColumn.split("|").map(strip).filter(Boolean));
-  const candidates = [...new Set([...second, ...fifth])].filter(eligibleName);
-  if (candidates.length === 0) return undefined;
+  let candidates = [...fifth].filter(eligibleName);
+  if (candidates.length === 0) {
+    const capitalised = new Set([...second, ...fifth].filter(name => /^[A-Z]/.test(name)).map(name => name.toLowerCase()));
+    candidates = [...second].filter(name => eligibleName(name) && !capitalised.has(name.toLowerCase()));
+    if (candidates.length !== 1) return undefined;
+  }
   const both = name => (second.has(name) && fifth.has(name) ? 0 : 1);
   candidates.sort((a, b) => both(a) - both(b) || letters(a) - letters(b) || digits(a) - digits(b) || words(a) - words(b) ||
     (a < b ? -1 : a > b ? 1 : 0));
