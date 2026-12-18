@@ -72,8 +72,8 @@ export type PngSelectionRead =
  * Read the ChemDraft selection JSON from a clipboard PNG: the inverse of pngWithChemDraftSelection. Bounded:
  * the PNG may be at most the 25 MB picture limit, the walk stops after MAX_PNG_CHUNKS chunks or at IEND, and
  * the JSON may be at most MAX_PNG_SELECTION_JSON_BYTES. The selection is returned only after the walk reaches
- * a well-formed IEND (length 0, correct CRC) with every chunk inside the picture, and only when it is the one
- * ChemDraft selection in it. Only ChemDraft's own uncompressed UTF-8 iTXt chunk
+ * a well-formed IEND (length 0, correct CRC) with every chunk inside the picture, in a picture whose first chunk
+ * is IHDR and that has at least one IDAT chunk, and only when it is the one ChemDraft selection in it. Only ChemDraft's own uncompressed UTF-8 iTXt chunk
  * with a correct CRC is read; a compressed one, a bad CRC, a chunk running past the end, or text that is not
  * UTF-8 is `invalid`, never guessed at. Never throws.
  */
@@ -86,16 +86,20 @@ export function readChemDraftSelectionFromPng(png: Uint8Array): PngSelectionRead
   // The selection is returned only once the walk has reached a well-formed IEND: a selection in a picture whose
   // framing breaks after it (no IEND, a chunk running past the end) is not trusted.
   let found: string | undefined;
+  let sawImageData = false;
   for (let count = 0; count < MAX_PNG_CHUNKS; count++) {
     if (offset + 12 > png.length) return { status: "invalid", error: "the PNG ends before its IEND chunk" };
     const length = view.getUint32(offset);
     const end = offset + 12 + length;
     if (end > png.length) return { status: "invalid", error: "a PNG chunk runs past the end of the picture" };
     const type = String.fromCharCode(...png.subarray(offset + 4, offset + 8));
+    if (count === 0 && type !== "IHDR") return { status: "invalid", error: "the PNG does not start with its IHDR chunk" };
+    if (type === "IDAT") sawImageData = true;
     if (type === "IEND") {
       if (length !== 0 || crc32(png.subarray(offset + 4, offset + 8)) !== view.getUint32(offset + 8)) {
         return { status: "invalid", error: "the PNG's IEND chunk is damaged" };
       }
+      if (!sawImageData) return { status: "invalid", error: "the PNG has no image data (IDAT chunk)" };
       return found === undefined ? { status: "absent" } : { status: "found", json: found };
     }
     const data = png.subarray(offset + 8, offset + 8 + length);

@@ -103,6 +103,23 @@ describe("reading the PNG selection back", () => {
     expect(readChemDraftSelectionFromPng(new Uint8Array(twice))).toEqual({ status: "invalid", error: "the PNG holds more than one ChemDraft selection" });
   });
 
+  it("returns a selection only from a picture that starts with IHDR and has image data (IDAT)", () => {
+    const carrier = pngWithChemDraftSelection(png, json);
+    const parts = chunks(carrier);
+    const rebuilt = (list: typeof parts) => new Uint8Array(Buffer.concat([Buffer.from(carrier.subarray(0, 8)), ...list.map(chunk => chunk.bytes)]));
+    expect(parts[0].type).toBe("IHDR");
+    expect(parts.some(chunk => chunk.type === "IDAT")).toBe(true);
+    // IHDR moved after the selection: framing otherwise intact.
+    const itxtIndex = parts.findIndex(chunk => chunk.type === "iTXt");
+    const ihdrLate = [parts[itxtIndex], ...parts.filter((_, index) => index !== itxtIndex)];
+    expect(readChemDraftSelectionFromPng(rebuilt(ihdrLate))).toEqual({ status: "invalid", error: "the PNG does not start with its IHDR chunk" });
+    expect(readChemDraftSelectionFromPng(rebuilt(parts.filter(chunk => chunk.type !== "IHDR")))).toEqual({ status: "invalid", error: "the PNG does not start with its IHDR chunk" });
+    // Every IDAT removed: a well-framed carrier with no picture in it.
+    expect(readChemDraftSelectionFromPng(rebuilt(parts.filter(chunk => chunk.type !== "IDAT")))).toEqual({ status: "invalid", error: "the PNG has no image data (IDAT chunk)" });
+    expect(readChemDraftSelectionFromPng(rebuilt(chunks(png).filter(chunk => chunk.type !== "IDAT")))).toEqual({ status: "invalid", error: "the PNG has no image data (IDAT chunk)" });
+    expect(readChemDraftSelectionFromPng(carrier)).toEqual({ status: "found", json });
+  });
+
   it("stops after a bounded number of chunks", () => {
     const empty = Buffer.alloc(12);
     empty.write("teXt", 4, "ascii");

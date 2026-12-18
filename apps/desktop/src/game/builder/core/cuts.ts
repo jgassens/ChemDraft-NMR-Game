@@ -24,6 +24,9 @@ export const HYDROGEN_BOND = "A bond to hydrogen cannot be cut";
 export const NITRO_BOND = "A nitro group stays in one piece";
 export const NO_SUCH_BOND = "There is no such bond in this molecule";
 export const CANNOT_JOIN = "These cuts would leave a piece the game cannot join";
+/** The most heavy atoms a builder target may have, so the synchronous faithful check stays short (cuts.test.ts times it). */
+export const MAX_BUILDER_HEAVY_ATOMS = 40;
+export const TOO_LARGE_FOR_SET = `Too large for a problem set: at most ${MAX_BUILDER_HEAVY_ATOMS} heavy atoms`;
 
 export type Cuttable = { cuttable: true } | { cuttable: false; reason: string };
 
@@ -35,16 +38,34 @@ export interface CutTarget {
 
 const targets = new Map<string, CutTarget>();
 
-/** The target prepared for cutting (cached per SMILES). Throws for an unreadable SMILES (OpenChemLib reads 'C(' as methane: refused first). */
+/**
+ * The target prepared for cutting (cached per SMILES). Throws a CutError for an unreadable SMILES (OpenChemLib
+ * reads 'C(' as methane: refused first) and for one above MAX_BUILDER_HEAVY_ATOMS, so no cut, tap or check of
+ * a larger target ever runs.
+ */
 export function cutTarget(smiles: string): CutTarget {
   let target = targets.get(smiles);
   if (!target) {
     const structure = smilesStructureError(smiles);
     if (structure) throw new CutError(structure);
     target = { smiles, molecule: preparedTarget(smiles) };
+    if (heavyAtomCount(target.molecule) > MAX_BUILDER_HEAVY_ATOMS) throw new CutError(TOO_LARGE_FOR_SET);
     targets.set(smiles, target);
   }
   return target;
+}
+
+/** The heavy atoms of a molecule (every atom but hydrogen and its isotopes). */
+export function heavyAtomCount(molecule: OCL.Molecule): number {
+  let count = 0;
+  for (let atom = 0; atom < molecule.getAllAtoms(); atom++) if (molecule.getAtomicNo(atom) > 1) count++;
+  return count;
+}
+
+/** Empties the per-SMILES caches (tests time the uncached work). */
+export function clearCutCaches(): void {
+  targets.clear();
+  faithfulChecks.clear();
 }
 
 /** Whether atom `n` is a nitro-type N: bonded to at least two terminal oxygens (the generator keeps them together). */

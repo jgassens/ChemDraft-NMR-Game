@@ -17,10 +17,10 @@ import { depictSmiles2D } from "@chemdraft/ocl-adapter";
 import * as OCL from "openchemlib";
 import { describe, expect, it } from "vitest";
 import { pngWithChemDraftSelection } from "../../../../../../packages/clipboard-adapter/src/pngSelection";
-import { createSelectionClipboardPayload, serializeSelectionClipboardPayload } from "../../../documentWorkflow";
+import { createSelectionClipboardPayload, openNativeDocument, serializeSelectionClipboardPayload } from "../../../documentWorkflow";
 import { emptyGameDocument } from "../../mark/molecule";
 import {
-  BRACKET_REFUSAL, CXSMILES_REFUSAL, FOREIGN_PASTE, importPastedPng, importPastedText, importStructureFile, MAX_IMPORT_BYTES, MAX_PASTE_CHARS, MAX_PASTE_LINES, PASTE_LOSES_CHEMISTRY,
+  BRACKETS_REFUSAL, CXSMILES_REFUSAL, FOREIGN_PASTE, importPastedPng, importPastedText, importStructureFile, MAX_IMPORT_BYTES, MAX_PASTE_CHARS, MAX_PASTE_LINES, PASTE_LOSES_CHEMISTRY,
   pastedSmilesTokens, PNG_WITHOUT_DRAWING, TOO_LARGE, UNATTRIBUTED_WARNING, VISIBLE_LAYER_EDITED, type SmilesPasteDeps
 } from "./importStructures";
 import { readBuilderMolecule, STEREO_REFUSAL } from "./readMolecule";
@@ -143,13 +143,70 @@ describe("reader warnings and brackets", () => {
     expect(result.refused[0].reason).toBe(UNATTRIBUTED_WARNING("CDX import: property 0x0420 in object 2 has unsupported or invalid i16 data (3 bytes); skipped"));
   });
 
-  it("refuses a molecule inside a repeat-unit or a multiple-group bracket, with the reason", () => {
-    const sru = importStructureFile("brackets-native-sru.cdxml", fixture("packages/fixtures/cdxml/brackets-native-sru.cdxml"));
-    expect(sru.molecules).toEqual([]);
-    expect(sru.refused).toEqual([{ item: "brackets-native-sru.cdxml: molecule cdxml_molecule_1_1", reason: BRACKET_REFUSAL("a repeat-unit (polymer) bracket (x-y)") }]);
-    const multiple = importStructureFile("brackets-native-multiple.cdxml", fixture("packages/fixtures/cdxml/brackets-native-multiple.cdxml"));
-    expect(multiple.molecules).toEqual([]);
-    expect(multiple.refused).toEqual([{ item: "brackets-native-multiple.cdxml: molecule cdxml_molecule_1_1", reason: BRACKET_REFUSAL("a multiple-group bracket (x3)") }]);
+  const sruFixture = () => fixture("packages/fixtures/cdxml/brackets-native-sru.cdxml").toString("utf8");
+
+  it("refuses a page with a repeat-unit or a multiple-group bracket as a whole, with one plain message", () => {
+    expect(BRACKETS_REFUSAL).toBe("Brackets and repeat units are not supported in problem sets; remove them and try again.");
+    for (const name of ["brackets-native-sru.cdxml", "brackets-native-multiple.cdxml"]) {
+      const result = importStructureFile(name, fixture(`packages/fixtures/cdxml/${name}`));
+      expect(result.molecules).toEqual([]);
+      expect(result.refused).toEqual([{ item: name, reason: BRACKETS_REFUSAL }]);
+      expect(result.notes[0]).toBe(`${name}: read 1 page, 1 molecule.`);
+    }
+  });
+
+  it("refuses a page whose bracket group lost a glyph (glyph 21 removed), or every glyph", () => {
+    const one = sruFixture().replace(/<graphic id="21"[^>]*\/>/, "");
+    expect(one).not.toBe(sruFixture());
+    expect(importStructureFile("no-21.cdxml", bytes(one))).toMatchObject({ molecules: [], refused: [{ item: "no-21.cdxml", reason: BRACKETS_REFUSAL }] });
+    // No bracket glyph is left: the group itself is kept as an unknown object, and the reader warns about it.
+    const none = sruFixture().replace(/<graphic id="2[01]"[^>]*\/>/g, "");
+    expect(importStructureFile("no-glyphs.cdxml", bytes(none))).toMatchObject({ molecules: [], refused: [{ item: "no-glyphs.cdxml", reason: BRACKETS_REFUSAL }] });
+  });
+
+  it("refuses a paired bracket with a repeat count and no usage (RepeatCount=\"7\", no BracketUsage), and a plain generic bracket", () => {
+    const counted = sruFixture().replace(/ BracketUsage="SRU"/g, "").replace(/ SRULabel="x-y"/, "");
+    expect(counted).not.toMatch(/BracketUsage/);
+    expect(counted).toMatch(/RepeatCount="7"/);
+    expect(importStructureFile("count.cdxml", bytes(counted))).toMatchObject({ molecules: [], refused: [{ item: "count.cdxml", reason: BRACKETS_REFUSAL }] });
+    for (const name of ["brackets-square.cdxml", "brackets-round.cdxml"]) {
+      const result = importStructureFile(name, fixture(`packages/fixtures/cdxml/${name}`));
+      expect(result.molecules, name).toEqual([]);
+      expect(result.refused, name).toEqual([{ item: name, reason: BRACKETS_REFUSAL }]);
+    }
+  });
+
+  it("refuses only the page with the bracket in a file of several pages, and a pasted selection or CDXML that holds one", async () => {
+    const page = (id: number, body: string) => `<page id="${id}" BoundingBox="0 0 612 792">${body}</page>`;
+    const plain = `<fragment id="900"><n id="901" Element="6" p="110 110"/><n id="902" Element="17" p="140 110"/><b id="903" B="901" E="902" Order="1"/></fragment>`;
+    const bracketPage = /<page[^>]*>([\s\S]*)<\/page>/.exec(sruFixture())![1];
+    const twoPages = `<?xml version="1.0" encoding="UTF-8"?><CDXML CreationProgram="ChemDraft Synthetic Fixture">${page(1, plain)}${page(2, bracketPage)}</CDXML>`;
+    const result = importStructureFile("two.cdxml", bytes(twoPages));
+    expect(result.molecules.map(smilesOf)).toEqual(["CCl"]);
+    expect(result.refused).toEqual([{ item: "two.cdxml: page 2", reason: BRACKETS_REFUSAL }]);
+    expect(result.notes[0]).toBe("two.cdxml: read 2 pages, 2 molecules.");
+    // Through ChemDraft's own formats: the bracketed page written back as a .chemdraft and pasted as text.
+    const native = documentOf();
+    const sru = openNativeDocument(sruFixture()).document!;
+    const withBracket: ChemDraftDocument = { ...native, pages: [{ ...native.pages[0], objects: sru.pages[0].objects }] };
+    const envelope = exportDocumentToCdxml(withBracket).contents;
+    expect(importStructureFile("sru.chemdraft", bytes(envelope)).refused).toEqual([{ item: "sru.chemdraft", reason: BRACKETS_REFUSAL }]);
+    expect((await importPastedText(envelope, oclDeps)).refused).toEqual([{ item: "The paste", reason: BRACKETS_REFUSAL }]);
+    const selected = applyPatches(withBracket, [{ op: "setSelection", pageId: withBracket.pages[0].id, objectIds: sru.pages[0].objects.map(object => object.id) }]);
+    const payload = createSelectionClipboardPayload(selected);
+    expect(payload).toBeDefined();
+    expect((await importPastedText(serializeSelectionClipboardPayload(payload!), oclDeps)).refused).toEqual([{ item: "The paste", reason: BRACKETS_REFUSAL }]);
+  });
+});
+
+describe("bracket warnings", () => {
+  it("refuses every page for a bracket or repeat-unit warning that names no page (a pasted selection's warning)", async () => {
+    const document = documentOf(pasted("CCO", "m1"));
+    const selected = applyPatches(document, [{ op: "setSelection", pageId: document.pages[0].id, objectIds: ["m1"] }]);
+    const json = JSON.parse(serializeSelectionClipboardPayload(createSelectionClipboardPayload(selected)!));
+    expect((await importPastedText(JSON.stringify(json), oclDeps)).molecules.map(smilesOf)).toEqual(["CCO"]);
+    const warned = JSON.stringify({ ...json, warnings: ["A repeat count was not kept."] });
+    expect(await importPastedText(warned, oclDeps)).toMatchObject({ molecules: [], refused: [{ item: "The paste", reason: BRACKETS_REFUSAL }] });
   });
 });
 

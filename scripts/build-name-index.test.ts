@@ -45,7 +45,8 @@ describe("the index of the real dictionary", () => {
   it("names the plan's teaching molecules, and nothing for a stated configuration", async () => {
     expect(index.format).toBe(NAME_INDEX_FORMAT);
     expect(NAME_INDEX_FORMAT).toBe(LOOKUP_FORMAT);
-    expect(stats.named).toBeGreaterThan(10_000);
+    // Only names with chemical-name provenance (column 5, or a `!`-marked column-2 name): 7,176 on the 2026-11-09 snapshot.
+    expect(stats.named).toBeGreaterThan(7_000);
     const name = (smiles: string) => index.entries[nameKeyOf(smiles)!];
     expect(name("CC(C)=O")).toBe("Acetone");
     expect(name("CCC(C)=O")).toBe("Butanone");
@@ -62,7 +63,7 @@ describe("the index of the real dictionary", () => {
   });
 
   it("gives no name to an ID code two rows share with different names", () => {
-    const rows = ["CCO\tethanol\t\t\t", "OCC\tethyl alcohol\t\t\t", "CCC\tpropane\t\t\t", "C(C)C\tpropane\t\t\t", "C/C=C/C\ttrans-2-butene\t\t\t", "CC.O\tsomething\t\t\t"].join("\n");
+    const rows = ["CCO\t\t\t\tethanol", "OCC\t\t\t\tethyl alcohol", "CCC\t\t\t\tpropane", "C(C)C\t!propane\t\t\t", "C/C=C/C\t\t\t\ttrans-2-butene", "CC.O\t\t\t\tsomething"].join("\n");
     const { index: small, stats: counts } = buildNameIndex(rows, OCL);
     expect(small.entries[nameKeyOf("CCO")!]).toBeUndefined();
     expect(small.entries[nameKeyOf("CCC")!]).toBe("Propane");

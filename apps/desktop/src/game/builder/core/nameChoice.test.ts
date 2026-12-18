@@ -1,7 +1,7 @@
 /**
  * The reverse name index's choice of one name per dictionary row (scripts/build-name-index.mjs): names with
- * verified chemical-name provenance (column 5, names OPSIN understood) first, and no name when column 2's
- * aliases cannot be told apart from a brand name. The index over the real dictionary is tested in
+ * positive chemical-name provenance only: column 5 (names OPSIN understood), or a column-2 name the README's
+ * `!` marker says upstream preferred; never an unmarked column-2 name, which may be a brand. The index over the real dictionary is tested in
  * scripts/build-name-index.test.ts.
  */
 import { describe, expect, it } from "vitest";
@@ -18,9 +18,18 @@ describe("choosing a row's name", () => {
     expect(chooseName("aspirin|acetylsalicylic acid", "acetylsalicylic acid")).toBe("Acetylsalicylic acid");
   });
 
-  it("names a row from column 2 alone only when one candidate is left once capitalised spellings (brands) are set aside", () => {
-    expect(chooseName("Niravam|U-31889|Xanax|alprazolam", "")).toBe("Alprazolam");
+  it("never suggests a name without chemical-name provenance: an unmarked column-2 name may be a brand", () => {
+    expect(chooseName("xanax", "")).toBeUndefined();
+    expect(chooseName("Niravam|U-31889|Xanax|alprazolam", "")).toBeUndefined();
     expect(chooseName("Xanax|xanax", "")).toBeUndefined();
-    expect(chooseName("propane", "")).toBe("Propane");
+    expect(chooseName("propane", "")).toBeUndefined();
+    expect(chooseName("", "")).toBeUndefined();
+  });
+
+  it("names a row from column 2 only by the one name the README's `!` marker says upstream preferred", () => {
+    expect(chooseName("!propane|propyl hydride", "")).toBe("Propane");
+    expect(chooseName("!xanax|Xanax", "")).toBeUndefined();
+    expect(chooseName("!oxobutane|!methyl acetone", "")).toBeUndefined();
+    expect(chooseName("!oxobutane|butanone", "butanone")).toBe("Butanone");
   });
 });

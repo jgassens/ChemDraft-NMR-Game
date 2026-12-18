@@ -11,8 +11,9 @@
  * - a reader warning that may touch chemistry refuses the molecule it names (by its id, the id it had in the
  *   file, or the file id of one of its atoms or bonds), or every molecule of the file when it names none the
  *   builder can trace; informational warnings (INFORMATIONAL_WARNING) are listed;
- * - a molecule inside a repeat-unit, multiple-group or unknown-usage bracket is refused (the graph is one drawn
- *   copy of something else), and every molecule of a page whose such bracket cannot be tied to its molecules;
+ * - a page that holds a bracket, a bracket group or a repeat count (of any kind or usage), or that a bracket or
+ *   repeat-unit reader warning names, is refused as a whole with BRACKETS_REFUSAL; such a warning that names no
+ *   page refuses every page of the file;
  * - every page of a file is read, and the page count is stated;
  * - a pasted SMILES followed by a CXSMILES extension block (" |...|") is refused before it is read: the
  *   block is chemistry (radicals, stereo groups) the plain SMILES does not carry;
@@ -22,9 +23,7 @@
  */
 import type { ChemDraftDocument, DocumentObject, MoleculeObject } from "@chemdraft/chem-core";
 import { looksLikeSmilesStrict } from "@chemdraft/clipboard-adapter";
-import {
-  applyPatch, bracketPairs, bracketPairSemantics, createEmptyDocument, resolveRepeatUnitAtomMembership
-} from "@chemdraft/chem-core";
+import { applyPatch, createEmptyDocument } from "@chemdraft/chem-core";
 import {
   createSmilesMolecule, SMILES_PASTE_SOURCE, type PastedStructureDepiction
 } from "@chemdraft/document-workflow-core";
@@ -75,14 +74,14 @@ const refusedImport = (item: string, reason: string): ImportResult => ({ molecul
  * - no canonical structure string was stored (the graph itself is kept, and is what the game reads);
  * - the visible layer was edited (handled: the embedded ChemDraft document is used, and said so);
  * - colours, fonts, page offsets, arrows, objects that are not chemistry;
- * - atom-map numbers are not kept (they are not part of a target's identity);
- * - a bracket's glyph style has no native mapping (how it is drawn, not what it means).
+ * - atom-map numbers are not kept (they are not part of a target's identity).
+ * Bracket and repeat-unit warnings are none of these: they refuse their page (isBracketWarning).
  */
 const INFORMATIONAL_WARNING = new RegExp([
   "^cdxml\\.external_subset_imported$", "^cdxml\\.structure_string_not_derived$", "^cdxml\\.visible_layer_modified$",
   "^cdx\\.native_payload_modified$", "^cdxml\\.native_payload_hash_mismatch$", "^cdxml\\.colou?r_", "^cdxml\\.font_",
   "^cdxml\\.page_offset_invalid$", "^cdxml\\.unknown_objects_not_saved$", "^cdxml\\.wavy_dual_shaft_arrow_straightened$",
-  "^document\\.atom_maps_not_kept$", "^selection\\.warning$", "^cdxml\\.bracket_style_preserved$"
+  "^document\\.atom_maps_not_kept$", "^selection\\.warning$"
 ].join("|"));
 
 interface ReaderWarning {
@@ -91,127 +90,124 @@ interface ReaderWarning {
   sourceObjectId?: string;
 }
 
-export const BRACKET_REFUSAL = (description: string) =>
-  `It is inside ${description}. The game reads only the one drawn copy, so it cannot be offered. Draw the whole molecule without the bracket.`;
-export const BRACKET_UNRESOLVED_REFUSAL =
-  "A repeat-unit or multiple-group bracket on its page cannot be tied to its molecules, so no molecule of that page can be offered.";
+export const BRACKETS_REFUSAL = "Brackets and repeat units are not supported in problem sets; remove them and try again.";
 export const UNATTRIBUTED_WARNING = (message: string) =>
   `The file reader reported a change it could not tie to one molecule, so no molecule of the file was added: ${message}`;
 
-/** Every source id that names a page object or a part of one (its id, the id it had in the file, its atoms' and bonds' file ids), to its object. */
+/** The source ids that name a page object or a part of one: its id, the id it had in the file, its atoms' and bonds' file ids. */
+function sourceIdsOf(object: DocumentObject): string[] {
+  const ids = [object.id, (object as { compatibility?: { originalId?: unknown } }).compatibility?.originalId];
+  if (object.type === "molecule") for (const part of [...object.atoms, ...object.bonds]) ids.push((part as { cdxmlSourceId?: unknown }).cdxmlSourceId);
+  return ids.filter((id): id is string => typeof id === "string" && id !== "");
+}
+
+/** Every source id that names a page object or a part of one (sourceIdsOf), to its object. */
 function sourceOwners(document: ChemDraftDocument): Map<string, { objectId: string; molecule: boolean }> {
   const owners = new Map<string, { objectId: string; molecule: boolean }>();
-  const claim = (id: unknown, objectId: string, molecule: boolean) => {
-    if (typeof id !== "string" || id === "") return;
+  const claim = (id: string, objectId: string, molecule: boolean) => {
     const known = owners.get(id);
     // An id two objects share names neither for certain: it is taken to name no one (unattributed).
     if (known && known.objectId !== objectId) owners.set(id, { objectId: "", molecule: true });
     else owners.set(id, { objectId, molecule });
   };
   for (const page of document.pages) {
-    for (const object of page.objects) {
-      const molecule = object.type === "molecule";
-      claim(object.id, object.id, molecule);
-      claim((object as { compatibility?: { originalId?: unknown } }).compatibility?.originalId, object.id, molecule);
-      if (object.type === "molecule") {
-        for (const part of [...object.atoms, ...object.bonds]) claim((part as { cdxmlSourceId?: unknown }).cdxmlSourceId, object.id, true);
-      }
-    }
+    for (const object of page.objects) for (const id of sourceIdsOf(object)) claim(id, object.id, object.type === "molecule");
   }
   return owners;
 }
 
+/** Whether a reader warning is about a bracket, a bracket group or a repeat unit (its code, or a selection's message). */
+function isBracketWarning(warning: ReaderWarning): boolean {
+  return /bracket|repeat|sru|polymer/i.test(warning.code) || /bracket|repeat/i.test(warning.message);
+}
+
+/** Keys whose string value names an object's kind (a native type, an unknown object's source type, a raw element or graphic type). */
+const KIND_KEYS = new Set(["type", "sourceObjectType", "name", "GraphicType"]);
+
 /**
- * Why each molecule of a page that sits inside a repeat-unit (SRU), multiple-group or unknown-usage bracket
- * cannot be offered (the drawn graph is one copy of something else); `all` when such a bracket's membership
- * cannot be resolved, or a bracket glyph carries repeat or multiple-group marks without a partner.
+ * Whether a page object is, holds or carries a bracket, a bracket group or a repeat count, wherever the reader
+ * put it: a native bracket, an unknown object preserved from a bracket group, or bracket or repeat fields kept
+ * in compatibility data. Bounded by the import's size; deep nesting is taken as a bracket (refused).
  */
-function bracketRefusals(objects: readonly DocumentObject[]): { all?: string; byMolecule: Map<string, string> } {
-  const byMolecule = new Map<string, string>();
-  const pairs = bracketPairs(objects);
-  const paired = new Set([...pairs.values()].flat().map(object => object.id));
-  for (const object of objects) {
-    if (object.type !== "bracket" || paired.has(object.id)) continue;
-    const marked = object.repeatUnit || object.bracketKind === "polymer" || (object.bracketUsage !== undefined && object.bracketUsage !== "generic") ||
-      object.repeatCount !== undefined;
-    if (marked) return { all: BRACKET_UNRESOLVED_REFUSAL, byMolecule };
+function carriesBracket(value: unknown, depth = 0): boolean {
+  if (depth > 64) return true;
+  if (Array.isArray(value)) return value.some(entry => carriesBracket(entry, depth + 1));
+  if (value === null || typeof value !== "object") return false;
+  for (const [key, entry] of Object.entries(value)) {
+    if (/bracket|repeat/i.test(key)) return true;
+    if (KIND_KEYS.has(key) && typeof entry === "string" && /bracket|repeat/i.test(entry)) return true;
+    if (carriesBracket(entry, depth + 1)) return true;
   }
-  for (const pair of pairs.values()) {
-    const { usage, label, count } = bracketPairSemantics(pair);
-    if (usage === "generic") continue;
-    // Every molecule the pair names (its resolved membership, its contained objects, its crossing bonds) is
-    // refused, even when the membership does not resolve; a pair that names none refuses the whole page.
-    const membership = resolveRepeatUnitAtomMembership(pair, objects);
-    const named = new Set(membership.referencedObjectIds);
-    for (const glyph of pair) {
-      for (const id of glyph.containedObjectIds) named.add(id);
-      for (const ref of glyph.crossingBondIds ?? []) named.add(ref.objectId);
-    }
-    const molecules = [...named].filter(id => objects.some(object => object.id === id && object.type === "molecule"));
-    if (molecules.length === 0) return { all: BRACKET_UNRESOLVED_REFUSAL, byMolecule };
-    const description = usage === "multiple" ? `a multiple-group bracket (x${count ?? "?"})` : usage === "sru" ?
-      `a repeat-unit (polymer) bracket (${label || "n"})` : "a bracket group of unknown meaning";
-    for (const id of molecules) if (!byMolecule.has(id)) byMolecule.set(id, BRACKET_REFUSAL(description));
+  return false;
+}
+
+/** The pages (by index) refused for brackets: those that carry one, those a bracket warning names, every page for a warning that names none. */
+function bracketPages(document: ChemDraftDocument, warnings: readonly ReaderWarning[]): Set<number> {
+  const refused = new Set<number>();
+  document.pages.forEach((page, index) => {
+    if (page.objects.some(object => object.type === "bracket" || carriesBracket(object))) refused.add(index);
+  });
+  // An id on several pages names each of them.
+  const pagesOf = new Map<string, Set<number>>();
+  document.pages.forEach((page, index) => {
+    for (const object of page.objects) for (const id of sourceIdsOf(object)) pagesOf.set(id, (pagesOf.get(id) ?? new Set()).add(index));
+  });
+  for (const warning of warnings) {
+    if (!isBracketWarning(warning)) continue;
+    const named = warning.sourceObjectId === undefined ? undefined : pagesOf.get(warning.sourceObjectId);
+    for (const index of named ?? document.pages.keys()) refused.add(index);
   }
-  return { byMolecule };
+  return refused;
 }
 
 /** The molecules of every page of a document, the notes and refusals its reader warnings call for. */
 function moleculesOfDocument(document: ChemDraftDocument, warnings: readonly ReaderWarning[], label: string): ImportResult {
   const result: ImportResult = { molecules: [], refused: [], notes: [] };
-  const chemistry = warnings.filter(warning => !INFORMATIONAL_WARNING.test(warning.code));
+  // A page with a bracket of any kind is refused whole (bracketPages); its warnings say nothing more.
+  const bracketed = bracketPages(document, warnings);
+  const chemistry = warnings.filter(warning => !INFORMATIONAL_WARNING.test(warning.code) && !isBracketWarning(warning));
   // A chemistry warning is tied to a molecule through the source id it names: the molecule's own id, the id
   // it had in the file, or the file id of one of its atoms or bonds. One that names no object, or a part the
   // builder cannot trace (a CDX atom node of an external file), refuses every molecule of the file.
   const owners = sourceOwners(document);
   const owned = new Map<string, ReaderWarning[]>();
   const unattributed: ReaderWarning[] = [];
-  // A warning about a bracket is about the molecules the bracket encloses or crosses.
-  const bracketMolecules = new Map<string, string[]>();
-  for (const page of document.pages) {
-    for (const object of page.objects) {
-      if (object.type !== "bracket") continue;
-      const pair = object.pairId ? page.objects.filter(other => other.type === "bracket" && other.pairId === object.pairId) : [object];
-      const named = new Set(pair.flatMap(glyph => glyph.type === "bracket"
-        ? [...glyph.containedObjectIds, ...(glyph.crossingBondIds ?? []).map(ref => ref.objectId)] : []));
-      bracketMolecules.set(object.id, [...named].filter(id => owners.get(id)?.molecule === true));
-    }
-  }
   for (const warning of chemistry) {
     const owner = warning.sourceObjectId === undefined ? undefined : owners.get(warning.sourceObjectId);
-    const targets = !owner || owner.objectId === "" ? undefined : bracketMolecules.get(owner.objectId) ?? [owner.objectId];
-    if (!targets) unattributed.push(warning);
-    else for (const target of targets.length > 0 ? targets : [owner!.objectId]) owned.set(target, [...(owned.get(target) ?? []), warning]);
+    if (!owner || owner.objectId === "") unattributed.push(warning);
+    else owned.set(owner.objectId, [...(owned.get(owner.objectId) ?? []), warning]);
   }
   // Listed once each; that no structure string was stored says nothing a tutor can act on.
-  const notes = warnings.filter(entry => INFORMATIONAL_WARNING.test(entry.code) && entry.code !== "cdxml.structure_string_not_derived");
+  const notes = warnings.filter(entry => INFORMATIONAL_WARNING.test(entry.code) && !isBracketWarning(entry) && entry.code !== "cdxml.structure_string_not_derived");
   for (const message of new Set(notes.map(warning => warning.message))) result.notes.push(message);
   // A warning about an object that is not a molecule (it is not added) is listed.
   for (const [objectId, own] of owned) {
     if (owners.get(objectId)?.molecule === false) for (const warning of own) result.notes.push(warning.message);
   }
   let others = 0;
-  for (const page of document.pages) {
-    const brackets = bracketRefusals(page.objects);
-    for (const object of page.objects) {
-      if (object.type !== "molecule") {
-        others++;
-        continue;
-      }
+  let molecules = 0;
+  const pages = document.pages.length;
+  document.pages.forEach((page, index) => {
+    const pageMolecules = page.objects.filter((object): object is MoleculeObject => object.type === "molecule");
+    molecules += pageMolecules.length;
+    if (bracketed.has(index)) {
+      // The whole page, with one message: nothing on it is added, molecules or not.
+      result.refused.push({ item: pages === 1 ? label : `${label}: page ${index + 1}`, reason: BRACKETS_REFUSAL });
+      return;
+    }
+    others += page.objects.length - pageMolecules.length;
+    for (const object of pageMolecules) {
       const reasons = [
         ...(unattributed.length > 0 ? [UNATTRIBUTED_WARNING(unattributed.map(warning => warning.message).join(" "))] : []),
-        ...(owned.get(object.id) ?? []).map(warning => warning.message),
-        ...(brackets.all ? [brackets.all] : []),
-        ...(brackets.byMolecule.has(object.id) ? [brackets.byMolecule.get(object.id)!] : [])
+        ...(owned.get(object.id) ?? []).map(warning => warning.message)
       ];
       if (reasons.length > 0) result.refused.push({ item: `${label}: molecule ${object.id}`, reason: reasons.join(" ") });
       else result.molecules.push(object);
     }
-  }
-  const pages = document.pages.length;
-  result.notes.unshift(`${label}: read ${pages} page${pages === 1 ? "" : "s"}, ${result.molecules.length + result.refused.length} molecule${result.molecules.length + result.refused.length === 1 ? "" : "s"}.`);
+  });
+  result.notes.unshift(`${label}: read ${pages} page${pages === 1 ? "" : "s"}, ${molecules} molecule${molecules === 1 ? "" : "s"}.`);
   if (others > 0) result.notes.push(`${label}: ${others} object${others === 1 ? " that is" : "s that are"} not a molecule (text, arrows, shapes) ${others === 1 ? "was" : "were"} not added.`);
-  if (result.molecules.length + result.refused.length === 0) result.refused.push({ item: label, reason: "It has no molecules." });
+  if (molecules === 0 && bracketed.size === 0) result.refused.push({ item: label, reason: "It has no molecules." });
   return result;
 }
 

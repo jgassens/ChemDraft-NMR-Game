@@ -10,10 +10,10 @@ import { OPEN_VALENCE, templateFromSmiles, type FragmentTemplate } from "../../m
 import { isSolved } from "../../mark/solved";
 import { assembledStructure, cutBondPairs } from "../../mark/testMolecules";
 import {
-  CANNOT_JOIN, cutTarget, cuttableBonds, defaultCuts, faithfulCheck, fragmentWeight, fragmentsForCuts, HYDROGEN_BOND, isCuttableBond,
-  NITRO_BOND, NO_SUCH_BOND, NOT_SINGLE, startHereIndex, toggleCut, CutError
+  CANNOT_JOIN, clearCutCaches, cutTarget, cuttableBonds, defaultCuts, faithfulCheck, fragmentWeight, fragmentsForCuts, HYDROGEN_BOND, isCuttableBond,
+  MAX_BUILDER_HEAVY_ATOMS, NITRO_BOND, NO_SUCH_BOND, NOT_SINGLE, startHereIndex, toggleCut, TOO_LARGE_FOR_SET, CutError
 } from "./cuts";
-import { canonical, MOLECULE_SET, movedCuts } from "./testSet";
+import { canonical, MOLECULE_SET, movedCuts, SIXTY } from "./testSet";
 
 /** Joins a set's fragments in the game's FragmentAssembly along their cut bonds; whether it is the target. */
 function assemblesInGame(smiles: string, templates: FragmentTemplate[]): boolean {
@@ -298,4 +298,42 @@ describe("the faithful check", () => {
   it("names the tap refusal for a set the game cannot join", () => {
     expect(CANNOT_JOIN).toBe("These cuts would leave a piece the game cannot join");
   });
+});
+
+describe("size", () => {
+  /**
+   * Default cuts from cold caches, in ms: preparing the target, the generator's cuts and the faithful check
+   * (a)-(f) of them, which defaultCuts runs itself (its result is that check's; the app never repeats it).
+   */
+  function coldDefaultsAndCheck(smiles: string): number {
+    clearCutCaches();
+    const start = performance.now();
+    const defaults = defaultCuts(smiles);
+    const elapsed = performance.now() - start;
+    expect(defaults, smiles).toBeDefined();
+    expect(faithfulCheck(smiles, defaults!.cuts).ok, smiles).toBe(true);
+    return elapsed;
+  }
+  /** The best of three cold runs: the work itself, without a busy machine's pauses. */
+  const bestOfThree = (smiles: string) => Math.min(...[0, 1, 2].map(() => coldDefaultsAndCheck(smiles)));
+
+  it("refuses to cut or check a target above 40 heavy atoms", () => {
+    expect(MAX_BUILDER_HEAVY_ATOMS).toBe(40);
+    const big = canonical("C".repeat(41));
+    expect(() => cutTarget(big)).toThrow(TOO_LARGE_FOR_SET);
+    expect(defaultCuts(big)).toBeUndefined();
+    expect(faithfulCheck(big, [])).toEqual({ ok: false, failures: [TOO_LARGE_FOR_SET] });
+    expect(toggleCut(big, [], 0)).toEqual({ ok: false, reason: TOO_LARGE_FOR_SET });
+  });
+
+  it("default cuts and their check finish in under 1 s for the slowest accepted test molecule and a 40-carbon chain", () => {
+    coldDefaultsAndCheck(canonical("CCOC(C)=O")); // warm-up: the first run loads the game's layout engine
+    const scan = [...MOLECULE_SET, ...SIXTY].map(entry => ({ ...entry, ms: coldDefaultsAndCheck(entry.smiles) }));
+    const slowest = scan.reduce((worst, entry) => (entry.ms > worst.ms ? entry : worst));
+    const chain = canonical("C".repeat(MAX_BUILDER_HEAVY_ATOMS));
+    const times = { [slowest.name]: bestOfThree(slowest.smiles), [`${MAX_BUILDER_HEAVY_ATOMS}-carbon chain`]: bestOfThree(chain) };
+    // Recorded with the run (vitest prints it with the test's output).
+    console.info(`builder size timing (default cuts + faithful check, best of 3 cold runs): ${Object.entries(times).map(([name, ms]) => `${name} ${ms.toFixed(0)} ms`).join(", ")}`);
+    for (const [name, ms] of Object.entries(times)) expect(ms, name).toBeLessThan(1000);
+  }, 120_000);
 });
