@@ -15,7 +15,7 @@
  * (deferredSurface.ts, main.ts).
  */
 import { lazy, StrictMode, Suspense } from "react";
-import { toEngineDocument, type ChemDraftDocument, type MoleculeObject } from "@chemdraft/chem-core";
+import { applyPatch, toEngineDocument, type ChemDraftDocument, type DocumentPage, type ElectronMarkObject, type MoleculeObject } from "@chemdraft/chem-core";
 import { measureObjectDepiction } from "@chemdraft/layout-engine";
 import { createRoot } from "react-dom/client";
 import { isBlockedByModalDialog } from "@chemdraft/shortcut-engine";
@@ -34,7 +34,7 @@ import {
   appendedMoleculeChange, DRAW_COVER_ATTRIBUTE, drawToolForCommand, TOOL_COMMANDS, uncoveredBox, type DrawTool, type EditorSurface
 } from "./drawSurface";
 import { createMarkDrawDocument } from "./drawPage";
-import { DRAWING_ZOOM, pageMolecules, type Point } from "./molecule";
+import { DRAWING_ZOOM, emptyGameDocument, pageMolecules, readDrawing, type Point } from "./molecule";
 import {
   LANDSCAPE_PHONE_MEDIA_QUERY, UPRIGHT_PHONE_MEDIA_QUERY, isLandscapePhoneSize, isPhoneSize, phoneDrawingViewPlan
 } from "./phoneLayout";
@@ -73,26 +73,67 @@ export interface ChemDraftSurfaceOptions {
   windowPaste?: boolean;
 }
 
+/** How the game reads a drawing: its status (ready, or refused and why) and, when ready, its chemistry as
+ *  OpenChemLib's isomeric canonical SMILES (charges and isotopes included). */
+function drawingReading(document: ChemDraftDocument): string {
+  const read = readDrawing(document);
+  let smiles: string | undefined;
+  if (read.status === "ready") {
+    try {
+      smiles = read.molecule.toIsomericSmiles();
+    } catch (error) {
+      smiles = `unwritable: ${(error as Error).message}`;
+    }
+  }
+  return JSON.stringify([read.status, read.message ?? null, smiles ?? null]);
+}
+
+/** `molecule` read alone, as the problem-set builder reads each object (drawingReading). */
+function moleculeReading(molecule: MoleculeObject): string {
+  return drawingReading(applyPatch(emptyGameDocument("restore-read"), { op: "addObject", pageId: "restore-read-page", object: molecule }));
+}
+
+/** What ties an electron mark to the drawing: its kind, charge, radical, anchor (atom, bond or point) and association. */
+function markAssociation(mark: ElectronMarkObject): string {
+  const { kind, objectId, atomId, bondId, point } = mark.anchor;
+  return JSON.stringify([mark.markKind, mark.charge ?? null, mark.radical ?? false, kind, objectId ?? null, atomId ?? null,
+    bondId ?? null, point ? [point.x, point.y] : null, mark.atomAssociation ?? null]);
+}
+
+const pageMarks = (page: DocumentPage | undefined) =>
+  (page?.objects ?? []).filter((object): object is ElectronMarkObject => object.type === "electron-mark");
+
 /**
- * How the editor would change `document` on opening it (MainWindow normalizes every document it opens, as
- * normalizeCommittedDocument), or undefined when every molecule would open exactly as stored: same atoms and
- * bonds, elements, isotopes, charges, radicals, stated hydrogens and positions (appendedMoleculeChange). Throws
- * when `document` is not a valid drawing at all.
+ * How the editor would change `document` on opening it (MainWindow admits and normalizes every document it opens,
+ * as normalizeCommittedDocument), or undefined when it would open exactly as stored. Compared before and after:
+ * every molecule, atom by atom (same atoms and bonds, elements, isotopes, charges, radicals, stated hydrogens and
+ * positions: appendedMoleculeChange) and as the game reads it alone (ready, or refused and why, and its canonical
+ * SMILES); every electron mark's kind, charge and association (its anchor, the atom it is tied to, and whether
+ * that tie is explicit); and how the game reads the whole drawing. Throws when `document` is not a valid drawing.
  */
 export function initialDocumentChange(document: ChemDraftDocument): string | undefined {
   const opened = normalizeCommittedDocument(toEngineDocument(document));
   for (const page of document.pages) {
+    const openedPage = opened.pages.find(candidate => candidate.id === page.id);
     const before = page.objects.filter((object): object is MoleculeObject => object.type === "molecule");
-    const after = opened.pages.find(candidate => candidate.id === page.id)?.objects
-      .filter((object): object is MoleculeObject => object.type === "molecule") ?? [];
+    const after = openedPage?.objects.filter((object): object is MoleculeObject => object.type === "molecule") ?? [];
     if (after.length !== before.length) return `${before.length} molecules were saved but ${after.length} would open`;
     for (const [index, molecule] of before.entries()) {
       const opening = after[index]!;
       if (opening.id !== molecule.id) return `molecule ${molecule.id} would open as ${opening.id}`;
       const change = appendedMoleculeChange(molecule, opening, 0, 0);
       if (change) return `in molecule ${molecule.id}, ${change}`;
+      if (moleculeReading(molecule) !== moleculeReading(opening)) return `molecule ${molecule.id} would read differently`;
+    }
+    const marksBefore = pageMarks(page), marksAfter = new Map(pageMarks(openedPage).map(mark => [mark.id, mark]));
+    if (marksAfter.size !== marksBefore.length) return `${marksBefore.length} marks were saved but ${marksAfter.size} would open`;
+    for (const mark of marksBefore) {
+      const opening = marksAfter.get(mark.id);
+      if (!opening) return `mark ${mark.id} would not open`;
+      if (markAssociation(opening) !== markAssociation(mark)) return `mark ${mark.id} would be tied differently`;
     }
   }
+  if (drawingReading(document) !== drawingReading(opened)) return "the drawing would read differently";
   return undefined;
 }
 

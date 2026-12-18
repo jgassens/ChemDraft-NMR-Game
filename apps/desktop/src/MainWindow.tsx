@@ -150,7 +150,6 @@ import {
   admitParsedDocument,
   adoptDerivedDocument,
   applyPatches,
-  bracketChemistryWarnings,
   checkChangedObjectReferences,
   copyNativeObjectExtensions,
   createEmptyDocument,
@@ -348,6 +347,7 @@ import {
   type NativeArtPaintPlan,
   type NativeArtVisualPlan,
   type ResolvedBondCrossing,
+  measureObjectDepiction,
   moleculeVisualBoundsForArrangement,
   objectFrameBoundsForPageFit,
   tableVisualBoundsForArrangement,
@@ -2402,29 +2402,51 @@ function objectReferences(object: DocumentObject): string[] {
 }
 
 /**
- * Whether a molecule of `page` is drawn inside a bracket: named by a bracket object (its members or crossing
- * bonds), inside a repeat-unit or multiple-group pair by position, or carrying a repeat-unit note cached from
- * where it came from. Without its bracket such a molecule means something else (a polymer's repeat unit read
- * as a small molecule), so the append leaves it out rather than add it as what it is not.
+ * Why `source` holds a bracket, or undefined when it holds none: a bracket object (a repeat unit, a multiple
+ * group, a generic or decorative pair or a lone glyph, whatever its usage or rotation), a bracket group kept
+ * from a file (an object whose preserved source data is a bracket's or a bracketed group's), or a molecule
+ * carrying a repeat-unit note cached from where it came from. A molecule read without its bracket can mean
+ * something else (a polymer's repeat unit read as a small molecule), and which molecules a bracket covers is not
+ * decided here: an append from such a source is refused whole, with nothing added.
  */
-function moleculesInBrackets(sourceDocument: ChemDraftDocument, page: DocumentPage): Set<MoleculeObject> {
-  const named = new Set(page.objects.flatMap(object => object.type === "bracket" ? objectReferences(object) : []));
-  const pageDocument = { ...sourceDocument, pages: [page] };
-  const hasBrackets = page.objects.some(object => object.type === "bracket");
-  return new Set(page.objects.filter((object): object is MoleculeObject => object.type === "molecule" && (
-    named.has(object.id) ||
-    moleculeBracketWarningMessages(object).length > 0 ||
-    (object.chemistry?.warnings ?? []).some(warning => /repeat unit|bracket/i.test(warning.code + " " + warning.message)) ||
-    (hasBrackets && bracketChemistryWarnings(pageDocument, object).length > 0))));
+function sourceBracket(source: ChemDraftDocument): string | undefined {
+  const bracketData = (object: DocumentObject) => Object.keys(object.compatibility?.unknown ?? {}).some(key => /bracket/i.test(key));
+  for (const page of source.pages) {
+    for (const object of page.objects) {
+      if (object.type === "bracket" || bracketData(object) ||
+        (object.type === "unknown-compatibility-object" && /bracket/i.test(object.sourceObjectType))) return "a bracket";
+      if (object.type === "molecule" && (moleculeBracketWarningMessages(object).length > 0 ||
+        (object.chemistry?.warnings ?? []).some(warning => /repeat unit|bracket/i.test(warning.code + " " + warning.message)))) {
+        return "a molecule noted as part of a repeat unit or a bracketed group";
+      }
+    }
+  }
+  return undefined;
 }
 
-/** An object as drawn on the page, in page units: rotation, atom labels and painted text included (the bounds
- *  the page-fit check measures), not its stored frame. */
-export function appendVisualBounds(object: DocumentObject, objects: readonly DocumentObject[]): PageBox {
-  return object.type === "table" ? tableVisualBoundsForArrangement(object)
+/**
+ * The ink an object paints on the page, in page units, as the append keeps it clear: its bounds as drawn
+ * (rotation, atom labels and painted text included, as the page-fit check measures) padded by its bond stroke's
+ * half-width, united with the layout engine's painted extent (measureObjectDepiction: bond strokes at their
+ * width, label glyphs and indicators). An object the layout engine cannot measure is padded by one standard bond
+ * length instead.
+ */
+export function appendInkBounds(object: DocumentObject, page: DocumentPage, bondLength: number): PageBox {
+  const drawn = object.type === "table" ? tableVisualBoundsForArrangement(object)
     : object.type === "text" ? textVisualBoundsForPageFit(object)
-      : object.type === "graphic" || object.type === "mechanism-arrow" ? documentObjectVisualBounds(object, objects)
+      : object.type === "graphic" || object.type === "mechanism-arrow" ? documentObjectVisualBounds(object, page.objects)
         : object.type === "molecule" ? moleculeVisualBoundsForArrangement(object) : objectFrameBoundsForPageFit(object);
+  let painted: PageBox | null | undefined;
+  try {
+    painted = measureObjectDepiction(page, object)?.bounds;
+  } catch {
+    painted = undefined;
+  }
+  const measured = painted && [painted.x, painted.y, painted.width, painted.height].every(Number.isFinite);
+  const stroke = nativeDrawingStyleFromObjectStyle(object.style).bondStrokeWidthPx;
+  const pad = measured ? Math.max(0, Number.isFinite(stroke) ? stroke / 2 : 0) : bondLength;
+  const padded = { x: drawn.x - pad, y: drawn.y - pad, width: drawn.width + 2 * pad, height: drawn.height + 2 * pad };
+  return (measured ? unionOfBoxes([padded, painted!]) : undefined) ?? padded;
 }
 
 function unionOfBoxes(boxes: readonly PageBox[]): PageBox | undefined {
@@ -2450,15 +2472,17 @@ function nativeExtensionObject(path: readonly unknown[]): { pageId: string; obje
  * The problem-set builder's append (MainWindow's appendGamePage), without committing it. Each page of `source`
  * that holds a molecule becomes one block:
  *
- * 1. Its molecules and electron marks are given staging ids of their own first, every reference among them
- *    remapped, so two molecules that share an id stay two molecules. A reference to a shared id from another
- *    object cannot say which one it means: the whole append is refused.
- * 2. A molecule drawn inside a bracket is left out (moleculesInBrackets), and the warnings say so.
- * 3. The block is copied in through the clipboard paste (`pasteSelectionClipboardPayload`: the marks that belong
- *    to its molecules come along), placed clear of everything on the page as drawn (appendVisualBounds,
+ * 1. Its molecules and electron marks are given staging ids of their own first, one per occurrence (the same
+ *    object listed twice is two molecules), every reference among them remapped, so two molecules that share an
+ *    id stay two molecules. A reference to a shared id from another object cannot say which one it means: the
+ *    whole append is refused.
+ * 2. The block is copied in through the clipboard paste (`pasteSelectionClipboardPayload`: the marks that belong
+ *    to its molecules come along), placed clear of the ink of everything on the page (appendInkBounds,
  *    placeClearOf over the whole usable page).
- * 4. Every copy is given a session-unique id (`mintId`), with every reference to it (an abbreviation's or
+ * 3. Every copy is given a session-unique id (`mintId`), with every reference to it (an abbreviation's or
  *    R-group's attachment point, a mark's anchor) remapped and attachment positions moved with the block.
+ *
+ * A source holding any bracket (sourceBracket) is refused whole, before anything else.
  *
  * What was added is left selected. Objects other than molecules and their marks are not added, and the warnings
  * say so. Refused, with the reason, when the active page is not the first (the paste writes there), when `source`
@@ -2474,14 +2498,17 @@ export function appendMoleculesToDocument(document: ChemDraftDocument, source: A
     const empty = createEmptyDocument();
     return { ...empty, pages: [{ ...empty.pages[0]!, objects: [...source] }] };
   })() : source;
+  const bracket = sourceBracket(sourceDocument);
+  if (bracket) {
+    return { reason: `This drawing holds ${bracket}. Molecules drawn with brackets (repeat units, multiple groups or any other bracket) cannot be added: without the bracket they could mean something else. Nothing was added.`, warnings };
+  }
   const bondLength = documentDrawingDefaults(document).bondLengthPx;
   const gap = 1.5 * bondLength;
-  const occupied: PageBox[] = page.objects.map(object => appendVisualBounds(object, page.objects));
+  const occupied: PageBox[] = page.objects.map(object => appendInkBounds(object, page, bondLength));
   const previousIds: ReadonlySet<string> = new Set(page.objects.map(object => object.id));
   const taken = new Set(previousIds);
   const stagingId = createAppendIdMinter(`staged${randomAppendToken()}`);
   const leftOut = new Map<string, number>();
-  let bracketed = 0;
   const objectIds: string[] = [];
   const blocks: AppendedBlock[] = [];
   let next = document;
@@ -2489,22 +2516,16 @@ export function appendMoleculesToDocument(document: ChemDraftDocument, source: A
     const idCounts = new Map<string, number>();
     for (const object of sourcePage.objects) idCounts.set(object.id, (idCounts.get(object.id) ?? 0) + 1);
     const sourceIds = new Set(idCounts.keys());
-    const inBrackets = moleculesInBrackets(sourceDocument, sourcePage);
-    bracketed += inBrackets.size;
     // Only molecules and the charge and radical marks on their atoms come along: the paste carries exactly the
     // marks that belong to a copied molecule (createSelectionClipboardPayload).
-    const kept = sourcePage.objects.filter(object =>
-      (object.type === "molecule" && !inBrackets.has(object)) || object.type === "electron-mark");
-    const stagedIdOf = new Map<DocumentObject, string>();
+    const kept = sourcePage.objects.filter(object => object.type === "molecule" || object.type === "electron-mark");
+    // One staging id per occurrence, by position, never by object: the same object listed twice is two molecules.
+    const stagedIds = kept.map(object => stagingId(object.type === "molecule" ? "molecule" : "mark", sourceIds));
     const stagedByUniqueId = new Map<string, string>();
-    for (const object of kept) {
-      const id = stagingId(object.type === "molecule" ? "molecule" : "mark", sourceIds);
-      stagedIdOf.set(object, id);
-      if (idCounts.get(object.id) === 1) stagedByUniqueId.set(object.id, id);
-    }
+    kept.forEach((object, index) => { if (idCounts.get(object.id) === 1) stagedByUniqueId.set(object.id, stagedIds[index]!); });
     let ambiguous: string | undefined;
-    const staged = kept.map(object => {
-      const own = stagedIdOf.get(object)!;
+    const staged = kept.map((object, index) => {
+      const own = stagedIds[index]!;
       // A reference inside an object to its own id is its own, even when another object shares that id. A live
       // reference (the schema's) to an id other objects share cannot say which it means.
       ambiguous ??= objectReferences(object).find(id => id !== object.id && (idCounts.get(id) ?? 0) > 1);
@@ -2516,9 +2537,7 @@ export function appendMoleculesToDocument(document: ChemDraftDocument, source: A
     }
     const selected = staged.filter(object => object.type === "molecule").map(object => object.id);
     if (!selected.length) {
-      for (const object of sourcePage.objects) {
-        if (!(object.type === "molecule" && inBrackets.has(object))) leftOut.set(object.type, (leftOut.get(object.type) ?? 0) + 1);
-      }
+      for (const object of sourcePage.objects) leftOut.set(object.type, (leftOut.get(object.type) ?? 0) + 1);
       continue;
     }
     const { nativeExtensions: _sourceExtensions, ...compatibility } = sourceDocument.compatibility;
@@ -2540,13 +2559,13 @@ export function appendMoleculesToDocument(document: ChemDraftDocument, source: A
         return { reason: `A ${object.type === "molecule" ? "molecule" : object.type} in this drawing refers to an object that cannot come with it ("${stray}"), so it cannot be added unchanged.`, warnings };
       }
     }
-    for (const object of sourcePage.objects) {
-      if (!copiedIds.has(stagedIdOf.get(object) ?? "") && !(object.type === "molecule" && inBrackets.has(object))) {
-        leftOut.set(object.type, (leftOut.get(object.type) ?? 0) + 1);
-      }
+    const notKept = sourcePage.objects.filter(object => object.type !== "molecule" && object.type !== "electron-mark");
+    for (const object of [...notKept, ...kept.filter((_object, index) => !copiedIds.has(stagedIds[index]!))]) {
+      leftOut.set(object.type, (leftOut.get(object.type) ?? 0) + 1);
     }
-    // Placed as drawn: the block's painted extent, rotation and labels included.
-    const extent = unionOfBoxes(payload.objects.map(object => appendVisualBounds(object, payload.objects)));
+    // Placed by its ink: the block's painted extent, strokes, rotation and labels included.
+    const payloadPage: DocumentPage = { ...sourcePage, objects: payload.objects };
+    const extent = unionOfBoxes(payload.objects.map(object => appendInkBounds(object, payloadPage, bondLength)));
     if (!extent) return { reason: "The editor could not measure these molecules.", warnings };
     const corner = placeClearOf(occupied, extent, { width: page.width, height: page.height, margin: page.margin },
       gap, Math.max(16 * bondLength, extent.width));
@@ -2580,8 +2599,8 @@ export function appendMoleculesToDocument(document: ChemDraftDocument, source: A
       nativeExtensionObject(extension.path)?.pageId === sourcePage.id);
     if (sourceExtensions.length) {
       const finalBySourceId = new Map<string, string>();
-      for (const object of kept) {
-        const finalId = ids.get(stagedIdOf.get(object)!);
+      for (const [index, object] of kept.entries()) {
+        const finalId = ids.get(stagedIds[index]!);
         if (finalId !== undefined && idCounts.get(object.id) === 1) finalBySourceId.set(object.id, finalId);
       }
       const shared = sourceExtensions.find(extension => {
@@ -2603,11 +2622,7 @@ export function appendMoleculesToDocument(document: ChemDraftDocument, source: A
     objectIds.push(...blockIds);
     occupied.push({ x: corner.x, y: corner.y, width: extent.width, height: extent.height });
   }
-  const bracketWarning = bracketed
-    ? `Left out ${bracketed} molecule${bracketed === 1 ? "" : "s"} drawn inside a bracket (a repeat unit or a multiple group): without ${bracketed === 1 ? "its" : "their"} bracket ${bracketed === 1 ? "it" : "they"} would mean something else.`
-    : undefined;
-  if (!blocks.length) return { reason: bracketWarning ?? "There is no molecule to add.", warnings };
-  if (bracketWarning) warnings.push(bracketWarning);
+  if (!blocks.length) return { reason: "There is no molecule to add.", warnings };
   if (leftOut.size) {
     const count = [...leftOut.values()].reduce((sum, value) => sum + value, 0);
     warnings.push(`Left out ${count} object${count === 1 ? "" : "s"} that ${count === 1 ? "is" : "are"} not a molecule (${[...leftOut.keys()].join(", ")}).`);
@@ -2626,8 +2641,8 @@ function canonicalJson(value: unknown): string {
  * What the commit of an append must find on the page (`final`, after the commit's own normalization), or why it
  * does not: every appended object, referring only to objects appended with it; every molecule unchanged
  * (appendedMoleculeChange) with its abbreviations and R-groups attached to its own copy, at their moved positions;
- * exactly as many molecules as went in; and nothing appended overlapping, as drawn, anything that was on the page
- * or another block of the same append.
+ * exactly as many molecules as went in; and nothing appended overlapping, by its ink (appendInkBounds), the ink of
+ * anything that was on the page or of another block of the same append.
  */
 export function appendedDocumentProblem(final: ChemDraftDocument, prepared: PreparedAppend): string | undefined {
   const page = final.pages[0];
@@ -2657,10 +2672,11 @@ export function appendedDocumentProblem(final: ChemDraftDocument, prepared: Prep
   if (arrived !== molecules) return `${molecules} molecules went in but ${arrived} arrived`;
   const overlaps = (a: PageBox, b: PageBox) =>
     a.x < b.x + b.width - 1e-6 && b.x < a.x + a.width - 1e-6 && a.y < b.y + b.height - 1e-6 && b.y < a.y + a.height - 1e-6;
-  const drawn = page.objects.filter(object => prepared.previousIds.has(object.id)).map(object => appendVisualBounds(object, page.objects));
+  const bondLength = documentDrawingDefaults(final).bondLengthPx;
+  const drawn = page.objects.filter(object => prepared.previousIds.has(object.id)).map(object => appendInkBounds(object, page, bondLength));
   const placedBlocks: PageBox[][] = [];
   for (const block of prepared.blocks) {
-    const boxes = block.objectIds.map(id => appendVisualBounds(byId.get(id)!, page.objects));
+    const boxes = block.objectIds.map(id => appendInkBounds(byId.get(id)!, page, bondLength));
     if (boxes.some(box => drawn.some(other => overlaps(box, other)) || placedBlocks.some(other => other.some(entry => overlaps(box, entry))))) {
       return "the added molecules would overlap the drawing";
     }

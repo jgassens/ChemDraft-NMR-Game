@@ -8,11 +8,12 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  applyPatch, checkChangedObjectReferences, createEmptyDocument, type ChemDraftDocument, type DocumentObject, type ElectronMarkObject,
+  applyPatch, checkChangedObjectReferences, createEmptyDocument, type BracketObject, type ChemDraftDocument, type DocumentObject,
+  type ElectronMarkObject,
   type MoleculeAtom, type MoleculeBond, type MoleculeObject
 } from "@chemdraft/chem-core";
 import { openChemDraftPayload } from "@chemdraft/cdx-compat";
-import { moleculeVisualBoundsForArrangement } from "@chemdraft/layout-engine";
+import { measureObjectDepiction, moleculeVisualBoundsForArrangement } from "@chemdraft/layout-engine";
 import { documentObjectInteractionBounds } from "../../documentWorkflow";
 import { activeMoleculePage } from "../../plugins/selectionSnapshot";
 import { DOM_COMMAND_EVENT } from "../../window-manager";
@@ -460,18 +461,60 @@ describe("appendDrawing keeps every molecule and every reference", () => {
     expect(editor.document).toBe(before);
   });
 
-  it("leaves out a molecule inside a repeat bracket rather than adding it as a small molecule", async () => {
+  /** Append `source` after one ethanol is on the page: refused whole, with a bracket reason, and nothing changed. */
+  const expectRefusedWhole = async (source: (doc: ChemDraftDocument) => Parameters<EditorSurface["appendDrawing"]>[0]) => {
     const editor = await mountSurface();
-    const alone = await append(editor, openCdxml(sruCdxml(false)));
-    expect(alone.appended).toBe(false);
-    if (!alone.appended) expect(alone.reason).toMatch(/inside a bracket/);
-    expect(pageMolecules(editor.document!)).toHaveLength(0);
+    await append(editor, [ethanol(editor.document!, "drawn")]);
+    const before = editor.document;
+    const result = await append(editor, source(editor.document!));
+    expect(result.appended).toBe(false);
+    if (!result.appended) expect(result.reason).toMatch(/bracket[^]*Nothing was added/);
+    expect(editor.document).toBe(before);
+    expect(pageMolecules(editor.document!)).toHaveLength(1);
+    await act(async () => surface?.dispose());
+    surface = undefined;
+  };
 
-    const beside = await append(editor, openCdxml(sruCdxml(true)));
-    expect(beside.appended).toBe(true);
-    if (!beside.appended) return;
-    expect(pageMolecules(editor.document!).map(smilesOf)).toEqual(["CCO"]);
-    expect(beside.warnings.some(warning => /Left out 1 molecule drawn inside a bracket/.test(warning))).toBe(true);
+  it("refuses a file holding a repeat-unit bracket whole, alone or with a molecule beside it", async () => {
+    await expectRefusedWhole(() => openCdxml(sruCdxml(false)));
+    await expectRefusedWhole(() => openCdxml(sruCdxml(true)));
+  });
+
+  it("refuses a rotated repeat-unit bracket pair whole, whatever the bracket covers", async () => {
+    await expectRefusedWhole(doc => {
+      const unit = chain(doc, "unit", 3, 45);
+      const free = ethanol(doc, "free", 500, 500);
+      const glyph = (id: string, side: "open" | "close", x: number): BracketObject => ({
+        id, type: "bracket", bracketKind: "square", side, pairId: "pair", repeatUnit: true, bracketUsage: "sru", label: "n",
+        containedObjectIds: ["unit"], x, y: 260, width: 8, height: 80, rotation: 45, style: {}
+      });
+      return documentOf([unit, free, glyph("open", "open", 280), glyph("close", "close", 350)]);
+    });
+  });
+
+  it("refuses a decorative generic bracket whole, even one that holds nothing", async () => {
+    await expectRefusedWhole(doc => documentOf([ethanol(doc, "free"),
+      { id: "decor", type: "bracket", bracketKind: "round", bracketUsage: "generic", containedObjectIds: [],
+        x: 600, y: 100, width: 8, height: 60, rotation: 0, style: {} } satisfies BracketObject]));
+    // From a file: a lone bracket glyph beside an ordinary molecule.
+    await expectRefusedWhole(() => openCdxml(`<?xml version="1.0" encoding="UTF-8"?>
+<CDXML><page id="p1" BoundingBox="0 0 612 792">
+  <fragment id="f1"><n id="a1" p="110 110"/><n id="a2" p="130 100"/><n id="a3" p="150 110" Element="8"/><b id="1" B="a1" E="a2"/><b id="2" B="a2" E="a3"/></fragment>
+  <graphic id="g1" GraphicType="Bracket" BracketType="Square" BoundingBox="300 138 288 90"/>
+</page></CDXML>`));
+  });
+
+  it("refuses a multiple-group bracket whole", async () => {
+    await expectRefusedWhole(() => openCdxml(`<?xml version="1.0" encoding="UTF-8"?>
+<CDXML><page id="p1" BoundingBox="0 0 612 792">
+  <fragment id="f1"><n id="a1" p="110 110"/><n id="a2" p="140 110"/><b id="bond1" B="a1" E="a2" Order="1"/></fragment>
+  <fragment id="f2"><n id="e1" p="300 300"/><n id="e2" p="319 289"/><n id="e3" p="338 300" Element="8"/><b id="eb1" B="e1" E="e2"/><b id="eb2" B="e2" E="e3"/></fragment>
+  <graphic id="b1" GraphicType="Bracket" BracketType="Square" BoundingBox="87 138 75 90"/>
+  <graphic id="b2" GraphicType="Bracket" BracketType="Square" BoundingBox="195 90 183 138"/>
+  <bracketedgroup id="mg" BracketUsage="MultipleGroup" RepeatCount="3" BracketedObjectIDs="f1">
+    <bracketattachment id="t1" GraphicID="b1"/><bracketattachment id="t2" GraphicID="b2"/>
+  </bracketedgroup>
+</page></CDXML>`));
   });
 
   it("refuses a loose molecule carrying a cached repeat-unit note", async () => {
@@ -481,8 +524,9 @@ describe("appendDrawing keeps every molecule and every reference", () => {
       code: "chemistry.bracket_multiplier", objectId: "unit",
       message: "Molecule unit is inside a repeat unit n; values and molecular graph exports are for one drawn copy only."
     }] } };
-    const result = await append(editor, [noted]);
+    const result = await append(editor, [noted, ethanol(editor.document!, "free")]);
     expect(result.appended).toBe(false);
+    if (!result.appended) expect(result.reason).toMatch(/repeat unit/);
     expect(pageMolecules(editor.document!)).toHaveLength(0);
   });
 
@@ -520,6 +564,26 @@ describe("appendDrawing keeps every molecule and every reference", () => {
     const dx = added.atoms[0]!.x - molecule.atoms[0]!.x, dy = added.atoms[0]!.y - molecule.atoms[0]!.y;
     expect(Math.hypot(dx, dy)).toBeGreaterThan(0);
     expect(added.superatoms[0]!.attachmentPoints[0]!.point).toEqual({ x: 338 + dx, y: 300 + dy });
+  });
+
+  it("adds one molecule object listed twice in one append as two molecules, each unchanged", async () => {
+    const editor = await mountSurface();
+    const molecule = labelledEster(editor.document!, "mol-1");
+    const listed = await append(editor, [molecule, molecule]);
+    expect(listed.appended).toBe(true);
+    if (!listed.appended) return;
+    expect(new Set(listed.objectIds).size).toBe(2);
+    // The same object twice on one file page, too.
+    const filed = await append(editor, documentOf([molecule, molecule]));
+    expect(filed.appended).toBe(true);
+    if (!filed.appended) return;
+    expect(new Set([...listed.objectIds, ...filed.objectIds]).size).toBe(4);
+    const added = pageMolecules(editor.document!);
+    expect(added.map(object => object.id)).toEqual([...listed.objectIds, ...filed.objectIds]);
+    for (const copy of added) {
+      expect(smilesOf(copy)).toBe(smilesOf(molecule));
+      expect(copy.atoms.find(entry => entry.id === "a1")!.isotope).toBe(13);
+    }
   });
 
   it("gives an import an id never issued before in the session, even after Undo", async () => {
@@ -601,6 +665,49 @@ describe("restoring a draft (initialDocument)", () => {
     expect(initialDocumentChange(draft)).toMatch(/atom a3 \(O\) changed/);
   });
 
+  /** A one-page draft holding `objects`. */
+  const draftOf = (objects: DocumentObject[]): ChemDraftDocument => {
+    const empty = createEmptyDocument();
+    return { ...empty, pages: [{ ...empty.pages[0]!, objects }] };
+  };
+
+  it("restores a draft with a real explicit charge mark, tied to its atom as saved", async () => {
+    const empty = createEmptyDocument();
+    const drawn = tetramethylammonium(empty, "saved-1");
+    // As the editor saves it: the + mark's charge is the atom's, recorded as markCharge.
+    const base: MoleculeObject = { ...drawn, atoms: drawn.atoms.map(entry => entry.element === "N" ? { ...entry, markCharge: 1 } : entry) };
+    const nitrogen = base.atoms.find(entry => entry.element === "N")!;
+    const mark = chargeMark("plus", { x: nitrogen.x + 8, y: nitrogen.y - 8 }, { objectId: "saved-1", atomId: nitrogen.id });
+    const draft = draftOf([base, mark]);
+    expect(initialDocumentChange(draft)).toBeUndefined();
+    const editor = await mountSurface({ initialDocument: draft });
+    expect(pageMolecules(editor.document!).map(smilesOf)).toEqual(["C[N+](C)(C)C"]);
+    const restored = pageObjects(editor.document).find(object => object.id === "plus") as ElectronMarkObject;
+    expect(restored.anchor).toMatchObject({ kind: "atom", objectId: "saved-1", atomId: nitrogen.id });
+    expect(restored.atomAssociation).toBe("explicit");
+  });
+
+  it("refuses a draft whose floating lone pair the editor would tie to an atom", () => {
+    const empty = createEmptyDocument();
+    const molecule = ethanol(empty, "saved-1");
+    const oxygen = molecule.atoms.find(entry => entry.element === "O")!;
+    const centre = { x: oxygen.x + 5, y: oxygen.y - 5 };
+    const lonePair: ElectronMarkObject = { id: "pair", type: "electron-mark", markKind: "lone-pair",
+      x: centre.x - 4, y: centre.y - 2, width: 8, height: 4, rotation: 0, style: {}, anchor: { kind: "point", point: centre } };
+    expect(initialDocumentChange(draftOf([molecule, lonePair]))).toMatch(/mark pair would be tied differently/);
+  });
+
+  it("refuses a draft whose cached repeat-unit refusal the editor would drop", () => {
+    const empty = createEmptyDocument();
+    const molecule = ethanol(empty, "unit");
+    const noted: MoleculeObject = { ...molecule, chemistry: { ...molecule.chemistry!, warnings: [{
+      code: "chemistry.bracket_multiplier", objectId: "unit",
+      message: "Molecule unit is inside a repeat unit n; values and molecular graph exports are for one drawn copy only."
+    }] } };
+    expect(readDrawing(draftOf([noted])).status).toBe("unreadable");
+    expect(initialDocumentChange(draftOf([noted]))).toMatch(/would read differently/);
+  });
+
   it("restores a draft whose marks are tied to their atoms exactly", async () => {
     const empty = createEmptyDocument();
     const base = tetramethylammonium(empty, "saved-1");
@@ -608,6 +715,33 @@ describe("restoring a draft (initialDocument)", () => {
     expect(initialDocumentChange(draft)).toBeUndefined();
     const editor = await mountSurface({ initialDocument: draft });
     expect(pageMolecules(editor.document!).map(smilesOf)).toEqual(["C[N+](C)(C)C"]);
+  });
+});
+
+describe("placement by painted ink", () => {
+  it("keeps the painted extents of 90-unit vertical bonds apart, at thin and thick strokes", async () => {
+    const { appendMoleculesToDocument } = await import("../../MainWindow");
+    const base = emptyGameDocument("ink");
+    // One bond, 90 units long and upright: its stored frame has no width, its stroke has.
+    const vertical = (id: string, stroke?: number): MoleculeObject => {
+      const molecule = nativeMolecule(base, id, [atom("a1", "C", 300, 300), atom("a2", "C", 300, 390)], [bond("b1", "a1", "a2")]);
+      return stroke === undefined ? molecule : { ...molecule, style: { ...molecule.style, bondStrokeWidthPx: stroke } };
+    };
+    let doc = applyPatch(base, { op: "addObject", pageId: "ink-page", object: vertical("drawn", 160) });
+    for (const [index, stroke] of [undefined, 160, 1, 160, undefined].entries()) {
+      const prepared = appendMoleculesToDocument(doc, [vertical(`v${index}`, stroke)]);
+      expect("document" in prepared ? "added" : prepared.reason, `import ${index}`).toBe("added");
+      if (!("document" in prepared)) return;
+      doc = prepared.document;
+    }
+    const page = doc.pages[0]!;
+    expect(page.objects).toHaveLength(6);
+    const painted = page.objects.map(object => measureObjectDepiction(page, object)!.bounds!);
+    // A thick stroke paints well beyond the bond's line.
+    expect(painted[0]!.width).toBeGreaterThanOrEqual(160);
+    for (const [i, a] of painted.entries()) {
+      for (const b of painted.slice(i + 1)) expect(overlaps(a, b), JSON.stringify([a, b])).toBe(false);
+    }
   });
 });
 
