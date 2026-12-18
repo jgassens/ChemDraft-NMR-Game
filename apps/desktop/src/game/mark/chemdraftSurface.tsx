@@ -15,13 +15,13 @@
  * (deferredSurface.ts, main.ts).
  */
 import { lazy, StrictMode, Suspense } from "react";
-import type { ChemDraftDocument, MoleculeObject } from "@chemdraft/chem-core";
+import { toEngineDocument, type ChemDraftDocument, type MoleculeObject } from "@chemdraft/chem-core";
 import { measureObjectDepiction } from "@chemdraft/layout-engine";
 import { createRoot } from "react-dom/client";
 import { isBlockedByModalDialog } from "@chemdraft/shortcut-engine";
 import "../../App.css";
 import "./styles/editor.css";
-import { nativeBondStyleForToolCommand } from "../../documentWorkflow";
+import { nativeBondStyleForToolCommand, normalizeCommittedDocument } from "../../documentWorkflow";
 import { installDropNavigationGuard } from "../../imageDrop/dropNavigationGuard";
 import type { InitialPageView } from "../../initialPageView";
 import type { MainWindowProps } from "../../MainWindow";
@@ -30,7 +30,9 @@ import { runShortcutDefaultMigration } from "../../shortcutDefaultMigration";
 import { DOM_COMMAND_EVENT } from "../../window-manager";
 import type { GameElement } from "../ui/GameElementBar";
 import { markEditorBridge, type AppendDrawingResult, type AppendDrawingSource } from "./editorBridge";
-import { DRAW_COVER_ATTRIBUTE, drawToolForCommand, TOOL_COMMANDS, uncoveredBox, type DrawTool, type EditorSurface } from "./drawSurface";
+import {
+  appendedMoleculeChange, DRAW_COVER_ATTRIBUTE, drawToolForCommand, TOOL_COMMANDS, uncoveredBox, type DrawTool, type EditorSurface
+} from "./drawSurface";
 import { createMarkDrawDocument } from "./drawPage";
 import { DRAWING_ZOOM, pageMolecules, type Point } from "./molecule";
 import {
@@ -58,6 +60,10 @@ export interface ChemDraftSurfaceOptions {
   /**
    * The drawing the editor opens with, in place of Draw mode's empty page (the problem-set builder restores a
    * saved draft). Read once, when the editor mounts; its history starts there, so Undo never removes it.
+   * The editor normalizes every document it opens (MainWindow), which can read old data differently: a
+   * floating charge mark beside an atom, saved before marks were tied to atoms, would charge that atom. A
+   * drawing that normalization would change (initialDocumentChange) is refused: createChemDraftSurface throws
+   * before mounting anything, and the page discards the draft and says so.
    */
   initialDocument?: ChemDraftDocument;
   /**
@@ -67,7 +73,35 @@ export interface ChemDraftSurfaceOptions {
   windowPaste?: boolean;
 }
 
+/**
+ * How the editor would change `document` on opening it (MainWindow normalizes every document it opens, as
+ * normalizeCommittedDocument), or undefined when every molecule would open exactly as stored: same atoms and
+ * bonds, elements, isotopes, charges, radicals, stated hydrogens and positions (appendedMoleculeChange). Throws
+ * when `document` is not a valid drawing at all.
+ */
+export function initialDocumentChange(document: ChemDraftDocument): string | undefined {
+  const opened = normalizeCommittedDocument(toEngineDocument(document));
+  for (const page of document.pages) {
+    const before = page.objects.filter((object): object is MoleculeObject => object.type === "molecule");
+    const after = opened.pages.find(candidate => candidate.id === page.id)?.objects
+      .filter((object): object is MoleculeObject => object.type === "molecule") ?? [];
+    if (after.length !== before.length) return `${before.length} molecules were saved but ${after.length} would open`;
+    for (const [index, molecule] of before.entries()) {
+      const opening = after[index]!;
+      if (opening.id !== molecule.id) return `molecule ${molecule.id} would open as ${opening.id}`;
+      const change = appendedMoleculeChange(molecule, opening, 0, 0);
+      if (change) return `in molecule ${molecule.id}, ${change}`;
+    }
+  }
+  return undefined;
+}
+
 export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurfaceOptions = {}): EditorSurface {
+  // Before anything is mounted or listened to: a draft the editor would open changed is refused outright.
+  if (options.initialDocument) {
+    const change = initialDocumentChange(options.initialDocument);
+    if (change) throw new Error(`The saved drawing cannot be restored unchanged: ${change}.`);
+  }
   const win = host.ownerDocument.defaultView ?? window;
   const listeners = new Set<() => void>();
   const viewListeners = new Set<() => void>();
