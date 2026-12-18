@@ -150,6 +150,7 @@ import {
   admitParsedDocument,
   adoptDerivedDocument,
   applyPatches,
+  createEmptyDocument,
   toEngineDocument,
   createDocumentHistory,
   isDativeBond,
@@ -941,6 +942,8 @@ import { EDITOR_NOTICE_MS, isEditorRefusal, type EditorNotice } from "./game/gam
 import { isHiddenGameCommand, suppressHiddenGameShortcut } from "./game/gameShortcuts";
 import { LoadingCard } from "./game/ui/GameDialog";
 import { GameElementBar, gameElementName, type GameElement } from "./game/ui/GameElementBar";
+import { placeClearOf, type PageBox } from "./game/mark/drawSurface";
+import type { AppendDrawingResult, AppendDrawingSource } from "./game/mark/editorBridge";
 import { buildAppMenuModel, structureSearchMenuItems, PLUGIN_MANAGER_COMMAND_ID, PLUGIN_UPDATES_COMMAND_ID } from "./appMenu";
 import { registerVibeCodeStarter, VIBE_CODE_SAVE_COMMAND_ID } from "./commands/vibeCodeStarter";
 import {
@@ -2304,6 +2307,124 @@ export interface MainWindowProps {
    * passes nothing and keeps the build's. Read once, when the window mounts.
    */
   initialPageView?: InitialPageView;
+  /**
+   * Whether MainWindow handles paste itself: its window paste handler and its Paste command. Defaults to on.
+   * The problem-set builder turns it off and routes every paste on its page itself (only to the canvas or
+   * its paste box, through appendDrawing), so nothing pasted can also reach MainWindow's own insertion.
+   */
+  windowPaste?: boolean;
+}
+
+/** One block of an append: a source page's molecules, where they went and how far they moved. */
+interface AppendedBlock {
+  /** Each source molecule and the id its copy was given on the page. */
+  molecules: { source: MoleculeObject; insertedId: string }[];
+  dx: number;
+  dy: number;
+}
+
+/**
+ * The problem-set builder's append (MainWindow's appendGamePage), without committing it: each page of `source`
+ * that holds a molecule becomes one block, copied in through the clipboard paste (`pasteSelectionClipboardPayload`:
+ * fresh object ids, the marks that belong to its molecules, reaction and bracket references remapped or dropped
+ * with a warning) and placed clear of everything on `document`'s first page and of the blocks placed before it
+ * (`placeClearOf`). What was added is left selected. Objects other than molecules and their marks are not added,
+ * and the warnings say so. Refused, with the reason, when the active page is not the first (the paste writes
+ * there), when `source` has no molecule, or when no clear spot is left on the page.
+ */
+export function appendMoleculesToDocument(document: ChemDraftDocument, source: AppendDrawingSource):
+  { document: ChemDraftDocument; objectIds: string[]; blocks: AppendedBlock[]; warnings: string[] } | { reason: string; warnings: string[] } {
+  const warnings: string[] = [];
+  const page = document.pages[0];
+  if (!page || activeMoleculePage(document)?.id !== page.id) return { reason: "Molecules can only be added to the drawing's first page.", warnings };
+  const sourceDocument: ChemDraftDocument = isMoleculeList(source) ? (() => {
+    const empty = createEmptyDocument();
+    return { ...empty, pages: [{ ...empty.pages[0]!, objects: [...source] }] };
+  })() : source;
+  const bondLength = documentDrawingDefaults(document).bondLengthPx;
+  const gap = 1.5 * bondLength;
+  const occupied: PageBox[] = page.objects.map(object => documentObjectInteractionBounds(object, page.objects));
+  const leftOut = new Map<string, number>();
+  const objectIds: string[] = [];
+  const blocks: AppendedBlock[] = [];
+  let next = document;
+  for (const sourcePage of sourceDocument.pages) {
+    const molecules = sourcePage.objects.filter((object): object is MoleculeObject => object.type === "molecule");
+    // Only molecules and the charge and radical marks on their atoms come along: the paste carries exactly the
+    // marks that belong to a copied molecule (createSelectionClipboardPayload).
+    const kept = sourcePage.objects.filter(object => object.type === "molecule" || object.type === "electron-mark");
+    if (!molecules.length) {
+      for (const object of sourcePage.objects) leftOut.set(object.type, (leftOut.get(object.type) ?? 0) + 1);
+      continue;
+    }
+    const payload = createSelectionClipboardPayload({
+      ...sourceDocument,
+      pages: [{ ...sourcePage, objects: kept }],
+      selection: { ...sourceDocument.selection, pageId: sourcePage.id, objectIds: molecules.map(molecule => molecule.id) }
+    });
+    if (!payload) continue;
+    const copied = new Set(payload.objects.map(object => object.id));
+    for (const object of sourcePage.objects) {
+      if (!copied.has(object.id)) leftOut.set(object.type, (leftOut.get(object.type) ?? 0) + 1);
+    }
+    const size = { width: payload.bounds.width, height: payload.bounds.height };
+    const corner = placeClearOf(occupied, size, { width: page.width, height: page.height, margin: Math.min(page.margin?.left ?? 0, page.margin?.top ?? 0) },
+      gap, Math.max(16 * bondLength, size.width));
+    if (!corner) return { reason: "There is no room left on the page for these molecules.", warnings };
+    const centre = { x: corner.x + size.width / 2, y: corner.y + size.height / 2 };
+    const before = new Set(next.pages[0]!.objects.map(object => object.id));
+    next = pasteSelectionClipboardPayload(next, payload, centre, warnings);
+    // The paste adds its objects in the payload's order (groups, which a molecule list never has, last).
+    const added = next.pages[0]!.objects.filter(object => !before.has(object.id));
+    const sourceChildren = payload.objects.filter(object => object.type !== "group");
+    const insertedMolecules: AppendedBlock["molecules"] = [];
+    sourceChildren.forEach((object, index) => {
+      const inserted = added[index];
+      if (object.type === "molecule" && inserted?.type === "molecule") insertedMolecules.push({ source: object, insertedId: inserted.id });
+    });
+    if (insertedMolecules.length !== sourceChildren.filter(object => object.type === "molecule").length) {
+      return { reason: "The editor could not add these molecules unchanged.", warnings };
+    }
+    blocks.push({ molecules: insertedMolecules, dx: centre.x - payload.bounds.centerX, dy: centre.y - payload.bounds.centerY });
+    objectIds.push(...added.map(object => object.id));
+    occupied.push({ x: corner.x, y: corner.y, width: size.width, height: size.height });
+  }
+  if (!blocks.length) return { reason: "There is no molecule to add.", warnings };
+  if (leftOut.size) {
+    const count = [...leftOut.values()].reduce((sum, value) => sum + value, 0);
+    warnings.push(`Left out ${count} object${count === 1 ? "" : "s"} that ${count === 1 ? "is" : "are"} not a molecule (${[...leftOut.keys()].join(", ")}).`);
+  }
+  next = applyPatches(next, [{ op: "setSelection", pageId: page.id, objectIds }]);
+  return { document: next, objectIds, blocks, warnings };
+}
+
+function isMoleculeList(source: AppendDrawingSource): source is readonly MoleculeObject[] {
+  return Array.isArray(source);
+}
+
+/**
+ * How an appended molecule differs from its source, or undefined when it arrived exactly: every atom and bond
+ * (kept by id) with the same element, isotope, charge, radicals, stated hydrogens, literal label, bond order,
+ * E/Z flag and wedge or hash, at the same place moved by (dx, dy), so geometry-defined stereo is kept too.
+ */
+export function appendedMoleculeChange(source: MoleculeObject, inserted: MoleculeObject, dx: number, dy: number): string | undefined {
+  if (inserted.atoms.length !== source.atoms.length || inserted.bonds.length !== source.bonds.length) return "its atoms or bonds changed";
+  const atoms = new Map(inserted.atoms.map(atom => [atom.id, atom]));
+  for (const atom of source.atoms) {
+    const found = atoms.get(atom.id);
+    if (!found) return `atom ${atom.id} is missing`;
+    if (found.element !== atom.element || found.isotope !== atom.isotope || found.formalCharge !== atom.formalCharge ||
+      (found.markRadicals ?? 0) !== (atom.markRadicals ?? 0) || found.hydrogenCount !== atom.hydrogenCount ||
+      Boolean(found.labelLiteral) !== Boolean(atom.labelLiteral)) return `atom ${atom.id} (${atom.element}) changed`;
+    if (Math.abs(found.x - atom.x - dx) > 1e-6 || Math.abs(found.y - atom.y - dy) > 1e-6) return `atom ${atom.id} moved out of place`;
+  }
+  const bonds = new Map(inserted.bonds.map(bond => [bond.id, bond]));
+  for (const bond of source.bonds) {
+    const found = bonds.get(bond.id);
+    if (!found || found.fromAtomId !== bond.fromAtomId || found.toAtomId !== bond.toAtomId || found.order !== bond.order ||
+      found.stereo !== bond.stereo || found.display?.bondStyle !== bond.display?.bondStyle) return `bond ${bond.id} changed`;
+  }
+  return undefined;
 }
 
 // Preview-capable command factories encode their final value after ':' (molecule
@@ -2366,10 +2487,13 @@ export function MainWindow({
   tourMode,
   webStartupCommand = webStartupCommandId,
   nativePalette = shouldDefaultToNativePalettes(),
-  initialPageView
+  initialPageView,
+  windowPaste = true
 }: MainWindowProps) {
   const gameMode = import.meta.env.MODE === "game";
   // The starting zoom and centring: the build's, or in the game build the host's (NMR Match's Draw mode).
+  const windowPasteRef = useRef(windowPaste);
+  windowPasteRef.current = windowPaste;
   const [startingPageView] = useState<InitialPageView | undefined>(() =>
     gameMode && initialPageView ? initialPageView : buildInitialPageView);
   const [gamePane, setGamePane] = useState<HTMLElement | null>(null);
@@ -5241,6 +5365,45 @@ export function MainWindow({
     }
     return replaced;
   }, [assignHoveredNativeDeleteTarget, commitDocumentChange, disarmGameElement, setSelectedNativeMoleculePart]);
+
+  /** The problem-set builder's imports: the molecules of `source` added beside the drawing, untouched, as one
+   *  undoable edit labelled `undoLabel` that leaves them selected (appendMoleculesToDocument). The commit refuses
+   *  a change to any molecule already on the page (the paste's chemistry guard) and to any molecule on its way in
+   *  (appendedMoleculeChange): an append that cannot keep the chemistry exactly is refused, never degraded. */
+  const appendGamePage = useCallback((source: AppendDrawingSource, undoLabel: string): AppendDrawingResult => {
+    if (quitInteractionRef.current) return { appended: false, reason: "The editor is closing.", warnings: [] };
+    let prepared: ReturnType<typeof appendMoleculesToDocument> | undefined;
+    const verify = (final: ChemDraftDocument) => {
+      if (!prepared || !("document" in prepared)) return;
+      const page = final.pages[0];
+      for (const block of prepared.blocks) {
+        for (const { source: molecule, insertedId } of block.molecules) {
+          const inserted = page?.objects.find(object => object.id === insertedId);
+          const change = inserted?.type === "molecule" ? appendedMoleculeChange(molecule, inserted, block.dx, block.dy) : "it is missing";
+          if (change) throw new Error(`Could not add the molecule unchanged: ${change}.`);
+        }
+      }
+    };
+    let committed: boolean;
+    try {
+      committed = commitDocumentChange(current => {
+        prepared = appendMoleculesToDocument(current, source);
+        return "document" in prepared ? prepared.document : current;
+      }, undoLabel, false, verify, preserveChemistry("add"));
+    } catch (error) {
+      return { appended: false, reason: error instanceof Error ? error.message : String(error), warnings: prepared?.warnings ?? [] };
+    }
+    if (!prepared) return { appended: false, reason: "The editor did not add the molecules.", warnings: [] };
+    if (!("document" in prepared)) return { appended: false, reason: prepared.reason, warnings: prepared.warnings };
+    if (!committed) return { appended: false, reason: "The editor refused to add the molecules unchanged.", warnings: prepared.warnings };
+    setActiveEditorObjectId(undefined);
+    setActiveTextEditObjectId(undefined);
+    setSelectedNativeMoleculePart(undefined);
+    assignHoveredNativeDeleteTarget(undefined);
+    setHoveredNativeAtom(undefined);
+    setFreeformNativeBond(undefined);
+    return { appended: true, objectIds: prepared.objectIds, warnings: prepared.warnings };
+  }, [assignHoveredNativeDeleteTarget, commitDocumentChange, setSelectedNativeMoleculePart]);
 
   /** The element bar: arm the element a clicked atom becomes, or disarm it when it is already armed.
    *  A tool that cannot take a click on an atom (eraser, text, …) gives way to the bond tool so the
@@ -13672,7 +13835,8 @@ export function MainWindow({
         if (action.id === "document.saveAs") {
           await saveCurrentDocument(true);
         }
-        if (action.id === "clipboard.paste") {
+        // A host page that routes pastes itself (windowPaste false) owns Paste: the command inserts nothing.
+        if (action.id === "clipboard.paste" && windowPasteRef.current) {
           await pasteClipboard();
         }
         if (action.id === "view.zoomOut") {
@@ -16076,7 +16240,7 @@ export function MainWindow({
       if (isDesktopRuntime() && targetsCanvasClipboard(event, key)) event.preventDefault();
     };
     const beforeClipboardEvents = (shortcutPlatform ?? detectDesktopShortcutPlatform()) === "linux"
-      ? ["beforecopy", "beforecut", "beforepaste"]
+      ? ["beforecopy", "beforecut", ...(windowPaste ? ["beforepaste"] : [])]
       : [];
 
     const writeSelectionClipboardEvent = (
@@ -16204,14 +16368,15 @@ export function MainWindow({
     for (const type of beforeClipboardEvents) window.addEventListener(type, beforeClipboard);
     window.addEventListener("copy", handleCopy);
     window.addEventListener("cut", handleCut);
-    window.addEventListener("paste", handlePaste);
+    // A host page that routes pastes itself (windowPaste false: the problem-set builder) gets no paste handler.
+    if (windowPaste) window.addEventListener("paste", handlePaste);
     return () => {
       for (const type of beforeClipboardEvents) window.removeEventListener(type, beforeClipboard);
       window.removeEventListener("copy", handleCopy);
       window.removeEventListener("cut", handleCut);
-      window.removeEventListener("paste", handlePaste);
+      if (windowPaste) window.removeEventListener("paste", handlePaste);
     };
-  }, [applyDetectedClipboardPayload, applySelectionClipboardPayload, applyTableClipboardResult, captureClipboardPasteAnchor, copySelectionToClipboard, deleteSelectionAfterClipboardCut, pasteClipboard, shortcutPlatform]);
+  }, [applyDetectedClipboardPayload, applySelectionClipboardPayload, applyTableClipboardResult, captureClipboardPasteAnchor, copySelectionToClipboard, deleteSelectionAfterClipboardCut, pasteClipboard, shortcutPlatform, windowPaste]);
 
   const clearFreehandArtPreview = useCallback(() => {
     if (freehandArtPreviewFrameRef.current !== undefined) {
@@ -24655,7 +24820,7 @@ export function MainWindow({
         <Suspense fallback={<LoadingCard stage="tools" />}>
           <GameLayout document={document} committedDocument={gameCommittedDocument} tabId={activeDocumentTabId}
             onDockReady={centreInitialPageView} clearDrawing={clearGameDrawing} newDrawing={startNewGameDrawing}
-            pane={gamePane} focusDrawing={focusDrawing} editorNotice={gameNotice} replaceDrawing={replaceGamePage}
+            pane={gamePane} focusDrawing={focusDrawing} editorNotice={gameNotice} replaceDrawing={replaceGamePage} appendDrawing={appendGamePage}
             drawingViewScale={() => viewportRef.current.scale} placeDrawingView={placeGameDrawingView}
             initialViewPending={initialViewPending} placeInitialDrawingView={centreInitialPageView} />
         </Suspense>

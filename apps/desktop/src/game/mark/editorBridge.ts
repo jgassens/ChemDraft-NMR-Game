@@ -19,6 +19,20 @@ export interface DrawingViewRequest {
   clientPoint: { x: number; y: number };
 }
 
+/**
+ * What the problem-set builder appends: every molecule of a document (each of its pages placed as one block,
+ * keeping its own layout, with the charge and radical marks that belong to its molecules), or loose molecules.
+ */
+export type AppendDrawingSource = ChemDraftDocument | readonly MoleculeObject[];
+
+/**
+ * What an append did. Appended: the new objects' ids (selected on the canvas) and anything the editor had to
+ * say about them. Refused: why, and nothing on the page changed (no undo entry either).
+ */
+export type AppendDrawingResult =
+  | { appended: true; objectIds: string[]; warnings: string[] }
+  | { appended: false; reason: string; warnings: string[] };
+
 /** What MainWindow hands the game's layout (GameLayout's props). */
 export interface EditorEndpoint {
   /** The editor's document, as committed (without a label still being typed). */
@@ -33,6 +47,11 @@ export interface EditorEndpoint {
    * then carries nothing and says so.
    */
   replaceDrawing?: (molecule: MoleculeObject, undoLabel: string) => boolean;
+  /**
+   * Add these molecules to the active page, beside what is there, as one undoable edit labelled
+   * `undoLabel` (the problem-set builder's imports). Left out by an editor that does not offer it.
+   */
+  appendDrawing?: (source: AppendDrawingSource, undoLabel: string) => AppendDrawingResult;
   /** NMR Match's resize fitting: the current zoom and a view-only scroll/zoom placement. */
   drawingViewScale?: () => number;
   placeDrawingView?: (request: DrawingViewRequest) => void;

@@ -8,6 +8,7 @@
  */
 import type { ChemDraftDocument, MoleculeObject } from "@chemdraft/chem-core";
 import { isBlockedByModalDialog, shouldIgnoreShortcutTarget } from "@chemdraft/shortcut-engine";
+import type { AppendDrawingResult, AppendDrawingSource } from "./editorBridge";
 import type { Point } from "./molecule";
 
 /** Mark's toolbar buttons (data-tool): bonds 1-3, the benzene ring, an element, the eraser. */
@@ -93,6 +94,52 @@ export function uncoveredBox(view: ClientBox, covers: readonly ClientBox[]): Cli
   return box;
 }
 
+/** A box in page units (an object's bounds on the drawing's page). */
+export interface PageBox {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * Where a block of `size` goes on a page holding `occupied` (the bounds of what is already there), for the
+ * problem-set builder's append: the top-left corner of the first spot, in reading order (top to bottom, then
+ * left to right), that keeps at least `gap` clear of every occupied box and stays inside the page's margin.
+ * Rows run no wider than `rowWidth` from the drawing's left edge (a block wider than that starts a row of its
+ * own), so a long series of imports wraps instead of running off to the right. On an empty page the block is
+ * centred. Undefined when no spot inside the page is clear (the caller refuses rather than overlap).
+ */
+export function placeClearOf(
+  occupied: readonly PageBox[], size: { width: number; height: number },
+  page: { width: number; height: number; margin?: number }, gap: number, rowWidth: number
+): Point | undefined {
+  const margin = Math.max(0, page.margin ?? 0);
+  const fits = (x: number, y: number) => x >= margin - 1e-6 && y >= margin - 1e-6 &&
+    x + size.width <= page.width - margin + 1e-6 && y + size.height <= page.height - margin + 1e-6;
+  const boxes = occupied.filter(box => [box.x, box.y, box.width, box.height].every(Number.isFinite));
+  if (!boxes.length) {
+    const centred = { x: (page.width - size.width) / 2, y: (page.height - size.height) / 2 };
+    if (fits(centred.x, centred.y)) return centred;
+    return fits(margin, margin) ? { x: margin, y: margin } : undefined;
+  }
+  const left = Math.max(margin, Math.min(...boxes.map(box => box.x)));
+  const top = Math.max(margin, Math.min(...boxes.map(box => box.y)));
+  const rowRight = left + Math.max(rowWidth, size.width);
+  const xs = [...new Set([left, ...boxes.map(box => box.x + box.width + gap)])].sort((a, b) => a - b);
+  const ys = [...new Set([top, ...boxes.map(box => box.y + box.height + gap)])].sort((a, b) => a - b);
+  const clear = (x: number, y: number) => boxes.every(box =>
+    x >= box.x + box.width + gap || x + size.width + gap <= box.x ||
+    y >= box.y + box.height + gap || y + size.height + gap <= box.y);
+  for (const y of ys) {
+    for (const x of xs) {
+      if (x < left - 1e-6 || (x > left + 1e-6 && x + size.width > rowRight + 1e-6)) continue;
+      if (fits(x, y) && clear(x, y)) return { x, y };
+    }
+  }
+  return undefined;
+}
+
 export interface DrawSurface {
   /**
    * The editor has loaded and takes the toolbar's actions. Until then (its code is still loading) the page
@@ -142,3 +189,17 @@ export interface DrawSurface {
 }
 
 export type DrawSurfaceFactory = (host: HTMLElement) => DrawSurface;
+
+/**
+ * ChemDraft's editor canvas (chemdraftSurface.tsx) as a host page other than the game uses it: the problem-set
+ * builder adds imported molecules to the canvas without touching what is drawn there.
+ */
+export interface EditorSurface extends DrawSurface {
+  /**
+   * Add the molecules of `source` to the drawing, clear of everything already on the page, as one undoable
+   * edit labelled `undoLabel` that leaves them selected. Refused (nothing changes) while the editor loads, when
+   * there is no molecule to add, when no clear spot is left on the page, or when the editor would change
+   * the chemistry of a molecule on the way in.
+   */
+  appendDrawing(source: AppendDrawingSource, undoLabel: string): AppendDrawingResult;
+}

@@ -29,8 +29,8 @@ import { activeMoleculePage } from "../../plugins/selectionSnapshot";
 import { runShortcutDefaultMigration } from "../../shortcutDefaultMigration";
 import { DOM_COMMAND_EVENT } from "../../window-manager";
 import type { GameElement } from "../ui/GameElementBar";
-import { markEditorBridge } from "./editorBridge";
-import { DRAW_COVER_ATTRIBUTE, drawToolForCommand, TOOL_COMMANDS, uncoveredBox, type DrawSurface, type DrawTool } from "./drawSurface";
+import { markEditorBridge, type AppendDrawingResult, type AppendDrawingSource } from "./editorBridge";
+import { DRAW_COVER_ATTRIBUTE, drawToolForCommand, TOOL_COMMANDS, uncoveredBox, type DrawTool, type EditorSurface } from "./drawSurface";
 import { createMarkDrawDocument } from "./drawPage";
 import { DRAWING_ZOOM, pageMolecules, type Point } from "./molecule";
 import {
@@ -55,9 +55,19 @@ export const MARK_DRAW_PAGE_VIEW: InitialPageView = { scale: DRAWING_ZOOM };
 export interface ChemDraftSurfaceOptions {
   /** Extra MainWindow props (tests: shortcut platform, palette mode). The page passes none, as App.tsx does. */
   mainWindowProps?: Partial<MainWindowProps>;
+  /**
+   * The drawing the editor opens with, in place of Draw mode's empty page (the problem-set builder restores a
+   * saved draft). Read once, when the editor mounts; its history starts there, so Undo never removes it.
+   */
+  initialDocument?: ChemDraftDocument;
+  /**
+   * False: MainWindow handles no paste (no window paste handler, no Paste command), and the host page routes
+   * pastes itself (the problem-set builder, through appendDrawing). Left out, MainWindow pastes as in the game.
+   */
+  windowPaste?: boolean;
 }
 
-export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurfaceOptions = {}): DrawSurface {
+export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurfaceOptions = {}): EditorSurface {
   const win = host.ownerDocument.defaultView ?? window;
   const listeners = new Set<() => void>();
   const viewListeners = new Set<() => void>();
@@ -256,7 +266,7 @@ export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurf
     win.removeEventListener("pointercancel", onCanvasPointerEnd, true);
   });
 
-  const initialDocument = createMarkDrawDocument({
+  const initialDocument = options.initialDocument ?? createMarkDrawDocument({
     windowWidth: win.innerWidth,
     windowHeight: win.innerHeight,
     screenWidth: win.screen?.width,
@@ -269,7 +279,8 @@ export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurf
     centreWithin: () => visibleView(host.getBoundingClientRect(), false)
   };
   root.render(<StrictMode>
-    <Suspense fallback={null}><MainWindow initialPageView={initialPageView} initialDocument={initialDocument} {...options.mainWindowProps} /></Suspense>
+    <Suspense fallback={null}><MainWindow initialPageView={initialPageView} initialDocument={initialDocument}
+      {...(options.windowPaste === false ? { windowPaste: false } : {})} {...options.mainWindowProps} /></Suspense>
   </StrictMode>);
 
   const command = (commandId: string) => {
@@ -331,6 +342,12 @@ export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurf
     replaceDrawing(molecule: MoleculeObject, undoLabel: string) {
       const replace = ready() ? markEditorBridge.editor?.replaceDrawing : undefined;
       return replace ? replace(molecule, undoLabel) : false;
+    },
+    appendDrawing(source: AppendDrawingSource, undoLabel: string): AppendDrawingResult {
+      const append = ready() ? markEditorBridge.editor?.appendDrawing : undefined;
+      if (!append) return { appended: false, reason: "The editor has not loaded yet.", warnings: [] };
+      // The new document reaches `document` once MainWindow publishes it (subscribe's listeners then run).
+      return append(source, undoLabel);
     },
     viewCentre() {
       // The part of the page the host shows and nothing covers (the page's marked elements: the spectrum
