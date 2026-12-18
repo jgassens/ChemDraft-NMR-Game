@@ -6,6 +6,8 @@ predicted ¹H spectrum matches a target spectrum, run on ChemDraft's chemistry. 
 in ChemDraft's own editor and scored on ¹H and ¹³C, is still at
 [/classic/](https://game.chemdraft.ai/classic/).
 
+Tutors who want to use their own problems should read [docs/TUTORS.md](docs/TUTORS.md).
+
 This repository is a standalone fork of [ChemDraft](https://github.com/jgassens/ChemDraft) (see
 [UPSTREAM.md](UPSTREAM.md)) with the game backend in [`games/nmr-game`](games/nmr-game). It is not
 merged back into ChemDraft.
