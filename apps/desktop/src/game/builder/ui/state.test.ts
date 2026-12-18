@@ -1,0 +1,120 @@
+/**
+ * The builder's problems and levels as data: matching a canvas reading to earlier edits, the tutor's stereo
+ * choice, moves across levels, time limits, and what Done writes.
+ */
+import * as OCL from "openchemlib";
+import { describe, expect, it } from "vitest";
+import { STEREO_REFUSAL, type BuilderMolecule } from "../core/readMolecule";
+import {
+  addLevel, builderSetOf, canStep, emptyState, moveProblem, parseTimeLimit, reconcile, removeLevel, removeStereo, SAVED_CUTS_NOTE,
+  statedStereoKind, stepProblem, stereoFreeTarget, updateProblem
+} from "./state";
+
+const canonical = (smiles: string) => OCL.Molecule.fromSmiles(smiles).toIsomericSmiles();
+const target = (objectId: string, smiles: string): BuilderMolecule => {
+  const molecule = OCL.Molecule.fromSmiles(smiles);
+  return { status: "target", objectId, smiles: canonical(smiles), idcode: molecule.getIDCode(), formula: "" };
+};
+
+describe("reconcile", () => {
+  it("adds new molecules to the last level in page order and asks for their names", () => {
+    const { state, needsName } = reconcile(addLevel(emptyState()), [target("a", "CCO"), target("b", "CC(C)=O")]);
+    expect(state.levels.map(level => level.problemIds.length)).toEqual([0, 2]);
+    expect(needsName).toHaveLength(2);
+  });
+
+  it("keeps edits by object id, then by fingerprint, and drops problems whose molecule is gone", () => {
+    const first = reconcile(emptyState(), [target("a", "CCO"), target("b", "CC(C)=O")]).state;
+    const [idA, idB] = first.levels[0]!.problemIds;
+    const edited = updateProblem(updateProblem(first, idA!, { hint: "alcohol", name: "ethanol", nameEdited: true }), idB!, { hint: "ketone" });
+    // "a" re-imported as "c"; "b" deleted; "d" new.
+    const { state, needsName } = reconcile(edited, [target("c", "CCO"), target("d", "CCC")]);
+    expect(state.problems[idA!]).toMatchObject({ objectId: "c", hint: "alcohol", name: "ethanol" });
+    expect(state.problems[idB!]).toBeUndefined();
+    expect(needsName).toEqual([state.levels[0]!.problemIds[1]]);
+  });
+
+  it("re-reads a changed drawing under the same object: fields kept, cuts and an auto name renewed", () => {
+    const first = reconcile(emptyState(), [target("a", "CCO")]).state;
+    const id = first.levels[0]!.problemIds[0]!;
+    const named = updateProblem(first, id, { name: "ethanol", hint: "kept" });
+    const { state, needsName } = reconcile(named, [target("a", "CCCO")]);
+    expect(state.problems[id]).toMatchObject({ hint: "kept", name: "", smiles: "CCCO" });
+    expect(needsName).toEqual([id]);
+  });
+
+  it("says when saved cuts no longer fit and the defaults are used", () => {
+    const first = reconcile(emptyState(), [target("a", "CCOC(C)=O")]).state;
+    const id = first.levels[0]!.problemIds[0]!;
+    const broken = updateProblem(first, id, { cuts: [999] });
+    const { state } = reconcile(broken, [target("a", "CCOC(C)=O")]);
+    expect(state.problems[id]!.cutsNote).toBe(SAVED_CUTS_NOTE);
+    expect(state.problems[id]!.cuts).toEqual(first.problems[id]!.cuts);
+  });
+});
+
+describe("stereo", () => {
+  it("is removed only by the tutor's choice, E/Z and centres told apart", () => {
+    expect(statedStereoKind(canonical("C/C=C/C"))).toBe("E/Z");
+    expect(statedStereoKind(canonical("C[C@H](O)CC"))).toBe("stereo");
+    expect(stereoFreeTarget(canonical("C/C=C/C"))).toEqual({ kind: "E/Z", smiles: "CC=CC" });
+    const refused: BuilderMolecule = { status: "refused", objectId: "a", reason: STEREO_REFUSAL, smiles: canonical("C/C=C/C") };
+    const { state } = reconcile(emptyState(), [refused]);
+    const id = state.levels[0]!.problemIds[0]!;
+    expect(state.problems[id]).toMatchObject({ refusal: STEREO_REFUSAL, stereoChoice: { kind: "E/Z", smiles: "CC=CC" } });
+    expect(state.problems[id]!.smiles).toBeUndefined();
+    const chosen = removeStereo(state, id);
+    expect(chosen.changed).toBe(true);
+    expect(chosen.state.problems[id]).toMatchObject({ smiles: "CC=CC", stereoRemoved: "E/Z", refusal: undefined });
+  });
+
+  it("offers no choice for other refusals", () => {
+    const { state } = reconcile(emptyState(), [{ status: "refused", objectId: "a", reason: "It is made of several separate parts.", smiles: "CC.O" }]);
+    const id = state.levels[0]!.problemIds[0]!;
+    expect(state.problems[id]!.stereoChoice).toBeUndefined();
+    expect(removeStereo(state, id).changed).toBe(false);
+  });
+});
+
+describe("levels and moves", () => {
+  const two = () => {
+    const { state } = reconcile(addLevel(emptyState()), [target("a", "CCO"), target("b", "CCC")]);
+    return moveProblem(state, state.levels[1]!.problemIds[0]!, 0, 0);
+  };
+
+  it("steps a problem within and across levels", () => {
+    let state = two();
+    const [a] = state.levels[0]!.problemIds;
+    expect(canStep(state, a!, -1)).toBe(false);
+    state = stepProblem(state, a!, 1);
+    expect(state.levels.map(level => level.problemIds)).toEqual([[], [a, state.levels[1]!.problemIds[1]]]);
+    expect(canStep(state, a!, -1)).toBe(true);
+    state = stepProblem(state, a!, -1);
+    expect(state.levels[0]!.problemIds).toEqual([a]);
+  });
+
+  it("removes only an empty level, never the last one", () => {
+    const state = two();
+    expect(removeLevel(state, state.levels[0]!.id)).toBe(state);
+    const emptied = moveProblem(state, state.levels[0]!.problemIds[0]!, 1, 0);
+    expect(removeLevel(emptied, emptied.levels[0]!.id).levels).toHaveLength(1);
+    expect(removeLevel(emptyState(), "level-1").levels).toHaveLength(1);
+  });
+});
+
+describe("done", () => {
+  it("takes positive, finite time limits only", () => {
+    expect(parseTimeLimit("25")).toBe(25);
+    expect(parseTimeLimit(" 12.5 ")).toBe(12.5);
+    for (const bad of ["", "0", "-3", "1e999", "Infinity", "abc", "3s"]) expect(parseTimeLimit(bad), bad).toBeUndefined();
+  });
+
+  it("lists refused problems and bad time limits as issues on their tiles", () => {
+    const { state } = reconcile(emptyState(), [target("a", "CCO"), { status: "refused", objectId: "b", reason: "Nope." }]);
+    const [a] = state.levels[0]!.problemIds;
+    const { set, issues } = builderSetOf(updateProblem(state, a!, { timeLimit: "0" }));
+    expect(set.defaultTimeLimit).toBe(25);
+    expect(issues.map(issue => [issue.level, issue.problem])).toEqual([[0, 0], [0, 1]]);
+    expect(issues[1]!.message).toContain("Nope.");
+  });
+});

@@ -22,3 +22,10 @@
   Cache-Control: no-cache
 /classic/index.html
   Cache-Control: no-cache
+/builder/
+  Cache-Control: no-cache
+/builder/index.html
+  Cache-Control: no-cache
+# The problem-set builder's name index (built by scripts/build-name-index.mjs), fetched by the builder only.
+/builder/name-index.json
+  Cache-Control: no-cache

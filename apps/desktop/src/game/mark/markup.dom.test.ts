@@ -147,3 +147,23 @@ describe("Draw's App.css page sizing", () => {
     expect(getComputedStyle(document.body).minHeight).toBe("0px");
   });
 });
+
+describe("the link to the problem-set builder", () => {
+  it("is on the splash screen at every size and beside the title only from 1536px, outside the phone layouts", () => {
+    document.body.innerHTML = MARK_BODY_HTML;
+    const css = document.body.querySelector("style")!.textContent!;
+    const splash = document.getElementById("splash-builder-link") as HTMLAnchorElement;
+    expect(splash.getAttribute("href")).toBe("/builder/");
+    expect(splash.closest("#splash-screen")).not.toBeNull();
+    const header = document.querySelector<HTMLAnchorElement>(".hdr-brand .hdr-builder-link")!;
+    expect(header.getAttribute("href")).toBe("/builder/");
+    expect(header.textContent).toBe("Make your own problem set");
+    expect(getComputedStyle(header).display).toBe("none");
+    expect(css).toContain("@media (min-width: 1536px) { .hdr-brand .hdr-builder-link { display: inline-flex; } }");
+    expect(css).toMatch(/\.builder-link \{[^}]*min-height: 24px/);
+    for (const query of [LANDSCAPE_PHONE_MEDIA_QUERY, UPRIGHT_PHONE_MEDIA_QUERY]) {
+      const at = css.indexOf(`@media ${query}`);
+      expect(css.slice(at, at + 20000).split("@media").slice(0, 2).join("@media")).not.toContain("builder-link");
+    }
+  });
+});
