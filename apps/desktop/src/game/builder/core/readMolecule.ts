@@ -1,0 +1,132 @@
+/**
+ * One molecule object on the builder's canvas → a target the builder can offer, or the specific reason it
+ * cannot. Each object is read on its own, in an isolated one-object document, by the game's own reader
+ * (readDrawing → readGameDrawing): every refusal it makes (a lossy label expansion, an unsupported
+ * superatom or R group, stale label text, a radical, an unknown bond order) is kept and shown on the tile,
+ * never dropped.
+ *
+ * On top of the game's reader the builder refuses (plan decisions 1 and 2):
+ * - a molecule that states a configuration (a wedge or hash, '@', or an E/Z double bond outside a small
+ *   ring): fragments carry no stereo, so it could only be played in Draw mode;
+ * - a molecule of several parts (a salt, or separate pieces drawn as one object): counterions are never
+ *   split off;
+ * - xenon (the fragment generator's placeholder for an open valence);
+ * - whatever the game's own structures.js reader would refuse as a target (targetSmilesRefusal: size,
+ *   brackets, ChemDraft's SMILES import).
+ *
+ * The target's SMILES is OpenChemLib's isomeric canonical SMILES of what the game read, and it must read
+ * back as the same structure (stereo-sensitive ID code and the game's identity check), or it is refused.
+ */
+import { applyPatch, type ChemDraftDocument, type MoleculeObject } from "@chemdraft/chem-core";
+import * as OCL from "openchemlib";
+import { fragmentsSupportTarget } from "../../mark/fragments";
+import { emptyGameDocument, formulaFromCounts, elementCounts, pageMolecules, readDrawing } from "../../mark/molecule";
+import { isSolved } from "../../mark/solved";
+import { targetSmilesRefusal } from "../../mark/structuresFile";
+import { defaultCuts } from "./cuts";
+
+export const STEREO_REFUSAL =
+  "It states a configuration (a wedge, a hash or an E/Z double bond). Fragments carry no stereo, so the game could only play it in Draw mode. Remove the stereo, or delete the molecule.";
+export const SEVERAL_PARTS_REFUSAL =
+  "It is made of several separate parts (a salt, or pieces drawn as one molecule). The game plays those in Draw mode only. Draw one connected molecule.";
+export const XENON_REFUSAL = "It contains xenon, which the game's fragments use as a placeholder. It cannot be offered.";
+export const EMPTY_REFUSAL = "It has no atoms.";
+export const ROUND_TRIP_REFUSAL = "Its SMILES does not read back as the same structure, so it cannot be offered unchanged.";
+export const NOT_CUTTABLE_REFUSAL = "The game cannot check this molecule from fragments, even uncut.";
+
+export interface BuilderTarget {
+  status: "target";
+  /** The canvas object this came from. */
+  objectId: string;
+  /** OpenChemLib's isomeric canonical SMILES: the structures.js target. */
+  smiles: string;
+  /** OpenChemLib ID code (stereo-sensitive): the problem's chemistry fingerprint. */
+  idcode: string;
+  /** Hill formula, hydrogens included. */
+  formula: string;
+}
+
+export interface BuilderRefusal {
+  status: "refused";
+  objectId: string;
+  /** Shown on the tile. */
+  reason: string;
+  /** The SMILES as read, when there is one (shown with the reason). */
+  smiles?: string;
+}
+
+export type BuilderMolecule = BuilderTarget | BuilderRefusal;
+
+/** Whether an OpenChemLib molecule states a configuration (as fragmentsSupportTarget judges a SMILES). */
+function statesStereo(smiles: string): boolean {
+  return !fragmentsSupportTarget(smiles);
+}
+
+/**
+ * Why a SMILES cannot be a builder target, or undefined (also used for a restored draft's SMILES): the
+ * game's target rules, one connected part, no stated configuration, no xenon, and default cuts that pass
+ * the faithful check.
+ */
+export function builderTargetRefusal(smiles: string): string | undefined {
+  const refusal = targetSmilesRefusal(smiles);
+  if (refusal) return `The game would refuse it: ${refusal}.`;
+  let molecule: OCL.Molecule;
+  try {
+    molecule = OCL.Molecule.fromSmiles(smiles);
+  } catch (error) {
+    return `The game would refuse it: ${(error as Error).message}.`;
+  }
+  if (molecule.getAllAtoms() === 0) return EMPTY_REFUSAL;
+  for (let atom = 0; atom < molecule.getAllAtoms(); atom++) {
+    if (molecule.getAtomicNo(atom) === 54) return XENON_REFUSAL;
+  }
+  if (molecule.getFragments().length > 1) return SEVERAL_PARTS_REFUSAL;
+  if (statesStereo(smiles)) return STEREO_REFUSAL;
+  if (!defaultCuts(smiles)) return NOT_CUTTABLE_REFUSAL;
+  return undefined;
+}
+
+/** The stereo-sensitive ID code of a SMILES, or undefined when it cannot be read. */
+export function smilesIdcode(smiles: string): string | undefined {
+  try {
+    return OCL.Molecule.fromSmiles(smiles).getIDCode();
+  } catch {
+    return undefined;
+  }
+}
+
+/** Read one molecule object (see the module comment). */
+export function readBuilderMolecule(object: MoleculeObject): BuilderMolecule {
+  const objectId = object.id;
+  const document = emptyGameDocument("builder-read");
+  const single = applyPatch(document, { op: "addObject", pageId: document.pages[0].id, object });
+  const read = readDrawing(single);
+  if (read.status === "empty") return { status: "refused", objectId, reason: EMPTY_REFUSAL };
+  if (read.status !== "ready" || !read.structure) {
+    return { status: "refused", objectId, reason: read.message ?? "This drawing cannot be read." };
+  }
+  const { molecule } = read;
+  if (molecule.getAllAtoms() === 0) return { status: "refused", objectId, reason: EMPTY_REFUSAL };
+  for (let atom = 0; atom < molecule.getAllAtoms(); atom++) {
+    if (molecule.getAtomicNo(atom) === 54) return { status: "refused", objectId, reason: XENON_REFUSAL };
+  }
+  // Parts are judged on the drawing itself, before a SMILES is written.
+  if (molecule.getFragments().length > 1) return { status: "refused", objectId, reason: SEVERAL_PARTS_REFUSAL };
+  let smiles: string;
+  let idcode: string;
+  try {
+    smiles = molecule.toIsomericSmiles();
+    idcode = molecule.getIDCode();
+  } catch (error) {
+    return { status: "refused", objectId, reason: `This drawing cannot be read (${(error as Error).message}).` };
+  }
+  if (smilesIdcode(smiles) !== idcode || !isSolved(smiles, read.structure)) return { status: "refused", objectId, reason: ROUND_TRIP_REFUSAL, smiles };
+  const refusal = builderTargetRefusal(smiles);
+  if (refusal) return { status: "refused", objectId, reason: refusal, smiles };
+  return { status: "target", objectId, smiles, idcode, formula: formulaFromCounts(elementCounts(molecule)) };
+}
+
+/** Every molecule object on a document's active page (the builder's canvas), each read on its own, in page order. */
+export function readBuilderCanvas(document: ChemDraftDocument): BuilderMolecule[] {
+  return pageMolecules(document).map(readBuilderMolecule);
+}
