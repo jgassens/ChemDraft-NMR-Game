@@ -33,10 +33,14 @@ export interface Cancelled {
 /** Default cuts: `cuts`, or `none` with a plain reason (TOO_MANY_WAYS when the budget ran out: the tile starts uncut). */
 export type DefaultCutsReply = DefaultCutsOutcome | Cancelled;
 
-/** A tutor's cuts or a tap: `ok` with the cuts as they stand, or `refused` with the reason to show (CHECK_TOO_LONG when out of time). */
+/**
+ * A tutor's cuts or a tap: `ok` with the cuts as they stand, or `refused` with the reason to show. A refusal that
+ * is not about the cuts at all says so: `timedOut` (CHECK_TOO_LONG: out of time) or `failed` (CHECKS_FAILED: the
+ * check could not run). Only a refusal with neither is a verdict on the cuts.
+ */
 export type CutsReply =
   | { status: "ok"; cuts: number[]; fragments: BuilderFragments }
-  | { status: "refused"; reason: string; timedOut?: true }
+  | { status: "refused"; reason: string; timedOut?: true; failed?: true }
   | Cancelled;
 
 /** Done: `ok` with the exact text to download and the parse time, or `refused` with every issue (and the text when one was written). */
@@ -63,7 +67,7 @@ export function checkSetAnswer(set: BuilderSet, budgetMs: number, limits: ReadLi
 export function failedAnswer(kind: ChecksRequest["kind"], reason: string): ChecksAnswer {
   if (kind === "defaultCuts") return { status: "none", reason, timedOut: false };
   if (kind === "checkSet") return { status: "refused", issues: [{ message: reason }] };
-  return { status: "refused", reason };
+  return { status: "refused", reason, failed: true };
 }
 
 /** Answer one request, synchronously, within its budget. Never throws. */

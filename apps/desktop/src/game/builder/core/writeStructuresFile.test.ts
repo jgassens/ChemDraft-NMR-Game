@@ -24,7 +24,7 @@ const FIXTURE_SET: BuilderSet = {
 };
 
 /** The complete bank FIXTURE_SET writes, byte for byte. */
-const FIXTURE_TEXT = `// A problem set for NMR Match, made with its problem-set builder.
+const FIXTURE_TEXT = `// A problem set for NMR Match, made with its Problem Setter.
 // Load it in the game with the folder button (Load structures.js), or, on your own hosted copy of the game,
 // save it as structures.js beside the game's index.html.
 window.NMR_STRUCTURES = {

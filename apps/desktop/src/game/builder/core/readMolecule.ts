@@ -144,12 +144,14 @@ export function readBuilderMolecule(object: MoleculeObject): BuilderMolecule {
   } catch (error) {
     return { status: "refused", objectId, reason: `This drawing cannot be read (${(error as Error).message}).` };
   }
+  // The round trip first: a drawing whose SMILES does not read back is refused for that, so no stereo override
+  // ("Play without stereo", offered for STEREO_REFUSAL) can ever skip this check.
+  if (smilesIdcode(smiles) !== idcode || !isSolved(smiles, read.structure)) return { status: "refused", objectId, reason: ROUND_TRIP_REFUSAL, smiles };
   // A wedge or hash states a configuration as drawn, whether or not OpenChemLib reads a stereocentre from it
   // (a wedged ethane bond canonicalizes to plain CC): judged on the drawing's own bond styles, not the SMILES.
   if (object.bonds.some(bond => bond.display?.bondStyle === "wedge" || bond.display?.bondStyle === "hashed")) {
     return { status: "refused", objectId, reason: STEREO_REFUSAL, smiles };
   }
-  if (smilesIdcode(smiles) !== idcode || !isSolved(smiles, read.structure)) return { status: "refused", objectId, reason: ROUND_TRIP_REFUSAL, smiles };
   const refusal = builderTargetRefusal(smiles);
   if (refusal) return { status: "refused", objectId, reason: refusal, smiles };
   return { status: "target", objectId, smiles, idcode, formula: formulaFromCounts(elementCounts(molecule)) };
@@ -177,28 +179,4 @@ export function readCanvas(document: ChemDraftDocument): CanvasReading {
   const count = countCanvasMolecules(document);
   if (count > MAX_BUILDER_PROBLEMS) return { status: "refused", reason: TOO_MANY_MOLECULES(count) };
   return { status: "read", molecules: pageMolecules(document).map(readBuilderMolecule) };
-}
-
-/** What readBuilderCanvas throws when readCanvas refuses the canvas: `reason` is shown, and nothing reaches a tile. */
-export class CanvasRefusedError extends Error {
-  readonly reason: string;
-  readonly detail?: string;
-  constructor(reason: string, detail?: string) {
-    super(reason);
-    this.name = "CanvasRefusedError";
-    this.reason = reason;
-    if (detail !== undefined) this.detail = detail;
-  }
-}
-
-/**
- * Every molecule object on a document's active page (the builder's canvas), each read on its own, in page order.
- * Throws a CanvasRefusedError (BRACKETS_REFUSAL) when findBracket finds a bracket anywhere in the document, so no
- * caller can turn a bracketed canvas into tiles. It does not count molecules: prefer readCanvas, which returns
- * every refusal (more than MAX_BUILDER_PROBLEMS molecules too) instead of throwing.
- */
-export function readBuilderCanvas(document: ChemDraftDocument): BuilderMolecule[] {
-  const bracket = findBracket(document);
-  if (bracket) throw new CanvasRefusedError(BRACKETS_REFUSAL, bracket);
-  return pageMolecules(document).map(readBuilderMolecule);
 }

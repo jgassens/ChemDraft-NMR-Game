@@ -1588,7 +1588,8 @@ start (macOS and Windows).
 Serve the game build with its real headers: `pnpm build:game`, then `npx wrangler dev` from the repo root,
 and open `/builder/` in a fresh browser profile at desktop width, at 375 px wide (device emulation, touch
 on), and with a phone held sideways (about 844x390). Keep the console and network panels open. The page is
-titled "Problem Setter — NMR Match" and names no commercial drawing program anywhere.
+titled "Problem Setter — NMR Match", keeps that title once the drawing canvas has loaded and after every
+edit, and names no commercial drawing program anywhere.
 
 - Links from the game: on `/`, the splash says "Teaching? Try the Problem Setter". After the splash has
   gone, at 375 px, sideways and at laptop width (1280 and 1440 px), the header shows the Problem Setter icon
@@ -1604,6 +1605,10 @@ titled "Problem Setter — NMR Match" and names no commercial drawing program an
   ChemDraft use Edit > Copy As > SMILES (Alt+Cmd+C) and paste: it is added. Also try an ordinary Copy from
   desktop ChemDraft into Chrome and Safari (macOS) and Chrome and Edge (Windows) and record whether the
   drawing survives (it is not promised; when it does not, the page says to use Copy As SMILES).
+- SMILES paste on the served build (its real CSP): paste `CCOC(C)=O`, `CC(=O)c1ccccc1`, `CC(C)O` and a
+  40-carbon chain (`CCCC…`, 40 C) into the paste box, at desktop width and at 375 px: all four are added,
+  with no console error. Paste `[13CH3]C(=O)OC` and `C[N+](C)(C)C`: each is added with its label or charge
+  exactly, or refused with a plain line. Paste `C[N+](C)(C)C.[Cl-]`: refused as several parts.
 - Paste routing: with the cursor in a name, hint or level-title box, paste text: it goes into the box,
   never onto the canvas.
 - Next: with an atom label still being typed on the canvas, press Next: the label is committed and read.
@@ -1619,7 +1624,9 @@ titled "Problem Setter — NMR Match" and names no commercial drawing program an
   the Start here label moves when the heaviest piece changes. Cut a single bond of cyclohexane: the tile says
   "1 card: the ring opened at one bond". Draw a 40-carbon chain; at 375 px press its Zoom button: the
   enlarged view scrolls, and every bond can be tapped on its own with a finger; Close (or Escape) returns to
-  the tile. Nothing needs hover.
+  the tile. Zoom on ethane or acetone: the drawing is enlarged to fill the view's width (bonds no longer
+  than about 110 px), centred. Nothing needs hover. While the tiles show, a screen reader (or the browser's
+  accessibility tree) finds none of the hidden canvas's controls (no Document zoom, Zoom In or Zoom Out).
 - Levels: add a level, drag a tile into it by its handle (mouse), and at 375 px with touch emulation press
   and hold a tile's head, then drag it into the other level; a quick swipe on a tile scrolls the page and
   drags nothing. Drag near the bottom edge: the page scrolls. Move a tile with the up, down and to-level
@@ -1627,7 +1634,9 @@ titled "Problem Setter — NMR Match" and names no commercial drawing program an
 - Done: set a hint and a time limit, press Done: structures.js downloads. Load it in the game with the
   folder button (Load structures.js): no notices. Play a problem in Fragments mode: Start here is the first
   card and it assembles, including a ring-cut problem.
-- Draft: reload the Problem Setter: the drawing, the step, the cuts and every field are back. Type a hint
+- Draft: reload the Problem Setter: the drawing, the step, the cuts and every field are back. If a tile's
+  saved cuts could not be checked in time, it says "Not checked yet" with Retry and keeps your cuts; Done
+  waits until Retry checks them. Type a hint
   and reload at once: the hint is back. Start over asks first. In a private window with storage blocked, the
   page says the draft will not survive a reload.
 - Layout: at 375 px and sideways nothing is clipped or scrolls sideways; every control is at least 24 px.

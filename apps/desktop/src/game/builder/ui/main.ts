@@ -34,7 +34,8 @@ mountBuilder(root, {
   },
   nameLookup: createNameLookup(),
   storage: pageStorage(window),
-  smilesPasteDeps: appSmilesPasteDeps,
+  // OpenChemLib only: RDKit's glue evaluates strings at load, which the site's script policy refuses.
+  smilesPasteDeps: () => appSmilesPasteDeps(),
   download: downloadText,
   confirm: message => window.confirm(message)
 });

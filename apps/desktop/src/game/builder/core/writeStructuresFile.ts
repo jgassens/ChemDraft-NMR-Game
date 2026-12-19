@@ -70,7 +70,7 @@ export class BuilderSetError extends Error {
 }
 
 export const FILE_HEADER = [
-  "// A problem set for NMR Match, made with its problem-set builder.",
+  "// A problem set for NMR Match, made with its Problem Setter.",
   "// Load it in the game with the folder button (Load structures.js), or, on your own hosted copy of the game,",
   "// save it as structures.js beside the game's index.html."
 ].join("\n");

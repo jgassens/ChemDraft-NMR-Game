@@ -12,7 +12,9 @@
  *   change the canvas behind the tiles), counts the molecules (more than 60 are refused before anything is read),
  *   and reads the snapshot (core readCanvas: a bracket anywhere refuses the canvas whole).
  * - Every chemistry check runs off the UI thread (core/checksClient.ts): default cuts, saved cuts, taps and Done,
- *   each within its budget. A tile says "Checking…" until its answer is in, and Done waits for every tile.
+ *   each within its budget. A tile says "Checking…" until its answer is in, and Done waits for every tile. A
+ *   check of saved cuts that runs out of time or cannot run is no verdict: the tutor's cuts stay, the tile says
+ *   "Not checked yet" with Retry, and Done stays unavailable; only a real refusal falls back to the defaults.
  * - Paste: the editor has no paste of its own here (windowPaste: false). The page takes a paste only while the
  *   canvas or the paste box has focus, so the name, hint and other text boxes keep their native paste.
  * - Drafts: a saved drawing the editor refuses to reopen unchanged (DraftRestoreRefused) is cleared with one
@@ -20,7 +22,7 @@
  *   when the page is hidden.
  */
 import type { ChemDraftDocument } from "@chemdraft/chem-core";
-import { markToolForKey, type DrawTool, type EditorSurface } from "../../mark/drawSurface";
+import { DRAFT_RESTORE_REFUSED, markToolForKey, type DrawTool, type EditorSurface } from "../../mark/drawSurface";
 import { createBuilderChecks, SET_TILE, type BuilderChecks } from "../core/checksClient";
 import { fragmentsForCuts, TOO_MANY_WAYS, type BuilderFragments } from "../core/cuts";
 import {
@@ -39,8 +41,6 @@ import {
   retitleLevel, SAVED_CUTS_NOTE, stepProblem, updateProblem, type BuilderState, type Problem
 } from "./state";
 
-export { oneMoleculePerPage } from "./appendSource";
-
 /** The editor surface as the Problem Setter uses it: the game's surface, plus redo. */
 export interface BuilderSurface extends EditorSurface {
   redo(): void;
@@ -49,13 +49,13 @@ export interface BuilderSurface extends EditorSurface {
 export interface BuilderDeps {
   /**
    * Mount ChemDraft's editor on `host`, opening `initialDocument` when there is one (a restored draft). Throws an
-   * Error named "DraftRestoreRefused" when the editor cannot reopen that drawing unchanged.
+   * Error named DRAFT_RESTORE_REFUSED ("DraftRestoreRefused", mark/drawSurface.ts) when the editor cannot reopen that drawing unchanged.
    */
   createSurface(host: HTMLElement, initialDocument: ChemDraftDocument | undefined): Promise<BuilderSurface>;
   nameLookup: NameLookup;
   /** localStorage, or undefined when the browser denies it. */
   storage: Storage | undefined;
-  /** The app's SMILES paste path (appSmilesPasteDeps), loaded on first use. */
+  /** SMILES paste (appSmilesPasteDeps: OpenChemLib, which runs under the site's script policy), loaded on first use. */
   smilesPasteDeps(): Promise<SmilesPasteDeps>;
   /** Save `text` as a file. */
   download(text: string, fileName: string): void;
@@ -79,7 +79,7 @@ export const NO_MOLECULES = "Add a molecule to the canvas first.";
 export const EDITOR_LOADING = "The drawing canvas is still loading.";
 export const EDITOR_FAILED = "The drawing canvas could not be loaded. Check the connection and reload the page.";
 export const NOT_FOCUSED_PASTE = "Click the canvas or the paste box first, then paste.";
-export const DRAFT_RESTORE_REFUSED = "Your saved drawing could not be reopened unchanged, so it was cleared.";
+export const DRAFT_RESTORE_REFUSED_NOTICE = "Your saved drawing could not be reopened unchanged, so it was cleared.";
 export const DRAFT_BACK = "Your saved draft is back.";
 export const READING = "Reading the molecules…";
 export const READING_BUSY = "The molecules are being read; add more after Back.";
@@ -87,6 +87,9 @@ export const COMMIT_PENDING = "The canvas is still adding your last import. Try 
 export const CHECKING = "Checking…";
 export const TAP_WAIT = "Still checking this molecule: tap again in a moment.";
 export const DONE_WAITS = "Done is available once every problem has been checked.";
+/** On a tile whose saved cuts could not be checked (out of time, or the check could not run): the cuts are kept. */
+export const NOT_CHECKED = "Not checked yet: the check of these cuts did not finish. Your cuts are kept; press Retry.";
+export const DONE_NOT_CHECKED = "Done is available once every problem has been checked: press Retry on each tile marked Not checked yet.";
 export const DONE_RESTORING = "Reopening your saved problems…";
 export const DONE_CHECKING_SET = "Checking the set…";
 export const SET_CHANGED = "The set changed while it was being checked, so nothing was downloaded. Press Done again.";
@@ -134,7 +137,7 @@ export function readSnapshot(document: ChemDraftDocument): { status: "read"; mol
   return reading;
 }
 
-const isDraftRestoreRefused = (error: unknown) => typeof error === "object" && error !== null && (error as { name?: unknown }).name === "DraftRestoreRefused";
+const isDraftRestoreRefused = (error: unknown) => typeof error === "object" && error !== null && (error as { name?: unknown }).name === DRAFT_RESTORE_REFUSED;
 
 export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage {
   const doc = root.ownerDocument;
@@ -530,6 +533,21 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
 
   const busy = (problem: Problem | undefined) => !!problem && (!!problem.checking || !!tiles.get(problem.id)?.tapPending);
 
+  /** Retry, on a tile whose saved cuts could not be checked: the same cuts are checked again. */
+  const appendRetry = (view: TileView, problem: Problem) => {
+    if (!problem.unchecked) return;
+    const retry = doc.createElement("button");
+    retry.type = "button";
+    retry.className = "b-button b-retry";
+    retry.textContent = "Retry";
+    retry.setAttribute("aria-label", `Retry the check of the cuts of ${problem.name.trim() || "this problem"}`);
+    retry.addEventListener("click", () => {
+      view.message = undefined;
+      runChecks(problem.id);
+    });
+    view.structure.append(retry);
+  };
+
   const renderStructure = (view: TileView, problem: Problem, focusBond?: number) => {
     view.structure.replaceChildren();
     if (problem.refusal || !problem.smiles) {
@@ -577,6 +595,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
       text.className = "b-refusal";
       text.textContent = "Its pieces cannot be made.";
       view.structure.append(text);
+      appendRetry(view, problem);
       return;
     }
     const drawing = drawTile(doc, problem.smiles, fragments, problem.name);
@@ -594,6 +613,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
       button.addEventListener("click", () => openZoom(problem.id, button));
       view.structure.append(button);
     }
+    appendRetry(view, problem);
     if (focusBond !== undefined) view.structure.querySelector<SVGElement>(`[data-bond="${focusBond}"]`)?.focus();
   };
 
@@ -601,6 +621,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     const parts: string[] = [];
     if (busy(problem)) parts.push(CHECKING);
     if (problem.stereoRemoved) parts.push(problem.stereoRemoved === "E/Z" ? "E/Z removed by you: the game plays it with an open double bond." : "Stereo removed by you: the game plays it without its configuration.");
+    if (problem.unchecked && !busy(problem)) parts.push(NOT_CHECKED);
     if (problem.cutsNote) parts.push(problem.cutsNote);
     if (message) parts.push(message);
     return parts.join(" ");
@@ -645,7 +666,12 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
         if (reply.status === "cancelled" || !current()) return;
         if (reply.status === "ok") {
           remember(problemId, smiles, reply.fragments);
-          finish({ cuts: reply.cuts, cutsNote: undefined });
+          finish({ cuts: reply.cuts, cutsNote: undefined, unchecked: undefined });
+          return;
+        }
+        if (reply.timedOut || reply.failed) {
+          // No verdict on the cuts: the tutor's cuts stay, unchecked, until a retry checks them (Done waits).
+          finish({ unchecked: true });
           return;
         }
         savedNote = SAVED_CUTS_NOTE;
@@ -654,12 +680,12 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
       if (reply.status === "cancelled" || !current()) return;
       if (reply.status === "cuts") {
         remember(problemId, smiles, reply.fragments);
-        finish({ cuts: reply.cuts, cutsSmiles: smiles, cutsNote: savedNote ?? (reply.adjusted ? ADJUSTED_NOTE : undefined) });
+        finish({ cuts: reply.cuts, cutsSmiles: smiles, cutsNote: savedNote ?? (reply.adjusted ? ADJUSTED_NOTE : undefined), unchecked: undefined });
       } else if (reply.reason === TOO_MANY_WAYS) {
         // Too many ways to choose automatically: the tile starts uncut and says to mark the cuts by hand.
-        finish({ cuts: [], cutsSmiles: smiles, cutsNote: TOO_MANY_WAYS });
+        finish({ cuts: [], cutsSmiles: smiles, cutsNote: TOO_MANY_WAYS, unchecked: undefined });
       } else {
-        finish({ refusal: reply.reason, smiles: undefined });
+        finish({ refusal: reply.reason, smiles: undefined, unchecked: undefined });
       }
     })());
   };
@@ -696,7 +722,8 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
       } else {
         view.message = undefined;
         remember(problemId, smiles, reply.fragments);
-        state = updateProblem(state, problemId, { cuts: reply.cuts, cutsSmiles: smiles, cutsNote: undefined });
+        // The new cuts were checked whole: a tile that was not checked yet is checked now.
+        state = updateProblem(state, problemId, { cuts: reply.cuts, cutsSmiles: smiles, cutsNote: undefined, unchecked: undefined });
         scheduleSave();
       }
       refreshTile(problemId, from === "tile" ? bond : undefined);
@@ -906,7 +933,9 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
       zoomView.append(text);
       return;
     }
-    const scale = zoomScale(depiction);
+    // As large as fills the view's width and the window's height left for it (the card's head and the pieces
+    // line take the rest); nothing is known when the view is not laid out (tests), and the parting scale holds.
+    const scale = zoomScale(depiction, { width: Math.max(0, zoomView.clientWidth - 24), height: Math.max(0, win.innerHeight - 200) });
     const drawing = drawTile(doc, problem.smiles, fragments, problem.name, { scale, hitInset: ZOOM_HIT_INSET });
     drawing.element.classList.add("b-zoom-structure");
     drawing.element.setAttribute("data-scale", scale.toFixed(3));
@@ -964,6 +993,11 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     step1.classList.toggle("b-away", next !== 1);
     step1.toggleAttribute("inert", next !== 1);
     step1.setAttribute("aria-hidden", String(next !== 1));
+    // The editor itself too, with every control it draws (its zoom group, its menus): out of the accessibility
+    // tree and unreachable by keyboard or pointer, whatever the editor does with its own elements meanwhile.
+    editorHost.toggleAttribute("inert", next !== 1);
+    if (next === 1) editorHost.removeAttribute("aria-hidden");
+    else editorHost.setAttribute("aria-hidden", "true");
     step2.hidden = next !== 2;
     $("b-step1-tab").toggleAttribute("aria-current", next === 1);
     $("b-step2-tab").toggleAttribute("aria-current", next === 2);
@@ -1069,7 +1103,8 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
 
   function updateDone() {
     const waiting = Object.values(state.problems).some(problem => busy(problem));
-    const reason = restorePending ? DONE_RESTORING : doneRunning ? DONE_CHECKING_SET : waiting ? DONE_WAITS : "";
+    const unchecked = Object.values(state.problems).some(problem => problem.unchecked);
+    const reason = restorePending ? DONE_RESTORING : doneRunning ? DONE_CHECKING_SET : waiting ? DONE_WAITS : unchecked ? DONE_NOT_CHECKED : "";
     doneButton.disabled = reason !== "";
     doneReason.textContent = reason;
   }
@@ -1106,7 +1141,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     const noTarget = new Set<string>();
     state.levels.forEach((level, levelIndex) => level.problemIds.forEach((id, problemIndex) => {
       const problem = state.problems[id];
-      if (!problem?.smiles || problem.refusal || problem.checking) noTarget.add(`${levelIndex}:${problemIndex}`);
+      if (!problem?.smiles || problem.refusal || problem.checking || problem.unchecked) noTarget.add(`${levelIndex}:${problemIndex}`);
     }));
     doneRunning = true;
     updateDone();
@@ -1215,7 +1250,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     restorePending = false;
     lastDocument = undefined;
     clearProblems();
-    setNotice("draft-read", DRAFT_RESTORE_REFUSED);
+    setNotice("draft-read", DRAFT_RESTORE_REFUSED_NOTICE);
   };
 
   /** The document the editor has published, once it has one (a restored drawing is published as the editor opens it). */

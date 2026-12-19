@@ -7,7 +7,7 @@
 import * as OCL from "openchemlib";
 import { describe, expect, it } from "vitest";
 import { cutTarget, defaultCuts, fragmentsForCuts } from "../core/cuts";
-import { BOND_HIT_PX, depictTargetSmiles, drawTile, NOT_DRAWN } from "./depiction";
+import { BOND_HIT_PX, depictTargetSmiles, drawTile, MAX_ZOOM, MAX_ZOOM_BOND_PX, NOT_DRAWN, zoomScale } from "./depiction";
 
 const canonical = (smiles: string) => OCL.Molecule.fromSmiles(smiles).toIsomericSmiles();
 
@@ -57,5 +57,20 @@ describe("the tile drawing", () => {
     const { element, editable } = drawTile(document, "C(", { cuts: [1, 3], templates: [], readBack: [], startHere: null }, "x");
     expect(editable).toBe(false);
     expect(element.textContent).toBe(`${NOT_DRAWN} Cut bonds (by number): 1, 3.`);
+  });
+
+  it("enlarges a small molecule in the cut view to fill it, bonds capped at MAX_ZOOM_BOND_PX; a long chain keeps its parting scale", () => {
+    const ethane = depictTargetSmiles("CC");
+    if (ethane.status !== "drawn") throw new Error("not drawn");
+    expect(zoomScale(ethane)).toBe(1);
+    const filled = zoomScale(ethane, { width: 700, height: 500 });
+    expect(filled).toBeCloseTo(MAX_ZOOM_BOND_PX / 46, 9);
+    expect(ethane.width * filled).toBeLessThanOrEqual(700);
+    // A narrow view: the drawing fills its width, no more.
+    expect(zoomScale(ethane, { width: 150, height: 500 })).toBeCloseTo(150 / ethane.width, 9);
+    const chain = depictTargetSmiles("C".repeat(40));
+    if (chain.status !== "drawn") throw new Error("not drawn");
+    expect(zoomScale(chain, { width: 335, height: 600 })).toBe(zoomScale(chain));
+    expect(zoomScale(chain, { width: 335, height: 600 })).toBeLessThanOrEqual(MAX_ZOOM);
   });
 });

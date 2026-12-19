@@ -18,16 +18,25 @@
  * - every page of a file is read, and the page count is stated;
  * - a pasted SMILES followed by a CXSMILES extension block (" |...|") is refused before it is read: the
  *   block is chemistry (radicals, stereo groups) the plain SMILES does not carry;
- * - a pasted SMILES whose molecule does not read back as the SMILES (a lost isotope, radical or stated
- *   configuration) is refused;
+ * - a pasted SMILES is drawn by the chemistry the game itself runs under the site's script policy: OpenChemLib
+ *   (the ocl-adapter's depictSmiles2D and ChemDraft's createSmilesMolecule, as the game depicts its targets).
+ *   RDKit is never needed: its JavaScript glue compiles functions from strings at load, which the site's
+ *   Content-Security-Policy forbids. Where RDKit does load (tests, a page without that policy), its stricter
+ *   identity check may run on top (appSmilesPasteDeps({ rdkit: true })), and a mismatch it finds refuses the
+ *   SMILES; an engine that does not load or answer is skipped, never a reason to refuse;
+ * - a pasted SMILES of several parts (a salt, or several molecules joined by '.') or with a radical is refused
+ *   (counterions are never split off); one whose molecule does not read back as the SMILES, compared by
+ *   OpenChemLib (ID code and isomeric canonical SMILES: a lost or changed isotope, charge, radical or stated
+ *   configuration), is refused. Stated stereo that survives is kept: the tile then offers the tutor's override;
  * - a paste that is neither SMILES nor ChemDraft's own data is refused with FOREIGN_PASTE, one plain line.
  */
 import type { ChemDraftDocument, DocumentObject, MoleculeObject } from "@chemdraft/chem-core";
 import { looksLikeSmilesStrict, readChemDraftSelectionFromPng } from "@chemdraft/clipboard-adapter";
 import { applyPatch, createEmptyDocument } from "@chemdraft/chem-core";
 import {
-  createSmilesMolecule, SMILES_PASTE_SOURCE, type PastedStructureDepiction
+  createSmilesMolecule, pastedStructureDepictionFromMolfile, SMILES_PASTE_SOURCE, type PastedStructureDepiction
 } from "@chemdraft/document-workflow-core";
+import { depictSmiles2D } from "@chemdraft/ocl-adapter";
 import * as OCL from "openchemlib";
 import { openNativeDocument, parseSelectionClipboardPayload, SMILES_PASTE_OPTIONS } from "../../../documentWorkflow";
 import { BRACKETS_REFUSAL, findBracket } from "../../mark/brackets";
@@ -46,7 +55,14 @@ export const PNG_WITHOUT_DRAWING =
   "This picture has no ChemDraft drawing in it (the browser may have removed it). In ChemDraft use Edit > Copy As > SMILES and paste again, or save the file as .chemdraft and upload it.";
 export const TOO_LARGE = `The file is larger than ${MAX_IMPORT_BYTES / 1024 / 1024} MB, the builder's limit.`;
 export const PASTE_LOSES_CHEMISTRY =
-  "Pasting it would change it (an isotope, a radical or a stated configuration would be lost), so it was not added.";
+  "Pasting it would change it (an isotope, a charge, a radical or a stated configuration would be lost), so it was not added.";
+export const PASTE_SEVERAL_PARTS =
+  "It is made of several separate parts (a salt, or several molecules joined by '.'). The game plays those in Draw mode only, so it was not added. Paste each molecule on a line of its own.";
+export const PASTE_RADICAL =
+  "It has a radical (an unpaired electron), which the game's fragments cannot carry, so it was not added.";
+/** The note for a pasted double bond whose E/Z the SMILES leaves open (it is drawn and played open). */
+export const UNSTATED_EZ_NOTE = (count: number) =>
+  `E/Z is not stated for ${count} double bond${count === 1 ? "" : "s"}: ${count === 1 ? "it is" : "they are"} drawn and played without a configuration.`;
 export const VISIBLE_LAYER_EDITED =
   "This file was changed outside ChemDraft after ChemDraft saved it; the ChemDraft drawing saved inside it was used.";
 
@@ -254,20 +270,77 @@ function importSelectionJson(json: string, label: string): ImportResult {
   return moleculesOfDocument(holder, warnings, label);
 }
 
-/** What SMILES paste needs from the app: its depiction (and, optionally, its identity verification). */
+/** What SMILES paste needs: a depiction, and optionally an extra identity verification. */
 export interface SmilesPasteDeps {
-  /** smilesListPaste's depictSmilesForPaste; undefined for text that is not SMILES. */
+  /** The SMILES drawn for ChemDraft; undefined for text that is not SMILES. Throws a chemistry refusal. */
   depict(smiles: string, signal?: AbortSignal): Promise<{ depiction: PastedStructureDepiction; warnings?: string[]; molecule?: MoleculeObject } | undefined>;
-  /** smilesPasteIdentity's verifySmilesPaste: throws when the depiction is not the SMILES. */
+  /** An extra identity check on top of OpenChemLib's: throws when the depiction is not the SMILES. */
   verify?(depiction: PastedStructureDepiction, smiles: string): Promise<void>;
 }
 
-/** The app's own SMILES paste path (loaded on first use, so the builder's core stays light until a paste). */
-export async function appSmilesPasteDeps(): Promise<SmilesPasteDeps> {
-  const [{ depictSmilesForPaste }, { verifySmilesPaste }] = await Promise.all([
-    import("../../../smilesListPaste"), import("../../../smilesPasteIdentity")
-  ]);
-  return { depict: (smiles, signal) => depictSmilesForPaste(smiles, signal ? { signal } : {}), verify: verifySmilesPaste };
+/**
+ * A SMILES drawn by OpenChemLib, as the game draws its targets (depictSmiles2D: it refuses a SMILES whose reading
+ * would invent a radical or change a bracket atom's hydrogens), with every isotope its molfile states carried
+ * onto the atom it belongs to. Undefined for text OpenChemLib cannot read as SMILES.
+ */
+export function depictSmilesWithOpenChemLib(smiles: string): { depiction: PastedStructureDepiction; warnings?: string[] } | undefined {
+  let parsed: OCL.Molecule;
+  try {
+    parsed = OCL.Molecule.fromSmiles(smiles);
+  } catch {
+    return undefined;
+  }
+  if (parsed.getAllAtoms() === 0) return undefined;
+  const drawn = depictSmiles2D(smiles, SMILES_PASTE_OPTIONS);
+  // The depiction's atoms are its molfile's atoms, in the same order; an isotope is carried only onto an atom of
+  // the same element (anything else is left out, and the read-back check then refuses the paste).
+  const fromMolfile = pastedStructureDepictionFromMolfile(drawn.molfile).atoms;
+  const atoms = drawn.atoms.map((atom, index) => {
+    const stated = fromMolfile[index];
+    return stated?.isotope !== undefined && stated.element === atom.element ? { ...atom, isotope: stated.isotope } : atom;
+  });
+  const open = drawn.bonds.filter(bond => bond.stereo === "either").length;
+  return { depiction: { atoms, bonds: drawn.bonds }, ...(open > 0 ? { warnings: [UNSTATED_EZ_NOTE(open)] } : {}) };
+}
+
+/** Whether an error says the RDKit engine could not be used (it did not load, or did not answer in time). */
+function rdkitUnavailable(error: unknown): boolean {
+  const name = (error as { name?: unknown })?.name;
+  return name === "SmilesIdentityEngineUnavailableError" || name === "IdentityWorkerUnavailableError" || name === "IdentityVerificationTimeoutError";
+}
+
+/**
+ * The Problem Setter's SMILES paste: OpenChemLib only (depictSmilesWithOpenChemLib, then importPastedText's own
+ * read-back check), which runs under the site's script policy. With `rdkit: true`, RDKit's identity check runs
+ * on top where the engine loads: a mismatch it finds refuses the SMILES, and an engine that does not load (the
+ * site's policy refuses its string evaluation) or does not answer is skipped. The page leaves it off, so no
+ * script the policy forbids is ever started there.
+ */
+export async function appSmilesPasteDeps(options: { rdkit?: boolean } = {}): Promise<SmilesPasteDeps> {
+  const depict: SmilesPasteDeps["depict"] = async smiles => depictSmilesWithOpenChemLib(smiles);
+  if (!options.rdkit) return { depict };
+  const { createPasteIdentityInspector, verifySmilesPaste } = await import("../../../smilesPasteIdentity");
+  return {
+    depict,
+    async verify(depiction, smiles) {
+      let unavailable = false;
+      const inspect = createPasteIdentityInspector();
+      try {
+        await verifySmilesPaste(depiction, smiles, async (...request) => {
+          try {
+            return await inspect(...request);
+          } catch (error) {
+            if (rdkitUnavailable(error)) unavailable = true;
+            throw error;
+          }
+        });
+      } catch (error) {
+        // RDKit could not be asked: OpenChemLib's read-back check (importPastedText) decides alone.
+        if (unavailable || rdkitUnavailable(error)) return;
+        throw error;
+      }
+    }
+  };
 }
 
 /** A one-atom SMILES (looksLikeSmilesStrict wants two characters). */
@@ -308,21 +381,39 @@ function idcodeOf(smiles: string): string | undefined {
   }
 }
 
-/** Whether a molecule object reads (as the game reads it) as exactly this SMILES. */
+/**
+ * Whether a molecule object reads (as the game reads it) as exactly this SMILES, compared by OpenChemLib: the
+ * stereo-, isotope-, charge- and radical-sensitive ID code and the isomeric canonical SMILES of both.
+ */
 function readsAs(molecule: MoleculeObject, smiles: string): boolean {
   const document = emptyGameDocument("builder-paste");
   const read = readDrawing(applyPatch(document, { op: "addObject", pageId: document.pages[0].id, object: molecule }));
   if (read.status !== "ready") return false;
   try {
-    return read.molecule.getIDCode() === idcodeOf(smiles);
+    const pasted = OCL.Molecule.fromSmiles(smiles);
+    return read.molecule.getIDCode() === idcodeOf(smiles) && read.molecule.getIDCode() === pasted.getIDCode() &&
+      OCL.Molecule.fromSmiles(read.molecule.toIsomericSmiles()).toIsomericSmiles() === pasted.toIsomericSmiles();
   } catch {
     return false;
   }
 }
 
+/** Why a pasted SMILES is refused before it is drawn (several parts, a radical), or undefined. */
+function pasteRefusal(smiles: string): string | undefined {
+  let molecule: OCL.Molecule;
+  try {
+    molecule = OCL.Molecule.fromSmiles(smiles);
+  } catch {
+    return undefined;
+  }
+  if (molecule.getFragments().length > 1) return PASTE_SEVERAL_PARTS;
+  for (let atom = 0; atom < molecule.getAllAtoms(); atom++) if (molecule.getAtomRadical(atom) !== 0) return PASTE_RADICAL;
+  return undefined;
+}
+
 /**
  * Pasted text: SMILES (one per line), ChemDraft's own CDXML, or ChemDraft's private selection JSON. Anything
- * else is refused with FOREIGN_PASTE. `deps` is the app's SMILES paste path (appSmilesPasteDeps).
+ * else is refused with FOREIGN_PASTE. `deps` draws the SMILES (appSmilesPasteDeps: OpenChemLib).
  */
 export async function importPastedText(text: string, deps: SmilesPasteDeps, signal?: AbortSignal): Promise<ImportResult> {
   if (text.length > MAX_PASTE_CHARS) return refusedImport("The paste", `The paste is longer than ${MAX_PASTE_CHARS.toLocaleString("en-US")} characters, the builder's limit.`);
@@ -360,6 +451,11 @@ export async function importPastedText(text: string, deps: SmilesPasteDeps, sign
     // Refused before anything reads the SMILES: what follows it is chemistry the SMILES alone does not carry.
     if (extended) {
       result.refused.push({ item: smiles, reason: CXSMILES_REFUSAL });
+      continue;
+    }
+    const refusal = pasteRefusal(smiles);
+    if (refusal) {
+      result.refused.push({ item: smiles, reason: refusal });
       continue;
     }
     try {

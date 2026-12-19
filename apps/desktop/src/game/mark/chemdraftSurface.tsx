@@ -31,7 +31,7 @@ import { DOM_COMMAND_EVENT } from "../../window-manager";
 import type { GameElement } from "../ui/GameElementBar";
 import { markEditorBridge, type AppendDrawingResult, type AppendDrawingSource } from "./editorBridge";
 import {
-  appendedMoleculeChange, DRAW_COVER_ATTRIBUTE, drawToolForCommand, TOOL_COMMANDS, uncoveredBox, type DrawTool, type EditorSurface
+  appendedMoleculeChange, DRAFT_RESTORE_REFUSED, DRAW_COVER_ATTRIBUTE, drawToolForCommand, TOOL_COMMANDS, uncoveredBox, type DrawTool, type EditorSurface
 } from "./drawSurface";
 import { createMarkDrawDocument } from "./drawPage";
 import { DRAWING_ZOOM, emptyGameDocument, pageMolecules, readDrawing, type Point } from "./molecule";
@@ -55,7 +55,8 @@ export const EDITOR_INACTIVE_CLASS = "mark-editor-inactive";
 export const MARK_DRAW_PAGE_VIEW: InitialPageView = { scale: DRAWING_ZOOM };
 
 export interface ChemDraftSurfaceOptions {
-  /** Extra MainWindow props (tests: shortcut platform, palette mode). The page passes none, as App.tsx does. */
+  /** Extra MainWindow props (tests: shortcut platform, palette mode). The game passes none, as App.tsx does; the
+   *  Problem Setter passes windowTitle false, so its page keeps its own title. */
   mainWindowProps?: Partial<MainWindowProps>;
   /**
    * The drawing the editor opens with, in place of Draw mode's empty page (the problem-set builder restores a
@@ -137,9 +138,6 @@ export function initialDocumentChange(document: ChemDraftDocument): string | und
   if (drawingReading(document) !== drawingReading(opened)) return "the drawing would read differently";
   return undefined;
 }
-
-/** The name of the error createChemDraftSurface throws for a draft it cannot restore unchanged (initialDocument). */
-export const DRAFT_RESTORE_REFUSED = "DraftRestoreRefused";
 
 /** A saved drawing (initialDocument) the editor would open changed: refused before anything is mounted. Callers
  *  tell it from other failures by `name` (DRAFT_RESTORE_REFUSED); the message says what would change. */

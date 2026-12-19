@@ -17,20 +17,22 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseStructuresFile } from "../../mark/structuresFile";
 import { BRACKETS_REFUSAL } from "../../mark/brackets";
 import { emptyGameDocument, nativeMolecule } from "../../mark/molecule";
+import { CHECKS_FAILED } from "../core/checks";
 import { createBuilderChecks, type BuilderChecks } from "../core/checksClient";
-import { CANNOT_JOIN, cuttableBonds, defaultCuts, fragmentsForCuts, NOT_SINGLE, toggleCut } from "../core/cuts";
+import { CANNOT_JOIN, CHECK_TOO_LONG, cuttableBonds, defaultCuts, fragmentsForCuts, NOT_SINGLE, toggleCut } from "../core/cuts";
 import { FOREIGN_PASTE, type SmilesPasteDeps } from "../core/importStructures";
 import type { NameLookup } from "../core/nameLookup";
 import { STEREO_REFUSAL, TOO_MANY_MOLECULES } from "../core/readMolecule";
 import { checkBuilderSet } from "../core/writeStructuresFile";
 import { CORRUPT_DRAFT_NOTICE, DRAFT_KEY, STORAGE_DENIED_NOTICE, STORAGE_FULL_NOTICE } from "./draft";
 import { PASTE_HELP } from "./markup";
-import { BOND_HIT_PX, segmentDistance, type HitSegment } from "./depiction";
+import { DRAFT_RESTORE_REFUSED } from "../../mark/drawSurface";
+import { BOND_HIT_PX, MAX_ZOOM_BOND_PX, segmentDistance, type HitSegment } from "./depiction";
 import {
-  CHECKING, DONE_HOW_TO, DONE_RESTORING, DONE_WAITS, DRAFT_RESTORE_REFUSED, EDITOR_FAILED, mountBuilder, piecesText, READING, START_OVER_QUESTION,
+  CHECKING, DONE_HOW_TO, DONE_NOT_CHECKED, DONE_RESTORING, DONE_WAITS, NOT_CHECKED, DRAFT_RESTORE_REFUSED_NOTICE, EDITOR_FAILED, mountBuilder, piecesText, READING, START_OVER_QUESTION,
   type BuilderDeps, type BuilderPage
 } from "./page";
-import { builderSetOf } from "./state";
+import { builderSetOf, SAVED_CUTS_NOTE } from "./state";
 import { FakeBuilderSurface } from "./testSurface";
 
 const canonical = (smiles: string) => OCL.Molecule.fromSmiles(smiles).toIsomericSmiles();
@@ -664,11 +666,11 @@ describe("B: drafts", () => {
     const storage = new MemoryStorage();
     await savedStep2(storage);
     const refusing = async (_host: HTMLElement, initial: ChemDraftDocument | undefined) => {
-      if (initial) throw Object.assign(new Error("changed on the way in"), { name: "DraftRestoreRefused" });
+      if (initial) throw Object.assign(new Error("changed on the way in"), { name: DRAFT_RESTORE_REFUSED });
       return new FakeBuilderSurface();
     };
     const second = await mount({ storage, createSurface: refusing });
-    expect(byId("b-notice").textContent).toBe(DRAFT_RESTORE_REFUSED);
+    expect(byId("b-notice").textContent).toBe(DRAFT_RESTORE_REFUSED_NOTICE);
     expect(second.page.step).toBe(1);
     expect(tiles()).toHaveLength(0);
     expect(Object.keys(second.page.state.problems)).toEqual([]);
@@ -680,7 +682,7 @@ describe("B: drafts", () => {
     document.body.replaceChildren();
     await mount({ storage, createSurface: refusing });
     expect(byId("b-notice").textContent).not.toContain(EDITOR_FAILED);
-    expect(byId("b-notice").textContent).not.toContain(DRAFT_RESTORE_REFUSED);
+    expect(byId("b-notice").textContent).not.toContain(DRAFT_RESTORE_REFUSED_NOTICE);
   });
 
   it("rebuilds a saved Step 2 from the document the editor published, and keeps Done unavailable until then", async () => {
@@ -916,5 +918,141 @@ describe("J: the upload's focus style", () => {
     expect(label).not.toBeNull();
     expect(label.htmlFor).toBe("b-file");
     expect(input.nextElementSibling).toBe(label);
+  });
+});
+
+describe("K: saved cuts whose check does not finish", () => {
+  /** A saved Step 2 with ethyl acetate whose cuts the tutor moved (one default cut joined again). */
+  async function savedMovedCuts(storage: MemoryStorage) {
+    const first = await mount({ storage });
+    const [ester] = place(first.surface, "CCOC(C)=O");
+    await next(first.page);
+    const id = Object.keys(first.page.state.problems)[0]!;
+    const cut = first.page.state.problems[id]!.cuts[0]!;
+    tileOf(first.page, ester!).querySelector<SVGElement>(`[data-bond="${cut}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await first.page.settle();
+    const cuts = [...first.page.state.problems[id]!.cuts];
+    expect(cuts).not.toContain(cut);
+    first.page.dispose();
+    mounted = [];
+    document.body.replaceChildren();
+    return { id, ester: ester!, cuts };
+  }
+  const savedCuts = (storage: MemoryStorage, id: string) =>
+    (JSON.parse(storage.data.get(DRAFT_KEY)!) as { problems: { id: string; cuts: number[] }[] }).problems.find(problem => problem.id === id)!.cuts;
+
+  it.each([
+    ["ran out of time", { status: "refused", reason: CHECK_TOO_LONG, timedOut: true }],
+    ["could not run (the worker failed)", { status: "refused", reason: CHECKS_FAILED("the worker stopped"), failed: true }]
+  ] as const)("keeps the tutor's cuts when their check %s, says Not checked yet with Retry, and keeps Done unavailable", async (_label, failure) => {
+    const storage = new MemoryStorage();
+    const { id, ester, cuts } = await savedMovedCuts(storage);
+    const real = createBuilderChecks();
+    let fail = true;
+    const defaults = vi.fn(real.defaultCuts);
+    const checks: BuilderChecks = {
+      ...real,
+      defaultCuts: defaults,
+      checkCuts: async (tile, smiles, asked) => (fail ? { ...failure } : real.checkCuts(tile, smiles, asked))
+    };
+    const { page } = await mount({ storage, checks });
+    expect(page.step).toBe(2);
+    const problem = page.state.problems[id]!;
+    // Not replaced by the defaults, and no "no longer fit" note: the check said nothing about the cuts.
+    expect(problem.cuts).toEqual(cuts);
+    expect(problem.unchecked).toBe(true);
+    expect(problem.cutsNote).toBeUndefined();
+    expect(defaults).not.toHaveBeenCalled();
+    const tile = tileOf(page, ester);
+    expect(tile.querySelector(".b-tile-status")!.textContent).toContain(NOT_CHECKED);
+    expect(byId<HTMLButtonElement>("b-done").disabled).toBe(true);
+    expect(byId("b-done-reason").textContent).toBe(DONE_NOT_CHECKED);
+    // The draft keeps the tutor's cuts.
+    expect(savedCuts(storage, id)).toEqual(cuts);
+    // Retry, with the check working again: the same cuts pass, and Done is available.
+    fail = false;
+    await click(page, tile.querySelector<HTMLButtonElement>(".b-retry")!);
+    expect(page.state.problems[id]!.cuts).toEqual(cuts);
+    expect(page.state.problems[id]!.unchecked).toBeUndefined();
+    expect(tile.querySelector(".b-retry")).toBeNull();
+    expect(tile.querySelector(".b-tile-status")!.textContent).not.toContain(NOT_CHECKED);
+    expect(byId<HTMLButtonElement>("b-done").disabled).toBe(false);
+    real.dispose();
+  });
+
+  it("falls back to the default cuts, with its note, only when the check really refuses the saved cuts", async () => {
+    const storage = new MemoryStorage();
+    const { id, cuts } = await savedMovedCuts(storage);
+    const real = createBuilderChecks();
+    const checks: BuilderChecks = { ...real, checkCuts: async () => ({ status: "refused", reason: CANNOT_JOIN }) };
+    const { page } = await mount({ storage, checks });
+    const problem = page.state.problems[id]!;
+    expect(problem.cuts).not.toEqual(cuts);
+    expect(problem.cuts).toEqual(defaultCuts(ETHYL_ACETATE)!.fragments.cuts);
+    expect(problem.cutsNote).toBe(SAVED_CUTS_NOTE);
+    expect(problem.unchecked).toBeUndefined();
+    expect(byId<HTMLButtonElement>("b-done").disabled).toBe(false);
+    real.dispose();
+  });
+});
+
+describe("L: the hidden editor and the enlarged view's size", () => {
+  it("makes the whole hidden editor inert and aria-hidden while Step 2 shows, its own controls included, and back on Back", async () => {
+    const { surface, page } = await mount();
+    const host = byId("b-editor");
+    // Controls the editor draws inside its host (its document zoom group, as ChemDraft's editor does).
+    const zoomGroup = document.createElement("div");
+    zoomGroup.setAttribute("role", "group");
+    zoomGroup.setAttribute("aria-label", "Document zoom");
+    for (const label of ["Zoom Out", "Zoom In"]) {
+      const button = document.createElement("button");
+      button.setAttribute("aria-label", label);
+      zoomGroup.append(button);
+    }
+    host.append(zoomGroup);
+    place(surface, "CCO");
+    await page.settle();
+    expect(host.hasAttribute("inert")).toBe(false);
+    expect(host.hasAttribute("aria-hidden")).toBe(false);
+    await next(page);
+    expect(host.hasAttribute("inert")).toBe(true);
+    expect(host.getAttribute("aria-hidden")).toBe("true");
+    for (const button of zoomGroup.querySelectorAll("button")) {
+      expect(button.closest("[inert]")).toBe(host);
+      expect(button.closest('[aria-hidden="true"]')).toBe(host);
+    }
+    await click(page, byId("b-back"));
+    expect(host.hasAttribute("inert")).toBe(false);
+    expect(host.hasAttribute("aria-hidden")).toBe(false);
+    expect(zoomGroup.querySelector("button")!.closest("[inert], [aria-hidden=\"true\"]")).toBeNull();
+  });
+
+  it("enlarges a small molecule in the cut view to fill the view's width, with bonds no longer than MAX_ZOOM_BOND_PX", async () => {
+    const { surface, page } = await mount();
+    const [id] = place(surface, "CCC(C)=O");
+    await page.settle();
+    await next(page);
+    Object.defineProperty(byId("b-zoom-view"), "clientWidth", { value: 724, configurable: true });
+    const tile = tileOf(page, id!);
+    const tileWidth = Number(tile.querySelector("svg.b-structure")!.getAttribute("width"));
+    await click(page, tile.querySelector<HTMLButtonElement>(".b-zoom-open")!);
+    const svg = byId("b-zoom").querySelector<SVGSVGElement>("svg.b-zoom-structure")!;
+    const scale = Number(svg.getAttribute("data-scale"));
+    expect(Number(svg.getAttribute("width"))).toBeGreaterThan(tileWidth * 2);
+    expect(Number(svg.getAttribute("width"))).toBeLessThanOrEqual(700 + 1);
+    expect(scale).toBeLessThanOrEqual(MAX_ZOOM_BOND_PX / 46 + 1e-9);
+    // The tap targets only part further.
+    const hits = [...svg.querySelectorAll(".b-bond-hit")].map(line => segmentOf(line, scale));
+    expect(minimumGap(hits)).toBeGreaterThanOrEqual(BOND_HIT_PX);
+  });
+});
+
+describe("M: one name per thing", () => {
+  it("exports no unused re-export, and tells the draft-restore error's name from the notice shown for it", async () => {
+    const exported = Object.keys(await import("./page"));
+    expect(exported).not.toContain("oneMoleculePerPage");
+    expect(exported).not.toContain("DRAFT_RESTORE_REFUSED");
+    expect(DRAFT_RESTORE_REFUSED).toBe("DraftRestoreRefused");
+    expect(DRAFT_RESTORE_REFUSED_NOTICE).toMatch(/could not be reopened unchanged/);
   });
 });

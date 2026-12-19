@@ -7,16 +7,23 @@
 import { applyPatch, type ChemDraftDocument, type DocumentObject, type MoleculeObject } from "@chemdraft/chem-core";
 import { createSmilesMolecule, SMILES_PASTE_SOURCE } from "@chemdraft/document-workflow-core";
 import { depictSmiles2D } from "@chemdraft/ocl-adapter";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { emptyGameDocument, pageMolecules } from "../../mark/molecule";
 import { drawnDocument, type TestAtom } from "../../mark/testMolecules";
 import { findBracket } from "../../mark/brackets";
 import { MAX_BUILDER_PROBLEMS } from "./limits";
 import {
-  BRACKETS_REFUSAL, builderTargetRefusal, CanvasRefusedError, countCanvasMolecules, RADICAL_REFUSAL, readBuilderCanvas, readBuilderMolecule, readCanvas,
+  BRACKETS_REFUSAL, builderTargetRefusal, countCanvasMolecules, RADICAL_REFUSAL, readBuilderMolecule, readCanvas, ROUND_TRIP_REFUSAL,
   SEVERAL_PARTS_REFUSAL, SIZE_REFUSAL, STEREO_REFUSAL, TOO_MANY_MOLECULES, XENON_REFUSAL, type BuilderTarget
 } from "./readMolecule";
 import { canonical, MOLECULE_SET } from "./testSet";
+
+/** Set to make the game's identity check fail, as for a drawing whose SMILES does not read back. */
+const roundTrip = vi.hoisted(() => ({ fails: false }));
+vi.mock("../../mark/solved", async importOriginal => {
+  const actual = await importOriginal<typeof import("../../mark/solved")>();
+  return { ...actual, isSolved: (...args: Parameters<typeof actual.isSolved>) => !roundTrip.fails && actual.isSolved(...args) };
+});
 
 /** A molecule as SMILES paste makes it (open E/Z where the SMILES states none). */
 const pasted = (smiles: string, id = "m"): MoleculeObject => ({
@@ -125,7 +132,9 @@ describe("the canvas", () => {
     for (const [id, smiles] of [["a", "CCO"], ["b", "CC[N+](C)(C)C.[I-]"], ["c", "CCO"]] as const) {
       document = applyPatch(document, { op: "addObject", pageId: document.pages[0].id, object: pasted(smiles, id) });
     }
-    const read = readBuilderCanvas(document);
+    const reading = readCanvas(document);
+    if (reading.status !== "read") throw new Error(reading.reason);
+    const read = reading.molecules;
     expect(read.map(entry => [entry.objectId, entry.status])).toEqual([["a", "target"], ["b", "refused"], ["c", "target"]]);
     const [first, , third] = read as BuilderTarget[];
     expect(first.idcode).toBe(third.idcode);
@@ -145,14 +154,12 @@ describe("the canvas as a whole: the authoritative bracket gate, and the 60-mole
     rotation: 0, style: {}, containedObjectIds: [around]
   }) as DocumentObject);
 
-  it("refuses a canvas with a bracket drawn by hand, whole: no tile is read, and readBuilderCanvas throws", () => {
+  it("refuses a canvas with a bracket drawn by hand, whole: no tile is read", () => {
     let document = canvasWith(pasted("CCO", "a"), pasted("CC(C)=O", "b"));
     for (const object of bracketPair("a")) document = applyPatch(document, { op: "addObject", pageId: document.pages[0].id, object });
     const reading = readCanvas(document);
     expect(reading).toMatchObject({ status: "refused", reason: BRACKETS_REFUSAL });
     expect(reading.status === "refused" && reading.detail).toMatch(/bracket/);
-    expect(() => readBuilderCanvas(document)).toThrow(CanvasRefusedError);
-    expect(() => readBuilderCanvas(document)).toThrow(BRACKETS_REFUSAL);
   });
 
   it("refuses a canvas whose bracket group is kept inside an unknown embeddedobject, and a molecule carrying a repeat count", () => {
@@ -185,5 +192,38 @@ describe("the canvas as a whole: the authoritative bracket gate, and the 60-mole
     expect(TOO_MANY_MOLECULES(61)).toMatch(/at most 60/);
     const sixty = readCanvas(many(MAX_BUILDER_PROBLEMS));
     expect(sixty.status === "read" && sixty.molecules.length).toBe(60);
+  });
+});
+
+describe("the round trip comes before the wedge refusal", () => {
+  /** Butan-2-ol with its configuration stated by a wedge. */
+  const wedged = (): MoleculeObject => {
+    const molecule = pasted("CC(O)CC", "w");
+    const carbinol = molecule.atoms.findIndex(atom => atom.element === "O");
+    const oxygen = molecule.atoms[carbinol]!.id;
+    const centre = molecule.bonds.find(bond => bond.fromAtomId === oxygen || bond.toAtomId === oxygen)!;
+    const centreId = centre.fromAtomId === oxygen ? centre.toAtomId : centre.fromAtomId;
+    const methyl = molecule.bonds.find(bond => bond !== centre && (bond.fromAtomId === centreId || bond.toAtomId === centreId))!;
+    const oriented = methyl.fromAtomId === centreId ? methyl : { ...methyl, fromAtomId: centreId, toAtomId: methyl.fromAtomId };
+    return { ...molecule, bonds: molecule.bonds.map(bond => bond.id === methyl.id ? { ...oriented, display: { ...oriented.display, bondStyle: "wedge" } } : bond) } as MoleculeObject;
+  };
+
+  it("refuses a wedged drawing that does not read back for the round trip, so Play without stereo can never skip that check", () => {
+    expect(readBuilderMolecule(wedged())).toMatchObject({ status: "refused", reason: STEREO_REFUSAL });
+    roundTrip.fails = true;
+    try {
+      expect(readBuilderMolecule(wedged())).toMatchObject({ status: "refused", reason: ROUND_TRIP_REFUSAL });
+    } finally {
+      roundTrip.fails = false;
+    }
+  });
+});
+
+describe("one way to read the canvas", () => {
+  it("has readCanvas only (the older readBuilderCanvas and its CanvasRefusedError are gone)", async () => {
+    const exported = Object.keys(await import("./readMolecule"));
+    expect(exported).toContain("readCanvas");
+    expect(exported).not.toContain("readBuilderCanvas");
+    expect(exported).not.toContain("CanvasRefusedError");
   });
 });

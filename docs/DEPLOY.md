@@ -96,6 +96,10 @@ and, once the splash has gone, from the header at every size: an icon beside How
 
 - **Checks run in a worker.** Default cuts, cut taps and Done's exact-text parse run in a module Web Worker
   served from the site itself, within a 2 s budget per target; `worker-src 'self' blob:` covers it.
+- **SMILES paste uses OpenChemLib, never RDKit.** RDKit's JavaScript glue builds functions from strings as it
+  loads (`new Function`), which `script-src 'self' 'wasm-unsafe-eval'` refuses, so the Problem Setter never
+  starts it: a pasted SMILES is drawn by OpenChemLib, as the game draws its targets, and refused when what
+  lands does not read back as the SMILES. The policy is unchanged.
 
 - **No inline script.** `builder/index.html` loads one module from `/assets/`; the CSP above covers it
   unchanged. Its styles are a bundled CSS file; the downloaded file is made with a `blob:` URL, which the

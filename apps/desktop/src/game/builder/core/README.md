@@ -52,7 +52,7 @@ Tests: `pnpm test:game` (the suites beside each module, `mark/brackets.test.ts`,
 - Who calls it:
   - the imports, page by page;
   - the editor's append endpoint;
-  - `readCanvas` and `readBuilderCanvas`. These are the authoritative gate: a bracket drawn by hand (Shift+T)
+  - `readCanvas`. It is the authoritative gate: a bracket drawn by hand (Shift+T)
     never reaches a tile or the file.
 
 ### `readMolecule.ts`
@@ -72,7 +72,8 @@ Tests: `pnpm test:game` (the suites beside each module, `mark/brackets.test.ts`,
   - `SIZE_REFUSAL`: more than 40 heavy atoms (`MAX_BUILDER_HEAVY_ATOMS` in `cuts.ts`, the owner's cap).
     `cutTarget` throws `TOO_LARGE_FOR_SET` for such a target, so no cut, tap or check of it runs.
   - Whatever the game's reader refuses as a target (`targetSmilesRefusal`).
-  - `ROUND_TRIP_REFUSAL`: a SMILES that does not read back as the same structure.
+  - `ROUND_TRIP_REFUSAL`: a SMILES that does not read back as the same structure. It is judged before the wedge
+    refusal, so the tutor's "Play without stereo" (offered only for `STEREO_REFUSAL`) never skips it.
   - A target that cannot be cut even uncut is no longer refused here. The worker's default cuts say so
     (`NOT_CUTTABLE_REFUSAL`, defined in `cuts.ts` and re-exported here).
 - The target SMILES is OpenChemLib's isomeric canonical SMILES. Bond indices for cuts refer to it.
@@ -84,8 +85,6 @@ Tests: `pnpm test:game` (the suites beside each module, `mark/brackets.test.ts`,
   - `{ status: "refused", reason: TOO_MANY_MOLECULES(count) }` for more than `MAX_BUILDER_PROBLEMS` (60), before
     any molecule is read;
   - else `{ status: "read", molecules }`.
-- `readBuilderCanvas(document): BuilderMolecule[]` is the older form. It throws `CanvasRefusedError` (`reason`,
-  `detail`) on a bracket, and does not count molecules. Prefer `readCanvas`.
 - `builderTargetRefusal(smiles)` applies the same cheap target rules to a SMILES, for a restored draft.
 
 ### `cuts.ts`
@@ -242,12 +241,18 @@ Imports never throw, apart from an aborted paste.
   - ChemDraft's own CDXML (with its embedded document);
   - ChemDraft's selection JSON.
 
-  Anything else gets `FOREIGN_PASTE`, one plain line. `deps = await appSmilesPasteDeps()` is the app's
-  SMILES paste path (`depictSmilesForPaste`, `verifySmilesPaste`), loaded on first use. Each pasted molecule
-  must read back, by the game's reader, as its SMILES: the same stereo-, isotope- and charge-sensitive
-  idcode. If it does not, it is refused with `PASTE_LOSES_CHEMISTRY`. The OpenChemLib fallback depiction
-  draws no isotope label, so an isotope SMILES pasted through it is refused rather than added without its
-  label.
+  Anything else gets `FOREIGN_PASTE`, one plain line. `deps = await appSmilesPasteDeps()` draws each SMILES
+  with the chemistry the game itself runs under the site's script policy: OpenChemLib
+  (`depictSmilesWithOpenChemLib`: the ocl-adapter's `depictSmiles2D`, with every isotope its molfile states
+  carried onto its atom), then ChemDraft's `createSmilesMolecule`. RDKit is not used: its JavaScript glue
+  (Emscripten's embind) builds functions with `new Function(...)` as it loads, which the site's
+  `script-src 'self' 'wasm-unsafe-eval'` refuses. `appSmilesPasteDeps({ rdkit: true })` adds RDKit's identity
+  check where the engine loads (tests): a mismatch it finds refuses the SMILES, and an engine that does not
+  load or answer is skipped. Refused, per SMILES: several parts (`PASTE_SEVERAL_PARTS`: a salt, or molecules
+  joined by '.'), a radical (`PASTE_RADICAL`), a CXSMILES block, and any molecule that does not read back, by
+  the game's reader, as its SMILES (the same stereo-, isotope-, charge- and radical-sensitive idcode and
+  isomeric canonical SMILES, compared by OpenChemLib): `PASTE_LOSES_CHEMISTRY`. Stated stereo that survives is
+  kept; the tile then refuses it with the tutor's override.
 - `importPastedPng(bytes)` reads ChemDraft's embedded selection from a clipboard PNG
   (`readChemDraftSelectionFromPng` in `packages/clipboard-adapter/src/pngSelection.ts`, which returns it
   only from a well-framed picture: exactly one IHDR, first, 13 bytes, with a correct CRC; a correct CRC on every

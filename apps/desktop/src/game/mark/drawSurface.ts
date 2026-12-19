@@ -105,6 +105,9 @@ export interface PageBox {
 /** A page's margins: one width for every side, or each side's own (a ChemDraft page's `margin`). */
 export type PageMargin = number | { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number };
 
+/** The name of the error the editor surface throws for a draft it cannot restore unchanged (initialDocument). */
+export const DRAFT_RESTORE_REFUSED = "DraftRestoreRefused";
+
 /**
  * Where a block of `size` goes on a page holding `occupied` (the bounds of what is already there, as drawn:
  * rotation and labels included), for the problem-set builder's append: the top-left corner of a spot that

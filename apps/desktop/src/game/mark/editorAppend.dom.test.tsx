@@ -13,14 +13,16 @@ import {
   type MoleculeAtom, type MoleculeBond, type MoleculeObject
 } from "@chemdraft/chem-core";
 import { openChemDraftPayload } from "@chemdraft/cdx-compat";
+import { createSmilesMolecule, SMILES_PASTE_SOURCE } from "@chemdraft/document-workflow-core";
+import { depictSmiles2D } from "@chemdraft/ocl-adapter";
 import { measureObjectDepiction, moleculeVisualBoundsForArrangement } from "@chemdraft/layout-engine";
 import { documentObjectInteractionBounds } from "../../documentWorkflow";
 import { activeMoleculePage } from "../../plugins/selectionSnapshot";
 import { DOM_COMMAND_EVENT } from "../../window-manager";
 import { BRACKETS_REFUSAL, findBracket } from "./brackets";
-import { createChemDraftSurface, DRAFT_RESTORE_REFUSED, initialDocumentChange, type ChemDraftSurfaceOptions } from "./chemdraftSurface";
+import { createChemDraftSurface, initialDocumentChange, type ChemDraftSurfaceOptions } from "./chemdraftSurface";
 import { createMarkDrawDocument } from "./drawPage";
-import { placeClearOf, type EditorSurface, type PageBox } from "./drawSurface";
+import { DRAFT_RESTORE_REFUSED, placeClearOf, type EditorSurface, type PageBox } from "./drawSurface";
 import { canonicalSmiles } from "./fragmentsToDraw";
 import { emptyGameDocument, nativeMolecule, pageMolecules, readDrawing } from "./molecule";
 import { useCanvasTestEnvironment } from "./testCanvas";
@@ -901,5 +903,85 @@ describe("setActive switches the editor's keys and clipboard off and on", () => 
     await press(button, { key: "z", code: "KeyZ", ctrlKey: true });
     expect(pageMolecules(editor.document!)).toHaveLength(0);
     button.remove();
+  });
+});
+
+describe("appendDrawing on a phone's page (375 px)", () => {
+  /** A straight 40-carbon chain, as SMILES paste draws it: far wider than a phone's page. */
+  const chain40 = (id: string): MoleculeObject => ({
+    ...createSmilesMolecule(emptyGameDocument("paste"), { x: 120, y: 120 }, depictSmiles2D("C".repeat(40), { openUnspecifiedDoubleBonds: true }),
+      "C".repeat(40), SMILES_PASTE_SOURCE, { openUnspecifiedDoubleBonds: true }),
+    id
+  });
+  const phonePage = () => createMarkDrawDocument({ windowWidth: 375, windowHeight: 812, screenWidth: 375, screenHeight: 812, phone: true });
+
+  it("adds a 40-carbon chain by growing the page, as one undo step, with its chemistry exactly as pasted", async () => {
+    const width = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { value: 375, configurable: true });
+    try {
+      const initial = phonePage();
+      const editor = await mountSurface({ initialDocument: initial });
+      const before = activeMoleculePage(editor.document!)!;
+      const ethyl = await append(editor, [ethanol(editor.document!, "ethanol")]);
+      expect(ethyl.appended).toBe(true);
+      const result = await append(editor, [chain40("chain")]);
+      expect(result).toMatchObject({ appended: true });
+      if (!result.appended) return;
+      const page = activeMoleculePage(editor.document!)!;
+      // The chain is wider than the phone's page: the page grew to hold it, and nothing was refused for space.
+      expect(page.width).toBeGreaterThan(before.width);
+      const objects = pageObjects(editor.document);
+      const added = objects.find(object => object.id === result.objectIds[0])!;
+      expect(smilesOf(added as MoleculeObject)).toBe("C".repeat(40));
+      const box = documentObjectInteractionBounds(added, objects);
+      expect(box.x >= 0 && box.y >= 0 && box.x + box.width <= page.width && box.y + box.height <= page.height).toBe(true);
+      const other = objects.find(object => object.id !== added.id)!;
+      expect(overlaps(box, documentObjectInteractionBounds(other, objects))).toBe(false);
+      // One undo step takes the chain and the page's growth away together.
+      await act(async () => editor.undo());
+      expect(pageMolecules(editor.document!)).toHaveLength(1);
+      expect([activeMoleculePage(editor.document!)!.width, activeMoleculePage(editor.document!)!.height]).toEqual([before.width, before.height]);
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: width, configurable: true });
+    }
+  });
+
+  it("never refuses for space while a set is under its limit: sixty 40-carbon chains on a phone's page, none overlapping", async () => {
+    const { appendMoleculesToDocument } = await import("../../MainWindow");
+    const initial = phonePage();
+    const base = initial.pages[0]!;
+    const empty = createEmptyDocument();
+    const source: ChemDraftDocument = { ...empty, pages: Array.from({ length: 60 }, (_, index) => ({ ...empty.pages[0]!, id: `p${index}`, objects: [chain40(`chain-${index}`)] })) };
+    const prepared = appendMoleculesToDocument(initial, source);
+    expect("document" in prepared ? prepared.objectIds.length : prepared.reason).toBe(60);
+    if (!("document" in prepared)) return;
+    const page = prepared.document.pages[0]!;
+    // A chain does not fit the phone's page as it was: it grew.
+    expect(page.width).toBeGreaterThan(base.width);
+    expect(page.height).toBeGreaterThan(base.height);
+    const objects = page.objects;
+    const boxes = objects.map(object => documentObjectInteractionBounds(object, objects));
+    for (const [index, box] of boxes.entries()) {
+      expect(box.x >= 0 && box.y >= 0 && box.x + box.width <= page.width && box.y + box.height <= page.height, `chain ${index}`).toBe(true);
+      for (const other of boxes.slice(index + 1)) expect(overlaps(box, other)).toBe(false);
+    }
+    expect(new Set(objects.map(object => smilesOf(object as MoleculeObject)))).toEqual(new Set(["C".repeat(40)]));
+  }, 60_000);
+});
+
+describe("the window title", () => {
+  it("is MainWindow's own by default, as in the game, and left to the host page with windowTitle false", async () => {
+    document.title = "NMR Match";
+    const game = await mountSurface();
+    await append(game, [ethanol(game.document!, "mol-1")]);
+    expect(document.title).toMatch(/ChemDraft/);
+    await act(async () => game.dispose());
+    surface = undefined;
+
+    document.title = "Problem Setter — NMR Match";
+    const builder = await mountSurface({ mainWindowProps: { windowTitle: false } });
+    await append(builder, [ethanol(builder.document!, "mol-2")]);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    expect(document.title).toBe("Problem Setter — NMR Match");
   });
 });

@@ -2331,6 +2331,11 @@ export interface MainWindowProps {
    * that only observe (modifier hints, IME composition, focus release) and the browser reload guard stay on.
    */
   inputActive?: () => boolean;
+  /**
+   * Whether MainWindow names the browser tab or window after its document ("Untitled.chemdraft — ChemDraft …",
+   * with • while edited). Defaults to on. The Problem Setter turns it off: its page keeps its own title.
+   */
+  windowTitle?: boolean;
 }
 
 /** True when the host has switched the editor's keyboard and clipboard handlers off (MainWindowProps.inputActive). */
@@ -2489,6 +2494,29 @@ function nativeExtensionObject(path: readonly unknown[]): { pageId: string; obje
   return pages === "pages" && objects === "objects" && pageId !== undefined && objectId !== undefined ? { pageId, objectId } : undefined;
 }
 
+/** The page as placeClearOf reads it: its size and margins. */
+type AppendPageBox = Parameters<typeof placeClearOf>[2];
+
+/**
+ * The page grown so that `block` fits on it clear of `occupied`: at least as wide as the block and the page's side
+ * margins, and tall enough to hold the block `gap` below the lowest thing on the page (placeClearOf then finds
+ * that spot). Never smaller than the page was.
+ */
+export function appendPageGrownFor(occupied: readonly PageBox[], block: { width: number; height: number },
+  page: AppendPageBox, gap: number): AppendPageBox {
+  const side = (value: number | undefined) => Math.max(0, Number.isFinite(value) ? value! : 0);
+  const margin = typeof page.margin === "object"
+    ? { top: side(page.margin.top), right: side(page.margin.right), bottom: side(page.margin.bottom), left: side(page.margin.left) }
+    : { top: side(page.margin), right: side(page.margin), bottom: side(page.margin), left: side(page.margin) };
+  const boxes = occupied.filter(box => [box.x, box.y, box.width, box.height].every(Number.isFinite));
+  const lowest = boxes.length ? Math.max(...boxes.map(box => box.y + box.height)) + gap : margin.top;
+  return {
+    ...page,
+    width: Math.ceil(Math.max(page.width, margin.left + block.width + margin.right)),
+    height: Math.ceil(Math.max(page.height, Math.max(margin.top, lowest) + block.height + margin.bottom))
+  };
+}
+
 /**
  * The problem-set builder's append (MainWindow's appendGamePage), without committing it. Each page of `source`
  * that holds a molecule becomes one block:
@@ -2499,7 +2527,8 @@ function nativeExtensionObject(path: readonly unknown[]): { pageId: string; obje
  *    whole append is refused.
  * 2. The block is copied in through the clipboard paste (`pasteSelectionClipboardPayload`: the marks that belong
  *    to its molecules come along), placed clear of the ink of everything on the page (appendInkBounds,
- *    placeClearOf over the whole usable page).
+ *    placeClearOf over the whole usable page; when no clear spot is left, the page grows to hold the block
+ *    below everything, appendPageGrownFor, so an append is never refused for space).
  * 3. Every copy is given a session-unique id (`mintId`), with every reference to it (an abbreviation's or
  *    R-group's attachment point, a mark's anchor) remapped and attachment positions moved with the block.
  *
@@ -2510,8 +2539,7 @@ function nativeExtensionObject(path: readonly unknown[]): { pageId: string; obje
  *
  * What was added is left selected. Objects other than molecules and their marks are not added, and the warnings
  * say so. Refused, with the reason, when the active page is not the first (the paste writes there), when `source`
- * has no molecule it can add, when a reference is ambiguous or names something that cannot come along, or when
- * no clear spot is left on the page. The commit then checks the result (appendedDocumentProblem). A refusal
+ * has no molecule it can add, or when a reference is ambiguous or names something that cannot come along. The commit then checks the result (appendedDocumentProblem). A refusal
  * carries every warning known by then, the paste's and what would have been left out, as a success does.
  */
 export function appendMoleculesToDocument(document: ChemDraftDocument, source: AppendDrawingSource,
@@ -2544,6 +2572,8 @@ export function appendMoleculesToDocument(document: ChemDraftDocument, source: A
   const bondLength = documentDrawingDefaults(document).bondLengthPx;
   const gap = 1.5 * bondLength;
   const occupied: PageBox[] = page.objects.map(object => appendInkBounds(object, page, bondLength));
+  // The page as the blocks are placed on it: grown (appendPageGrownFor) when a block finds no clear spot.
+  let pageBox: AppendPageBox = { width: page.width, height: page.height, margin: page.margin };
   const previousIds: ReadonlySet<string> = new Set(page.objects.map(object => object.id));
   const taken = new Set(previousIds);
   const stagingId = createAppendIdMinter(`staged${randomAppendToken()}`);
@@ -2600,9 +2630,18 @@ export function appendMoleculesToDocument(document: ChemDraftDocument, source: A
     const payloadPage: DocumentPage = { ...sourcePage, objects: payload.objects };
     const extent = unionOfBoxes(payload.objects.map(object => appendInkBounds(object, payloadPage, bondLength)));
     if (!extent) return refuse("The editor could not measure these molecules.");
-    const corner = placeClearOf(occupied, extent, { width: page.width, height: page.height, margin: page.margin },
-      gap, Math.max(16 * bondLength, extent.width));
-    if (!corner) return refuse("There is no room left on the page for these molecules.");
+    const rowWidth = Math.max(16 * bondLength, extent.width);
+    let corner = placeClearOf(occupied, extent, pageBox, gap, rowWidth);
+    if (!corner) {
+      // No clear spot on the page as it is (a small screen's page, a long chain): the page grows, wider for a
+      // block wider than it and taller to hold the block below everything, so an append is never refused for space.
+      const grown = appendPageGrownFor(occupied, extent, pageBox, gap);
+      corner = placeClearOf(occupied, extent, grown, gap, rowWidth);
+      if (!corner) return refuse("There is no room left on the page for these molecules.");
+      pageBox = grown;
+      const layout = next.pages[0]!.layout;
+      next = applyPatches(next, [{ op: "updatePageLayout", pageId: page.id, layout: { ...layout, widthPx: grown.width, heightPx: grown.height } }]);
+    }
     const dx = corner.x - extent.x, dy = corner.y - extent.y;
     const before = next;
     const beforeIds = new Set(before.pages[0]!.objects.map(object => object.id));
@@ -2782,7 +2821,8 @@ export function MainWindow({
   nativePalette = shouldDefaultToNativePalettes(),
   initialPageView,
   windowPaste = true,
-  inputActive
+  inputActive,
+  windowTitle = true
 }: MainWindowProps) {
   const gameMode = import.meta.env.MODE === "game";
   // The starting zoom and centring: the build's, or in the game build the host's (NMR Match's Draw mode).
@@ -18037,6 +18077,8 @@ export function MainWindow({
   const activeDocumentName = documentTabs.find((tab) => tab.id === activeDocumentTabId)?.title ?? document.title;
   const nativeTitleWriteRef = useRef(Promise.resolve());
   useEffect(() => {
+    // A host page that keeps its own title (windowTitle false) is left alone.
+    if (!windowTitle) return;
     // The Linux desktop build shows its version as "1.2.3β"; the browser build is not a Linux beta.
     const title = documentWindowTitle(activeDocumentName, fileState.dirty, __WORKTREE_LABEL__, packageInfo.version,
       isDesktopRuntime() ? shortcutPlatform ?? detectDesktopShortcutPlatform() : "web");

@@ -10,8 +10,9 @@
  *   the problem plays the stereo-free form of the drawing, and the tile says so. Nothing is removed automatically.
  * - Cuts are bond indices of the played target (cuts.ts). Nothing here checks them: the page runs every cut check
  *   off the UI thread (core/checksClient.ts) and marks the problem `checking` until the answer is in. Saved cuts
- *   are kept only for the same target and only while they still pass the faithful check; otherwise the defaults
- *   are used and the tile says why.
+ *   are kept only for the same target and only while they still pass the faithful check; when the check refuses
+ *   them the defaults are used and the tile says why. A check that ran out of time or could not run is no verdict:
+ *   the saved cuts stay, marked `unchecked`, and the set cannot be written until a retry checks them.
  */
 import * as OCL from "openchemlib";
 import { builderTargetRefusal, smilesIdcode, STEREO_REFUSAL, type BuilderMolecule } from "../core/readMolecule";
@@ -54,6 +55,11 @@ export interface Problem extends ProblemEdits {
   cutsNote?: string;
   /** The cut checks for the played target have not answered yet: Done waits, and the tile says "Checking…". */
   checking?: boolean;
+  /**
+   * The check of the tutor's saved cuts ran out of time or could not run: the cuts are kept as they are (never
+   * replaced by the defaults for that), the tile says "Not checked yet" with Retry, and Done waits.
+   */
+  unchecked?: boolean;
 }
 
 export interface Level {
@@ -117,7 +123,7 @@ export function fingerprintOf(read: BuilderMolecule): string {
  * asked for (ADJUSTED_NOTE / SAVED_CUTS_NOTE say so on the tile).
  */
 export function deriveProblem(edits: ProblemEdits, read: BuilderMolecule): Problem {
-  const problem: Problem = { ...edits, read, smiles: undefined, refusal: undefined, stereoChoice: undefined, cutsNote: undefined, checking: undefined };
+  const problem: Problem = { ...edits, read, smiles: undefined, refusal: undefined, stereoChoice: undefined, cutsNote: undefined, checking: undefined, unchecked: undefined };
   if (read.status === "target") {
     problem.smiles = read.smiles;
     problem.stereoRemoved = undefined;
@@ -291,6 +297,8 @@ export function parseTimeLimit(text: string): number | undefined {
 export const TIME_LIMIT_ISSUE = "The time limit must be a positive number of seconds.";
 /** A problem whose cut checks have not answered (Done is unavailable meanwhile; this is the belt to that brace). */
 export const CHECKING_ISSUE = "its cuts are still being checked. Wait a moment, then try again.";
+/** A problem whose saved cuts could not be checked (out of time, or the check could not run). */
+export const UNCHECKED_ISSUE = "its cuts have not been checked yet. Press Retry on its tile.";
 
 /**
  * The set Done writes, and the issues of the problems that cannot be written yet: refused molecules (with
@@ -305,6 +313,8 @@ export function builderSetOf(state: BuilderState): { set: BuilderSet; issues: Bu
       const label = `Level ${levelIndex + 1}, problem ${problemIndex + 1}${problem.name.trim() ? ` (${problem.name.trim()})` : ""}`;
       if (problem.checking) {
         issues.push({ level: levelIndex, problem: problemIndex, message: `${label}: ${CHECKING_ISSUE}` });
+      } else if (problem.unchecked) {
+        issues.push({ level: levelIndex, problem: problemIndex, message: `${label}: ${UNCHECKED_ISSUE}` });
       } else if (problem.refusal || !problem.smiles) {
         issues.push({ level: levelIndex, problem: problemIndex, message: `${label}: ${problem.refusal ?? "it cannot be offered."} Go Back and change or delete it on the canvas.` });
       }
@@ -312,7 +322,7 @@ export function builderSetOf(state: BuilderState): { set: BuilderSet; issues: Bu
       if (timeLimit === undefined) issues.push({ level: levelIndex, problem: problemIndex, message: `${label}: ${TIME_LIMIT_ISSUE}` });
       return {
         name: problem.name,
-        smiles: problem.checking ? "" : problem.smiles ?? "",
+        smiles: problem.checking || problem.unchecked ? "" : problem.smiles ?? "",
         hint: problem.hint,
         ...(timeLimit !== undefined ? { timeLimit } : {}),
         cuts: problem.cuts

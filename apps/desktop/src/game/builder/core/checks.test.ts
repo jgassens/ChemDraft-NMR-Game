@@ -217,7 +217,7 @@ describe("the page's client", () => {
       await tick();
       workers.at(-1)!.ready();
       workers.at(-1)!.emit("error");
-      expect(await pending).toEqual({ status: "refused", reason: CHECKS_FAILED("the checks stopped with an error") });
+      expect(await pending).toEqual({ status: "refused", reason: CHECKS_FAILED("the checks stopped with an error"), failed: true });
     }
     expect(await checks.defaultCuts("a", ESTER)).toEqual({ status: "none", reason: CHECKS_FAILED("this browser could not start them"), timedOut: false });
     expect(workers).toHaveLength(MAX_WORKER_FAILURES);
@@ -225,7 +225,7 @@ describe("the page's client", () => {
 
   it("treats a worker that never starts as failed", async () => {
     checks = createBuilderChecks({ startupMs: 20, workerFactory: () => new FakeWorker() });
-    expect(await checks.checkCuts("a", ESTER, [])).toEqual({ status: "refused", reason: CHECKS_FAILED("the checks did not start in time") });
+    expect(await checks.checkCuts("a", ESTER, [])).toEqual({ status: "refused", reason: CHECKS_FAILED("the checks did not start in time"), failed: true });
   });
 
   it("cancels everything on dispose", async () => {

@@ -163,20 +163,31 @@ export function segmentDistance(p: HitSegment, q: HitSegment): number {
   return Math.min(point(p.x1, p.y1, q), point(p.x2, p.y2, q), point(q.x1, q.y1, p), point(q.x2, q.y2, p));
 }
 
+/** The longest a bond is drawn in the enlarged cut view when the drawing is scaled up to fill it, CSS pixels. */
+export const MAX_ZOOM_BOND_PX = 110;
+
 /**
- * The enlarged cut view's scale for a drawing: the smallest (at least 1) at which no two bonds' tap targets
- * (BOND_HIT_PX across, ZOOM_HIT_INSET from the bond ends, kept that wide at any scale) overlap, with
- * ZOOM_CLEARANCE_PX between them; at most MAX_ZOOM.
+ * The enlarged cut view's scale for a drawing, at most MAX_ZOOM:
+ * - at least the smallest scale (at least 1) at which no two bonds' tap targets (BOND_HIT_PX across,
+ *   ZOOM_HIT_INSET from the bond ends, kept that wide at any scale) overlap, with ZOOM_CLEARANCE_PX between them;
+ * - and, given the view's size (CSS pixels; 0 when unknown), as large as fills the view's width (and its height),
+ *   with no bond drawn longer than MAX_ZOOM_BOND_PX: a small molecule is enlarged, not left tile-sized. A larger
+ *   scale only moves the tap targets further apart.
  */
-export function zoomScale(depiction: Extract<Depiction, { status: "drawn" }>): number {
+export function zoomScale(depiction: Extract<Depiction, { status: "drawn" }>, view: { width: number; height: number } = { width: 0, height: 0 }): number {
   const segments = hitSegments(depiction, ZOOM_HIT_INSET);
   let closest = Infinity;
   for (let i = 0; i < segments.length; i++) {
     for (let j = i + 1; j < segments.length; j++) closest = Math.min(closest, segmentDistance(segments[i]!, segments[j]!));
   }
-  if (!Number.isFinite(closest)) return 1;
-  if (closest <= 0) return MAX_ZOOM;
-  return Math.min(MAX_ZOOM, Math.max(1, (BOND_HIT_PX + ZOOM_CLEARANCE_PX) / closest));
+  const parting = !Number.isFinite(closest) ? 1 : closest <= 0 ? MAX_ZOOM : Math.max(1, (BOND_HIT_PX + ZOOM_CLEARANCE_PX) / closest);
+  let fill = 1;
+  if (view.width > 0 && depiction.width > 0) {
+    fill = view.width / depiction.width;
+    if (view.height > 0 && depiction.height > 0) fill = Math.min(fill, view.height / depiction.height);
+    fill = Math.min(fill, MAX_ZOOM_BOND_PX / BOND_PX);
+  }
+  return Math.min(MAX_ZOOM, Math.max(parting, fill));
 }
 
 export interface TileDrawingOptions {
