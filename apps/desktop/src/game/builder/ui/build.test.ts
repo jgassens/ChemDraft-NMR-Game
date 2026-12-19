@@ -1,28 +1,36 @@
 // @vitest-environment node
 /**
- * The builder page in the game build: a third build input, an index.html with no inline script (the deployed
- * CSP allows scripts from the site only), /builder/ revalidated like the other pages, and, once `pnpm
- * build:game` has run, the built page and its name index in dist/. The page's CSS keeps every control at least
- * 24 px and puts nothing behind hover.
+ * The Problem Setter page in the game build: a third build input, an index.html with no inline script (the
+ * deployed CSP allows scripts from the site only), /builder/ revalidated like the other pages. The built page
+ * itself is checked after the game build by scripts/check-builder-dist.mjs (`pnpm check:builder-dist`, run in CI
+ * right after `pnpm build:game`), which fails when there is no build rather than skipping; this suite tests
+ * that script on made-up builds. The page's CSS keeps every control at least 24 px and puts nothing behind hover.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { gameBuildInputs } from "../../../../gameVite";
 
 const desktop = new URL("../../../../", import.meta.url);
+const repo = new URL("../../", desktop);
 const read = (path: string) => readFileSync(new URL(path, desktop), "utf8");
 const inlineScripts = (html: string) => [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)].filter(([, attributes, body]) => !/\bsrc=/.test(attributes!) || body!.trim() !== "");
 
-describe("the builder page in the game build", () => {
+describe("the Problem Setter page in the game build", () => {
   it("is the game build's third input", () => {
     const inputs = gameBuildInputs();
     expect(Object.keys(inputs)).toEqual(["main", "classic", "builder"]);
     expect(inputs.builder).toBe(fileURLToPath(new URL("builder/index.html", desktop)));
   });
 
-  it("has no inline script and loads its module from the build", () => {
+  it("is titled Problem Setter, has no inline script and loads its module from the build", () => {
     const html = read("builder/index.html");
+    expect(html).toContain("<title>Problem Setter — NMR Match</title>");
+    expect(html).toContain("Loading the Problem Setter…");
+    expect(html).toContain("<noscript><p>The Problem Setter needs JavaScript.</p></noscript>");
     expect(inlineScripts(html)).toEqual([]);
     expect(html).toContain('<script type="module" src="/src/game/builder/ui/main.ts"></script>');
     expect(html).not.toMatch(/\son[a-z]+=/i);
@@ -35,15 +43,57 @@ describe("the builder page in the game build", () => {
     }
   });
 
-  it.runIf(existsSync(new URL("dist/builder/index.html", desktop)))("is built with no inline script, beside its name index", () => {
-    const html = read("dist/builder/index.html");
-    expect(inlineScripts(html)).toEqual([]);
-    expect(html).toMatch(/<script type="module" crossorigin src="\/assets\/builder-[^"]+\.js"><\/script>/);
-    expect(existsSync(new URL("dist/builder/name-index.json", desktop))).toBe(true);
+});
+
+describe("the built page, checked after the game build (scripts/check-builder-dist.mjs)", () => {
+  const script = fileURLToPath(new URL("scripts/check-builder-dist.mjs", repo));
+  const dirs: string[] = [];
+  afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+  const run = (dist: string) => spawnSync(process.execPath, [script, "--dist", dist], { encoding: "utf8" });
+  const goodHeaders = "/builder/\n  Cache-Control: no-cache\n/builder/index.html\n  Cache-Control: no-cache\n/builder/name-index.json\n  Cache-Control: no-cache\n";
+  const goodPage = '<!doctype html><html><head><title>Problem Setter — NMR Match</title><script type="module" crossorigin src="/assets/builder-abc.js"></script></head><body></body></html>';
+  const made = (page = goodPage, headers = goodHeaders, index = '{"format":"chemdraft-builder-name-index.v1","entries":{"x":"ethanol"}}') => {
+    const dist = mkdtempSync(join(tmpdir(), "builder-dist-"));
+    dirs.push(dist);
+    mkdirSync(join(dist, "builder"));
+    mkdirSync(join(dist, "assets"));
+    writeFileSync(join(dist, "builder", "index.html"), page);
+    writeFileSync(join(dist, "builder", "name-index.json"), index);
+    writeFileSync(join(dist, "assets", "builder-abc.js"), "export {};");
+    writeFileSync(join(dist, "_headers"), headers);
+    return dist;
+  };
+
+  it("runs in CI right after the game build, as `pnpm check:builder-dist`", () => {
+    const scripts = (JSON.parse(readFileSync(new URL("package.json", repo), "utf8")) as { scripts: Record<string, string> }).scripts;
+    expect(scripts["check:builder-dist"]).toBe("node scripts/check-builder-dist.mjs");
+    const workflow = readFileSync(new URL(".github/workflows/ci.yml", repo), "utf8");
+    const build = workflow.indexOf("- run: pnpm build:game");
+    const check = workflow.indexOf("- run: pnpm check:builder-dist");
+    expect(build).toBeGreaterThan(-1);
+    expect(check).toBeGreaterThan(build);
+  });
+
+  it("fails loudly when there is no build, rather than skipping", () => {
+    const result = run(join(tmpdir(), "no-such-builder-dist-folder"));
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Run `pnpm build:game` first; this check never skips.");
+  });
+
+  it("passes a build as deployed, and fails one with an inline script, no name index or no revalidation", () => {
+    expect(run(made()).status).toBe(0);
+    const inline = run(made(goodPage.replace("</body>", "<script>alert(1)</script></body>")));
+    expect(inline.status).toBe(1);
+    expect(inline.stderr).toContain("inline script");
+    const noNames = run(made(goodPage, goodHeaders, '{"format":"chemdraft-builder-name-index.v1","entries":{}}'));
+    expect(noNames.stderr).toContain("has no names");
+    const cached = run(made(goodPage, "/builder/\n  Cache-Control: max-age=3600\n"));
+    expect(cached.status).toBe(1);
+    expect(cached.stderr).toContain("does not revalidate /builder/ ");
   });
 });
 
-describe("the builder page's CSS", () => {
+describe("the Problem Setter page's CSS", () => {
   const css = read("src/game/builder/ui/builder.css");
   const rule = (selector: string) => {
     const match = new RegExp(`(?:^|\\n|\\}\\s*)${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{([^}]*)\\}`).exec(css);
@@ -68,6 +118,18 @@ describe("the builder page's CSS", () => {
     expect(appCss).toMatch(/body \{\s*overflow: hidden;/);
     expect(rule("body.builder-body")).toMatch(/height: auto;[^}]*overflow: visible;/);
     expect(rule("html:root")).toContain("height: auto");
+  });
+
+  it("shows the upload's keyboard focus on its label, which follows the file input", () => {
+    expect(rule('.b-upload input[type="file"]:focus-visible + label')).toContain("outline: 3px solid");
+    const markup = read("src/game/builder/ui/markup.ts");
+    expect(markup.indexOf('<input type="file" id="b-file"')).toBeLessThan(markup.indexOf('<label for="b-file"'));
+  });
+
+  it("lets the enlarged cut view scroll, its drawing never shrunk to fit", () => {
+    expect(rule(".b-zoom-view")).toContain("overflow: auto");
+    expect(rule(".b-structure.b-zoom-structure")).toContain("max-width: none");
+    expect(rule(".b-zoom")).toContain("position: fixed");
   });
 
   it("puts nothing behind hover and lets nothing overflow sideways", () => {

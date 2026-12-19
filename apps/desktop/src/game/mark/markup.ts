@@ -25,7 +25,8 @@ const PHONE_STEREO_PILL = `
  * (#fragment-molecules in the fragment world that #fragment-viewport scrolls, with the '*' badges on
  * #fragment-overlay above it), a question bank notice (#bank-notice: entries a loaded bank left out or
  * flagged), the layer over the spectrum canvas for v17.7's solved-structure card (#spectrum-structure), and a
- * link to the tutors' problem-set builder (/builder/) on the splash screen and, from 1536px, beside the title.
+ * link to the tutors' Problem Setter (/builder/) on the splash screen and, so that it stays reachable once the
+ * splash has gone, in the header beside How to play at every size (an icon, labelled from 1536px).
  * In Fragments mode the
  * page places the viewport, the toolbar, the mode switch, the notices, the congratulations card and the
  * spectrum panel so that none of them covers the fragments (fragmentLayout.ts); the toolbar, its loaded
@@ -91,12 +92,17 @@ export const MARK_BODY_HTML = `
     }
     @media (min-width: 1440px) { .hdr-bar .hdr-drawn { display: flex; } }
     @media (min-width: 1536px) { .hdr-brand .hdr-badge { display: inline-flex; } }
-    /* The tutors' problem-set builder (/builder/): a link on the splash screen at every size, and beside the title from 1536px. */
+    /* The tutors' Problem Setter (/builder/): a link on the splash screen, and one beside How to play at every size, so it
+       stays reachable (and keyboard reachable) once the splash has gone: a 32px icon, labelled from 1536px. */
     .builder-link { align-items: center; min-height: 24px; text-decoration: underline; text-underline-offset: 3px; }
     .builder-link:focus-visible { outline: 3px solid #60a5fa; outline-offset: 2px; border-radius: 4px; }
     #splash-builder-link { display: inline-flex; margin-top: 12px; font-size: 12px; color: #cbd5e1; }
-    .hdr-brand .hdr-builder-link { display: none; color: #4338ca; white-space: nowrap; }
-    @media (min-width: 1536px) { .hdr-brand .hdr-builder-link { display: inline-flex; } }
+    .hdr-help { display: flex; flex-shrink: 0; align-items: center; gap: 4px; }
+    .hdr-bar .hdr-setter-link { display: inline-flex; flex-shrink: 0; justify-content: center; gap: 4px; box-sizing: border-box; min-width: 32px; min-height: 32px; padding: 0 7px; border: 1px solid #c7d2fe; border-radius: 9999px; background: white; color: #4338ca; font-weight: 600; text-decoration: none; white-space: nowrap; }
+    .hdr-setter-link:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; border-radius: 9999px; }
+    .hdr-setter-link svg { width: 16px; height: 16px; flex-shrink: 0; }
+    .hdr-setter-link .setter-label { display: none; }
+    @media (min-width: 1536px) { .hdr-setter-link .setter-label { display: inline; } }
     /* Every tool is a compact circular icon; its accessible name and tooltip keep the written label. */
     #draw-toolbar, #fragment-toolbar { flex-direction: row; align-items: center; gap: 4px; padding: 4px; border-radius: 9999px; }
     #draw-toolbar > .grid, #fragment-toolbar > .grid { display: contents; }
@@ -355,7 +361,7 @@ export const MARK_BODY_HTML = `
         class="mt-6 px-5 py-2 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/15 backdrop-blur-xs transition active:scale-95 cursor-pointer">
         Start Now →
       </button>
-      <a id="splash-builder-link" class="builder-link" href="/builder/">Teaching? Make your own problem set</a>
+      <a id="splash-builder-link" class="builder-link" href="/builder/">Teaching? Try the Problem Setter</a>
     </div>
   </div>
 
@@ -378,12 +384,15 @@ export const MARK_BODY_HTML = `
           <span class="hdr-badge hidden items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-indigo-50 text-indigo-700 border border-indigo-200/70">
             Stereochemistry &amp; ¹H / ¹³C NMR
           </span>
-          <a class="builder-link hdr-builder-link text-[11px] font-medium" href="/builder/">Make your own problem set</a>
         </div>
       </div>
     </div>
 
-    <button id="btn-how-to-play" type="button" aria-label="How to play" title="How to play" disabled><span aria-hidden="true">?</span><span class="how-label" aria-hidden="true"> How to play</span></button>
+    <div class="hdr-help">
+      <button id="btn-how-to-play" type="button" aria-label="How to play" title="How to play" disabled><span aria-hidden="true">?</span><span class="how-label" aria-hidden="true"> How to play</span></button>
+      <!-- The tutors' Problem Setter (/builder/), reachable at every size once the splash has gone. -->
+      <a id="hdr-setter-link" class="builder-link hdr-setter-link" href="/builder/" aria-label="Problem Setter" title="Problem Setter"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg><span class="setter-label text-xs" aria-hidden="true">Problem Setter</span></a>
+    </div>
 
     <!-- Problem Selector & Navigation -->
     <div class="hdr-problem flex items-center gap-1.5 sm:gap-2 bg-slate-50 border border-slate-200/90 rounded-xl px-2 py-1">

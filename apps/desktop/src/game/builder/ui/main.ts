@@ -1,5 +1,5 @@
 /**
- * Entry of the problem-set builder page (/builder/, builder/index.html). The page itself is light; ChemDraft's
+ * Entry of the Problem Setter page (/builder/, builder/index.html). The page itself is light; ChemDraft's
  * editor (with MainWindow) is fetched after it has painted, and the name index only when a name is looked up.
  */
 import "../../mark/styles/fonts.css";

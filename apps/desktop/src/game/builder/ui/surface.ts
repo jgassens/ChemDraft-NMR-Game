@@ -1,5 +1,5 @@
 /**
- * The builder's canvas: the game's ChemDraft editor surface (mark/chemdraftSurface.tsx) with MainWindow's own
+ * The Problem Setter's canvas: the game's ChemDraft editor surface (mark/chemdraftSurface.tsx) with MainWindow's own
  * paste switched off (the page routes pastes, page.ts), opening a restored draft's drawing when there is one,
  * and with Redo, which the game's surface has no button for. Loaded on demand by main.ts, with MainWindow.
  */

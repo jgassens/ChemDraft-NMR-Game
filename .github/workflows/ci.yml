@@ -21,3 +21,5 @@ jobs:
       - run: pnpm build:game
         env:
           NODE_OPTIONS: --max-old-space-size=6144
+      # The built Problem Setter page (no inline script, name index, revalidation); fails when there is no build.
+      - run: pnpm check:builder-dist

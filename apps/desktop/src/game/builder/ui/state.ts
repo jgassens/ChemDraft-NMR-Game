@@ -1,18 +1,19 @@
 /**
- * The builder's problems and levels, as plain data (no DOM): what Step 2 shows and what Done writes.
+ * The Problem Setter's problems and levels, as plain data (no DOM): what Step 2 shows and what Done writes.
  *
  * - Each problem keeps a stable problem id, the canvas object it came from and a chemistry fingerprint (the
  *   stereo-sensitive OpenChemLib ID code of the molecule as drawn). Going Back to the canvas and on again keeps
  *   every edit: a problem is found again by its object id, or, for a molecule deleted and imported again, by its
  *   fingerprint. Two identical drawings are two objects, so they stay two problems.
- * - A molecule the builder refuses is still a problem, shown with its reason; Done refuses the set until it is
+ * - A molecule the Problem Setter refuses is still a problem, shown with its reason; Done refuses the set until it is
  *   fixed or deleted. The one exception the tutor may choose is stereo (plan decision 1): on their click only,
  *   the problem plays the stereo-free form of the drawing, and the tile says so. Nothing is removed automatically.
- * - Cuts are bond indices of the played target (cuts.ts). Saved cuts are kept only for the same target and only
- *   while they still pass the faithful check; otherwise the defaults are used and the tile says why.
+ * - Cuts are bond indices of the played target (cuts.ts). Nothing here checks them: the page runs every cut check
+ *   off the UI thread (core/checksClient.ts) and marks the problem `checking` until the answer is in. Saved cuts
+ *   are kept only for the same target and only while they still pass the faithful check; otherwise the defaults
+ *   are used and the tile says why.
  */
 import * as OCL from "openchemlib";
-import { defaultCuts, faithfulCheck } from "../core/cuts";
 import { builderTargetRefusal, smilesIdcode, STEREO_REFUSAL, type BuilderMolecule } from "../core/readMolecule";
 import { BUILDER_DEFAULT_TIME_LIMIT, type BuilderSet, type BuilderSetIssue } from "../core/writeStructuresFile";
 
@@ -51,6 +52,8 @@ export interface Problem extends ProblemEdits {
   stereoChoice?: { kind: StereoRemoval; smiles: string };
   /** Said on the tile: default cuts that had to be adjusted, or saved cuts that no longer fit. */
   cutsNote?: string;
+  /** The cut checks for the played target have not answered yet: Done waits, and the tile says "Checking…". */
+  checking?: boolean;
 }
 
 export interface Level {
@@ -73,7 +76,7 @@ export function emptyState(): BuilderState {
   return { levels: [{ id: "level-1", title: "Level 1", problemIds: [] }], problems: {}, nextId: 2 };
 }
 
-/** The builder's canonical SMILES of a structure (as readMolecule.ts writes targets). */
+/** The Problem Setter's canonical SMILES of a structure (as readMolecule.ts writes targets). */
 function canonical(smiles: string): string {
   return OCL.Molecule.fromSmiles(smiles).toIsomericSmiles();
 }
@@ -84,8 +87,10 @@ export function statedStereoKind(smiles: string): StereoRemoval {
 }
 
 /**
- * The stereo-free form of a target the builder refused for its stereo, when that form can be played; else
- * undefined. Every stated configuration is dropped (E/Z double bonds become open, centres unstated).
+ * The stereo-free form of a target the Problem Setter refused for its stereo, when that form can be played; else
+ * undefined. Every stated configuration is dropped (E/Z double bonds become open, centres unstated). A drawing
+ * refused only for a drawn wedge whose SMILES states nothing (wedged ethane) gets the same SMILES back: the
+ * tutor's click then plays it as written, without the wedge.
  */
 export function stereoFreeTarget(smiles: string): { kind: StereoRemoval; smiles: string } | undefined {
   let stripped: string;
@@ -96,7 +101,7 @@ export function stereoFreeTarget(smiles: string): { kind: StereoRemoval; smiles:
   } catch {
     return undefined;
   }
-  if (stripped === smiles || builderTargetRefusal(stripped) !== undefined) return undefined;
+  if (builderTargetRefusal(stripped) !== undefined) return undefined;
   return { kind: statedStereoKind(smiles), smiles: stripped };
 }
 
@@ -106,19 +111,13 @@ export function fingerprintOf(read: BuilderMolecule): string {
   return (smiles !== undefined ? smilesIdcode(smiles) : undefined) ?? `refused:${read.objectId}:${read.status === "refused" ? read.reason : ""}`;
 }
 
-/** Whether saved cuts still hold for a target: the faithful check passes with exactly these cuts. */
-function cutsHold(smiles: string, cuts: readonly number[]): number[] | undefined {
-  try {
-    const check = faithfulCheck(smiles, cuts);
-    return check.ok ? check.fragments.cuts : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** A problem's derived fields from its edits and its reading: the played target, the refusal, the cuts. */
+/**
+ * A problem's derived fields from its edits and its reading: the played target and the refusal. The cuts are
+ * the edits' until the page's checks answer (`checking`): saved cuts are checked again, else the defaults are
+ * asked for (ADJUSTED_NOTE / SAVED_CUTS_NOTE say so on the tile).
+ */
 export function deriveProblem(edits: ProblemEdits, read: BuilderMolecule): Problem {
-  const problem: Problem = { ...edits, read, smiles: undefined, refusal: undefined, stereoChoice: undefined, cutsNote: undefined };
+  const problem: Problem = { ...edits, read, smiles: undefined, refusal: undefined, stereoChoice: undefined, cutsNote: undefined, checking: undefined };
   if (read.status === "target") {
     problem.smiles = read.smiles;
     problem.stereoRemoved = undefined;
@@ -133,24 +132,7 @@ export function deriveProblem(edits: ProblemEdits, read: BuilderMolecule): Probl
       problem.stereoChoice = choice;
     }
   }
-  if (problem.smiles === undefined) return problem;
-  if (edits.cutsSmiles === problem.smiles) {
-    const kept = cutsHold(problem.smiles, edits.cuts);
-    if (kept) {
-      problem.cuts = kept;
-      return problem;
-    }
-  }
-  const defaults = defaultCuts(problem.smiles);
-  if (!defaults) {
-    problem.refusal = "The game cannot check this molecule from fragments, even uncut.";
-    problem.smiles = undefined;
-    return problem;
-  }
-  if (edits.cutsSmiles === problem.smiles) problem.cutsNote = SAVED_CUTS_NOTE;
-  else if (defaults.adjusted) problem.cutsNote = ADJUSTED_NOTE;
-  problem.cuts = defaults.cuts;
-  problem.cutsSmiles = problem.smiles;
+  if (problem.smiles !== undefined) problem.checking = true;
   return problem;
 }
 
@@ -164,6 +146,8 @@ export interface Reconciled {
   state: BuilderState;
   /** Problems that are new, or whose played target changed while their name was never edited: their names are looked up. */
   needsName: string[];
+  /** Problems with a played target: their cuts are checked (they are `checking` until then). */
+  needsChecks: string[];
 }
 
 /**
@@ -195,6 +179,7 @@ export function reconcile(state: BuilderState, reads: readonly BuilderMolecule[]
   let nextId = state.nextId;
   const problems: Record<string, Problem> = {};
   const needsName: string[] = [];
+  const needsChecks: string[] = [];
   const added: string[] = [];
   reads.forEach((read, index) => {
     const fingerprint = fingerprintOf(read);
@@ -207,6 +192,7 @@ export function reconcile(state: BuilderState, reads: readonly BuilderMolecule[]
     const problem = deriveProblem(edits, read);
     problems[problem.id] = problem;
     if (!previous) added.push(problem.id);
+    if (problem.checking) needsChecks.push(problem.id);
     const targetChanged = !previous || (previous.smiles ?? previous.cutsSmiles) !== problem.smiles;
     if (problem.smiles && !problem.nameEdited && (targetChanged || problem.name === "")) {
       if (previous && targetChanged) problem.name = "";
@@ -215,10 +201,10 @@ export function reconcile(state: BuilderState, reads: readonly BuilderMolecule[]
   });
   const levels = state.levels.map(level => ({ ...level, problemIds: level.problemIds.filter(id => problems[id]) }));
   levels[levels.length - 1]!.problemIds.push(...added);
-  return { state: { levels, problems, nextId }, needsName };
+  return { state: { levels, problems, nextId }, needsName, needsChecks };
 }
 
-/** The tutor's click on "Play without E/Z" / "Play without stereo": the problem plays the stereo-free form. */
+/** The tutor's click on "Play without E/Z" / "Play without stereo": the problem plays the stereo-free form (its cuts are then checked). */
 export function removeStereo(state: BuilderState, problemId: string): { state: BuilderState; changed: boolean } {
   const problem = state.problems[problemId];
   if (!problem?.stereoChoice) return { state, changed: false };
@@ -303,6 +289,8 @@ export function parseTimeLimit(text: string): number | undefined {
 }
 
 export const TIME_LIMIT_ISSUE = "The time limit must be a positive number of seconds.";
+/** A problem whose cut checks have not answered (Done is unavailable meanwhile; this is the belt to that brace). */
+export const CHECKING_ISSUE = "its cuts are still being checked. Wait a moment, then try again.";
 
 /**
  * The set Done writes, and the issues of the problems that cannot be written yet: refused molecules (with
@@ -315,14 +303,16 @@ export function builderSetOf(state: BuilderState): { set: BuilderSet; issues: Bu
     problems: level.problemIds.map((id, problemIndex) => {
       const problem = state.problems[id]!;
       const label = `Level ${levelIndex + 1}, problem ${problemIndex + 1}${problem.name.trim() ? ` (${problem.name.trim()})` : ""}`;
-      if (problem.refusal || !problem.smiles) {
+      if (problem.checking) {
+        issues.push({ level: levelIndex, problem: problemIndex, message: `${label}: ${CHECKING_ISSUE}` });
+      } else if (problem.refusal || !problem.smiles) {
         issues.push({ level: levelIndex, problem: problemIndex, message: `${label}: ${problem.refusal ?? "it cannot be offered."} Go Back and change or delete it on the canvas.` });
       }
       const timeLimit = parseTimeLimit(problem.timeLimit);
       if (timeLimit === undefined) issues.push({ level: levelIndex, problem: problemIndex, message: `${label}: ${TIME_LIMIT_ISSUE}` });
       return {
         name: problem.name,
-        smiles: problem.smiles ?? "",
+        smiles: problem.checking ? "" : problem.smiles ?? "",
         hint: problem.hint,
         ...(timeLimit !== undefined ? { timeLimit } : {}),
         cuts: problem.cuts

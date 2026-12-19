@@ -1,11 +1,13 @@
 /**
- * The builder page's markup (mounted by page.ts into builder/index.html's #builder-root). Step 1 is the canvas
- * with its toolbar, paste box and upload; Step 2 is the problems, by level. Public text names no commercial
- * drawing program.
+ * The Problem Setter's markup (mounted by page.ts into builder/index.html's #builder-root). Step 1 is the canvas
+ * with its toolbar, paste box and upload; Step 2 is the problems, by level, with the enlarged cut view. Public
+ * text names no commercial drawing program.
  */
-export const BUILDER_PAGE_TITLE = "Make your own problem set — NMR Match";
+export const BUILDER_PAGE_TITLE = "Problem Setter — NMR Match";
+/** The page's heading. */
+export const BUILDER_HEADING = "Problem Setter";
 
-/** The one line under the paste box about pastes the builder cannot read. */
+/** The one line under the paste box about pastes the Problem Setter cannot read. */
 export const PASTE_HELP =
   "Pastes from other drawing programs are not supported. In ChemDraft use Edit > Copy As > SMILES, paste a SMILES, or upload a .cdx, .cdxml or .chemdraft file.";
 
@@ -21,7 +23,7 @@ const ELEMENTS = ["C", "N", "O", "S", "F", "Cl", "Br"];
 export const BUILDER_BODY_HTML = `
 <header class="b-header">
   <a class="b-home" href="/">← NMR Match</a>
-  <h1>Make your own problem set</h1>
+  <h1>${BUILDER_HEADING}</h1>
   <button type="button" id="b-start-over" class="b-button b-quiet">Start over</button>
 </header>
 <p id="b-notice" class="b-notice" role="status" aria-live="polite" hidden></p>
@@ -55,12 +57,13 @@ export const BUILDER_BODY_HTML = `
       </div>
     </div>
     <div class="b-upload">
-      <label for="b-file" class="b-button">Upload a file</label>
       <input type="file" id="b-file" class="b-visually-hidden" accept=".cdx,.cdxml,.chemdraft" multiple />
+      <label for="b-file" class="b-button">Upload a file</label>
     </div>
   </div>
   <p class="b-small" id="b-paste-help">${PASTE_HELP}</p>
   <div id="b-import-report" class="b-report" role="status" aria-live="polite"></div>
+  <p id="b-read-refusal" class="b-read-refusal" role="alert" hidden></p>
   <div class="b-nav">
     <span id="b-next-reason" class="b-small"></span>
     <button type="button" id="b-next" class="b-button b-primary" disabled>Next: problems →</button>
@@ -73,12 +76,24 @@ export const BUILDER_BODY_HTML = `
     <button type="button" id="b-back" class="b-button">← Back to structures</button>
     <span id="b-count" class="b-small"></span>
   </div>
-  <p class="b-small">Tap a single bond to cut it or join it again. The game deals one card per piece; the piece marked Start here comes first. Drag a problem by its handle (on a phone, press and hold it), or use its arrow buttons.</p>
+  <p class="b-small">Tap a single bond to cut it or join it again; Zoom shows a molecule large enough to tap each bond. The game deals one card per piece; the piece marked Start here comes first. Drag a problem by its handle (on a phone, press and hold it), or use its arrow buttons.</p>
   <div id="b-levels" class="b-levels"></div>
   <div class="b-nav">
     <button type="button" id="b-add-level" class="b-button">Add a level</button>
-    <button type="button" id="b-done" class="b-button b-primary">Done: download structures.js</button>
+    <span id="b-done-reason" class="b-small"></span>
+    <button type="button" id="b-done" class="b-button b-primary" disabled>Done: download structures.js</button>
   </div>
   <div id="b-done-report" class="b-report" role="status" aria-live="polite"></div>
 </section>
+
+<div id="b-zoom" class="b-zoom" role="dialog" aria-modal="true" aria-labelledby="b-zoom-title" tabindex="-1" hidden>
+  <div class="b-zoom-card">
+    <div class="b-zoom-head">
+      <h2 id="b-zoom-title" class="b-zoom-title">Cut bonds</h2>
+      <button type="button" id="b-zoom-close" class="b-button">Close</button>
+    </div>
+    <p id="b-zoom-status" class="b-tile-status" aria-live="polite"></p>
+    <div id="b-zoom-view" class="b-zoom-view"></div>
+  </div>
+</div>
 `;

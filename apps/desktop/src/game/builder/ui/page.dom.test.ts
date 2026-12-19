@@ -1,24 +1,35 @@
 // @vitest-environment jsdom
 /**
- * The problem-set builder page on a stand-in canvas (testSurface.ts): Step 1's paste routing and imports, Next,
- * the problem tiles (cuts, names, stereo, levels and moves), Back, the draft in storage, Start over, and Done,
- * whose downloaded text must parse in the game with zero notices (plan decision 4).
+ * The Problem Setter page on a stand-in canvas (testSurface.ts): Step 1's paste routing and imports, Next (a
+ * verified snapshot: imports and their editor commits first, the editor off, the count before anything is read,
+ * brackets refused), the problem tiles (checks in the worker client, cuts, the enlarged cut view, names, stereo,
+ * levels and moves), Back, the draft in storage (a refused restore, a rebuilt Step 2, saves flushed on pagehide),
+ * Start over, and Done, whose downloaded text must parse in the game with zero notices (plan decision 4).
  */
-import { applyPatch, type ChemDraftDocument, type MoleculeObject } from "@chemdraft/chem-core";
+import {
+  applyPatch, createEmptyDocument, serializeDocument, type ChemDraftDocument, type DocumentObject, type ElectronMarkObject, type MoleculeAtom,
+  type MoleculeBond, type MoleculeObject
+} from "@chemdraft/chem-core";
 import { createSmilesMolecule, SMILES_PASTE_SOURCE } from "@chemdraft/document-workflow-core";
 import { depictSmiles2D } from "@chemdraft/ocl-adapter";
 import * as OCL from "openchemlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseStructuresFile } from "../../mark/structuresFile";
-import { emptyGameDocument } from "../../mark/molecule";
-import { CANNOT_JOIN, cuttableBonds, defaultCuts, NOT_SINGLE, toggleCut } from "../core/cuts";
+import { BRACKETS_REFUSAL } from "../../mark/brackets";
+import { emptyGameDocument, nativeMolecule } from "../../mark/molecule";
+import { createBuilderChecks, type BuilderChecks } from "../core/checksClient";
+import { CANNOT_JOIN, cuttableBonds, defaultCuts, fragmentsForCuts, NOT_SINGLE, toggleCut } from "../core/cuts";
 import { FOREIGN_PASTE, type SmilesPasteDeps } from "../core/importStructures";
 import type { NameLookup } from "../core/nameLookup";
-import { STEREO_REFUSAL } from "../core/readMolecule";
+import { STEREO_REFUSAL, TOO_MANY_MOLECULES } from "../core/readMolecule";
 import { checkBuilderSet } from "../core/writeStructuresFile";
 import { CORRUPT_DRAFT_NOTICE, DRAFT_KEY, STORAGE_DENIED_NOTICE, STORAGE_FULL_NOTICE } from "./draft";
 import { PASTE_HELP } from "./markup";
-import { DONE_HOW_TO, mountBuilder, START_OVER_QUESTION, type BuilderDeps, type BuilderPage } from "./page";
+import { BOND_HIT_PX, segmentDistance, type HitSegment } from "./depiction";
+import {
+  CHECKING, DONE_HOW_TO, DONE_RESTORING, DONE_WAITS, DRAFT_RESTORE_REFUSED, EDITOR_FAILED, mountBuilder, piecesText, READING, START_OVER_QUESTION,
+  type BuilderDeps, type BuilderPage
+} from "./page";
 import { builderSetOf } from "./state";
 import { FakeBuilderSurface } from "./testSurface";
 
@@ -104,6 +115,12 @@ async function mount(options: Partial<BuilderDeps> & { storage?: MemoryStorage |
 }
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+/** A promise the test resolves when it chooses. */
+function gate<T = void>() {
+  let open!: (value: T) => void;
+  const promise = new Promise<T>(resolve => { open = resolve; });
+  return { promise, open };
+}
 const click = async (page: BuilderPage, target: Element) => {
   (target as HTMLElement).click();
   await page.settle();
@@ -459,15 +476,6 @@ describe("done", () => {
     expect(tiles()[0]!.querySelector(".b-tile-issues")!.textContent).toMatch(/name/i);
   });
 
-  it("refuses a set of more than 60 problems", async () => {
-    const { surface, page, downloads } = await mount({ nameLookup: { lookup: async () => "x" } });
-    place(surface, ...Array.from({ length: 61 }, () => "CCO"));
-    await next(page);
-    expect(byId("b-count").textContent).toContain("61 problems");
-    await click(page, byId("b-done"));
-    expect(downloads).toEqual([]);
-    expect(byId("b-done-report").textContent).toMatch(/60/);
-  });
 });
 
 describe("the draft", () => {
@@ -577,4 +585,336 @@ describe("the draft", () => {
 
 it("keeps default cuts that pass the faithful check (the tiles' starting state)", () => {
   expect(defaultCuts(ETHYL_ACETATE)?.cuts.length).toBeGreaterThan(0);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Round 4: the design changes A to K (K is in build.test.ts, G in mark/markup.dom.test.ts).
+
+const atom = (id: string, element: string, x: number, y: number, extra: Partial<MoleculeAtom> = {}): MoleculeAtom => ({ id, element, x, y, formalCharge: 0, ...extra });
+const bond = (id: string, from: string, to: string, extra: Partial<MoleculeBond> = {}): MoleculeBond => ({ id, fromAtomId: from, toAtomId: to, order: "single", ...extra });
+
+describe("A: Step 2 is built from a verified snapshot", () => {
+  it("Next waits for an import under way and for the editor to publish it, with the editor off while it reads", async () => {
+    const paste = gate();
+    const { surface, page } = await mount({ smilesPasteDeps: async () => { await paste.promise; return oclDeps; } });
+    place(surface, "CCOC(C)=O");
+    surface.publishLater = 30;
+    byId<HTMLTextAreaElement>("b-paste-box").value = "CC(C)=O";
+    byId("b-paste-add").click();
+    byId("b-next").click();
+    await new Promise(done => setTimeout(done, 20));
+    expect(page.step).toBe(1);
+    expect(byId("b-next-reason").textContent).toBe(READING);
+    paste.open();
+    await page.settle();
+    expect(page.step).toBe(2);
+    expect(Object.values(page.state.problems).map(problem => problem.smiles).sort()).toEqual([ACETONE, ETHYL_ACETATE].sort());
+    expect(surface.active).toBe(false);
+    // Switched off before the snapshot was read, and never on again while Step 2 shows.
+    expect(surface.activeLog).toEqual([false, false]);
+  });
+
+  it("Start over drops an import still under way", async () => {
+    const paste = gate();
+    const { surface, page } = await mount({ smilesPasteDeps: async () => { await paste.promise; return oclDeps; } });
+    byId<HTMLTextAreaElement>("b-paste-box").value = "CC(C)=O";
+    byId("b-paste-add").click();
+    byId("b-start-over").click();
+    paste.open();
+    await page.settle();
+    expect(surface.appendLabels).toEqual([]);
+    expect(surface.canClear).toBe(false);
+  });
+
+  it("says Checking… on each tile, and keeps Done unavailable, until every tile's checks have answered", async () => {
+    const checks = createBuilderChecks();
+    const hold = gate();
+    const held: BuilderChecks = { ...checks, defaultCuts: async (tile, smiles) => { await hold.promise; return checks.defaultCuts(tile, smiles); } };
+    const { surface, page } = await mount({ checks: held });
+    place(surface, "CCOC(C)=O", "CC(C)=O");
+    byId("b-next").click();
+    for (let i = 0; i < 50 && page.step !== 2; i++) await new Promise(done => setTimeout(done, 5));
+    expect(page.step).toBe(2);
+    for (const tile of tiles()) expect(tile.querySelector(".b-tile-status")!.textContent).toContain(CHECKING);
+    expect(byId<HTMLButtonElement>("b-done").disabled).toBe(true);
+    expect(byId("b-done-reason").textContent).toBe(DONE_WAITS);
+    hold.open();
+    await page.settle();
+    for (const tile of tiles()) expect(tile.querySelector(".b-tile-status")!.textContent).not.toContain(CHECKING);
+    expect(byId<HTMLButtonElement>("b-done").disabled).toBe(false);
+    expect(Object.values(page.state.problems).every(problem => problem.cuts.length > 0)).toBe(true);
+    checks.dispose();
+  });
+});
+
+describe("B: drafts", () => {
+  async function savedStep2(storage: MemoryStorage) {
+    const first = await mount({ storage });
+    const [ester, ketone] = place(first.surface, "CCOC(C)=O", "CC(C)=O");
+    await next(first.page);
+    type(tileOf(first.page, ester!).querySelector<HTMLInputElement>(".b-hint")!, "Pear drops");
+    await first.page.settle();
+    first.page.dispose();
+    mounted = [];
+    document.body.replaceChildren();
+    return { ester: ester!, ketone: ketone! };
+  }
+
+  it("clears a draft the editor cannot reopen unchanged, says so in one line, and opens an empty editor; the next reload is clean", async () => {
+    const storage = new MemoryStorage();
+    await savedStep2(storage);
+    const refusing = async (_host: HTMLElement, initial: ChemDraftDocument | undefined) => {
+      if (initial) throw Object.assign(new Error("changed on the way in"), { name: "DraftRestoreRefused" });
+      return new FakeBuilderSurface();
+    };
+    const second = await mount({ storage, createSurface: refusing });
+    expect(byId("b-notice").textContent).toBe(DRAFT_RESTORE_REFUSED);
+    expect(second.page.step).toBe(1);
+    expect(tiles()).toHaveLength(0);
+    expect(Object.keys(second.page.state.problems)).toEqual([]);
+    expect(byId("b-next-reason").textContent).toBe("Add a molecule to the canvas first.");
+    const saved = storage.data.get(DRAFT_KEY);
+    expect(saved === undefined || JSON.parse(saved).problems.length === 0).toBe(true);
+    second.page.dispose();
+    mounted = [];
+    document.body.replaceChildren();
+    await mount({ storage, createSurface: refusing });
+    expect(byId("b-notice").textContent).not.toContain(EDITOR_FAILED);
+    expect(byId("b-notice").textContent).not.toContain(DRAFT_RESTORE_REFUSED);
+  });
+
+  it("rebuilds a saved Step 2 from the document the editor published, and keeps Done unavailable until then", async () => {
+    const storage = new MemoryStorage();
+    const { ester, ketone } = await savedStep2(storage);
+    const opened = gate();
+    const root = document.createElement("main");
+    document.body.append(root);
+    let surface: FakeBuilderSurface | undefined;
+    const page = mountBuilder(root, {
+      async createSurface(_host, initial) {
+        await opened.promise;
+        // The editor publishes its own reading of the saved drawing: here, without the ketone.
+        const published = { ...initial!, pages: initial!.pages.map(entry => ({ ...entry, objects: entry.objects.filter(object => object.id !== ketone) })) };
+        surface = new FakeBuilderSurface(published);
+        return surface;
+      },
+      nameLookup: { lookup: async smiles => NAMES[smiles] }, smilesPasteDeps: async () => oclDeps, download: () => undefined, confirm: () => true, saveDelayMs: 0, storage
+    });
+    mounted.push({ page, surface: undefined as unknown as FakeBuilderSurface, root, downloads: [], storage });
+    expect(byId<HTMLButtonElement>("b-done").disabled).toBe(true);
+    expect(byId("b-done-reason").textContent).toBe(DONE_RESTORING);
+    expect(byId<HTMLButtonElement>("b-next").disabled).toBe(true);
+    opened.open();
+    await page.ready;
+    await page.settle();
+    expect(page.step).toBe(2);
+    expect(Object.values(page.state.problems).map(problem => problem.objectId)).toEqual([ester]);
+    expect(tileOf(page, ester).querySelector<HTMLInputElement>(".b-hint")!.value).toBe("Pear drops");
+    expect(byId<HTMLButtonElement>("b-done").disabled).toBe(false);
+    expect(surface!.active).toBe(false);
+  });
+
+  it("flushes an edit made just before pagehide, or before the page is hidden", async () => {
+    const storage = new MemoryStorage();
+    const { surface, page } = await mount({ storage, saveDelayMs: 60_000 });
+    const [ester] = place(surface, "CCOC(C)=O");
+    await next(page);
+    await page.settle();
+    type(tileOf(page, ester!).querySelector<HTMLInputElement>(".b-hint")!, "Pear drops");
+    window.dispatchEvent(new Event("pagehide"));
+    expect(JSON.parse(storage.data.get(DRAFT_KEY)!).problems[0].hint).toBe("Pear drops");
+    type(tileOf(page, ester!).querySelector<HTMLInputElement>(".b-hint")!, "Nail varnish");
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    try {
+      document.dispatchEvent(new Event("visibilitychange"));
+    } finally {
+      delete (document as { visibilityState?: string }).visibilityState;
+    }
+    expect(JSON.parse(storage.data.get(DRAFT_KEY)!).problems[0].hint).toBe("Nail varnish");
+  });
+});
+
+describe("C: count first", () => {
+  it("refuses more than 60 molecules before reading or rendering anything", async () => {
+    const lookup = vi.fn(async () => "x");
+    const { surface, page } = await mount({ nameLookup: { lookup } });
+    place(surface, ...Array.from({ length: 61 }, () => "CCO"));
+    await click(page, byId("b-next"));
+    expect(page.step).toBe(1);
+    expect(byId("b-read-refusal").textContent).toBe(TOO_MANY_MOLECULES(61));
+    expect(byId("b-read-refusal").hidden).toBe(false);
+    expect(tiles()).toHaveLength(0);
+    expect(Object.keys(page.state.problems)).toEqual([]);
+    expect(lookup).not.toHaveBeenCalled();
+    expect(surface.active).toBe(true);
+  });
+});
+
+describe("D: brackets and append warnings", () => {
+  it("refuses a canvas with a bracket drawn by hand, with the core's one line, and turns the editor back on", async () => {
+    const { surface, page } = await mount();
+    place(surface, "CCOC(C)=O");
+    const drawn = surface.document!;
+    const bracket = { id: "b1", type: "bracket", x: 0, y: 0, width: 10, height: 40 } as unknown as DocumentObject;
+    surface.commit({ ...drawn, pages: drawn.pages.map((entry, index) => (index === 0 ? { ...entry, objects: [...entry.objects, bracket] } : entry)) });
+    await click(page, byId("b-next"));
+    expect(page.step).toBe(1);
+    expect(byId("b-read-refusal").textContent).toContain(BRACKETS_REFUSAL);
+    expect(tiles()).toHaveLength(0);
+    expect(surface.activeLog).toEqual([false, true]);
+    expect(surface.active).toBe(true);
+  });
+
+  it("shows the editor's warnings when it refuses an append, as when it accepts one", async () => {
+    const { surface, page } = await mount();
+    surface.refuseNext = { reason: "No clear spot is left on the page.", warnings: ["1 arrow was left out."] };
+    byId<HTMLTextAreaElement>("b-paste-box").value = "CC(C)=O";
+    await click(page, byId("b-paste-add"));
+    const report = byId("b-import-report").textContent!;
+    expect(report).toContain("not added. No clear spot is left on the page.");
+    expect(report).toContain("1 arrow was left out.");
+  });
+});
+
+describe("E: uploads keep the marks on their molecules", () => {
+  it("appends a native tetramethylammonium with its charge mark, intact", async () => {
+    const { surface, page } = await mount();
+    const empty = createEmptyDocument();
+    const drawn = nativeMolecule(empty, "quat",
+      [atom("n", "N", 300, 300, { formalCharge: 1 }), atom("c1", "C", 300, 278), atom("c2", "C", 322, 300), atom("c3", "C", 300, 322), atom("c4", "C", 278, 300)],
+      [bond("b1", "n", "c1"), bond("b2", "n", "c2"), bond("b3", "n", "c3"), bond("b4", "n", "c4")]);
+    const molecule: MoleculeObject = { ...drawn, atoms: drawn.atoms.map(entry => (entry.element === "N" ? { ...entry, markCharge: 1 } : entry)) };
+    const mark: ElectronMarkObject = {
+      id: "plus", type: "electron-mark", markKind: "charge", charge: 1, x: 304, y: 288, width: 8, height: 8, rotation: 0, style: {},
+      anchor: { kind: "atom", objectId: "quat", atomId: "n" }, atomAssociation: "explicit"
+    };
+    const file = new File([serializeDocument({ ...empty, pages: [{ ...empty.pages[0]!, objects: [molecule, mark] }] })], "quat.chemdraft");
+    const input = byId<HTMLInputElement>("b-file");
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    input.dispatchEvent(new Event("change"));
+    await page.settle();
+    const source = surface.appendedSources[0] as ChemDraftDocument;
+    expect(source.pages.map(entry => entry.objects.map(object => object.type))).toEqual([["molecule", "electron-mark"]]);
+    const objects = surface.document!.pages[0]!.objects;
+    const added = objects.find(object => object.type === "molecule")!;
+    const carried = objects.find(object => object.type === "electron-mark") as ElectronMarkObject;
+    expect(carried.anchor).toMatchObject({ kind: "atom", objectId: added.id, atomId: "n" });
+    expect(byId("b-import-report").textContent).not.toMatch(/not a molecule/);
+    expect(byId("b-import-report").textContent).toContain("1 charge or radical mark came with its molecule.");
+  });
+});
+
+describe("F: the enlarged cut view", () => {
+  it("gives every bond of a 40-carbon chain its own tap target at 375 px, scrolling, with a close button", async () => {
+    const width = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { value: 375, configurable: true });
+    try {
+      const chain = "C".repeat(40);
+      const { surface, page } = await mount({ nameLookup: { lookup: async () => "tetracontane" } });
+      const [id] = place(surface, chain);
+      await next(page);
+      await page.settle();
+      const tile = tileOf(page, id!);
+      // On the tile, fitted to a phone's width, the chain's tap targets run into each other.
+      const tileSvg = tile.querySelector<SVGSVGElement>("svg.b-structure")!;
+      const fitted = Math.min(1, (375 - 40) / Number(tileSvg.getAttribute("width")));
+      const tileSegments = [...tileSvg.querySelectorAll(".b-bond-hit")].map(line => segmentOf(line, fitted));
+      expect(minimumGap(tileSegments)).toBeLessThan(BOND_HIT_PX);
+      const open = tile.querySelector<HTMLButtonElement>(".b-zoom-open")!;
+      open.focus();
+      await click(page, open);
+      const dialog = byId("b-zoom");
+      expect(dialog.hidden).toBe(false);
+      expect(dialog.getAttribute("role")).toBe("dialog");
+      const svg = dialog.querySelector<SVGSVGElement>("svg.b-zoom-structure")!;
+      const scale = Number(svg.getAttribute("width")) / Number(svg.getAttribute("viewBox")!.split(" ")[2]);
+      const hits = [...svg.querySelectorAll(".b-bond-hit")];
+      expect(hits).toHaveLength(39);
+      const segments = hits.map(line => segmentOf(line, scale));
+      // No two bonds' targets (BOND_HIT_PX across) overlap, so each bond can be tapped on its own.
+      expect(minimumGap(segments)).toBeGreaterThanOrEqual(BOND_HIT_PX);
+      for (const hit of hits) expect(Number(hit.getAttribute("stroke-width"))).toBeGreaterThanOrEqual(24);
+      // Wider than a phone: the view scrolls (builder.css .b-zoom-view) and the drawing is not shrunk to fit.
+      expect(Number(svg.getAttribute("width"))).toBeGreaterThan(375);
+      // A tap in the enlarged view cuts that bond (or says why not) on the tile too.
+      const problem = () => page.state.problems[Object.keys(page.state.problems)[0]!]!;
+      const before = [...problem().cuts];
+      const bondIndex = Number(hits[19]!.getAttribute("data-bond"));
+      hits[19]!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await page.settle();
+      const changed = problem().cuts.includes(bondIndex) !== before.includes(bondIndex);
+      expect(changed || byId("b-zoom-status").textContent !== "").toBe(true);
+      expect(byId("b-zoom").querySelector(`[data-bond="${bondIndex}"]`)!.getAttribute("aria-pressed")).toBe(String(problem().cuts.includes(bondIndex)));
+      await click(page, byId("b-zoom-close"));
+      expect(dialog.hidden).toBe(true);
+      expect(document.activeElement).toBe(tileOf(page, id!).querySelector(".b-zoom-open"));
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: width, configurable: true });
+    }
+  }, 30_000);
+});
+
+function segmentOf(line: Element, scale: number): HitSegment {
+  const value = (name: string) => Number(line.getAttribute(name)) * scale;
+  return { bond: Number(line.getAttribute("data-bond")), x1: value("x1"), y1: value("y1"), x2: value("x2"), y2: value("y2") };
+}
+
+/** The smallest gap between two tap targets' centre lines, screen pixels. */
+function minimumGap(segments: readonly HitSegment[]): number {
+  let gap = Infinity;
+  for (let i = 0; i < segments.length; i++) for (let j = i + 1; j < segments.length; j++) gap = Math.min(gap, segmentDistance(segments[i]!, segments[j]!));
+  return gap;
+}
+
+describe("H and I: wedges and ring cuts", () => {
+  it("offers Play without stereo for a drawing refused only for a drawn wedge (wedged ethane)", async () => {
+    const { surface, page } = await mount();
+    const empty = createEmptyDocument();
+    const ethane = nativeMolecule(empty, "ethane", [atom("a1", "C", 300, 300), atom("a2", "C", 319, 289)], [bond("b1", "a1", "a2", { display: { bondStyle: "wedge" } })]);
+    const result = surface.appendDrawing([ethane], "test");
+    expect(result.appended).toBe(true);
+    await next(page);
+    const tile = tiles()[0]!;
+    expect(tile.textContent).toContain(STEREO_REFUSAL);
+    const button = [...tile.querySelectorAll("button")].find(entry => entry.textContent === "Play without stereo");
+    expect(button).toBeDefined();
+    await click(page, button!);
+    expect(Object.values(page.state.problems)[0]!.smiles).toBe("CC");
+    expect(tiles()[0]!.querySelector(".b-tile-status")!.textContent).toContain("Stereo removed by you");
+  });
+
+  it("calls one card from a single ring cut a ring opened at one bond, not the whole molecule", async () => {
+    const ring = canonical("C1CCCCC1");
+    expect(piecesText(fragmentsForCuts(ring, []))).toBe("1 card: the whole molecule (no Start here).");
+    expect(piecesText(fragmentsForCuts(ring, [0]))).toBe("1 card: the ring opened at one bond (no Start here).");
+    const { surface, page } = await mount();
+    const [id] = place(surface, "C1CCCCC1");
+    await next(page);
+    const problem = () => Object.values(page.state.problems)[0]!;
+    const bondIndex = cuttableBonds(ring)[0]!;
+    if (problem().cuts.includes(bondIndex)) {
+      tileOf(page, id!).querySelector<SVGElement>(`[data-bond="${bondIndex}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await page.settle();
+    }
+    for (const cut of problem().cuts) {
+      tileOf(page, id!).querySelector<SVGElement>(`[data-bond="${cut}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await page.settle();
+    }
+    expect(problem().cuts).toEqual([]);
+    tileOf(page, id!).querySelector<SVGElement>(`[data-bond="${bondIndex}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await page.settle();
+    expect(problem().cuts).toEqual([bondIndex]);
+    expect(tileOf(page, id!).querySelector(".b-pieces")!.textContent).toBe("1 card: the ring opened at one bond (no Start here).");
+  });
+});
+
+describe("J: the upload's focus style", () => {
+  it("puts the file input just before its label, so the label shows the input's keyboard focus", async () => {
+    await mount();
+    const input = byId<HTMLInputElement>("b-file");
+    const label = document.querySelector<HTMLLabelElement>('.b-upload input[type="file"] + label')!;
+    expect(label).not.toBeNull();
+    expect(label.htmlFor).toBe("b-file");
+    expect(input.nextElementSibling).toBe(label);
+  });
 });

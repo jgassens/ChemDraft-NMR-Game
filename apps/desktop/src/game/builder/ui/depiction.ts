@@ -17,6 +17,14 @@ const BOND_PX = 46;
 const PADDING = 26;
 /** The tap target across a bond, CSS pixels (at least 24 px: the plan's minimum hit area). */
 export const BOND_HIT_PX = 28;
+/** How far from each end of a bond its tap target starts, as a share of the bond (the tile's drawing). */
+export const TILE_HIT_INSET = 0.16;
+/** The same in the enlarged cut view: shorter targets, so neighbouring bonds part at a smaller scale. */
+export const ZOOM_HIT_INSET = 0.25;
+/** The enlarged cut view's clear space between neighbouring tap targets, CSS pixels. */
+export const ZOOM_CLEARANCE_PX = 4;
+/** The enlarged cut view's largest scale (a drawing whose bonds cross cannot be parted by scaling). */
+export const MAX_ZOOM = 8;
 
 export interface DepictedAtom {
   x: number;
@@ -35,7 +43,7 @@ export type Depiction =
   | { status: "drawn"; width: number; height: number; atoms: DepictedAtom[]; bonds: DepictedBond[]; atomLabels: string[] }
   | { status: "declined"; reason: string };
 
-export const NOT_DRAWN = "Structure not drawn: the builder could not lay it out bond for bond.";
+export const NOT_DRAWN = "Structure not drawn: the Problem Setter could not lay it out bond for bond.";
 
 const SUPERSCRIPT: Record<string, string> = { 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶", 7: "⁷", 8: "⁸", 9: "⁹", "+": "⁺", "-": "⁻" };
 const SUBSCRIPT: Record<string, string> = { 0: "₀", 1: "₁", 2: "₂", 3: "₃", 4: "₄", 5: "₅", 6: "₆", 7: "₇", 8: "₈", 9: "₉" };
@@ -120,6 +128,64 @@ function svgElement<K extends keyof SVGElementTagNameMap>(doc: Document, name: K
   return element;
 }
 
+export interface HitSegment {
+  bond: number;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+/** Each bond's tap target as a segment in the drawing's own units (before any scale), `inset` from each end. */
+export function hitSegments(depiction: Extract<Depiction, { status: "drawn" }>, inset = TILE_HIT_INSET): HitSegment[] {
+  return depiction.bonds.map(bond => {
+    const a = depiction.atoms[bond.from]!;
+    const b = depiction.atoms[bond.to]!;
+    return { bond: bond.index, x1: a.x + (b.x - a.x) * inset, y1: a.y + (b.y - a.y) * inset, x2: b.x - (b.x - a.x) * inset, y2: b.y - (b.y - a.y) * inset };
+  });
+}
+
+/** The shortest distance between two segments. */
+export function segmentDistance(p: HitSegment, q: HitSegment): number {
+  const point = (x: number, y: number, s: HitSegment) => {
+    const dx = s.x2 - s.x1;
+    const dy = s.y2 - s.y1;
+    const length = dx * dx + dy * dy;
+    const t = length === 0 ? 0 : Math.max(0, Math.min(1, ((x - s.x1) * dx + (y - s.y1) * dy) / length));
+    return Math.hypot(x - (s.x1 + t * dx), y - (s.y1 + t * dy));
+  };
+  const cross = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) => (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  const d1 = cross(p.x1, p.y1, p.x2, p.y2, q.x1, q.y1);
+  const d2 = cross(p.x1, p.y1, p.x2, p.y2, q.x2, q.y2);
+  const d3 = cross(q.x1, q.y1, q.x2, q.y2, p.x1, p.y1);
+  const d4 = cross(q.x1, q.y1, q.x2, q.y2, p.x2, p.y2);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return 0;
+  return Math.min(point(p.x1, p.y1, q), point(p.x2, p.y2, q), point(q.x1, q.y1, p), point(q.x2, q.y2, p));
+}
+
+/**
+ * The enlarged cut view's scale for a drawing: the smallest (at least 1) at which no two bonds' tap targets
+ * (BOND_HIT_PX across, ZOOM_HIT_INSET from the bond ends, kept that wide at any scale) overlap, with
+ * ZOOM_CLEARANCE_PX between them; at most MAX_ZOOM.
+ */
+export function zoomScale(depiction: Extract<Depiction, { status: "drawn" }>): number {
+  const segments = hitSegments(depiction, ZOOM_HIT_INSET);
+  let closest = Infinity;
+  for (let i = 0; i < segments.length; i++) {
+    for (let j = i + 1; j < segments.length; j++) closest = Math.min(closest, segmentDistance(segments[i]!, segments[j]!));
+  }
+  if (!Number.isFinite(closest)) return 1;
+  if (closest <= 0) return MAX_ZOOM;
+  return Math.min(MAX_ZOOM, Math.max(1, (BOND_HIT_PX + ZOOM_CLEARANCE_PX) / closest));
+}
+
+export interface TileDrawingOptions {
+  /** Screen pixels per drawing unit (1 on a tile; zoomScale in the enlarged cut view). */
+  scale?: number;
+  /** Where each tap target starts along its bond (TILE_HIT_INSET; ZOOM_HIT_INSET in the enlarged view). */
+  hitInset?: number;
+}
+
 export interface TileDrawing {
   /** The SVG (drawn) or a paragraph with the reason and the cuts as text (declined). */
   element: Element;
@@ -131,7 +197,9 @@ export interface TileDrawing {
  * Draw a target's tile structure. `fragments` gives the cuts and the Start here piece (null for one card).
  * Every bond gets a focusable tap target (`data-bond`), labelled with its atoms and whether it is cut.
  */
-export function drawTile(doc: Document, smiles: string, fragments: BuilderFragments, name: string): TileDrawing {
+export function drawTile(doc: Document, smiles: string, fragments: BuilderFragments, name: string, options: TileDrawingOptions = {}): TileDrawing {
+  const scale = options.scale ?? 1;
+  const inset = options.hitInset ?? TILE_HIT_INSET;
   const depiction = depictTargetSmiles(smiles);
   if (depiction.status === "declined") {
     const element = doc.createElement("p");
@@ -146,7 +214,7 @@ export function drawTile(doc: Document, smiles: string, fragments: BuilderFragme
   }
   const { width, height, atoms, bonds } = depiction;
   const svg = svgElement(doc, "svg", {
-    viewBox: `0 0 ${width.toFixed(1)} ${height.toFixed(1)}`, width: width.toFixed(1), height: height.toFixed(1),
+    viewBox: `0 0 ${width.toFixed(1)} ${height.toFixed(1)}`, width: (width * scale).toFixed(1), height: (height * scale).toFixed(1),
     role: "group", "aria-label": `Structure of ${name || "this problem"}; tap a single bond to cut or join it`, class: "b-structure"
   });
   // Start here: a soft halo under its atoms and bonds.
@@ -210,20 +278,19 @@ export function drawTile(doc: Document, smiles: string, fragments: BuilderFragme
   }
   // Tap targets, over everything: the middle of each bond, at least BOND_HIT_PX across on screen.
   const hits = svgElement(doc, "g", { class: "b-hits" });
-  for (const bond of bonds) {
-    const a = atoms[bond.from]!;
-    const b = atoms[bond.to]!;
-    const inset = 0.16;
+  const segments = hitSegments(depiction, inset);
+  bonds.forEach((bond, at) => {
+    const segment = segments[at]!;
     const cut = cuts.has(bond.index);
     const kind = bond.order === 1 ? "single" : bond.order === 2 ? "double" : "triple";
     const hit = svgElement(doc, "line", {
-      x1: a.x + (b.x - a.x) * inset, y1: a.y + (b.y - a.y) * inset, x2: b.x - (b.x - a.x) * inset, y2: b.y - (b.y - a.y) * inset,
+      x1: segment.x1, y1: segment.y1, x2: segment.x2, y2: segment.y2,
       class: "b-bond-hit", "data-bond": bond.index, tabindex: 0, role: "button", "stroke-width": BOND_HIT_PX,
       "aria-pressed": String(cut),
       "aria-label": `${kind} bond ${depiction.atomLabels[bond.from]}–${depiction.atomLabels[bond.to]} (bond ${bond.index}), ${cut ? "cut" : "not cut"}`
     });
     hits.append(hit);
-  }
+  });
   svg.append(hits);
   return { element: svg, editable: true };
 }
