@@ -33,6 +33,20 @@ describe("choosing one name per dictionary row", () => {
     expect(chooseName("!oxobutane|butanone|2-butanone", "butanone")).toBe("Butanone");
     expect(chooseName("Advil|Nurofen", "Ibuprofen")).toBeUndefined();
   });
+
+  it("never suggests a name marked as a brand or lookup preference, and needs OPSIN's provenance for any name", () => {
+    // The marked lowercase brand: not from column 2, and not even when column 5 also holds it.
+    expect(chooseName("!xanax", "")).toBeUndefined();
+    expect(chooseName("!xanax|alprazolam", "")).toBeUndefined();
+    expect(chooseName("!xanax", "xanax")).toBeUndefined();
+    expect(chooseName("!Xanax|alprazolam", "xanax|alprazolam")).toBe("Alprazolam");
+    // A marked chemical name is set aside the same way; the row keeps its other OPSIN names.
+    expect(chooseName("!propane", "")).toBeUndefined();
+    expect(chooseName("!oxobutane|butanone", "oxobutane|butanone")).toBe("Butanone");
+    // Column 2 alone, marked or not, is never a source: nothing there verifies a chemical name.
+    expect(chooseName("xanax|alprazolam", "")).toBeUndefined();
+    expect(chooseName("acetone|propanone", "")).toBeUndefined();
+  });
 });
 
 describe("the index of the real dictionary", () => {
@@ -45,8 +59,8 @@ describe("the index of the real dictionary", () => {
   it("names the plan's teaching molecules, and nothing for a stated configuration", async () => {
     expect(index.format).toBe(NAME_INDEX_FORMAT);
     expect(NAME_INDEX_FORMAT).toBe(LOOKUP_FORMAT);
-    // Only names with chemical-name provenance (column 5, or a `!`-marked column-2 name): 7,176 on the 2026-11-09 snapshot.
-    expect(stats.named).toBeGreaterThan(7_000);
+    // Only column-5 names (OPSIN's provenance), none marked `!`: 6,799 on the 2026-11-09 snapshot.
+    expect(stats.named).toBeGreaterThan(6_500);
     const name = (smiles: string) => index.entries[nameKeyOf(smiles)!];
     expect(name("CC(C)=O")).toBe("Acetone");
     expect(name("CCC(C)=O")).toBe("Butanone");
@@ -63,12 +77,13 @@ describe("the index of the real dictionary", () => {
   });
 
   it("gives no name to an ID code two rows share with different names", () => {
-    const rows = ["CCO\t\t\t\tethanol", "OCC\t\t\t\tethyl alcohol", "CCC\t\t\t\tpropane", "C(C)C\t!propane\t\t\t", "C/C=C/C\t\t\t\ttrans-2-butene", "CC.O\t\t\t\tsomething"].join("\n");
+    const rows = ["CCO\t\t\t\tethanol", "OCC\t\t\t\tethyl alcohol", "CCC\t\t\t\tpropane", "C(C)C\tpropane\t\t\t", "C/C=C/C\t\t\t\ttrans-2-butene", "CC.O\t\t\t\tsomething", "CC(C)C\t!isobutane\t\t\tisobutane"].join("\n");
     const { index: small, stats: counts } = buildNameIndex(rows, OCL);
     expect(small.entries[nameKeyOf("CCO")!]).toBeUndefined();
     expect(small.entries[nameKeyOf("CCC")!]).toBe("Propane");
     expect(Object.keys(small.entries)).toHaveLength(1);
-    expect(counts).toMatchObject({ ambiguous: 1, skippedStereo: 1, skippedParts: 1 });
+    expect(small.entries[nameKeyOf("CC(C)C")!]).toBeUndefined();
+    expect(counts).toMatchObject({ ambiguous: 1, skippedStereo: 1, skippedParts: 1, skippedNoName: 2 });
   });
 
   it("is deterministic: the same index whatever the row order", () => {

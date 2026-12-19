@@ -11,9 +11,10 @@
  * - a reader warning that may touch chemistry refuses the molecule it names (by its id, the id it had in the
  *   file, or the file id of one of its atoms or bonds), or every molecule of the file when it names none the
  *   builder can trace; informational warnings (INFORMATIONAL_WARNING) are listed;
- * - a page that holds a bracket, a bracket group or a repeat count (of any kind or usage), or that a bracket or
- *   repeat-unit reader warning names, is refused as a whole with BRACKETS_REFUSAL; such a warning that names no
- *   page refuses every page of the file;
+ * - a page that holds a bracket, a bracket group or a repeat count (of any kind or usage, anywhere in its
+ *   objects' data: findBracket in mark/brackets.ts, the one detector), or that a bracket or repeat-unit reader
+ *   warning names, is refused as a whole with BRACKETS_REFUSAL; such a warning that names no page, or a bracket
+ *   in the document's preserved fields, refuses every page of the file;
  * - every page of a file is read, and the page count is stated;
  * - a pasted SMILES followed by a CXSMILES extension block (" |...|") is refused before it is read: the
  *   block is chemistry (radicals, stereo groups) the plain SMILES does not carry;
@@ -29,6 +30,7 @@ import {
 } from "@chemdraft/document-workflow-core";
 import * as OCL from "openchemlib";
 import { openNativeDocument, parseSelectionClipboardPayload, SMILES_PASTE_OPTIONS } from "../../../documentWorkflow";
+import { BRACKETS_REFUSAL, findBracket } from "../../mark/brackets";
 import { emptyGameDocument, readDrawing } from "../../mark/molecule";
 
 /** The largest file or picture the builder reads. */
@@ -88,7 +90,8 @@ interface ReaderWarning {
   sourceObjectId?: string;
 }
 
-export const BRACKETS_REFUSAL = "Brackets and repeat units are not supported in problem sets; remove them and try again.";
+/** The one plain bracket message (mark/brackets.ts), re-exported here for the importers' callers. */
+export { BRACKETS_REFUSAL };
 export const UNATTRIBUTED_WARNING = (message: string) =>
   `The file reader reported a change it could not tie to one molecule, so no molecule of the file was added: ${message}`;
 
@@ -119,32 +122,14 @@ function isBracketWarning(warning: ReaderWarning): boolean {
   return /bracket|repeat|sru|polymer/i.test(warning.code) || /bracket|repeat/i.test(warning.message);
 }
 
-/** Keys whose string value names an object's kind (a native type, an unknown object's source type, a raw element or graphic type). */
-const KIND_KEYS = new Set(["type", "sourceObjectType", "name", "GraphicType"]);
-
-/**
- * Whether a page object is, holds or carries a bracket, a bracket group or a repeat count, wherever the reader
- * put it: a native bracket, an unknown object preserved from a bracket group, or bracket or repeat fields kept
- * in compatibility data. Bounded by the import's size; deep nesting is taken as a bracket (refused).
- */
-function carriesBracket(value: unknown, depth = 0): boolean {
-  if (depth > 64) return true;
-  if (Array.isArray(value)) return value.some(entry => carriesBracket(entry, depth + 1));
-  if (value === null || typeof value !== "object") return false;
-  for (const [key, entry] of Object.entries(value)) {
-    if (/bracket|repeat/i.test(key)) return true;
-    if (KIND_KEYS.has(key) && typeof entry === "string" && /bracket|repeat/i.test(entry)) return true;
-    if (carriesBracket(entry, depth + 1)) return true;
-  }
-  return false;
-}
-
 /** The pages (by index) refused for brackets: those that carry one, those a bracket warning names, every page for a warning that names none. */
 function bracketPages(document: ChemDraftDocument, warnings: readonly ReaderWarning[]): Set<number> {
   const refused = new Set<number>();
+  // The one bracket detector (mark/brackets.ts), page by page; preserved document-level fields name every page.
   document.pages.forEach((page, index) => {
-    if (page.objects.some(object => object.type === "bracket" || carriesBracket(object))) refused.add(index);
+    if (findBracket({ ...document, pages: [page], compatibility: { warnings: [] } })) refused.add(index);
   });
+  if (findBracket({ ...document, pages: [] })) for (const index of document.pages.keys()) refused.add(index);
   // An id on several pages names each of them.
   const pagesOf = new Map<string, Set<number>>();
   document.pages.forEach((page, index) => {

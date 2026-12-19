@@ -1,8 +1,8 @@
 /**
- * The reverse name index's choice of one name per dictionary row (scripts/build-name-index.mjs): names with
- * positive chemical-name provenance only: column 5 (names OPSIN understood), or a column-2 name the README's
- * `!` marker says upstream preferred; never an unmarked column-2 name, which may be a brand. The index over the real dictionary is tested in
- * scripts/build-name-index.test.ts.
+ * The Problem Setter's reverse name index's choice of one name per dictionary row (scripts/build-name-index.mjs):
+ * names with OPSIN's provenance only (column 5); never a column-2 name on its own, which may be a brand; and never a
+ * name the README's `!` marker flags as a lookup preference ("!xanax"), from either column. The index over the real
+ * dictionary is tested in scripts/build-name-index.test.ts.
  */
 import { describe, expect, it } from "vitest";
 // @ts-expect-error The build script is plain JavaScript with no type declarations.
@@ -26,10 +26,13 @@ describe("choosing a row's name", () => {
     expect(chooseName("", "")).toBeUndefined();
   });
 
-  it("names a row from column 2 only by the one name the README's `!` marker says upstream preferred", () => {
-    expect(chooseName("!propane|propyl hydride", "")).toBe("Propane");
+  it("never suggests a name the `!` marker flags (a brand or lookup preference), and never names a row from column 2 alone", () => {
+    expect(chooseName("!xanax", "")).toBeUndefined();
+    expect(chooseName("!xanax", "xanax")).toBeUndefined();
     expect(chooseName("!xanax|Xanax", "")).toBeUndefined();
+    expect(chooseName("!propane|propyl hydride", "")).toBeUndefined();
     expect(chooseName("!oxobutane|!methyl acetone", "")).toBeUndefined();
     expect(chooseName("!oxobutane|butanone", "butanone")).toBe("Butanone");
+    expect(chooseName("!oxobutane|butanone", "oxobutane|butanone")).toBe("Butanone");
   });
 });

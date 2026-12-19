@@ -1,5 +1,5 @@
 /**
- * Cuts and fragments for the problem-set builder: which bonds of a target a tutor may cut, the default
+ * Cuts and fragments for the Problem Setter (the problem-set builder): which bonds of a target a tutor may cut, the default
  * cuts, the fragments a set of cuts gives, the "faithful" check that those fragments are exactly the
  * target taken apart (stronger than the game's existential fragment check), and the Start here piece.
  *
@@ -9,6 +9,11 @@
  *
  * Nothing here changes a cut silently: a refused cut says why, and default cuts that had to be reduced say
  * so (`adjusted`).
+ *
+ * Every check runs against a time budget (CHECK_BUDGET_MS, 2 s, limits.ts): default cuts and all their retries
+ * share one, and so does a tap. What does not fit is refused with a plain reason (TOO_MANY_WAYS, CHECK_TOO_LONG),
+ * never a stall. The page runs these in a Web Worker (checks.ts, checksWorker.ts, checksClient.ts); the
+ * synchronous functions here are what the worker runs, and what tests call.
  */
 import * as OCL from "openchemlib";
 import type { AssembledGraph } from "../../mark/assembledStructure";
@@ -18,13 +23,22 @@ import {
   fragmentsFromCuts, generatedCuts, generatedOrder, OPEN_VALENCE, preparedTarget, smilesStructureError, templateFromSmiles, type FragmentTemplate
 } from "../../mark/fragments";
 import { assembledGraphSolves } from "../../mark/solved";
+import { CHECK_BUDGET_MS, now } from "./limits";
 
 export const NOT_SINGLE = "Only single bonds can be cut";
 export const HYDROGEN_BOND = "A bond to hydrogen cannot be cut";
 export const NITRO_BOND = "A nitro group stays in one piece";
 export const NO_SUCH_BOND = "There is no such bond in this molecule";
 export const CANNOT_JOIN = "These cuts would leave a piece the game cannot join";
-/** The most heavy atoms a builder target may have, so the synchronous faithful check stays short (cuts.test.ts times it). */
+/** Default cuts that did not fit the time budget: the tile starts uncut, and the tutor marks the cuts. */
+export const TOO_MANY_WAYS = "Too many ways to cut this one automatically: mark the cuts yourself.";
+/** A tutor's cuts whose check did not fit the time budget. */
+export const CHECK_TOO_LONG = "Checking these cuts took too long. Cut fewer bonds, or cut them elsewhere.";
+/** Not even the uncut target passes the faithful check (shown on the tile; readMolecule.ts re-exports it). */
+export const NOT_CUTTABLE_REFUSAL = "The game cannot check this molecule from fragments, even uncut.";
+/** The failure the faithful check gives when its deadline passes (the result is not cached). */
+export const CHECK_TIMED_OUT = "the check did not finish within its time budget";
+/** The most heavy atoms a Problem Setter target may have (owner's cap), so one faithful check stays well inside its budget. */
 export const MAX_BUILDER_HEAVY_ATOMS = 40;
 export const TOO_LARGE_FOR_SET = `Too large for a problem set: at most ${MAX_BUILDER_HEAVY_ATOMS} heavy atoms`;
 
@@ -208,7 +222,12 @@ export function fragmentsForCuts(smiles: string, cuts: Iterable<number>): Builde
 // ---------------------------------------------------------------------------------------------------------
 // The faithful check
 
-export type FaithfulCheck = { ok: true; fragments: BuilderFragments } | { ok: false; failures: string[] };
+export type FaithfulCheck =
+  | { ok: true; fragments: BuilderFragments }
+  /** `timedOut`: the deadline passed before the check could decide (CHECK_TIMED_OUT among the failures). */
+  | { ok: false; failures: string[]; timedOut?: true };
+
+const timedOut = (): FaithfulCheck => ({ ok: false, failures: [CHECK_TIMED_OUT], timedOut: true });
 
 /** Bonds of a read-back fragment that OpenChemLib perceives as aromatic in its own SMILES (as "a1-a2" keys). */
 function readBackAromatic(template: FragmentTemplate): Set<string> {
@@ -291,13 +310,19 @@ function isomorphism(
  * the bonds they were cut from gives the target, judged as the game judges an assembly (assembledGraphSolves):
  * first as a graph, then for real, by the game's own FragmentAssembly dealing the read-back cards and joining
  * every cut bond with its join, layout included (joinInTheGame).
+ *
+ * `deadline` (a `now()` time, limits.ts) bounds it: it is looked at between the steps and inside (e), and once it
+ * has passed the result is `{ ok: false, timedOut: true }`, which is not cached. A result that decided is the
+ * same whatever the deadline, and is cached.
  */
-export function faithfulCheck(smiles: string, cuts: Iterable<number>, nodeBudget = NODE_BUDGET): FaithfulCheck {
+export function faithfulCheck(smiles: string, cuts: Iterable<number>, nodeBudget = NODE_BUDGET, deadline = Infinity): FaithfulCheck {
   const list = [...cuts];
   const key = JSON.stringify([smiles, [...new Set(list)].sort((a, b) => a - b), nodeBudget]);
   const cached = faithfulChecks.get(key);
   if (cached) return cached;
-  const check = uncachedFaithfulCheck(smiles, list, nodeBudget);
+  if (now() >= deadline) return timedOut();
+  const check = uncachedFaithfulCheck(smiles, list, nodeBudget, deadline);
+  if (!check.ok && check.timedOut) return check;
   // A small cache: a tutor's taps, Done, and the tests repeat the same few sets.
   if (faithfulChecks.size >= 2000) faithfulChecks.delete(faithfulChecks.keys().next().value!);
   faithfulChecks.set(key, check);
@@ -306,7 +331,8 @@ export function faithfulCheck(smiles: string, cuts: Iterable<number>, nodeBudget
 
 const faithfulChecks = new Map<string, FaithfulCheck>();
 
-function uncachedFaithfulCheck(smiles: string, cuts: readonly number[], nodeBudget: number): FaithfulCheck {
+function uncachedFaithfulCheck(smiles: string, cuts: readonly number[], nodeBudget: number, deadline: number): FaithfulCheck {
+  const late = () => now() >= deadline;
   let fragments: BuilderFragments;
   let target: CutTarget;
   try {
@@ -315,6 +341,7 @@ function uncachedFaithfulCheck(smiles: string, cuts: readonly number[], nodeBudg
   } catch (error) {
     return { ok: false, failures: [(error as Error).message] };
   }
+  if (late()) return timedOut();
   const { molecule } = target;
   const heavy = molecule.getAtoms();
   const cutSet = new Set(fragments.cuts);
@@ -364,6 +391,7 @@ function uncachedFaithfulCheck(smiles: string, cuts: readonly number[], nodeBudg
     if (!kept) failures.push(`(c) bond ${bond}, which is not cut, is not kept with its order`);
   }
   if (failures.length > 0) return { ok: false, failures };
+  if (late()) return timedOut();
 
   // (d)
   const maps: number[][] = [];
@@ -382,9 +410,12 @@ function uncachedFaithfulCheck(smiles: string, cuts: readonly number[], nodeBudg
     else maps.push(map);
   });
   if (failures.length > 0) return { ok: false, failures };
+  if (late()) return timedOut();
 
   // (e)
-  const check = checkFragmentsWithin(smiles, fragments.readBack, nodeBudget).check;
+  const within = checkFragmentsWithin(smiles, fragments.readBack, nodeBudget, deadline);
+  if (within.timedOut) return timedOut();
+  const check = within.check;
   if (check.status !== "buildable") {
     failures.push(`(e) the game's fragment check finds them ${check.status}${check.status === "unbuildable" ? ` (${check.reason})` : ""}`);
     return { ok: false, failures };
@@ -423,6 +454,7 @@ function uncachedFaithfulCheck(smiles: string, cuts: readonly number[], nodeBudg
     }
     graph.bonds.push({ a, b, order });
   }
+  if (late()) return timedOut();
   let solves = false;
   try {
     solves = assembledGraphSolves(smiles, graph);
@@ -430,6 +462,7 @@ function uncachedFaithfulCheck(smiles: string, cuts: readonly number[], nodeBudg
     solves = false;
   }
   if (!solves) return { ok: false, failures: ["(f) joining the fragments along their cut bonds does not give the target"] };
+  if (late()) return timedOut();
   const joined = joinInTheGame(smiles, fragments, [...ports.entries()].map(([bond, pair]) => ({
     bond, ends: pair.map(port => ({ fragment: port.fragment, star: maps[port.fragment][port.star] }))
   })));
@@ -499,32 +532,78 @@ export interface DefaultCuts {
 }
 
 /**
+ * Default cuts within a time budget: `{ status: "cuts", ... }`, or `{ status: "none", reason }` with
+ * - TOO_MANY_WAYS (`timedOut: true`) when the budget ran out first: the tile starts uncut and the tutor marks the cuts;
+ * - NOT_CUTTABLE_REFUSAL when not even the uncut target passes (it cannot be offered);
+ * - the target's own refusal (an unreadable SMILES, TOO_LARGE_FOR_SET).
+ */
+export type DefaultCutsOutcome =
+  | ({ status: "cuts" } & DefaultCuts)
+  | { status: "none"; reason: string; timedOut: boolean };
+
+/**
  * The default cuts: the generator's grouping (generateFragments) with every cut that is not cuttable
  * removed. If those fail the faithful check, cuts are removed highest bond index first, each at most once,
- * until it passes (`adjusted`). Undefined when not even the uncut target passes (it cannot be offered).
+ * until it passes (`adjusted`). Every check and retry shares one budget of `budgetMs` (CHECK_BUDGET_MS).
  */
-export function defaultCuts(smiles: string): DefaultCuts | undefined {
+export function defaultCutsWithin(smiles: string, budgetMs = CHECK_BUDGET_MS): DefaultCutsOutcome {
+  const deadline = now() + budgetMs;
   let target: CutTarget;
   try {
     target = cutTarget(smiles);
-  } catch {
-    return undefined;
+  } catch (error) {
+    return { status: "none", reason: (error as Error).message, timedOut: false };
   }
   const cuts = [...generatedCuts(target.molecule)].filter(bond => isCuttableBond(target, bond).cuttable).sort((a, b) => a - b);
-  let check = faithfulCheck(smiles, cuts);
+  let check = faithfulCheck(smiles, cuts, NODE_BUDGET, deadline);
   let adjusted = false;
-  while (!check.ok && cuts.length > 0) {
+  while (!check.ok && !check.timedOut && cuts.length > 0) {
     cuts.pop();
     adjusted = true;
-    check = faithfulCheck(smiles, cuts);
+    check = faithfulCheck(smiles, cuts, NODE_BUDGET, deadline);
   }
-  return check.ok ? { cuts: check.fragments.cuts, adjusted, fragments: check.fragments } : undefined;
+  if (check.ok) return { status: "cuts", cuts: check.fragments.cuts, adjusted, fragments: check.fragments };
+  return check.timedOut
+    ? { status: "none", reason: TOO_MANY_WAYS, timedOut: true }
+    : { status: "none", reason: NOT_CUTTABLE_REFUSAL, timedOut: false };
 }
 
-export type ToggleResult = { ok: true; cuts: number[]; fragments: BuilderFragments } | { ok: false; reason: string };
+/**
+ * defaultCutsWithin, synchronously, as the default cuts alone: undefined when there are none (no time, not
+ * cuttable even uncut, or a refused target). Kept for tests; the page asks the worker (checksClient.ts).
+ */
+export function defaultCuts(smiles: string, budgetMs = CHECK_BUDGET_MS): DefaultCuts | undefined {
+  const outcome = defaultCutsWithin(smiles, budgetMs);
+  return outcome.status === "cuts" ? { cuts: outcome.cuts, adjusted: outcome.adjusted, fragments: outcome.fragments } : undefined;
+}
 
-/** A tap on a bond: the cuts with it toggled when the result is cuttable and passes the faithful check, else why not. */
-export function toggleCut(smiles: string, cuts: readonly number[], bond: number): ToggleResult {
+/** A tap's or a set of cuts' verdict. `timedOut`: the reason is CHECK_TOO_LONG. */
+export type ToggleResult = { ok: true; cuts: number[]; fragments: BuilderFragments } | { ok: false; reason: string; timedOut?: true };
+
+/**
+ * Whether exactly these cuts may stand (a restored draft's, or the cuts a tap gives): every one cuttable and the
+ * faithful check passing within `budgetMs`. A refusal gives the first uncuttable bond's reason, CANNOT_JOIN, or
+ * CHECK_TOO_LONG.
+ */
+export function checkCuts(smiles: string, cuts: readonly number[], budgetMs = CHECK_BUDGET_MS): ToggleResult {
+  const deadline = now() + budgetMs;
+  let target: CutTarget;
+  try {
+    target = cutTarget(smiles);
+  } catch (error) {
+    return { ok: false, reason: (error as Error).message };
+  }
+  for (const bond of cuts) {
+    const cuttable = isCuttableBond(target, bond);
+    if (!cuttable.cuttable) return { ok: false, reason: cuttable.reason };
+  }
+  const check = faithfulCheck(smiles, cuts, NODE_BUDGET, deadline);
+  if (check.ok) return { ok: true, cuts: check.fragments.cuts, fragments: check.fragments };
+  return check.timedOut ? { ok: false, reason: CHECK_TOO_LONG, timedOut: true } : { ok: false, reason: CANNOT_JOIN };
+}
+
+/** A tap on a bond: the cuts with it toggled when the result is cuttable and passes the faithful check within `budgetMs`, else why not. */
+export function toggleCut(smiles: string, cuts: readonly number[], bond: number, budgetMs = CHECK_BUDGET_MS): ToggleResult {
   let target: CutTarget;
   try {
     target = cutTarget(smiles);
@@ -533,7 +612,5 @@ export function toggleCut(smiles: string, cuts: readonly number[], bond: number)
   }
   const cuttable = isCuttableBond(target, bond);
   if (!cuttable.cuttable) return { ok: false, reason: cuttable.reason };
-  const next = cuts.includes(bond) ? cuts.filter(entry => entry !== bond) : [...cuts, bond];
-  const check = faithfulCheck(smiles, next);
-  return check.ok ? { ok: true, cuts: check.fragments.cuts, fragments: check.fragments } : { ok: false, reason: CANNOT_JOIN };
+  return checkCuts(smiles, cuts.includes(bond) ? cuts.filter(entry => entry !== bond) : [...cuts, bond], budgetMs);
 }

@@ -1,5 +1,5 @@
 /**
- * Writing the builder's problem set as a structures.js in the v17 format the game reads, and the guarantee
+ * Writing the Problem Setter's problem set as a structures.js in the v17 format the game reads, and the guarantee
  * of plan decision 4: before a download, the exact text about to be downloaded is parsed by the game's own
  * reader (parseStructuresFile) at the game's own limits, and the download is allowed only when that reading
  * has no notices, drops no entry, defers no check for lack of time, and gives back every problem as written,
@@ -19,13 +19,14 @@
  * declared-versus-actual check always agrees. The Start here fragment is written first: the game suggests a
  * loaded list's first fragment.
  */
+import { NODE_BUDGET } from "../../mark/fragmentCheck";
 import { OPEN_VALENCE } from "../../mark/fragments";
 import { parseStructuresFile, type ReadLimits, type StructuresBank } from "../../mark/structuresFile";
 import { faithfulCheck, type BuilderFragments } from "./cuts";
+import { CHECK_BUDGET_MS, MAX_BUILDER_PROBLEMS, now } from "./limits";
 import { builderTargetRefusal } from "./readMolecule";
 
-/** The most problems one builder set may hold. */
-export const MAX_BUILDER_PROBLEMS = 60;
+export { MAX_BUILDER_PROBLEMS };
 /** The default time limit, seconds (the game's own default). */
 export const BUILDER_DEFAULT_TIME_LIMIT = 25;
 
@@ -76,8 +77,11 @@ export const FILE_HEADER = [
 
 const positiveSeconds = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value > 0;
 
-/** What is wrong with a set before anything is written (an empty list when nothing is). */
-export function builderSetIssues(set: BuilderSet): BuilderSetIssue[] {
+/**
+ * What is wrong with a set before anything is written (an empty list when nothing is). Each problem's faithful
+ * check gets `budgetMs` of its own (CHECK_BUDGET_MS); one that does not fit is an issue, never a stall.
+ */
+export function builderSetIssues(set: BuilderSet, budgetMs = CHECK_BUDGET_MS): BuilderSetIssue[] {
   const issues: BuilderSetIssue[] = [];
   const total = set.levels.reduce((sum, level) => sum + level.problems.length, 0);
   if (set.defaultTimeLimit !== undefined && !positiveSeconds(set.defaultTimeLimit)) {
@@ -99,8 +103,9 @@ export function builderSetIssues(set: BuilderSet): BuilderSetIssue[] {
         add(refusal);
         return;
       }
-      const check = faithfulCheck(problem.smiles, problem.cuts);
-      if (!check.ok) add(`its cuts do not give fragments the game can join (${check.failures.join("; ")}).`);
+      const check = faithfulCheck(problem.smiles, problem.cuts, NODE_BUDGET, now() + budgetMs);
+      if (!check.ok && check.timedOut) add("checking its cuts took too long. Cut fewer bonds, or cut them elsewhere.");
+      else if (!check.ok) add(`its cuts do not give fragments the game can join (${check.failures.join("; ")}).`);
     });
   });
   return issues;
@@ -120,8 +125,8 @@ function fragmentEntries(fragments: BuilderFragments) {
 }
 
 /** The structures.js text of a set. Throws a BuilderSetError when builderSetIssues finds anything. */
-export function writeStructuresFile(set: BuilderSet): string {
-  const issues = builderSetIssues(set);
+export function writeStructuresFile(set: BuilderSet, budgetMs = CHECK_BUDGET_MS): string {
+  const issues = builderSetIssues(set, budgetMs);
   if (issues.length > 0) throw new BuilderSetError(issues);
   const defaultTimeLimit = set.defaultTimeLimit ?? BUILDER_DEFAULT_TIME_LIMIT;
   const data = {
@@ -129,7 +134,8 @@ export function writeStructuresFile(set: BuilderSet): string {
     levels: set.levels.map(level => ({
       title: level.title.trim(),
       problems: level.problems.map(problem => {
-        const check = faithfulCheck(problem.smiles, problem.cuts);
+        // Passed in builderSetIssues, so cached; the deadline only guards an evicted entry.
+        const check = faithfulCheck(problem.smiles, problem.cuts, NODE_BUDGET, now() + budgetMs);
         if (!check.ok) throw new BuilderSetError([{ message: check.failures.join("; ") }]);
         return {
           name: problem.name.trim(),
@@ -150,14 +156,17 @@ export type BuilderSetCheck =
 
 /**
  * Plan decision 4: write the set, then parse that exact text with the game's reader at the game's limits
- * (`limits` is for tests only), and pass it only when the reading has zero notices and gives back every
+ * (`limits` is for tests only: the default is the game's own, TOTAL_CHECK_NODES 1,000,000 and TOTAL_CHECK_MS
+ * 1500 shared across the file), and pass it only when the reading has zero notices and gives back every
  * level and problem exactly as written: names, targets, hints, time limits and fragments, with no fragment
  * error, no target left unread and no check deferred.
  */
-export function checkBuilderSet(set: BuilderSet, limits: ReadLimits = {}, clock: () => number = () => performance.now()): BuilderSetCheck {
+export function checkBuilderSet(
+  set: BuilderSet, limits: ReadLimits = {}, clock: () => number = () => performance.now(), budgetMs = CHECK_BUDGET_MS
+): BuilderSetCheck {
   let text: string;
   try {
-    text = writeStructuresFile(set);
+    text = writeStructuresFile(set, budgetMs);
   } catch (error) {
     if (error instanceof BuilderSetError) return { ok: false, issues: [...error.issues] };
     return { ok: false, issues: [{ message: (error as Error).message }] };

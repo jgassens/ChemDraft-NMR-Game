@@ -4,14 +4,17 @@
  * OpenChemLib's canonical SMILES, and every refusal (the game reader's own, stereo, several parts, xenon) is
  * returned with its reason, never dropped.
  */
-import { applyPatch, type MoleculeObject } from "@chemdraft/chem-core";
+import { applyPatch, type ChemDraftDocument, type DocumentObject, type MoleculeObject } from "@chemdraft/chem-core";
 import { createSmilesMolecule, SMILES_PASTE_SOURCE } from "@chemdraft/document-workflow-core";
 import { depictSmiles2D } from "@chemdraft/ocl-adapter";
 import { describe, expect, it } from "vitest";
 import { emptyGameDocument, pageMolecules } from "../../mark/molecule";
 import { drawnDocument, type TestAtom } from "../../mark/testMolecules";
+import { findBracket } from "../../mark/brackets";
+import { MAX_BUILDER_PROBLEMS } from "./limits";
 import {
-  builderTargetRefusal, readBuilderCanvas, readBuilderMolecule, SEVERAL_PARTS_REFUSAL, SIZE_REFUSAL, STEREO_REFUSAL, XENON_REFUSAL, type BuilderTarget
+  BRACKETS_REFUSAL, builderTargetRefusal, CanvasRefusedError, countCanvasMolecules, RADICAL_REFUSAL, readBuilderCanvas, readBuilderMolecule, readCanvas,
+  SEVERAL_PARTS_REFUSAL, SIZE_REFUSAL, STEREO_REFUSAL, TOO_MANY_MOLECULES, XENON_REFUSAL, type BuilderTarget
 } from "./readMolecule";
 import { canonical, MOLECULE_SET } from "./testSet";
 
@@ -77,7 +80,8 @@ describe("one molecule object", () => {
     if (label.status === "refused") expect(label.reason).toMatch(/label is not an element/);
     const molecule = drawn(["C", "C"], [[0, 1, 1]]);
     const radical = readBuilderMolecule({ ...molecule, atoms: molecule.atoms.map((atom, index) => (index === 0 ? { ...atom, markRadicals: 1 } : atom)) });
-    expect(radical.status).toBe("refused");
+    expect(radical).toMatchObject({ status: "refused", reason: RADICAL_REFUSAL });
+    expect(builderTargetRefusal("C[CH2]")).toBe(RADICAL_REFUSAL);
   });
 
   it("reads abbreviations as the groups they stand for, and refuses an R group", () => {
@@ -126,5 +130,60 @@ describe("the canvas", () => {
     const [first, , third] = read as BuilderTarget[];
     expect(first.idcode).toBe(third.idcode);
     expect(first.smiles).toBe("CCO");
+  });
+});
+
+describe("the canvas as a whole: the authoritative bracket gate, and the 60-molecule limit", () => {
+  const canvasWith = (...molecules: MoleculeObject[]) => {
+    let document = emptyGameDocument("canvas");
+    for (const molecule of molecules) document = applyPatch(document, { op: "addObject", pageId: document.pages[0].id, object: molecule });
+    return document;
+  };
+  /** A pair of square brackets around a molecule, as the bracket tool (Shift+T) draws them. */
+  const bracketPair = (around: string): DocumentObject[] => (["open", "close"] as const).map((side, index) => ({
+    id: `bracket-${side}`, type: "bracket", bracketKind: "square", side, pairId: "pair", x: 80 + index * 80, y: 80, width: 10, height: 60,
+    rotation: 0, style: {}, containedObjectIds: [around]
+  }) as DocumentObject);
+
+  it("refuses a canvas with a bracket drawn by hand, whole: no tile is read, and readBuilderCanvas throws", () => {
+    let document = canvasWith(pasted("CCO", "a"), pasted("CC(C)=O", "b"));
+    for (const object of bracketPair("a")) document = applyPatch(document, { op: "addObject", pageId: document.pages[0].id, object });
+    const reading = readCanvas(document);
+    expect(reading).toMatchObject({ status: "refused", reason: BRACKETS_REFUSAL });
+    expect(reading.status === "refused" && reading.detail).toMatch(/bracket/);
+    expect(() => readBuilderCanvas(document)).toThrow(CanvasRefusedError);
+    expect(() => readBuilderCanvas(document)).toThrow(BRACKETS_REFUSAL);
+  });
+
+  it("refuses a canvas whose bracket group is kept inside an unknown embeddedobject, and a molecule carrying a repeat count", () => {
+    const plain = canvasWith(pasted("CCO", "a"));
+    const embedded = {
+      id: "u1", type: "unknown-compatibility-object", sourceFormat: "cdxml", sourceObjectType: "embeddedobject", x: 0, y: 0, width: 1, height: 1,
+      rotation: 0, style: {}, warning: "Unsupported CDXML object \"embeddedobject\" was preserved as an unknown compatibility object.",
+      raw: { name: "embeddedobject", attributes: { id: "40" }, children: [{ name: "bracketedgroup", attributes: { id: "41" }, children: [] }] }
+    };
+    const withEmbedded: ChemDraftDocument = { ...plain, pages: [{ ...plain.pages[0]!, objects: [...plain.pages[0]!.objects, embedded as DocumentObject] }] };
+    expect(readCanvas(withEmbedded)).toMatchObject({ status: "refused", reason: BRACKETS_REFUSAL });
+    const counted = { ...pasted("CCO", "c"), compatibility: { sourceFormat: "cdxml", warnings: [], unknown: { RepeatCount: "3" } } } as MoleculeObject;
+    expect(findBracket(canvasWith(counted))).toBeDefined();
+    expect(readCanvas(canvasWith(counted))).toMatchObject({ status: "refused", reason: BRACKETS_REFUSAL });
+    // On its own too, should a molecule be read outside readCanvas.
+    expect(readBuilderMolecule(counted)).toMatchObject({ status: "refused", reason: BRACKETS_REFUSAL });
+    expect(readCanvas(plain)).toMatchObject({ status: "read", molecules: [{ status: "target", smiles: "CCO" }] });
+  });
+
+  it("counts the canvas's molecules cheaply, and refuses more than 60 before reading any", () => {
+    const molecule = pasted("CCO", "m0");
+    const many = (count: number) => {
+      const document = emptyGameDocument("many");
+      const objects = Array.from({ length: count }, (_, index) => ({ ...molecule, id: `m${index}` }));
+      return { ...document, pages: [{ ...document.pages[0]!, objects }] } as ChemDraftDocument;
+    };
+    expect(countCanvasMolecules(many(0))).toBe(0);
+    expect(countCanvasMolecules(many(61))).toBe(61);
+    expect(readCanvas(many(MAX_BUILDER_PROBLEMS + 1))).toEqual({ status: "refused", reason: TOO_MANY_MOLECULES(61) });
+    expect(TOO_MANY_MOLECULES(61)).toMatch(/at most 60/);
+    const sixty = readCanvas(many(MAX_BUILDER_PROBLEMS));
+    expect(sixty.status === "read" && sixty.molecules.length).toBe(60);
   });
 });

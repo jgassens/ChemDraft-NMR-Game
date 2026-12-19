@@ -120,6 +120,52 @@ describe("reading the PNG selection back", () => {
     expect(readChemDraftSelectionFromPng(carrier)).toEqual({ status: "found", json });
   });
 
+  /** A chunk's bytes: length, type, data, CRC (correct unless `crc` is given). */
+  function chunkBytes(type: string, data: Uint8Array, crc?: number): Buffer {
+    const chunk = Buffer.alloc(12 + data.length);
+    chunk.writeUInt32BE(data.length, 0);
+    chunk.write(type, 4, "ascii");
+    Buffer.from(data).copy(chunk, 8);
+    chunk.writeUInt32BE(crc ?? crc32(chunk.subarray(4, -4)), chunk.length - 4);
+    return chunk;
+  }
+
+  it("requires exactly one IHDR, first, 13 bytes long, with a correct CRC", () => {
+    const carrier = pngWithChemDraftSelection(png, json);
+    const parts = chunks(carrier);
+    const rebuilt = (list: Buffer[]) => new Uint8Array(Buffer.concat([Buffer.from(carrier.subarray(0, 8)), ...list]));
+    const rest = parts.slice(1).map(chunk => chunk.bytes);
+    expect(parts[0].data.length).toBe(13);
+    // A zero-length IHDR (with a correct CRC) carrying a selection.
+    expect(readChemDraftSelectionFromPng(rebuilt([chunkBytes("IHDR", new Uint8Array()), ...rest]))).toEqual({ status: "invalid", error: "the PNG's IHDR chunk is damaged" });
+    expect(readChemDraftSelectionFromPng(rebuilt([chunkBytes("IHDR", new Uint8Array(14)), ...rest]))).toEqual({ status: "invalid", error: "the PNG's IHDR chunk is damaged" });
+    expect(readChemDraftSelectionFromPng(rebuilt([chunkBytes("IHDR", parts[0].data, 0), ...rest]))).toEqual({ status: "invalid", error: "the PNG's IHDR chunk is damaged" });
+    expect(readChemDraftSelectionFromPng(rebuilt([parts[0].bytes, parts[0].bytes, ...rest]))).toEqual({ status: "invalid", error: "the PNG has more than one IHDR chunk" });
+  });
+
+  it("requires a non-empty IDAT, and a correct CRC on every IDAT", () => {
+    const carrier = pngWithChemDraftSelection(png, json);
+    const parts = chunks(carrier);
+    const rebuilt = (list: Buffer[]) => new Uint8Array(Buffer.concat([Buffer.from(carrier.subarray(0, 8)), ...list]));
+    // A carrier whose only image data is zero-length IDAT chunks (with correct CRCs).
+    const emptyIdat = chunkBytes("IDAT", new Uint8Array());
+    const onlyEmpty = parts.flatMap(chunk => (chunk.type === "IDAT" ? [emptyIdat, emptyIdat] : [chunk.bytes]));
+    expect(readChemDraftSelectionFromPng(rebuilt(onlyEmpty))).toEqual({ status: "invalid", error: "the PNG has no image data (IDAT chunk)" });
+    // An empty IDAT beside real ones is allowed.
+    const withEmpty = parts.flatMap(chunk => (chunk.type === "IDAT" ? [emptyIdat, chunk.bytes] : [chunk.bytes]));
+    expect(readChemDraftSelectionFromPng(rebuilt(withEmpty))).toEqual({ status: "found", json });
+    const damaged = parts.map(chunk => (chunk.type === "IDAT" ? chunkBytes("IDAT", chunk.data, 0) : chunk.bytes));
+    expect(readChemDraftSelectionFromPng(rebuilt(damaged))).toEqual({ status: "invalid", error: "a PNG image data (IDAT) chunk is damaged (bad CRC)" });
+  });
+
+  it("requires IEND to be the last thing in the picture", () => {
+    const carrier = pngWithChemDraftSelection(png, json);
+    const trailing = new Uint8Array(Buffer.concat([Buffer.from(carrier), Buffer.from([0, 0, 0, 0])]));
+    expect(readChemDraftSelectionFromPng(trailing)).toEqual({ status: "invalid", error: "the PNG goes on after its IEND chunk" });
+    const iend = chunks(carrier).at(-1)!.bytes;
+    expect(readChemDraftSelectionFromPng(new Uint8Array(Buffer.concat([Buffer.from(carrier), iend])))).toEqual({ status: "invalid", error: "the PNG goes on after its IEND chunk" });
+  });
+
   it("stops after a bounded number of chunks", () => {
     const empty = Buffer.alloc(12);
     empty.write("teXt", 4, "ascii");

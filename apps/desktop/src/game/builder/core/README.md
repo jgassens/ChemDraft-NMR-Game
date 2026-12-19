@@ -1,56 +1,98 @@
-# Problem-set builder: core
+# Problem Setter: core
 
-Pure TypeScript (no DOM, no React) behind the builder page at `/builder/`. A tutor draws, pastes or uploads
-molecules, chooses cuts, and downloads a `structures.js` in the v17 format the game reads. Everything here
-refuses with a reason rather than changing chemistry silently. Public text names no commercial drawing
-program ("other drawing programs").
+The Problem Setter is the problem-set builder at `/builder/`. This folder is its core: pure TypeScript (no DOM,
+no React). A tutor draws, pastes or uploads molecules, chooses cuts, and downloads a `structures.js` in the v17
+format the game reads. Everything here refuses with a reason rather than changing chemistry silently. Public text
+names no commercial drawing program ("other drawing programs").
 
-Tests: `pnpm test:game` (the suites beside each module, `mark/fragmentsFromCuts.test.ts`,
+Tests: `pnpm test:game` (the suites beside each module, `mark/brackets.test.ts`, `mark/fragmentsFromCuts.test.ts`,
 `packages/clipboard-adapter/src/pngSelection.test.ts`, `scripts/build-name-index.test.ts`).
 
 ## Flow
 
 1. **Step 1, Structures.** Put molecules on the canvas with `importStructureFile`, `importPastedText` or
    `importPastedPng`. Each returns `{ molecules, refused, notes }`. Append `molecules` as one undoable step;
-   the editor's append endpoint remaps ids and places them. Show `refused` and `notes`.
-2. **Next.** Commit any label being edited, then run `readBuilderCanvas(document)`. That gives one
-   `BuilderMolecule` per molecule object, in page order: `{ status: "target", objectId, smiles, idcode, formula }`
-   or `{ status: "refused", objectId, reason, smiles? }`.
-3. **Step 2, Problems.** For each target, `defaultCuts(smiles)` gives `{ cuts, adjusted, fragments }`. A tap
-   calls `toggleCut(smiles, cuts, bond)` and gets `{ ok: true, cuts, fragments }` or `{ ok: false, reason }`.
-   The name comes from `createNameLookup().lookup(smiles)` and is undefined on a miss.
-4. **Done.** `checkBuilderSet(set)` gives `{ ok: true, text, bank, parseMs }` (download `text` as
-   `structures.js`) or `{ ok: false, issues, text? }` (show every issue, and do not download).
+   the editor's append endpoint remaps ids and places them, and refuses anything `findBracket` finds. Show
+   `refused` and `notes`.
+2. **Next.** Commit any label being edited. Refuse more than 60 molecules with `countCanvasMolecules(document)`
+   before reading anything, then run `readCanvas(document)`:
+   - `{ status: "refused", reason, detail? }`: show `reason` (`BRACKETS_REFUSAL` or `TOO_MANY_MOLECULES(n)`),
+     and make no tiles;
+   - `{ status: "read", molecules }`: one `BuilderMolecule` per molecule object, in page order:
+     `{ status: "target", objectId, smiles, idcode, formula }` or `{ status: "refused", objectId, reason, smiles? }`.
+3. **Step 2, Problems.** All chemistry runs in the worker, through one client:
+   `const checks = createBuilderChecks()` (`checksClient.ts`). Use the tile's problem id as `tile`.
+   - `await checks.defaultCuts(tile, smiles)` gives `{ status: "cuts", cuts, adjusted, fragments }` or
+     `{ status: "none", reason, timedOut }`. With `TOO_MANY_WAYS` the tile starts uncut and the tutor marks the
+     cuts; with `NOT_CUTTABLE_REFUSAL` (or a target refusal) it cannot be offered.
+   - A tap: `await checks.toggleCut(tile, smiles, cuts, bond)` gives `{ status: "ok", cuts, fragments }` or
+     `{ status: "refused", reason, timedOut? }`.
+   - A restored draft's cuts: `await checks.checkCuts(tile, smiles, cuts)`, with the same answers.
+   - Any of them may resolve `{ status: "cancelled" }`: a newer request for the same tile replaced it. Ignore it.
+   - The name comes from `createNameLookup().lookup(smiles)` and is undefined on a miss.
+4. **Done.** `await checks.checkSet(set)` gives `{ status: "ok", text, parseMs }` (download exactly `text` as
+   `structures.js`) or `{ status: "refused", issues, text? }` (show every issue, and do not download).
 
 ## Modules
+
+### `mark/brackets.ts`: the one bracket detector
+
+- `findBracket(document: ChemDraftDocument): string | undefined`: a plain description of the first bracket in a
+  document ("a bracket (object b1, page 1)", "a bracketedgroup (object u1, page 1)", ...), or undefined. Never
+  throws.
+  - It walks every page and every object, whatever its type, with all its nested data: raw, unknown,
+    compatibility and embedded data (a bracket group kept inside an unknown `embeddedobject`), raw markup kept as
+    text, and the document's preserved native extensions.
+  - A bracket is a `bracket` object, any key containing "bracket" or "repeat" (`repeatCount`, `BracketUsage`,
+    `cdxmlBracketMembers`, ...), any type or name containing either word, or, in markup, an element or attribute
+    so named. Nesting deeper than 64 levels counts as a bracket.
+  - Captions and labels a person wrote are not read as brackets.
+- `BRACKETS_REFUSAL`: the one plain message, "Brackets and repeat units are not supported in problem sets; remove
+  them and try again." `importStructures.ts` and `readMolecule.ts` re-export it.
+- Who calls it:
+  - the imports, page by page;
+  - the editor's append endpoint;
+  - `readCanvas` and `readBuilderCanvas`. These are the authoritative gate: a bracket drawn by hand (Shift+T)
+    never reaches a tile or the file.
 
 ### `readMolecule.ts`
 
 - `readBuilderMolecule(object: MoleculeObject): BuilderMolecule`. It reads one object in an isolated
   one-object document with the game's own reader (`readDrawing` → `readGameDrawing`), so the reader's
   refusals are kept: lossy label expansions, R groups and unknown labels, radicals, unknown bond orders.
-  Abbreviations such as Ph, OMe or CO2Et are read as the groups they stand for. On top of that it refuses:
+  Abbreviations such as Ph, OMe or CO2Et are read as the groups they stand for. Reading is cheap: no cut or
+  faithful check runs here. On top of the game's reader it refuses:
+  - `BRACKETS_REFUSAL`: the object carries bracket or repeat data of its own.
   - `STEREO_REFUSAL`: a wedge, `@`, or an E/Z double bond outside a small ring. A double bond drawn with the
     bond tool states E or Z by its geometry. A pasted SMILES with no stated E/Z gets an open double bond and
     passes.
   - `SEVERAL_PARTS_REFUSAL`: salts, or pieces drawn as one object. Counterions are never split off.
   - `XENON_REFUSAL`.
-  - `SIZE_REFUSAL`: more than 40 heavy atoms (`MAX_BUILDER_HEAVY_ATOMS` in `cuts.ts`), so the synchronous
-    faithful check stays short. `cutTarget` throws `TOO_LARGE_FOR_SET` for such a target, so no cut, tap or
-    check of it runs. A 40-carbon chain takes about 0.7 s for default cuts and their check on the iMac.
+  - `RADICAL_REFUSAL`: an unpaired electron.
+  - `SIZE_REFUSAL`: more than 40 heavy atoms (`MAX_BUILDER_HEAVY_ATOMS` in `cuts.ts`, the owner's cap).
+    `cutTarget` throws `TOO_LARGE_FOR_SET` for such a target, so no cut, tap or check of it runs.
   - Whatever the game's reader refuses as a target (`targetSmilesRefusal`).
   - `ROUND_TRIP_REFUSAL`: a SMILES that does not read back as the same structure.
-  - `NOT_CUTTABLE_REFUSAL`.
+  - A target that cannot be cut even uncut is no longer refused here. The worker's default cuts say so
+    (`NOT_CUTTABLE_REFUSAL`, defined in `cuts.ts` and re-exported here).
 - The target SMILES is OpenChemLib's isomeric canonical SMILES. Bond indices for cuts refer to it.
 - `idcode` is the stereo-sensitive chemistry fingerprint. Use it, with the object id, for "Back keeps edits".
   Two identical drawings give the same idcode but stay two problems, because their object ids differ.
-- `readBuilderCanvas(document)` reads every molecule object on the active page.
-- `builderTargetRefusal(smiles)` applies the same target rules to a SMILES, for a restored draft.
+- `countCanvasMolecules(document): number`: the molecule objects on the active page. It reads nothing.
+- `readCanvas(document): CanvasReading` reads the canvas into tiles, or refuses it whole:
+  - `{ status: "refused", reason: BRACKETS_REFUSAL, detail }` when `findBracket(document)` finds a bracket;
+  - `{ status: "refused", reason: TOO_MANY_MOLECULES(count) }` for more than `MAX_BUILDER_PROBLEMS` (60), before
+    any molecule is read;
+  - else `{ status: "read", molecules }`.
+- `readBuilderCanvas(document): BuilderMolecule[]` is the older form. It throws `CanvasRefusedError` (`reason`,
+  `detail`) on a bracket, and does not count molecules. Prefer `readCanvas`.
+- `builderTargetRefusal(smiles)` applies the same cheap target rules to a SMILES, for a restored draft.
 
 ### `cuts.ts`
 
 Bond indices are OpenChemLib's for the target after `removeExplicitHydrogens` (as `generateFragments`
-numbers them).
+numbers them). Every check here keeps a time budget (`CHECK_BUDGET_MS`, 2 s, in `limits.ts`). The page runs
+them in the worker (`checksClient.ts`); the synchronous forms are what the worker runs and what tests call.
 
 - `isCuttableBond(cutTarget(smiles), bond)` is the one eligibility predicate. A bond is cuttable when it is
   order 1 and not aromatic, between two heavy atoms (never to H or D), and not a nitro N–O. Refusal texts:
@@ -59,13 +101,25 @@ numbers them).
   - `NITRO_BOND`
   - `NO_SUCH_BOND`
 
-  `cuttableBonds(smiles)` lists the cuttable bonds, for hit areas.
-- `defaultCuts(smiles)`: the generator's grouping without the cuts that are not cuttable. If that fails
-  the faithful check, cuts are removed highest bond index first until it passes, and `adjusted: true` says
-  so; show that on the tile. It returns undefined when not even the uncut target passes.
-- `toggleCut(smiles, cuts, bond)`: a refused tap returns the bond's refusal, or `CANNOT_JOIN` ("These cuts
-  would leave a piece the game cannot join").
-- `fragmentsForCuts(smiles, cuts)` returns `BuilderFragments`:
+  `cuttableBonds(smiles)` lists the cuttable bonds, for hit areas. It is cheap, and the page may call it directly.
+- `defaultCutsWithin(smiles, budgetMs = 2000): DefaultCutsOutcome` works as follows:
+  - It starts from the generator's grouping without the cuts that are not cuttable.
+  - If that fails the faithful check, cuts are removed highest bond index first until it passes, and
+    `adjusted: true` says so. Show that on the tile.
+  - Every check and retry shares the one budget.
+  - It returns `{ status: "cuts", cuts, adjusted, fragments }`, or `{ status: "none", reason, timedOut }`:
+    - `TOO_MANY_WAYS` ("Too many ways to cut this one automatically: mark the cuts yourself.") when the budget
+      ran out;
+    - `NOT_CUTTABLE_REFUSAL` when not even the uncut target passes;
+    - the target's own refusal.
+  - `defaultCuts(smiles)` is the same, giving `DefaultCuts | undefined`.
+- `checkCuts(smiles, cuts, budgetMs)` and `toggleCut(smiles, cuts, bond, budgetMs)` give
+  `{ ok: true, cuts, fragments }` or `{ ok: false, reason, timedOut? }`. The reason is one of:
+  - the bond's refusal;
+  - `CANNOT_JOIN` ("These cuts would leave a piece the game cannot join");
+  - `CHECK_TOO_LONG` ("Checking these cuts took too long. Cut fewer bonds, or cut them elsewhere.").
+- `fragmentsForCuts(smiles, cuts)` returns `BuilderFragments` with no check. It is cheap enough for drawing a
+  tile:
   - `cuts`, sorted;
   - `templates`, the cut pieces, with `source` on atoms and on open-valence bonds (map a piece's atoms back
     to the tile's atoms with it);
@@ -75,8 +129,8 @@ numbers them).
   The Start here piece is first and the rest follow in the generator's deterministic order.
   `startHereIndex` and `fragmentWeight` are the rule: the heaviest piece (isotope masses, implicit and
   explicit H, open valences weigh nothing), ties to more open valences, then to the generator's order.
-- `faithfulCheck(smiles, cuts)` returns `{ ok: true, fragments }` or `{ ok: false, failures }`. It checks
-  (a) to (f) from the plan:
+- `faithfulCheck(smiles, cuts, nodeBudget?, deadline?)` returns `{ ok: true, fragments }` or
+  `{ ok: false, failures, timedOut? }`. It checks (a) to (f) from the plan:
   - (a) every atom is in exactly one piece;
   - (b) two single open valences per cut and no others;
   - (c) every uncut bond is kept;
@@ -85,7 +139,54 @@ numbers them).
   - (f) joining the read-back pieces along their cut bonds gives the target, as the game judges an assembly
     (`assembledGraphSolves`).
 
-  The result is cached. Treat it as read-only.
+  `deadline` is a `now()` time (`limits.ts`). It is looked at between the steps and inside (e). A result that
+  ran out of time (`timedOut`) is not cached; every other result is. Treat it as read-only.
+
+### `checks.ts`, `checksWorker.ts`, `checksClient.ts`: the checks off the UI thread
+
+`checksWorker.ts` is a module Web Worker. The game build's Vite config sets `worker.format: "es"` for every mode.
+It only boots: `installChecksWorker(self)` installs the handler from `checks.ts` synchronously and posts
+`{ kind: "ready" }`.
+
+- `createBuilderChecks(options?): BuilderChecks`. The options are:
+  - `workerFactory`: the default is the module worker, or `createInThreadChecksWorker` where there is no
+    `Worker`, as in jsdom tests;
+  - `budgetMs`: 2000;
+  - `graceMs`: 1500;
+  - `startupMs`: 20000.
+- `BuilderChecks`:
+  - `defaultCuts(tile, smiles): Promise<DefaultCutsReply>`
+  - `checkCuts(tile, smiles, cuts): Promise<CutsReply>`
+  - `toggleCut(tile, smiles, cuts, bond): Promise<CutsReply>`
+  - `checkSet(set: BuilderSet): Promise<SetReply>`
+  - `cancel(tile): void`
+  - `dispose(): void`
+- Replies. Every one may also be `{ status: "cancelled" }`.
+  - `DefaultCutsReply`: `{ status: "cuts", cuts, adjusted, fragments }` or `{ status: "none", reason, timedOut }`.
+  - `CutsReply`: `{ status: "ok", cuts, fragments }` or `{ status: "refused", reason, timedOut? }`.
+  - `SetReply`: `{ status: "ok", text, parseMs }` or `{ status: "refused", issues: BuilderSetIssue[], text? }`.
+- Budget:
+  - Every request for a target shares one budget of 2 s, and default cuts' retries count against it. The
+    worker keeps it itself.
+  - A worker that has not answered after the budget plus 1.5 s is terminated. Its request gets the plain
+    refusal: `TOO_MANY_WAYS`, `CHECK_TOO_LONG`, or for Done `SET_CHECK_TOO_LONG`. The next request starts a new
+    worker. One step of a check can run about 0.3 s past the deadline on the iMac before it looks again, so the
+    stop is the hard bound.
+- Order and cancelling:
+  - Requests run one at a time, in order.
+  - A newer request for the same tile cancels the older one, which resolves `cancelled` at once and never
+    delivers. A running one is stopped.
+  - Done uses its own tile, `SET_TILE`.
+- Done (`checkSet`):
+  - each problem's faithful check gets 2 s of its own;
+  - the exact text is parsed at the game's own limits, `GAME_READ_LIMITS`: `TOTAL_CHECK_NODES` 1,000,000 and
+    `TOTAL_CHECK_MS` 1500 shared across the file;
+  - its hard stop is 2 s per problem plus 1.5 s plus the grace.
+- Failures:
+  - A worker that crashes, or does not start within `startupMs`, fails its requests with
+    `CHECKS_FAILED(message)`.
+  - After `MAX_WORKER_FAILURES` (3) such failures, every request fails at once. Stops for time do not count as
+    failures.
 
 ### `writeStructuresFile.ts`
 
@@ -96,17 +197,19 @@ numbers them).
   ```
 
   `defaultTimeLimit` is 25 when absent.
-- `builderSetIssues(set)` lists every problem before anything is written. Each issue carries `level` and
+- `builderSetIssues(set, budgetMs = 2000)` lists every problem before anything is written. Each issue carries `level` and
   `problem` indices, so it can be shown on the right tile. It covers:
   - at most `MAX_BUILDER_PROBLEMS` (60) problems;
   - no empty level and no empty title;
   - a name on every problem;
   - positive, finite time limits;
-  - target rules and the faithful check.
+  - target rules and the faithful check, each problem within its own budget (a check that does not fit is an
+    issue, never a stall).
 - `writeStructuresFile(set)` returns the text: a header comment, then
   `window.NMR_STRUCTURES = {...};` as indented JSON. Text fields are trimmed, Unicode is kept, and a
   fragment's `formula` and `openValencies` come from its read-back. It throws `BuilderSetError`.
-- `checkBuilderSet(set)` is plan decision 4. It writes the set, then parses that exact text with the game's
+- `checkBuilderSet(set, limits?, clock?, budgetMs?)` is plan decision 4. The page calls it through the worker
+  (`checks.checkSet`). It writes the set, then parses that exact text with the game's
   `parseStructuresFile` at the game's limits. It passes only when the parse has zero notices and returns
   every level and problem exactly as written, with no fragment error and no target or check deferred.
   `parseMs` is the parse time. A 60-problem set parses in about 0.3 s on the iMac (0.4 s with the whole game
@@ -127,9 +230,9 @@ Imports never throw, apart from an aborted paste.
   - Every page is read, and the first note states the page count.
   - A file whose visible layer was edited elsewhere uses the ChemDraft document inside it, with the note
     `VISIBLE_LAYER_EDITED`.
-  - A page that holds a bracket, a bracket group or a repeat count of any kind, or that a bracket or
-    repeat-unit reader warning names, is refused as a whole with `BRACKETS_REFUSAL`. Such a warning that
-    names no page refuses every page. This applies to pasted CDXML and selections too.
+  - A page is refused as a whole with `BRACKETS_REFUSAL` when `findBracket` finds a bracket on it, or when a
+    bracket or repeat-unit reader warning names it. Such a warning that names no page, or a bracket in the
+    document's preserved fields, refuses every page. This applies to pasted CDXML and selections too.
   - Any other reader warning that may touch chemistry refuses the molecule it names, or the whole file
     when it names none (for example an unknown element or a dashed bond read as dative).
   - Informational warnings are listed (the `INFORMATIONAL_WARNING` allowlist).
@@ -147,7 +250,8 @@ Imports never throw, apart from an aborted paste.
   label.
 - `importPastedPng(bytes)` reads ChemDraft's embedded selection from a clipboard PNG
   (`readChemDraftSelectionFromPng` in `packages/clipboard-adapter/src/pngSelection.ts`, which returns it
-  only from a well-framed picture: IHDR first, at least one IDAT, a valid IEND). When the browser
+  only from a well-framed picture: exactly one IHDR, first, 13 bytes, with a correct CRC; a correct CRC on every
+  IDAT and at least one that is not empty; a valid IEND, last in the picture). When the browser
   dropped it, the result is `PNG_WITHOUT_DRAWING`, which says to use Copy As SMILES or to upload a
   .chemdraft file.
 - Paste routing (canvas or paste box only) is the page's job: text fields keep their native paste.
@@ -163,10 +267,12 @@ Imports never throw, apart from an aborted paste.
 - The page must not overwrite a name the tutor typed, and must drop a late result.
 - The index is built at `pnpm build:game` time by `scripts/build-name-index.mjs` from
   `data/names/dictionary.tsv.gz`, into `apps/desktop/dist/builder/name-index.json`. It is about 0.3 MB
-  (about 0.1 MB gzipped, 7,176 names) and takes a few seconds. It is not committed.
-- A name is suggested only with positive chemical-name provenance: a column-5 name (one OPSIN understood),
-  or a column-2 name with the dictionary README's `!` marker (one upstream preferred). An unmarked column-2
-  name is never suggested, because a lowercase brand name ("xanax") cannot be told from a chemical name.
+  (about 0.1 MB gzipped, 6,799 names) and takes a few seconds. It is not committed.
+- A name is suggested only with OPSIN's provenance: a column-5 name. Column 2 is never a source, because
+  nothing in the dictionary verifies separately that one of its names is a chemical name, and a lowercase brand
+  name ("xanax") cannot be told from one.
+- A name the row marks with the README's `!` (a lookup preference, which brands carry too: "!xanax") is never
+  suggested, from either column.
 - Dev server (`pnpm dev:game`): the index is not built, so lookups miss until it is. Run
   `node scripts/build-name-index.mjs --out apps/desktop/public/builder/name-index.json` for a local copy, and
   do not commit it.

@@ -71,7 +71,10 @@ export function gameNotices(): Plugin {
 
 /**
  * The game build's three pages: NMR Match (Mark Elliott's front end) at the root, the ChemDraft-editor game at
- * /classic/, and the tutors' problem-set builder at /builder/ (src/game/builder/ui).
+ * /classic/, and the tutors' Problem Setter (the problem-set builder) at /builder/ (src/game/builder/ui). The
+ * Problem Setter's chemistry checks run in a module Web Worker (src/game/builder/core/checksWorker.ts), which the
+ * game build bundles like every other worker: vite.config.ts sets `worker.format: "es"` for all modes, the game's
+ * included (core/checks.test.ts keeps it so).
  */
 export function gameBuildInputs(): Record<string, string> {
   return {

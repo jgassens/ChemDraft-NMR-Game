@@ -1,5 +1,5 @@
 /**
- * One molecule object on the builder's canvas → a target the builder can offer, or the specific reason it
+ * One molecule object on the Problem Setter's canvas → a target the builder can offer, or the specific reason it
  * cannot. Each object is read on its own, in an isolated one-object document, by the game's own reader
  * (readDrawing → readGameDrawing): every refusal it makes (a lossy label expansion, an unsupported
  * superatom or R group, stale label text, a radical, an unknown bond order) is kept and shown on the tile,
@@ -12,20 +12,31 @@
  * - a molecule of several parts (a salt, or separate pieces drawn as one object): counterions are never
  *   split off;
  * - xenon (the fragment generator's placeholder for an open valence);
- * - more than 40 heavy atoms (MAX_BUILDER_HEAVY_ATOMS), so the synchronous faithful check stays short;
+ * - more than 40 heavy atoms (MAX_BUILDER_HEAVY_ATOMS, the owner's cap);
  * - whatever the game's own structures.js reader would refuse as a target (targetSmilesRefusal: size,
  *   brackets, ChemDraft's SMILES import).
+ * Reading is cheap: no cut or faithful check runs here (those run in the worker, checksClient.ts, and a target
+ * that cannot be cut even uncut is refused there with NOT_CUTTABLE_REFUSAL).
+ *
+ * The canvas as a whole is read by readCanvas, the authoritative bracket gate: a canvas that holds a bracket, a
+ * bracket group or a repeat count anywhere (findBracket, mark/brackets.ts) is refused whole with BRACKETS_REFUSAL,
+ * so a bracket drawn by hand never reaches a tile or the file; so is a canvas of more than MAX_BUILDER_PROBLEMS
+ * molecules, counted (countCanvasMolecules) before anything is read.
  *
  * The target's SMILES is OpenChemLib's isomeric canonical SMILES of what the game read, and it must read
  * back as the same structure (stereo-sensitive ID code and the game's identity check), or it is refused.
  */
 import { applyPatch, type ChemDraftDocument, type MoleculeObject } from "@chemdraft/chem-core";
 import * as OCL from "openchemlib";
+import { BRACKETS_REFUSAL, findBracket } from "../../mark/brackets";
 import { fragmentsSupportTarget } from "../../mark/fragments";
 import { emptyGameDocument, formulaFromCounts, elementCounts, pageMolecules, readDrawing } from "../../mark/molecule";
 import { isSolved } from "../../mark/solved";
 import { targetSmilesRefusal } from "../../mark/structuresFile";
-import { defaultCuts, heavyAtomCount, MAX_BUILDER_HEAVY_ATOMS, TOO_LARGE_FOR_SET } from "./cuts";
+import { heavyAtomCount, MAX_BUILDER_HEAVY_ATOMS, NOT_CUTTABLE_REFUSAL, TOO_LARGE_FOR_SET } from "./cuts";
+import { MAX_BUILDER_PROBLEMS } from "./limits";
+
+export { BRACKETS_REFUSAL, NOT_CUTTABLE_REFUSAL };
 
 export const STEREO_REFUSAL =
   "It states a configuration (a wedge, a hash or an E/Z double bond). Fragments carry no stereo, so the game could only play it in Draw mode. Remove the stereo, or delete the molecule.";
@@ -33,10 +44,14 @@ export const SEVERAL_PARTS_REFUSAL =
   "It is made of several separate parts (a salt, or pieces drawn as one molecule). The game plays those in Draw mode only. Draw one connected molecule.";
 export const XENON_REFUSAL = "It contains xenon, which the game's fragments use as a placeholder. It cannot be offered.";
 export const EMPTY_REFUSAL = "It has no atoms.";
+/** A radical: the game's fragments cannot carry an unpaired electron (judged here, cheaply, before any check). */
+export const RADICAL_REFUSAL = "It has a radical (an unpaired electron), which the game's fragments cannot carry. Draw it without the radical, or delete it.";
 export const ROUND_TRIP_REFUSAL = "Its SMILES does not read back as the same structure, so it cannot be offered unchanged.";
-/** A target above MAX_BUILDER_HEAVY_ATOMS (40): the builder's faithful check runs synchronously on every tap. */
+/** A target above MAX_BUILDER_HEAVY_ATOMS (40, the owner's cap). */
 export const SIZE_REFUSAL = `${TOO_LARGE_FOR_SET}.`;
-export const NOT_CUTTABLE_REFUSAL = "The game cannot check this molecule from fragments, even uncut.";
+/** A canvas of more molecules than a set may hold (MAX_BUILDER_PROBLEMS), refused before any is read. */
+export const TOO_MANY_MOLECULES = (count: number) =>
+  `There are ${count} molecules on the canvas; a problem set holds at most ${MAX_BUILDER_PROBLEMS}. Delete some and try again.`;
 
 export interface BuilderTarget {
   status: "target";
@@ -68,8 +83,8 @@ function statesStereo(smiles: string): boolean {
 
 /**
  * Why a SMILES cannot be a builder target, or undefined (also used for a restored draft's SMILES): the
- * game's target rules, one connected part, no stated configuration, no xenon, and default cuts that pass
- * the faithful check.
+ * game's target rules, one connected part, no stated configuration, no xenon, no radical, at most 40 heavy atoms. Cheap:
+ * whether it can be cut (NOT_CUTTABLE_REFUSAL) is the worker's to say, with the default cuts.
  */
 export function builderTargetRefusal(smiles: string): string | undefined {
   const refusal = targetSmilesRefusal(smiles);
@@ -84,10 +99,12 @@ export function builderTargetRefusal(smiles: string): string | undefined {
   for (let atom = 0; atom < molecule.getAllAtoms(); atom++) {
     if (molecule.getAtomicNo(atom) === 54) return XENON_REFUSAL;
   }
+  for (let atom = 0; atom < molecule.getAllAtoms(); atom++) {
+    if (molecule.getAtomRadical(atom) !== 0) return RADICAL_REFUSAL;
+  }
   if (molecule.getFragments().length > 1) return SEVERAL_PARTS_REFUSAL;
   if (heavyAtomCount(molecule) > MAX_BUILDER_HEAVY_ATOMS) return SIZE_REFUSAL;
   if (statesStereo(smiles)) return STEREO_REFUSAL;
-  if (!defaultCuts(smiles)) return NOT_CUTTABLE_REFUSAL;
   return undefined;
 }
 
@@ -105,6 +122,8 @@ export function readBuilderMolecule(object: MoleculeObject): BuilderMolecule {
   const objectId = object.id;
   const document = emptyGameDocument("builder-read");
   const single = applyPatch(document, { op: "addObject", pageId: document.pages[0].id, object });
+  // A molecule carrying bracket or repeat data of its own (readCanvas refuses the whole canvas for it first).
+  if (findBracket(single)) return { status: "refused", objectId, reason: BRACKETS_REFUSAL };
   const read = readDrawing(single);
   if (read.status === "empty") return { status: "refused", objectId, reason: EMPTY_REFUSAL };
   if (read.status !== "ready" || !read.structure) {
@@ -136,7 +155,50 @@ export function readBuilderMolecule(object: MoleculeObject): BuilderMolecule {
   return { status: "target", objectId, smiles, idcode, formula: formulaFromCounts(elementCounts(molecule)) };
 }
 
-/** Every molecule object on a document's active page (the builder's canvas), each read on its own, in page order. */
+/** How many molecule objects the canvas (the document's active page) holds: cheap, for refusing more than MAX_BUILDER_PROBLEMS before reading. */
+export function countCanvasMolecules(document: ChemDraftDocument): number {
+  return pageMolecules(document).length;
+}
+
+/**
+ * The canvas read into tiles, or refused whole:
+ * - `{ status: "refused", reason: BRACKETS_REFUSAL, detail }` when findBracket finds a bracket anywhere in the
+ *   document (`detail` says what and where, in plain words);
+ * - `{ status: "refused", reason: TOO_MANY_MOLECULES(count) }` for more than MAX_BUILDER_PROBLEMS molecules;
+ * - else `{ status: "read", molecules }`: one BuilderMolecule per molecule object on the active page, in page order.
+ */
+export type CanvasReading =
+  | { status: "read"; molecules: BuilderMolecule[] }
+  | { status: "refused"; reason: string; detail?: string };
+
+export function readCanvas(document: ChemDraftDocument): CanvasReading {
+  const bracket = findBracket(document);
+  if (bracket) return { status: "refused", reason: BRACKETS_REFUSAL, detail: bracket };
+  const count = countCanvasMolecules(document);
+  if (count > MAX_BUILDER_PROBLEMS) return { status: "refused", reason: TOO_MANY_MOLECULES(count) };
+  return { status: "read", molecules: pageMolecules(document).map(readBuilderMolecule) };
+}
+
+/** What readBuilderCanvas throws when readCanvas refuses the canvas: `reason` is shown, and nothing reaches a tile. */
+export class CanvasRefusedError extends Error {
+  readonly reason: string;
+  readonly detail?: string;
+  constructor(reason: string, detail?: string) {
+    super(reason);
+    this.name = "CanvasRefusedError";
+    this.reason = reason;
+    if (detail !== undefined) this.detail = detail;
+  }
+}
+
+/**
+ * Every molecule object on a document's active page (the builder's canvas), each read on its own, in page order.
+ * Throws a CanvasRefusedError (BRACKETS_REFUSAL) when findBracket finds a bracket anywhere in the document, so no
+ * caller can turn a bracketed canvas into tiles. It does not count molecules: prefer readCanvas, which returns
+ * every refusal (more than MAX_BUILDER_PROBLEMS molecules too) instead of throwing.
+ */
 export function readBuilderCanvas(document: ChemDraftDocument): BuilderMolecule[] {
+  const bracket = findBracket(document);
+  if (bracket) throw new CanvasRefusedError(BRACKETS_REFUSAL, bracket);
   return pageMolecules(document).map(readBuilderMolecule);
 }

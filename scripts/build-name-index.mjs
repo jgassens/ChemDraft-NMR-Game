@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Builds the problem-set builder's reverse name index: OpenChemLib ID code (stereo-sensitive) → one name,
+ * Builds the Problem Setter's (the problem-set builder's) reverse name index: OpenChemLib ID code (stereo-sensitive) → one name,
  * from the offline name dictionary (data/names/dictionary.tsv.gz, see data/names/README.md). The game build
  * runs it (`pnpm build:game`) and writes the index into the game's dist as a static asset the builder page
  * fetches lazily, on its first name lookup; the game itself never fetches it.
@@ -8,17 +8,19 @@
  *     node scripts/build-name-index.mjs --out apps/desktop/dist/builder/name-index.json [--dictionary <path>]
  *
  * Name choice per dictionary row is deterministic:
- * - a name needs positive chemical-name provenance: column 5 (names upstream's OPSIN understood), or a column-2
- *   name with the README's leading `!` marker (a name upstream preferred); the marker is stripped from the name;
+ * - a name needs positive chemical-name provenance: column 5, names upstream's OPSIN understood. Column 2 mixes
+ *   labels, aliases and single-ingredient brand names, and nothing in the dictionary verifies separately that one
+ *   of its names is a chemical name, so column 2 is never a source on its own;
+ * - a name the row marks in column 2 with the README's leading `!` (a lookup preference upstream kept, which
+ *   brands carry too: "!xanax") is never suggested, from either column;
  * - a candidate must look like an English chemical name: printable ASCII, 3 to 60 characters, starting with a
  *   lowercase letter, a digit or a locant (N-, N,N-, O-), with no other capital letter (German nouns and trade
  *   names are capitalised, abbreviations and codes are capitals), no run of three digits (registry codes), no
  *   inverted ", " form, no brackets, no "+"/"±", no German "-benzol/-toluol/-xylol" ending, and none of a few
  *   words that mark a product rather than a compound (waste, homopolymer, patch, salt, hydrate, ...);
- * - column 5's eligible names are the candidates; a row with none falls back to column 2 only when exactly one
- *   eligible `!`-marked name is there once every name the row also spells with a capital (a brand: "Xanax") is
- *   set aside, and otherwise gets no name. An unmarked column-2 name is never suggested on its own: a lowercase
- *   brand name and a chemical name cannot be told apart ("xanax", "xanax|alprazolam" are left for the tutor);
+ * - column 5's eligible names, less the marked ones, are the candidates; a row with none gets no name, and the
+ *   tutor types one. A lowercase brand name and a chemical name cannot be told apart in column 2 ("xanax",
+ *   "!xanax", "xanax|alprazolam" are all left for the tutor);
  * - among those: a name in both columns first, then the shortest (spaces and hyphens not counted), then fewer
  *   digits, then fewer words, then alphabetical order;
  * - the chosen name gets a capital first letter when it starts with two lowercase letters ("acetone" →
@@ -67,26 +69,19 @@ const digits = name => (name.match(/\d/g) ?? []).length;
 const words = name => name.split(/\s+/).length;
 
 /**
- * The one name a dictionary row gives its compound, or undefined (see the module comment). Column 5 holds names
- * OPSIN already understood (data/names/README.md): those are chemical names by provenance, and are taken first.
- * Column 2 mixes labels, aliases and single-ingredient brand names that the eligibility rule cannot tell apart
- * ("xanax", "xanax|alprazolam"), so a row with no eligible column-5 name is named from column 2 only by a name
- * with positive provenance: the README's `!` marker (upstream preferred it), and only when exactly one such
- * eligible name is left once every name the row also spells with a capital ("Xanax") is set aside. Otherwise the
- * row gets no name and the tutor types one.
+ * The one name a dictionary row gives its compound, or undefined (see the module comment). Only column 5 holds
+ * names with chemical-name provenance (OPSIN understood them, data/names/README.md). Column 2 is read only for its
+ * `!` markers: a marked name is a lookup preference, which brands carry too ("!xanax"), and is never suggested,
+ * whichever column also holds it.
  */
 export function chooseName(nameColumn = "", opsinColumn = "") {
   const strip = raw => raw.replace(/^!/, "").trim();
   const raw = nameColumn.split("|").map(name => name.trim()).filter(Boolean);
   const second = new Set(raw.map(strip).filter(Boolean));
-  const preferred = new Set(raw.filter(name => name.startsWith("!")).map(strip).filter(Boolean));
+  const marked = new Set(raw.filter(name => name.startsWith("!")).map(name => strip(name).toLowerCase()).filter(Boolean));
   const fifth = new Set(opsinColumn.split("|").map(strip).filter(Boolean));
-  let candidates = [...fifth].filter(eligibleName);
-  if (candidates.length === 0) {
-    const capitalised = new Set([...second, ...fifth].filter(name => /^[A-Z]/.test(name)).map(name => name.toLowerCase()));
-    candidates = [...preferred].filter(name => eligibleName(name) && !capitalised.has(name.toLowerCase()));
-    if (candidates.length !== 1) return undefined;
-  }
+  const candidates = [...fifth].filter(name => eligibleName(name) && !marked.has(name.toLowerCase()));
+  if (candidates.length === 0) return undefined;
   const both = name => (second.has(name) && fifth.has(name) ? 0 : 1);
   candidates.sort((a, b) => both(a) - both(b) || letters(a) - letters(b) || digits(a) - digits(b) || words(a) - words(b) ||
     (a < b ? -1 : a > b ? 1 : 0));
