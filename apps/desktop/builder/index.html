@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Make your own problem set — NMR Match</title>
+  </head>
+  <body class="builder-body">
+    <!-- The tutors' problem-set builder (src/game/builder/ui), kept at /builder/ in the game build (vite --mode game).
+         No inline script: the deployed Content-Security-Policy allows scripts from this origin only. -->
+    <main id="builder-root">
+      <p class="builder-loading">Loading the problem-set builder…</p>
+      <noscript><p>The problem-set builder needs JavaScript.</p></noscript>
+    </main>
+    <script type="module" src="/src/game/builder/ui/main.ts"></script>
+  </body>
+</html>

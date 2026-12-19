@@ -22,15 +22,13 @@
  * - a paste that is neither SMILES nor ChemDraft's own data is refused with FOREIGN_PASTE, one plain line.
  */
 import type { ChemDraftDocument, DocumentObject, MoleculeObject } from "@chemdraft/chem-core";
-import { looksLikeSmilesStrict } from "@chemdraft/clipboard-adapter";
+import { looksLikeSmilesStrict, readChemDraftSelectionFromPng } from "@chemdraft/clipboard-adapter";
 import { applyPatch, createEmptyDocument } from "@chemdraft/chem-core";
 import {
   createSmilesMolecule, SMILES_PASTE_SOURCE, type PastedStructureDepiction
 } from "@chemdraft/document-workflow-core";
 import * as OCL from "openchemlib";
 import { openNativeDocument, parseSelectionClipboardPayload, SMILES_PASTE_OPTIONS } from "../../../documentWorkflow";
-// The package's index does not re-export the reader yet; this is its own module, pure and bounded.
-import { readChemDraftSelectionFromPng } from "../../../../../../packages/clipboard-adapter/src/pngSelection";
 import { emptyGameDocument, readDrawing } from "../../mark/molecule";
 
 /** The largest file or picture the builder reads. */

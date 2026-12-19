@@ -1,0 +1,61 @@
+// @vitest-environment jsdom
+/**
+ * The tiles' structure drawing: every bond of the cut target drawn between its own verified atoms, a tap target
+ * on every bond at least 24 px across, cut marks on exactly the cut bonds, Start here on the heaviest piece,
+ * and an honest "not drawn" state with the cuts as text.
+ */
+import * as OCL from "openchemlib";
+import { describe, expect, it } from "vitest";
+import { cutTarget, defaultCuts, fragmentsForCuts } from "../core/cuts";
+import { BOND_HIT_PX, depictTargetSmiles, drawTile, NOT_DRAWN } from "./depiction";
+
+const canonical = (smiles: string) => OCL.Molecule.fromSmiles(smiles).toIsomericSmiles();
+
+describe("the tile drawing", () => {
+  it.each(["CCOC(C)=O", "COc1ccc(Br)cc1", "[O-][N+](=O)c1ccccc1", "[13CH3]C(=O)OC", "CC1CCCCC1", "C=CC#N"].map(canonical))("draws %s bond for bond", smiles => {
+    const depiction = depictTargetSmiles(smiles);
+    expect(depiction.status).toBe("drawn");
+    if (depiction.status !== "drawn") return;
+    const molecule = cutTarget(smiles).molecule;
+    expect(depiction.bonds.map(bond => [bond.index, bond.from, bond.to, bond.order])).toEqual(
+      Array.from({ length: molecule.getAllBonds() }, (_, bond) => [bond, molecule.getBondAtom(0, bond), molecule.getBondAtom(1, bond), molecule.getBondOrder(bond)]));
+    const fragments = defaultCuts(smiles)!.fragments;
+    const { element, editable } = drawTile(document, smiles, fragments, "x");
+    expect(editable).toBe(true);
+    const hits = [...element.querySelectorAll(".b-bond-hit")];
+    expect(hits.map(hit => Number(hit.getAttribute("data-bond")))).toEqual(depiction.bonds.map(bond => bond.index));
+    for (const hit of hits) {
+      expect(Number(hit.getAttribute("stroke-width"))).toBeGreaterThanOrEqual(24);
+      expect(hit.getAttribute("tabindex")).toBe("0");
+      expect(hit.getAttribute("aria-pressed")).toBe(String(fragments.cuts.includes(Number(hit.getAttribute("data-bond")))));
+    }
+    expect(element.querySelectorAll(".b-cut-mark")).toHaveLength(fragments.cuts.length);
+    expect(element.querySelectorAll(".b-start-label")).toHaveLength(fragments.startHere === null ? 0 : 1);
+  });
+
+  it("labels hetero atoms, isotopes and charges", () => {
+    const depiction = depictTargetSmiles(canonical("[13CH3]C(=O)[O-]"));
+    if (depiction.status !== "drawn") throw new Error("not drawn");
+    const labels = depiction.atoms.map(atom => atom.label).filter(Boolean);
+    expect(labels).toContain("¹³CH₃");
+    expect(labels).toContain("O⁻");
+  });
+
+  it("has no Start here for one card", () => {
+    const smiles = canonical("c1ccccc1");
+    const fragments = fragmentsForCuts(smiles, []);
+    expect(fragments.startHere).toBeNull();
+    expect(drawTile(document, smiles, fragments, "benzene").element.querySelector(".b-start-label")).toBeNull();
+  });
+
+  it("keeps tap targets wide on screen when the drawing is scaled down", () => {
+    expect(BOND_HIT_PX).toBeGreaterThanOrEqual(24);
+  });
+
+  it("says when a structure is not drawn, and lists the cuts as text", () => {
+    expect(depictTargetSmiles("C(")).toEqual({ status: "declined", reason: NOT_DRAWN });
+    const { element, editable } = drawTile(document, "C(", { cuts: [1, 3], templates: [], readBack: [], startHere: null }, "x");
+    expect(editable).toBe(false);
+    expect(element.textContent).toBe(`${NOT_DRAWN} Cut bonds (by number): 1, 3.`);
+  });
+});

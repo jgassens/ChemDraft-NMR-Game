@@ -24,7 +24,8 @@ const PHONE_STEREO_PILL = `
  * the grid, the prompt and the stereo rings), and the layer that holds ChemDraft's drawing of the fragments
  * (#fragment-molecules in the fragment world that #fragment-viewport scrolls, with the '*' badges on
  * #fragment-overlay above it), a question bank notice (#bank-notice: entries a loaded bank left out or
- * flagged), and the layer over the spectrum canvas for v17.7's solved-structure card (#spectrum-structure).
+ * flagged), the layer over the spectrum canvas for v17.7's solved-structure card (#spectrum-structure), and a
+ * link to the tutors' problem-set builder (/builder/) on the splash screen and, from 1536px, beside the title.
  * In Fragments mode the
  * page places the viewport, the toolbar, the mode switch, the notices, the congratulations card and the
  * spectrum panel so that none of them covers the fragments (fragmentLayout.ts); the toolbar, its loaded
@@ -90,6 +91,12 @@ export const MARK_BODY_HTML = `
     }
     @media (min-width: 1440px) { .hdr-bar .hdr-drawn { display: flex; } }
     @media (min-width: 1536px) { .hdr-brand .hdr-badge { display: inline-flex; } }
+    /* The tutors' problem-set builder (/builder/): a link on the splash screen at every size, and beside the title from 1536px. */
+    .builder-link { align-items: center; min-height: 24px; text-decoration: underline; text-underline-offset: 3px; }
+    .builder-link:focus-visible { outline: 3px solid #60a5fa; outline-offset: 2px; border-radius: 4px; }
+    #splash-builder-link { display: inline-flex; margin-top: 12px; font-size: 12px; color: #cbd5e1; }
+    .hdr-brand .hdr-builder-link { display: none; color: #4338ca; white-space: nowrap; }
+    @media (min-width: 1536px) { .hdr-brand .hdr-builder-link { display: inline-flex; } }
     /* Every tool is a compact circular icon; its accessible name and tooltip keep the written label. */
     #draw-toolbar, #fragment-toolbar { flex-direction: row; align-items: center; gap: 4px; padding: 4px; border-radius: 9999px; }
     #draw-toolbar > .grid, #fragment-toolbar > .grid { display: contents; }
@@ -348,6 +355,7 @@ export const MARK_BODY_HTML = `
         class="mt-6 px-5 py-2 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/15 backdrop-blur-xs transition active:scale-95 cursor-pointer">
         Start Now →
       </button>
+      <a id="splash-builder-link" class="builder-link" href="/builder/">Teaching? Make your own problem set</a>
     </div>
   </div>
 
@@ -370,6 +378,7 @@ export const MARK_BODY_HTML = `
           <span class="hdr-badge hidden items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-indigo-50 text-indigo-700 border border-indigo-200/70">
             Stereochemistry &amp; ¹H / ¹³C NMR
           </span>
+          <a class="builder-link hdr-builder-link text-[11px] font-medium" href="/builder/">Make your own problem set</a>
         </div>
       </div>
     </div>

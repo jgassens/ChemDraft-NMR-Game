@@ -1583,6 +1583,42 @@ start (macOS and Windows).
   the view does not jump. Plain `dev:web:plugins` and the desktop app open at 100% with the page centred
   in the whole canvas, as before.
 
+## Problem-set builder (browser, /builder/)
+
+Serve the game build with its real headers: `pnpm build:game`, then `npx wrangler dev` from the repo root,
+and open `/builder/` in a fresh browser profile at desktop width, at 375 px wide (device emulation, touch
+on), and with a phone held sideways (about 844x390). Keep the console and network panels open. The page
+names no commercial drawing program anywhere.
+
+- Structures: draw ethyl acetate with the builder's toolbar; paste `CC(=O)c1ccccc1` into the paste box;
+  upload a .cdx and a .chemdraft file. All four sets of molecules are on the canvas, clear of each other,
+  and Undo removes each import in one step (Redo puts it back). Copy a structure from another drawing
+  program and paste it on the canvas: nothing is added and the one line about Copy As SMILES shows. In
+  ChemDraft use Edit > Copy As > SMILES (Alt+Cmd+C) and paste: it is added. Also try an ordinary Copy from
+  desktop ChemDraft into Chrome and Safari (macOS) and Chrome and Edge (Windows) and record whether the
+  drawing survives (it is not promised; when it does not, the page says to use Copy As SMILES).
+- Paste routing: with the cursor in a name, hint or level-title box, paste text: it goes into the box,
+  never onto the canvas.
+- Next: with an atom label still being typed on the canvas, press Next: the label is committed and read.
+  The tiles are cleaned-up drawings with names filled in. A double bond drawn with the bond tool is
+  refused with its reason and a "Play without E/Z" button; a wedge gets "Play without stereo". Nothing is
+  removed until you click it, and then the tile says "E/Z removed by you".
+- Cuts: tap a double bond: refused, "Only single bonds can be cut". Tap a single ring bond: accepted, and
+  the Start here label moves when the heaviest piece changes. Every bond is easy to hit with a finger at
+  375 px; nothing needs hover.
+- Levels: add a level, drag a tile into it by its handle (mouse), and at 375 px with touch emulation press
+  and hold a tile's head, then drag it into the other level; a quick swipe on a tile scrolls the page and
+  drags nothing. Drag near the bottom edge: the page scrolls. Move a tile with the up, down and to-level
+  controls. Retitle a level; remove an empty one.
+- Done: set a hint and a time limit, press Done: structures.js downloads. Load it in the game with the
+  folder button (Load structures.js): no notices. Play a problem in Fragments mode: Start here is the first
+  card and it assembles, including a ring-cut problem.
+- Draft: reload the builder: the drawing, the step, the cuts and every field are back. Start over asks
+  first. In a private window with storage blocked, the page says the draft will not survive a reload.
+- Layout: at 375 px and sideways nothing is clipped or scrolls sideways; every control is at least 24 px.
+- Console and network: no Content-Security-Policy errors; `/builder/name-index.json` is fetched by the
+  builder only (the game at `/` never asks for it).
+
 ## NMR panel (macOS and Windows)
 
 - Click in the panel and press Cmd+W on macOS or Alt+F4 on Windows: only the panel closes.
