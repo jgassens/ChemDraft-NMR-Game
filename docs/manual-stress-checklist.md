@@ -1609,6 +1609,10 @@ edit, and names no commercial drawing program anywhere.
   40-carbon chain (`CCCC…`, 40 C) into the paste box, at desktop width and at 375 px: all four are added,
   with no console error. Paste `[13CH3]C(=O)OC` and `C[N+](C)(C)C`: each is added with its label or charge
   exactly, or refused with a plain line. Paste `C[N+](C)(C)C.[Cl-]`: refused as several parts.
+  Paste `FC(F)(F)(F)F` and `CN(C)(C)C`: each is refused, naming the atom with too many bonds. Paste
+  `CN(=O)=O`: added, with a note that it was redrawn with charges. Paste `[2H]C(C)=O`: added with its D label.
+  Paste `c1ccnc1`: refused with the [nH] hint. Paste one line of 999 carbons and then 100 such lines: each is
+  refused for its size at once, and the page stays responsive (no frozen tab).
 - Paste routing: with the cursor in a name, hint or level-title box, paste text: it goes into the box,
   never onto the canvas.
 - Next: with an atom label still being typed on the canvas, press Next: the label is committed and read.

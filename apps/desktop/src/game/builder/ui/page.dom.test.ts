@@ -997,9 +997,11 @@ describe("K: saved cuts whose check does not finish", () => {
 });
 
 describe("L: the hidden editor and the enlarged view's size", () => {
-  it("makes the whole hidden editor inert and aria-hidden while Step 2 shows, its own controls included, and back on Back", async () => {
+  it("makes the whole hidden editor inert and aria-hidden through Step 1 while Step 2 shows, its own controls included, and back on Back", async () => {
     const { surface, page } = await mount();
     const host = byId("b-editor");
+    const step1 = byId("b-step1");
+    expect(host.closest("#b-step1")).toBe(step1);
     // Controls the editor draws inside its host (its document zoom group, as ChemDraft's editor does).
     const zoomGroup = document.createElement("div");
     zoomGroup.setAttribute("role", "group");
@@ -1012,18 +1014,17 @@ describe("L: the hidden editor and the enlarged view's size", () => {
     host.append(zoomGroup);
     place(surface, "CCO");
     await page.settle();
-    expect(host.hasAttribute("inert")).toBe(false);
-    expect(host.hasAttribute("aria-hidden")).toBe(false);
+    expect(zoomGroup.querySelector("button")!.closest("[inert], [aria-hidden=\"true\"]")).toBeNull();
     await next(page);
-    expect(host.hasAttribute("inert")).toBe(true);
-    expect(host.getAttribute("aria-hidden")).toBe("true");
+    expect(step1.hasAttribute("inert")).toBe(true);
+    expect(step1.getAttribute("aria-hidden")).toBe("true");
     for (const button of zoomGroup.querySelectorAll("button")) {
-      expect(button.closest("[inert]")).toBe(host);
-      expect(button.closest('[aria-hidden="true"]')).toBe(host);
+      expect(button.closest("[inert]")).toBe(step1);
+      expect(button.closest('[aria-hidden="true"]')).toBe(step1);
     }
     await click(page, byId("b-back"));
-    expect(host.hasAttribute("inert")).toBe(false);
-    expect(host.hasAttribute("aria-hidden")).toBe(false);
+    expect(step1.hasAttribute("inert")).toBe(false);
+    expect(step1.getAttribute("aria-hidden")).toBe("false");
     expect(zoomGroup.querySelector("button")!.closest("[inert], [aria-hidden=\"true\"]")).toBeNull();
   });
 

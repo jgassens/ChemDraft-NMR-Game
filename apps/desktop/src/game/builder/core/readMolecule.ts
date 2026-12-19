@@ -12,6 +12,11 @@
  * - a molecule of several parts (a salt, or separate pieces drawn as one object): counterions are never
  *   split off;
  * - xenon (the fragment generator's placeholder for an open valence);
+ * - an atom with more bonds than its element can make with its charge (a carbon with five bonds, a neutral
+ *   nitrogen with four: impossibleValenceRefusal). OpenChemLib reads such a structure without complaint, so the
+ *   round trip alone cannot catch it. Its validate() is not used: it also rejects a lone charged ion, such as
+ *   tetramethylammonium, which the game plays;
+ * - a radical, and a charge an atom cannot carry with its bonds (a bonded chloride: chargedRadicalRefusal);
  * - more than 40 heavy atoms (MAX_BUILDER_HEAVY_ATOMS, the owner's cap);
  * - whatever the game's own structures.js reader would refuse as a target (targetSmilesRefusal: size,
  *   brackets, ChemDraft's SMILES import).
@@ -46,6 +51,12 @@ export const XENON_REFUSAL = "It contains xenon, which the game's fragments use 
 export const EMPTY_REFUSAL = "It has no atoms.";
 /** A radical: the game's fragments cannot carry an unpaired electron (judged here, cheaply, before any check). */
 export const RADICAL_REFUSAL = "It has a radical (an unpaired electron), which the game's fragments cannot carry. Draw it without the radical, or delete it.";
+/** An atom with more bonds than its element can make (with its charge), named by element and charge. */
+export const VALENCE_REFUSAL = (atom: string) =>
+  `Its ${atom} atom has more bonds than ${atom} can make. Fix the bonds or the charge there, or delete the molecule.`;
+/** A charged atom that OpenChemLib can only read with an unpaired electron (a chloride bonded to carbon). */
+export const CHARGE_REFUSAL = (atom: string) =>
+  `Its ${atom} atom cannot have that charge with these bonds (it would need an unpaired electron). Fix the charge there, or delete the molecule.`;
 export const ROUND_TRIP_REFUSAL = "Its SMILES does not read back as the same structure, so it cannot be offered unchanged.";
 /** A target above MAX_BUILDER_HEAVY_ATOMS (40, the owner's cap). */
 export const SIZE_REFUSAL = `${TOO_LARGE_FOR_SET}.`;
@@ -76,6 +87,32 @@ export interface BuilderRefusal {
 
 export type BuilderMolecule = BuilderTarget | BuilderRefusal;
 
+/** An atom's element and charge as a tutor reads them: "C", "N+", "Cl-", "O2-". */
+export function atomName(molecule: OCL.Molecule, atom: number): string {
+  const charge = molecule.getAtomCharge(atom);
+  const size = Math.abs(charge) > 1 ? String(Math.abs(charge)) : "";
+  return `${molecule.getAtomLabel(atom)}${charge === 0 ? "" : `${size}${charge > 0 ? "+" : "-"}`}`;
+}
+
+/**
+ * The first atom with more bonds than its element can make with its charge, or undefined: OpenChemLib's own
+ * valence model (getFreeValence below zero), which counts a charge (N+ makes four bonds, B- four, O+ three) and
+ * the hypervalent states of P, S, Cl, Br, I and others. Not validate(): it refuses a lone ion's unbalanced charge too.
+ */
+export function impossibleValenceAtom(molecule: OCL.Molecule): number | undefined {
+  molecule.ensureHelperArrays(OCL.Molecule.cHelperNeighbours);
+  for (let atom = 0; atom < molecule.getAllAtoms(); atom++) {
+    if (molecule.getFreeValence(atom) < 0) return atom;
+  }
+  return undefined;
+}
+
+/** The first atom carrying a radical, or undefined. */
+export function radicalAtom(molecule: OCL.Molecule): number | undefined {
+  for (let atom = 0; atom < molecule.getAllAtoms(); atom++) if (molecule.getAtomRadical(atom) !== 0) return atom;
+  return undefined;
+}
+
 /** Whether an OpenChemLib molecule states a configuration (as fragmentsSupportTarget judges a SMILES). */
 function statesStereo(smiles: string): boolean {
   return !fragmentsSupportTarget(smiles);
@@ -83,7 +120,8 @@ function statesStereo(smiles: string): boolean {
 
 /**
  * Why a SMILES cannot be a builder target, or undefined (also used for a restored draft's SMILES): the
- * game's target rules, one connected part, no stated configuration, no xenon, no radical, at most 40 heavy atoms. Cheap:
+ * game's target rules, one connected part, no stated configuration, no xenon, no radical, no atom with more bonds
+ * than it can make, at most 40 heavy atoms. Cheap:
  * whether it can be cut (NOT_CUTTABLE_REFUSAL) is the worker's to say, with the default cuts.
  */
 export function builderTargetRefusal(smiles: string): string | undefined {
@@ -99,9 +137,11 @@ export function builderTargetRefusal(smiles: string): string | undefined {
   for (let atom = 0; atom < molecule.getAllAtoms(); atom++) {
     if (molecule.getAtomicNo(atom) === 54) return XENON_REFUSAL;
   }
-  for (let atom = 0; atom < molecule.getAllAtoms(); atom++) {
-    if (molecule.getAtomRadical(atom) !== 0) return RADICAL_REFUSAL;
-  }
+  const radical = radicalAtom(molecule);
+  // A charged atom given an unpaired electron is a charge it cannot carry, not a radical drawn on purpose.
+  if (radical !== undefined) return molecule.getAtomCharge(radical) === 0 ? RADICAL_REFUSAL : CHARGE_REFUSAL(atomName(molecule, radical));
+  const overbonded = impossibleValenceAtom(molecule);
+  if (overbonded !== undefined) return VALENCE_REFUSAL(atomName(molecule, overbonded));
   if (molecule.getFragments().length > 1) return SEVERAL_PARTS_REFUSAL;
   if (heavyAtomCount(molecule) > MAX_BUILDER_HEAVY_ATOMS) return SIZE_REFUSAL;
   if (statesStereo(smiles)) return STEREO_REFUSAL;

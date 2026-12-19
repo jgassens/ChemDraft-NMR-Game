@@ -64,14 +64,11 @@ function gameReading(molecule: MoleculeObject): string {
 const CHAIN_40 = "C".repeat(40);
 const ADDED = ["CCOC(C)=O", "CC(=O)c1ccccc1", "CC(C)O", CHAIN_40];
 
-describe.each([
-  ["the page's paste (OpenChemLib only)", {}],
-  ["with RDKit's stricter check asked for", { rdkit: true }]
-] as const)("SMILES paste with RDKit failing to load: %s", (_label, options) => {
+describe("SMILES paste with RDKit failing to load: the page's paste (OpenChemLib only)", () => {
   let deps: SmilesPasteDeps;
   beforeAll(async () => {
     started.length = 0;
-    deps = await appSmilesPasteDeps(options);
+    deps = await appSmilesPasteDeps();
   });
 
   it("adds ethyl acetate, acetophenone, isopropanol and a 40-carbon chain, each read by the game exactly as pasted", async () => {
@@ -79,13 +76,8 @@ describe.each([
     expect(result.refused).toEqual([]);
     expect(result.molecules.map(gameReading)).toEqual(ADDED.map(canonical));
     expect(result.molecules.map(molecule => readBuilderMolecule(molecule).status)).toEqual(["target", "target", "target", "target"]);
-    if ("rdkit" in options) {
-      // RDKit was asked, failed to load with the EvalError, and the paste did not depend on it.
-      expect(started.some(script => /identityWorker/.test(script))).toBe(true);
-    } else {
-      // The page starts no RDKit worker at all, so the site's policy is never tripped.
-      expect(started).toEqual([]);
-    }
+    // The page starts no RDKit worker at all, so the site's policy is never tripped.
+    expect(started).toEqual([]);
   }, 30_000);
 
   it("keeps a charge and a bracketed isotope exactly, or refuses them plainly", async () => {

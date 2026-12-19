@@ -68,7 +68,11 @@ Tests: `pnpm test:game` (the suites beside each module, `mark/brackets.test.ts`,
     passes.
   - `SEVERAL_PARTS_REFUSAL`: salts, or pieces drawn as one object. Counterions are never split off.
   - `XENON_REFUSAL`.
-  - `RADICAL_REFUSAL`: an unpaired electron.
+  - `RADICAL_REFUSAL`: an unpaired electron; `CHARGE_REFUSAL` when it sits on a charged atom (a chloride
+    bonded to carbon: a charge that atom cannot carry with its bonds).
+  - `VALENCE_REFUSAL`: an atom with more bonds than its element can make with its charge (a carbon with five
+    bonds, a neutral nitrogen with four), by OpenChemLib's `getFreeValence`; not `validate()`, which also
+    refuses tetramethylammonium.
   - `SIZE_REFUSAL`: more than 40 heavy atoms (`MAX_BUILDER_HEAVY_ATOMS` in `cuts.ts`, the owner's cap).
     `cutTarget` throws `TOO_LARGE_FOR_SET` for such a target, so no cut, tap or check of it runs.
   - Whatever the game's reader refuses as a target (`targetSmilesRefusal`).
@@ -244,14 +248,22 @@ Imports never throw, apart from an aborted paste.
   Anything else gets `FOREIGN_PASTE`, one plain line. `deps = await appSmilesPasteDeps()` draws each SMILES
   with the chemistry the game itself runs under the site's script policy: OpenChemLib
   (`depictSmilesWithOpenChemLib`: the ocl-adapter's `depictSmiles2D`, with every isotope its molfile states
-  carried onto its atom), then ChemDraft's `createSmilesMolecule`. RDKit is not used: its JavaScript glue
-  (Emscripten's embind) builds functions with `new Function(...)` as it loads, which the site's
-  `script-src 'self' 'wasm-unsafe-eval'` refuses. `appSmilesPasteDeps({ rdkit: true })` adds RDKit's identity
-  check where the engine loads (tests): a mismatch it finds refuses the SMILES, and an engine that does not
-  load or answer is skipped. Refused, per SMILES: several parts (`PASTE_SEVERAL_PARTS`: a salt, or molecules
-  joined by '.'), a radical (`PASTE_RADICAL`), a CXSMILES block, and any molecule that does not read back, by
-  the game's reader, as its SMILES (the same stereo-, isotope-, charge- and radical-sensitive idcode and
-  isomeric canonical SMILES, compared by OpenChemLib): `PASTE_LOSES_CHEMISTRY`. Stated stereo that survives is
+  carried onto its atom, and deuterium and tritium as the elements D and T), then ChemDraft's
+  `createSmilesMolecule`. RDKit is never started: its JavaScript glue (Emscripten's embind) builds functions
+  with `new Function(...)` as it loads, which the site's `script-src 'self' 'wasm-unsafe-eval'` refuses.
+  A line of more than 40 heavy atoms, counted as written, is refused (`PASTE_TOO_LARGE`) before OpenChemLib
+  reads it; every other line is read once by the importer (the depiction reads it once more), and the page
+  gets a turn between two lines. Refused, per SMILES: several parts (`PASTE_SEVERAL_PARTS`: a salt, or
+  molecules joined by '.'); a radical, with its own message for an aromatic ring that cannot be given
+  alternating bonds (`PASTE_AROMATIC_RING`, plus `PASTE_NH_HINT` when it has a ring nitrogen) and for a charge
+  an atom cannot carry with its bonds (`PASTE_CHARGE`, a bonded chloride), else `PASTE_RADICAL`; an atom with
+  more bonds than its element can make with its charge (`PASTE_VALENCE`, OpenChemLib's `getFreeValence` below
+  zero; `validate()` is not used, as it also refuses a lone ion such as tetramethylammonium); a CXSMILES block;
+  and any molecule that does not read back, by the game's reader, as its SMILES (the same stereo-, isotope-,
+  charge- and radical-sensitive idcode and isomeric canonical SMILES, compared by OpenChemLib):
+  `PASTE_LOSES_CHEMISTRY`, or `PASTE_HYDROGEN_ISOTOPE` when a D or T label is what would be lost. A nitro or
+  azide written without charges (N(=O)=O, N=N#N) is kept as OpenChemLib reads it, charge-separated, with a
+  note that says so (`REDRAWN_WITH_CHARGES_NOTE`). Stated stereo that survives is
   kept; the tile then refuses it with the tutor's override.
 - `importPastedPng(bytes)` reads ChemDraft's embedded selection from a clipboard PNG
   (`readChemDraftSelectionFromPng` in `packages/clipboard-adapter/src/pngSelection.ts`, which returns it

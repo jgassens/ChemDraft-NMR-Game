@@ -992,12 +992,9 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     // Step 1 is moved out of sight rather than hidden, so the editor keeps its size and view while Step 2 shows.
     step1.classList.toggle("b-away", next !== 1);
     step1.toggleAttribute("inert", next !== 1);
+    // The editor lives inside Step 1, so it and every control it draws (its zoom group, its menus) leave the
+    // accessibility tree and become unreachable by keyboard or pointer with it.
     step1.setAttribute("aria-hidden", String(next !== 1));
-    // The editor itself too, with every control it draws (its zoom group, its menus): out of the accessibility
-    // tree and unreachable by keyboard or pointer, whatever the editor does with its own elements meanwhile.
-    editorHost.toggleAttribute("inert", next !== 1);
-    if (next === 1) editorHost.removeAttribute("aria-hidden");
-    else editorHost.setAttribute("aria-hidden", "true");
     step2.hidden = next !== 2;
     $("b-step1-tab").toggleAttribute("aria-current", next === 1);
     $("b-step2-tab").toggleAttribute("aria-current", next === 2);

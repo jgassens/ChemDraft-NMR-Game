@@ -245,13 +245,6 @@ describe("pasted text", () => {
     expect(radical.refused).toHaveLength(1);
   });
 
-  it("passes the app's identity verification and refuses what it refuses", async () => {
-    const verifying: SmilesPasteDeps = { ...oclDeps, verify: async (_depiction, smiles) => { if (smiles === "CCN") throw new Error("not the same structure"); } };
-    const result = await importPastedText("CCO\nCCN", verifying);
-    expect(result.molecules.map(smilesOf)).toEqual(["CCO"]);
-    expect(result.refused).toEqual([{ item: "CCN", reason: "not the same structure" }]);
-  });
-
   it("refuses other programs' pastes with one plain line: prose, a molfile, a foreign CDXML", async () => {
     expect((await importPastedText("hello world", oclDeps)).refused).toEqual([{ item: "The paste", reason: FOREIGN_PASTE }]);
     const molfile = OCL.Molecule.fromSmiles("CCO").toMolfile();
