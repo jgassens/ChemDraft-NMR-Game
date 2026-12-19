@@ -248,11 +248,16 @@ describe("what the set refuses", () => {
 
 describe("a 60-problem set", () => {
   it("is all of Mark's sixty targets, accepted, and the game parses it in under a third of its 1.5 s budget", () => {
+    const started = performance.now();
     const problems = SIXTY.map(entry => problem(entry.name, entry.smiles));
     const set: BuilderSet = { levels: [0, 1, 2, 3, 4].map(level => ({ title: `Level ${level + 1}`, problems: problems.slice(level * 12, level * 12 + 12) })) };
     const times: number[] = [];
     for (let run = 0; run < 3; run++) {
       const check = checkBuilderSet(set);
+      if (run === 0) {
+        // Default cuts ran every faithful check from cold (the game's deals, joins and layouts included); Done then reuses them.
+        console.info(`60-problem default cuts and first Done, from cold: ${(performance.now() - started).toFixed(0)} ms`);
+      }
       expect(check.ok, check.ok ? "" : JSON.stringify(check.issues.slice(0, 3))).toBe(true);
       if (check.ok) times.push(check.parseMs);
     }

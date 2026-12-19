@@ -8,16 +8,22 @@
  * at most MAX_PASTE_LINES SMILES at once. Nothing is changed silently:
  * - a file whose visible layer was edited outside ChemDraft opens the ChemDraft drawing saved inside it, and
  *   says so; a file with no readable document is refused with the reader's reason;
- * - a reader warning that may touch chemistry refuses the molecule it names, or every molecule of the file
- *   when it names none; informational warnings (INFORMATIONAL_WARNING) are listed;
+ * - a reader warning that may touch chemistry refuses the molecule it names (by its id, the id it had in the
+ *   file, or the file id of one of its atoms or bonds), or every molecule of the file when it names none the
+ *   builder can trace; informational warnings (INFORMATIONAL_WARNING) are listed;
+ * - a page that holds a bracket, a bracket group or a repeat count (of any kind or usage), or that a bracket or
+ *   repeat-unit reader warning names, is refused as a whole with BRACKETS_REFUSAL; such a warning that names no
+ *   page refuses every page of the file;
  * - every page of a file is read, and the page count is stated;
+ * - a pasted SMILES followed by a CXSMILES extension block (" |...|") is refused before it is read: the
+ *   block is chemistry (radicals, stereo groups) the plain SMILES does not carry;
  * - a pasted SMILES whose molecule does not read back as the SMILES (a lost isotope, radical or stated
  *   configuration) is refused;
  * - a paste that is neither SMILES nor ChemDraft's own data is refused with FOREIGN_PASTE, one plain line.
  */
-import type { ChemDraftDocument, MoleculeObject } from "@chemdraft/chem-core";
+import type { ChemDraftDocument, DocumentObject, MoleculeObject } from "@chemdraft/chem-core";
 import { looksLikeSmilesStrict } from "@chemdraft/clipboard-adapter";
-import { createEmptyDocument, applyPatch } from "@chemdraft/chem-core";
+import { applyPatch, createEmptyDocument } from "@chemdraft/chem-core";
 import {
   createSmilesMolecule, SMILES_PASTE_SOURCE, type PastedStructureDepiction
 } from "@chemdraft/document-workflow-core";
@@ -69,6 +75,7 @@ const refusedImport = (item: string, reason: string): ImportResult => ({ molecul
  * - the visible layer was edited (handled: the embedded ChemDraft document is used, and said so);
  * - colours, fonts, page offsets, arrows, objects that are not chemistry;
  * - atom-map numbers are not kept (they are not part of a target's identity).
+ * Bracket and repeat-unit warnings are none of these: they refuse their page (isBracketWarning).
  */
 const INFORMATIONAL_WARNING = new RegExp([
   "^cdxml\\.external_subset_imported$", "^cdxml\\.structure_string_not_derived$", "^cdxml\\.visible_layer_modified$",
@@ -83,31 +90,124 @@ interface ReaderWarning {
   sourceObjectId?: string;
 }
 
+export const BRACKETS_REFUSAL = "Brackets and repeat units are not supported in problem sets; remove them and try again.";
+export const UNATTRIBUTED_WARNING = (message: string) =>
+  `The file reader reported a change it could not tie to one molecule, so no molecule of the file was added: ${message}`;
+
+/** The source ids that name a page object or a part of one: its id, the id it had in the file, its atoms' and bonds' file ids. */
+function sourceIdsOf(object: DocumentObject): string[] {
+  const ids = [object.id, (object as { compatibility?: { originalId?: unknown } }).compatibility?.originalId];
+  if (object.type === "molecule") for (const part of [...object.atoms, ...object.bonds]) ids.push((part as { cdxmlSourceId?: unknown }).cdxmlSourceId);
+  return ids.filter((id): id is string => typeof id === "string" && id !== "");
+}
+
+/** Every source id that names a page object or a part of one (sourceIdsOf), to its object. */
+function sourceOwners(document: ChemDraftDocument): Map<string, { objectId: string; molecule: boolean }> {
+  const owners = new Map<string, { objectId: string; molecule: boolean }>();
+  const claim = (id: string, objectId: string, molecule: boolean) => {
+    const known = owners.get(id);
+    // An id two objects share names neither for certain: it is taken to name no one (unattributed).
+    if (known && known.objectId !== objectId) owners.set(id, { objectId: "", molecule: true });
+    else owners.set(id, { objectId, molecule });
+  };
+  for (const page of document.pages) {
+    for (const object of page.objects) for (const id of sourceIdsOf(object)) claim(id, object.id, object.type === "molecule");
+  }
+  return owners;
+}
+
+/** Whether a reader warning is about a bracket, a bracket group or a repeat unit (its code, or a selection's message). */
+function isBracketWarning(warning: ReaderWarning): boolean {
+  return /bracket|repeat|sru|polymer/i.test(warning.code) || /bracket|repeat/i.test(warning.message);
+}
+
+/** Keys whose string value names an object's kind (a native type, an unknown object's source type, a raw element or graphic type). */
+const KIND_KEYS = new Set(["type", "sourceObjectType", "name", "GraphicType"]);
+
+/**
+ * Whether a page object is, holds or carries a bracket, a bracket group or a repeat count, wherever the reader
+ * put it: a native bracket, an unknown object preserved from a bracket group, or bracket or repeat fields kept
+ * in compatibility data. Bounded by the import's size; deep nesting is taken as a bracket (refused).
+ */
+function carriesBracket(value: unknown, depth = 0): boolean {
+  if (depth > 64) return true;
+  if (Array.isArray(value)) return value.some(entry => carriesBracket(entry, depth + 1));
+  if (value === null || typeof value !== "object") return false;
+  for (const [key, entry] of Object.entries(value)) {
+    if (/bracket|repeat/i.test(key)) return true;
+    if (KIND_KEYS.has(key) && typeof entry === "string" && /bracket|repeat/i.test(entry)) return true;
+    if (carriesBracket(entry, depth + 1)) return true;
+  }
+  return false;
+}
+
+/** The pages (by index) refused for brackets: those that carry one, those a bracket warning names, every page for a warning that names none. */
+function bracketPages(document: ChemDraftDocument, warnings: readonly ReaderWarning[]): Set<number> {
+  const refused = new Set<number>();
+  document.pages.forEach((page, index) => {
+    if (page.objects.some(object => object.type === "bracket" || carriesBracket(object))) refused.add(index);
+  });
+  // An id on several pages names each of them.
+  const pagesOf = new Map<string, Set<number>>();
+  document.pages.forEach((page, index) => {
+    for (const object of page.objects) for (const id of sourceIdsOf(object)) pagesOf.set(id, (pagesOf.get(id) ?? new Set()).add(index));
+  });
+  for (const warning of warnings) {
+    if (!isBracketWarning(warning)) continue;
+    const named = warning.sourceObjectId === undefined ? undefined : pagesOf.get(warning.sourceObjectId);
+    for (const index of named ?? document.pages.keys()) refused.add(index);
+  }
+  return refused;
+}
+
 /** The molecules of every page of a document, the notes and refusals its reader warnings call for. */
 function moleculesOfDocument(document: ChemDraftDocument, warnings: readonly ReaderWarning[], label: string): ImportResult {
   const result: ImportResult = { molecules: [], refused: [], notes: [] };
-  const chemistry = warnings.filter(warning => !INFORMATIONAL_WARNING.test(warning.code));
-  const unattributed = chemistry.filter(warning => !warning.sourceObjectId);
+  // A page with a bracket of any kind is refused whole (bracketPages); its warnings say nothing more.
+  const bracketed = bracketPages(document, warnings);
+  const chemistry = warnings.filter(warning => !INFORMATIONAL_WARNING.test(warning.code) && !isBracketWarning(warning));
+  // A chemistry warning is tied to a molecule through the source id it names: the molecule's own id, the id
+  // it had in the file, or the file id of one of its atoms or bonds. One that names no object, or a part the
+  // builder cannot trace (a CDX atom node of an external file), refuses every molecule of the file.
+  const owners = sourceOwners(document);
+  const owned = new Map<string, ReaderWarning[]>();
+  const unattributed: ReaderWarning[] = [];
+  for (const warning of chemistry) {
+    const owner = warning.sourceObjectId === undefined ? undefined : owners.get(warning.sourceObjectId);
+    if (!owner || owner.objectId === "") unattributed.push(warning);
+    else owned.set(owner.objectId, [...(owned.get(owner.objectId) ?? []), warning]);
+  }
   // Listed once each; that no structure string was stored says nothing a tutor can act on.
-  const notes = warnings.filter(entry => INFORMATIONAL_WARNING.test(entry.code) && entry.code !== "cdxml.structure_string_not_derived");
+  const notes = warnings.filter(entry => INFORMATIONAL_WARNING.test(entry.code) && !isBracketWarning(entry) && entry.code !== "cdxml.structure_string_not_derived");
   for (const message of new Set(notes.map(warning => warning.message))) result.notes.push(message);
+  // A warning about an object that is not a molecule (it is not added) is listed.
+  for (const [objectId, own] of owned) {
+    if (owners.get(objectId)?.molecule === false) for (const warning of own) result.notes.push(warning.message);
+  }
   let others = 0;
-  for (const page of document.pages) {
-    for (const object of page.objects) {
-      if (object.type !== "molecule") {
-        others++;
-        continue;
-      }
-      const own = chemistry.filter(warning => warning.sourceObjectId === object.id);
-      const reasons = [...own, ...unattributed].map(warning => warning.message);
+  let molecules = 0;
+  const pages = document.pages.length;
+  document.pages.forEach((page, index) => {
+    const pageMolecules = page.objects.filter((object): object is MoleculeObject => object.type === "molecule");
+    molecules += pageMolecules.length;
+    if (bracketed.has(index)) {
+      // The whole page, with one message: nothing on it is added, molecules or not.
+      result.refused.push({ item: pages === 1 ? label : `${label}: page ${index + 1}`, reason: BRACKETS_REFUSAL });
+      return;
+    }
+    others += page.objects.length - pageMolecules.length;
+    for (const object of pageMolecules) {
+      const reasons = [
+        ...(unattributed.length > 0 ? [UNATTRIBUTED_WARNING(unattributed.map(warning => warning.message).join(" "))] : []),
+        ...(owned.get(object.id) ?? []).map(warning => warning.message)
+      ];
       if (reasons.length > 0) result.refused.push({ item: `${label}: molecule ${object.id}`, reason: reasons.join(" ") });
       else result.molecules.push(object);
     }
-  }
-  const pages = document.pages.length;
-  result.notes.unshift(`${label}: read ${pages} page${pages === 1 ? "" : "s"}, ${result.molecules.length + result.refused.length} molecule${result.molecules.length + result.refused.length === 1 ? "" : "s"}.`);
+  });
+  result.notes.unshift(`${label}: read ${pages} page${pages === 1 ? "" : "s"}, ${molecules} molecule${molecules === 1 ? "" : "s"}.`);
   if (others > 0) result.notes.push(`${label}: ${others} object${others === 1 ? " that is" : "s that are"} not a molecule (text, arrows, shapes) ${others === 1 ? "was" : "were"} not added.`);
-  if (result.molecules.length + result.refused.length === 0) result.refused.push({ item: label, reason: "It has no molecules." });
+  if (molecules === 0 && bracketed.size === 0) result.refused.push({ item: label, reason: "It has no molecules." });
   return result;
 }
 
@@ -190,13 +290,30 @@ export async function appSmilesPasteDeps(): Promise<SmilesPasteDeps> {
 /** A one-atom SMILES (looksLikeSmilesStrict wants two characters). */
 const ONE_ATOM = /^(?:[BCNOPSFI]|Cl|Br)$/;
 
-/** The SMILES of a paste, one per line (the first field of a line; a name may follow it), or undefined when it is not a SMILES list. */
-export function pastedSmilesTokens(text: string): string[] | undefined {
+export const CXSMILES_REFUSAL =
+  "It carries CXSMILES extensions after the SMILES (the |...| part: radicals, stereo groups, labels or coordinates), which the builder cannot keep, so it was not added. Paste the plain SMILES.";
+
+interface PastedLine {
+  smiles: string;
+  /** The line goes on with a CXSMILES extension block ("SMILES |...|"), which is chemistry, not a name. */
+  extended: boolean;
+}
+
+/** The lines of a paste: each line's first field and whether a CXSMILES block follows it; undefined when it is not a SMILES list. */
+function pastedLines(text: string): PastedLine[] | undefined {
   const lines = text.split(/\r?\n/).map(line => line.trim()).filter(line => line !== "");
   if (lines.length === 0) return undefined;
-  const tokens = lines.map(line => line.split(/\s+/)[0]!.replace(/^["']|["']$/g, ""));
-  if (!tokens.every(token => looksLikeSmilesStrict(token) || ONE_ATOM.test(token))) return undefined;
-  return tokens;
+  const parsed = lines.map(line => {
+    const [first, ...rest] = line.split(/\s+/);
+    return { smiles: first!.replace(/^["']|["']$/g, ""), extended: rest.join(" ").startsWith("|") };
+  });
+  if (!parsed.every(line => looksLikeSmilesStrict(line.smiles) || ONE_ATOM.test(line.smiles))) return undefined;
+  return parsed;
+}
+
+/** The SMILES of a paste, one per line (the first field of a line; a name may follow it), or undefined when it is not a SMILES list. */
+export function pastedSmilesTokens(text: string): string[] | undefined {
+  return pastedLines(text)?.map(line => line.smiles);
 }
 
 /** The stereo-, isotope- and charge-sensitive ID code of a SMILES, or undefined. */
@@ -248,15 +365,20 @@ export async function importPastedText(text: string, deps: SmilesPasteDeps, sign
     })();
     return payload ? importSelectionJson(trimmed, "The paste") : refusedImport("The paste", FOREIGN_PASTE);
   }
-  const tokens = pastedSmilesTokens(trimmed);
-  if (!tokens) return refusedImport("The paste", FOREIGN_PASTE);
-  if (tokens.length > MAX_PASTE_LINES) return refusedImport("The paste", `The paste has ${tokens.length} lines; the builder reads at most ${MAX_PASTE_LINES} at once.`);
+  const lines = pastedLines(trimmed);
+  if (!lines) return refusedImport("The paste", FOREIGN_PASTE);
+  if (lines.length > MAX_PASTE_LINES) return refusedImport("The paste", `The paste has ${lines.length} lines; the builder reads at most ${MAX_PASTE_LINES} at once.`);
   const result: ImportResult = { molecules: [], refused: [], notes: [] };
   let notSmiles = 0;
   const holder = createEmptyDocument();
   const reserved = new Set<string>();
-  for (const smiles of tokens) {
+  for (const { smiles, extended } of lines) {
     signal?.throwIfAborted();
+    // Refused before anything reads the SMILES: what follows it is chemistry the SMILES alone does not carry.
+    if (extended) {
+      result.refused.push({ item: smiles, reason: CXSMILES_REFUSAL });
+      continue;
+    }
     try {
       const parsed = await deps.depict(smiles, signal);
       if (!parsed) {
@@ -280,6 +402,6 @@ export async function importPastedText(text: string, deps: SmilesPasteDeps, sign
     }
   }
   // Nothing in it was SMILES after all: it is another program's text.
-  if (notSmiles === tokens.length) return refusedImport("The paste", FOREIGN_PASTE);
+  if (notSmiles === lines.length) return refusedImport("The paste", FOREIGN_PASTE);
   return result;
 }

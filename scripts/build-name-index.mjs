@@ -8,13 +8,17 @@
  *     node scripts/build-name-index.mjs --out apps/desktop/dist/builder/name-index.json [--dictionary <path>]
  *
  * Name choice per dictionary row is deterministic:
- * - every name of both name columns is a candidate, with the README's leading `!` marker stripped (as
- *   ChemDraft's reader does; the marker is not taken as a preference, as ChemDraft's own policy does not);
+ * - a name needs positive chemical-name provenance: column 5 (names upstream's OPSIN understood), or a column-2
+ *   name with the README's leading `!` marker (a name upstream preferred); the marker is stripped from the name;
  * - a candidate must look like an English chemical name: printable ASCII, 3 to 60 characters, starting with a
  *   lowercase letter, a digit or a locant (N-, N,N-, O-), with no other capital letter (German nouns and trade
  *   names are capitalised, abbreviations and codes are capitals), no run of three digits (registry codes), no
  *   inverted ", " form, no brackets, no "+"/"±", no German "-benzol/-toluol/-xylol" ending, and none of a few
  *   words that mark a product rather than a compound (waste, homopolymer, patch, salt, hydrate, ...);
+ * - column 5's eligible names are the candidates; a row with none falls back to column 2 only when exactly one
+ *   eligible `!`-marked name is there once every name the row also spells with a capital (a brand: "Xanax") is
+ *   set aside, and otherwise gets no name. An unmarked column-2 name is never suggested on its own: a lowercase
+ *   brand name and a chemical name cannot be told apart ("xanax", "xanax|alprazolam" are left for the tutor);
  * - among those: a name in both columns first, then the shortest (spaces and hyphens not counted), then fewer
  *   digits, then fewer words, then alphabetical order;
  * - the chosen name gets a capital first letter when it starts with two lowercase letters ("acetone" →
@@ -62,13 +66,27 @@ const letters = name => name.replace(/[\s-]/g, "").length;
 const digits = name => (name.match(/\d/g) ?? []).length;
 const words = name => name.split(/\s+/).length;
 
-/** The one name a dictionary row gives its compound, or undefined (see the module comment). */
+/**
+ * The one name a dictionary row gives its compound, or undefined (see the module comment). Column 5 holds names
+ * OPSIN already understood (data/names/README.md): those are chemical names by provenance, and are taken first.
+ * Column 2 mixes labels, aliases and single-ingredient brand names that the eligibility rule cannot tell apart
+ * ("xanax", "xanax|alprazolam"), so a row with no eligible column-5 name is named from column 2 only by a name
+ * with positive provenance: the README's `!` marker (upstream preferred it), and only when exactly one such
+ * eligible name is left once every name the row also spells with a capital ("Xanax") is set aside. Otherwise the
+ * row gets no name and the tutor types one.
+ */
 export function chooseName(nameColumn = "", opsinColumn = "") {
   const strip = raw => raw.replace(/^!/, "").trim();
-  const second = new Set(nameColumn.split("|").map(strip).filter(Boolean));
+  const raw = nameColumn.split("|").map(name => name.trim()).filter(Boolean);
+  const second = new Set(raw.map(strip).filter(Boolean));
+  const preferred = new Set(raw.filter(name => name.startsWith("!")).map(strip).filter(Boolean));
   const fifth = new Set(opsinColumn.split("|").map(strip).filter(Boolean));
-  const candidates = [...new Set([...second, ...fifth])].filter(eligibleName);
-  if (candidates.length === 0) return undefined;
+  let candidates = [...fifth].filter(eligibleName);
+  if (candidates.length === 0) {
+    const capitalised = new Set([...second, ...fifth].filter(name => /^[A-Z]/.test(name)).map(name => name.toLowerCase()));
+    candidates = [...preferred].filter(name => eligibleName(name) && !capitalised.has(name.toLowerCase()));
+    if (candidates.length !== 1) return undefined;
+  }
   const both = name => (second.has(name) && fifth.has(name) ? 0 : 1);
   candidates.sort((a, b) => both(a) - both(b) || letters(a) - letters(b) || digits(a) - digits(b) || words(a) - words(b) ||
     (a < b ? -1 : a > b ? 1 : 0));
@@ -150,7 +168,7 @@ export function main(args = process.argv.slice(2)) {
   const json = `${JSON.stringify(index)}\n`;
   mkdirSync(dirname(resolve(out)), { recursive: true });
   writeFileSync(out, json);
-  process.stderr.write(`build-name-index: ${stats.named} names from ${stats.rows} rows (${stats.ambiguous} ambiguous ID codes, ${stats.skippedParts} rows of several parts, ${stats.skippedStereo} stating stereo, ${stats.skippedNoName} without an English name, ${stats.unreadable} unreadable); ${json.length} bytes in ${((Date.now() - started) / 1000).toFixed(1)} s -> ${out}\n`);
+  process.stderr.write(`build-name-index: ${stats.named} names from ${stats.rows} rows (${stats.ambiguous} ambiguous ID codes, ${stats.skippedParts} rows of several parts, ${stats.skippedStereo} stating stereo, ${stats.skippedNoName} without an English chemical name, ${stats.unreadable} unreadable); ${json.length} bytes in ${((Date.now() - started) / 1000).toFixed(1)} s -> ${out}\n`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main();

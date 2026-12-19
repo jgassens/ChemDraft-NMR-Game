@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { emptyGameDocument, pageMolecules } from "../../mark/molecule";
 import { drawnDocument, type TestAtom } from "../../mark/testMolecules";
 import {
-  builderTargetRefusal, readBuilderCanvas, readBuilderMolecule, SEVERAL_PARTS_REFUSAL, STEREO_REFUSAL, XENON_REFUSAL, type BuilderTarget
+  builderTargetRefusal, readBuilderCanvas, readBuilderMolecule, SEVERAL_PARTS_REFUSAL, SIZE_REFUSAL, STEREO_REFUSAL, XENON_REFUSAL, type BuilderTarget
 } from "./readMolecule";
 import { canonical, MOLECULE_SET } from "./testSet";
 
@@ -50,6 +50,20 @@ describe("one molecule object", () => {
     expect(readBuilderMolecule(pasted("CC(O)CC"))).toMatchObject({ status: "target", smiles: canonical("CC(O)CC") });
   });
 
+  it("refuses a drawn wedge or hash even where OpenChemLib reads no stereocentre from it (wedged ethane)", () => {
+    const ethane = drawn(["C", "C"], [[0, 1, 1]]);
+    expect(readBuilderMolecule(ethane)).toMatchObject({ status: "target", smiles: "CC" });
+    for (const bondStyle of ["wedge", "hashed"] as const) {
+      const styled = { ...ethane, bonds: ethane.bonds.map(bond => ({ ...bond, display: { ...bond.display, bondStyle } })) };
+      expect(readBuilderMolecule(styled)).toMatchObject({ status: "refused", reason: STEREO_REFUSAL, smiles: "CC" });
+    }
+    // A wavy bond states that the configuration is unknown, and a bold one states none: neither is refused for stereo.
+    for (const bondStyle of ["wavy", "bold"] as const) {
+      const styled = { ...ethane, bonds: ethane.bonds.map(bond => ({ ...bond, display: { ...bond.display, bondStyle } })) };
+      expect(readBuilderMolecule(styled)).not.toMatchObject({ reason: STEREO_REFUSAL });
+    }
+  });
+
   it("refuses a salt and separate pieces in one object, never splitting off a counterion", () => {
     expect(readBuilderMolecule(pasted("CC[N+](C)(C)C.[I-]"))).toEqual({ status: "refused", objectId: "m", reason: SEVERAL_PARTS_REFUSAL });
     expect(readBuilderMolecule(drawn(["C", "C", "O", "C"], [[0, 1, 1]]))).toMatchObject({ status: "refused", reason: SEVERAL_PARTS_REFUSAL });
@@ -79,6 +93,17 @@ describe("one molecule object", () => {
   it("refuses xenon, the fragments' placeholder", () => {
     expect(readBuilderMolecule(drawn(["C", "Xe"], [[0, 1, 1]]))).toMatchObject({ status: "refused", reason: XENON_REFUSAL });
     expect(builderTargetRefusal("C[Xe]")).toBeDefined();
+  });
+
+  it("refuses a target above 40 heavy atoms, drawn or by SMILES, and takes one of exactly 40", () => {
+    expect(SIZE_REFUSAL).toBe("Too large for a problem set: at most 40 heavy atoms.");
+    expect(builderTargetRefusal("C".repeat(41))).toBe(SIZE_REFUSAL);
+    // Hydrogens (and deuterium) are not heavy atoms.
+    expect(builderTargetRefusal(canonical(`[2H]${"C".repeat(40)}`))).toBeUndefined();
+    expect(builderTargetRefusal(canonical("C".repeat(40)))).toBeUndefined();
+    const chain = Array.from({ length: 41 }, () => "C");
+    const bonds = chain.slice(1).map((_, index) => [index, index + 1, 1] as const);
+    expect(readBuilderMolecule(drawn(chain, bonds))).toMatchObject({ status: "refused", reason: SIZE_REFUSAL });
   });
 
   it("refuses what the game's own reader would refuse as a target, by SMILES (a restored draft)", () => {

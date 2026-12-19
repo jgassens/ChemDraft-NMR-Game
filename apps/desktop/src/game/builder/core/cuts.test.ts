@@ -4,16 +4,16 @@
  * here, and, for every set the tests make, the game's own FragmentAssembly joining the fragments along the
  * bonds they were cut from back into the target.
  */
-import { describe, expect, it } from "vitest";
-import { DEFAULT_VIEW, FragmentAssembly } from "../../mark/assembly";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_VIEW, FragmentAssembly, NO_LAYOUT_NOTICE } from "../../mark/assembly";
 import { OPEN_VALENCE, templateFromSmiles, type FragmentTemplate } from "../../mark/fragments";
 import { isSolved } from "../../mark/solved";
 import { assembledStructure, cutBondPairs } from "../../mark/testMolecules";
 import {
-  CANNOT_JOIN, cutTarget, cuttableBonds, defaultCuts, faithfulCheck, fragmentWeight, fragmentsForCuts, HYDROGEN_BOND, isCuttableBond,
-  NITRO_BOND, NO_SUCH_BOND, NOT_SINGLE, startHereIndex, toggleCut, CutError
+  CANNOT_JOIN, clearCutCaches, cutTarget, cuttableBonds, defaultCuts, faithfulCheck, fragmentWeight, fragmentsForCuts, HYDROGEN_BOND, isCuttableBond,
+  MAX_BUILDER_HEAVY_ATOMS, NITRO_BOND, NO_SUCH_BOND, NOT_SINGLE, startHereIndex, toggleCut, TOO_LARGE_FOR_SET, CutError
 } from "./cuts";
-import { canonical, MOLECULE_SET, movedCuts } from "./testSet";
+import { canonical, MOLECULE_SET, movedCuts, SIXTY } from "./testSet";
 
 /** Joins a set's fragments in the game's FragmentAssembly along their cut bonds; whether it is the target. */
 function assemblesInGame(smiles: string, templates: FragmentTemplate[]): boolean {
@@ -248,7 +248,92 @@ describe("the faithful check", () => {
     expect(forward).toBe(backward);
   });
 
+  describe("(f) joins the read-back cards in the game's own FragmentAssembly, layout included", () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it("deals the read-back cards (not the generated ones) and joins every cut bond", () => {
+      const smiles = canonical("CCOC(C)=O");
+      const cuts = [0, 1, 2];
+      const load = vi.spyOn(FragmentAssembly.prototype, "load");
+      const join = vi.spyOn(FragmentAssembly.prototype, "join");
+      const check = faithfulCheck(smiles, cuts);
+      expect(check.ok, check.ok ? "" : check.failures.join("; ")).toBe(true);
+      if (!check.ok) return;
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(load.mock.calls[0][0]).toBe(check.fragments.readBack);
+      expect(join).toHaveBeenCalledTimes(cuts.length);
+      expect(join.mock.results.every(result => result.value === true)).toBe(true);
+    });
+
+    it("fails when the game refuses a join (ChemDraft cannot lay the piece out without atoms overlapping)", () => {
+      // A target no other test checks: faithfulCheck caches its answers.
+      const smiles = canonical("CCCOC(=O)CCC");
+      const cuts = [1, 3];
+      const original = FragmentAssembly.prototype.join;
+      vi.spyOn(FragmentAssembly.prototype, "join").mockImplementation(function (this: FragmentAssembly, ...args) {
+        // Every join but the last succeeds; the last is refused as the game refuses an overlapping layout.
+        if (this.fragments.filter(fragment => fragment.ports.some(port => !port.connectedTo)).length > 2) return original.apply(this, args);
+        this.notice = NO_LAYOUT_NOTICE;
+        return false;
+      });
+      const check = faithfulCheck(smiles, cuts);
+      expect(check.ok).toBe(false);
+      if (!check.ok) expect(check.failures.join(" ")).toContain(`(f) the game refuses to join the open valences of cut bond 3 (${NO_LAYOUT_NOTICE})`);
+    });
+
+    it("finds a join sequence the game lays out for a strained cage cut everywhere but one bond", () => {
+      // Joined in the deal's port order the game refuses one of these joins as overlapping; pieces first, then
+      // ring closures, every join is laid out, and the finished piece is the target.
+      const smiles = "C1C2C3C4C2C1C1C2C4C3C12";
+      const target = cutTarget(smiles);
+      const cuts = Array.from({ length: target.molecule.getBonds() }, (_, bond) => bond).filter(bond => bond !== 2 && isCuttableBond(target, bond).cuttable);
+      const join = vi.spyOn(FragmentAssembly.prototype, "join");
+      const check = faithfulCheck(smiles, cuts);
+      expect(check.ok, check.ok ? "" : check.failures.join("; ")).toBe(true);
+      expect(join.mock.results.length).toBe(cuts.length);
+      expect(join.mock.results.every(result => result.value === true)).toBe(true);
+    }, 30_000);
+  });
+
   it("names the tap refusal for a set the game cannot join", () => {
     expect(CANNOT_JOIN).toBe("These cuts would leave a piece the game cannot join");
   });
+});
+
+describe("size", () => {
+  /**
+   * Default cuts from cold caches, in ms: preparing the target, the generator's cuts and the faithful check
+   * (a)-(f) of them, which defaultCuts runs itself (its result is that check's; the app never repeats it).
+   */
+  function coldDefaultsAndCheck(smiles: string): number {
+    clearCutCaches();
+    const start = performance.now();
+    const defaults = defaultCuts(smiles);
+    const elapsed = performance.now() - start;
+    expect(defaults, smiles).toBeDefined();
+    expect(faithfulCheck(smiles, defaults!.cuts).ok, smiles).toBe(true);
+    return elapsed;
+  }
+  /** The best of three cold runs: the work itself, without a busy machine's pauses. */
+  const bestOfThree = (smiles: string) => Math.min(...[0, 1, 2].map(() => coldDefaultsAndCheck(smiles)));
+
+  it("refuses to cut or check a target above 40 heavy atoms", () => {
+    expect(MAX_BUILDER_HEAVY_ATOMS).toBe(40);
+    const big = canonical("C".repeat(41));
+    expect(() => cutTarget(big)).toThrow(TOO_LARGE_FOR_SET);
+    expect(defaultCuts(big)).toBeUndefined();
+    expect(faithfulCheck(big, [])).toEqual({ ok: false, failures: [TOO_LARGE_FOR_SET] });
+    expect(toggleCut(big, [], 0)).toEqual({ ok: false, reason: TOO_LARGE_FOR_SET });
+  });
+
+  it("default cuts and their check finish in under 1 s for the slowest accepted test molecule and a 40-carbon chain", () => {
+    coldDefaultsAndCheck(canonical("CCOC(C)=O")); // warm-up: the first run loads the game's layout engine
+    const scan = [...MOLECULE_SET, ...SIXTY].map(entry => ({ ...entry, ms: coldDefaultsAndCheck(entry.smiles) }));
+    const slowest = scan.reduce((worst, entry) => (entry.ms > worst.ms ? entry : worst));
+    const chain = canonical("C".repeat(MAX_BUILDER_HEAVY_ATOMS));
+    const times = { [slowest.name]: bestOfThree(slowest.smiles), [`${MAX_BUILDER_HEAVY_ATOMS}-carbon chain`]: bestOfThree(chain) };
+    // Recorded with the run (vitest prints it with the test's output).
+    console.info(`builder size timing (default cuts + faithful check, best of 3 cold runs): ${Object.entries(times).map(([name, ms]) => `${name} ${ms.toFixed(0)} ms`).join(", ")}`);
+    for (const [name, ms] of Object.entries(times)) expect(ms, name).toBeLessThan(1000);
+  }, 120_000);
 });

@@ -7,10 +7,12 @@
  *
  * On top of the game's reader the builder refuses (plan decisions 1 and 2):
  * - a molecule that states a configuration (a wedge or hash, '@', or an E/Z double bond outside a small
- *   ring): fragments carry no stereo, so it could only be played in Draw mode;
+ *   ring): fragments carry no stereo, so it could only be played in Draw mode. A drawn wedge or hash bond is
+ *   refused from the drawing's own bond styles, not the canonical SMILES, even where OpenChemLib reads no stereocentre from it;
  * - a molecule of several parts (a salt, or separate pieces drawn as one object): counterions are never
  *   split off;
  * - xenon (the fragment generator's placeholder for an open valence);
+ * - more than 40 heavy atoms (MAX_BUILDER_HEAVY_ATOMS), so the synchronous faithful check stays short;
  * - whatever the game's own structures.js reader would refuse as a target (targetSmilesRefusal: size,
  *   brackets, ChemDraft's SMILES import).
  *
@@ -23,7 +25,7 @@ import { fragmentsSupportTarget } from "../../mark/fragments";
 import { emptyGameDocument, formulaFromCounts, elementCounts, pageMolecules, readDrawing } from "../../mark/molecule";
 import { isSolved } from "../../mark/solved";
 import { targetSmilesRefusal } from "../../mark/structuresFile";
-import { defaultCuts } from "./cuts";
+import { defaultCuts, heavyAtomCount, MAX_BUILDER_HEAVY_ATOMS, TOO_LARGE_FOR_SET } from "./cuts";
 
 export const STEREO_REFUSAL =
   "It states a configuration (a wedge, a hash or an E/Z double bond). Fragments carry no stereo, so the game could only play it in Draw mode. Remove the stereo, or delete the molecule.";
@@ -32,6 +34,8 @@ export const SEVERAL_PARTS_REFUSAL =
 export const XENON_REFUSAL = "It contains xenon, which the game's fragments use as a placeholder. It cannot be offered.";
 export const EMPTY_REFUSAL = "It has no atoms.";
 export const ROUND_TRIP_REFUSAL = "Its SMILES does not read back as the same structure, so it cannot be offered unchanged.";
+/** A target above MAX_BUILDER_HEAVY_ATOMS (40): the builder's faithful check runs synchronously on every tap. */
+export const SIZE_REFUSAL = `${TOO_LARGE_FOR_SET}.`;
 export const NOT_CUTTABLE_REFUSAL = "The game cannot check this molecule from fragments, even uncut.";
 
 export interface BuilderTarget {
@@ -81,6 +85,7 @@ export function builderTargetRefusal(smiles: string): string | undefined {
     if (molecule.getAtomicNo(atom) === 54) return XENON_REFUSAL;
   }
   if (molecule.getFragments().length > 1) return SEVERAL_PARTS_REFUSAL;
+  if (heavyAtomCount(molecule) > MAX_BUILDER_HEAVY_ATOMS) return SIZE_REFUSAL;
   if (statesStereo(smiles)) return STEREO_REFUSAL;
   if (!defaultCuts(smiles)) return NOT_CUTTABLE_REFUSAL;
   return undefined;
@@ -119,6 +124,11 @@ export function readBuilderMolecule(object: MoleculeObject): BuilderMolecule {
     idcode = molecule.getIDCode();
   } catch (error) {
     return { status: "refused", objectId, reason: `This drawing cannot be read (${(error as Error).message}).` };
+  }
+  // A wedge or hash states a configuration as drawn, whether or not OpenChemLib reads a stereocentre from it
+  // (a wedged ethane bond canonicalizes to plain CC): judged on the drawing's own bond styles, not the SMILES.
+  if (object.bonds.some(bond => bond.display?.bondStyle === "wedge" || bond.display?.bondStyle === "hashed")) {
+    return { status: "refused", objectId, reason: STEREO_REFUSAL, smiles };
   }
   if (smilesIdcode(smiles) !== idcode || !isSolved(smiles, read.structure)) return { status: "refused", objectId, reason: ROUND_TRIP_REFUSAL, smiles };
   const refusal = builderTargetRefusal(smiles);

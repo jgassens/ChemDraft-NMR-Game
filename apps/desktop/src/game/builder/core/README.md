@@ -35,6 +35,9 @@ Tests: `pnpm test:game` (the suites beside each module, `mark/fragmentsFromCuts.
     passes.
   - `SEVERAL_PARTS_REFUSAL`: salts, or pieces drawn as one object. Counterions are never split off.
   - `XENON_REFUSAL`.
+  - `SIZE_REFUSAL`: more than 40 heavy atoms (`MAX_BUILDER_HEAVY_ATOMS` in `cuts.ts`), so the synchronous
+    faithful check stays short. `cutTarget` throws `TOO_LARGE_FOR_SET` for such a target, so no cut, tap or
+    check of it runs. A 40-carbon chain takes about 0.7 s for default cuts and their check on the iMac.
   - Whatever the game's reader refuses as a target (`targetSmilesRefusal`).
   - `ROUND_TRIP_REFUSAL`: a SMILES that does not read back as the same structure.
   - `NOT_CUTTABLE_REFUSAL`.
@@ -124,9 +127,11 @@ Imports never throw, apart from an aborted paste.
   - Every page is read, and the first note states the page count.
   - A file whose visible layer was edited elsewhere uses the ChemDraft document inside it, with the note
     `VISIBLE_LAYER_EDITED`.
-  - A reader warning that may touch chemistry refuses the molecule it names, or the whole file when it
-    names none (for example an unknown element, a dashed bond read as dative, or an unassociated
-    repeat-unit label).
+  - A page that holds a bracket, a bracket group or a repeat count of any kind, or that a bracket or
+    repeat-unit reader warning names, is refused as a whole with `BRACKETS_REFUSAL`. Such a warning that
+    names no page refuses every page. This applies to pasted CDXML and selections too.
+  - Any other reader warning that may touch chemistry refuses the molecule it names, or the whole file
+    when it names none (for example an unknown element or a dashed bond read as dative).
   - Informational warnings are listed (the `INFORMATIONAL_WARNING` allowlist).
   - Objects that are not molecules are counted in a note.
 - `importPastedText(text, deps)` accepts:
@@ -141,7 +146,8 @@ Imports never throw, apart from an aborted paste.
   draws no isotope label, so an isotope SMILES pasted through it is refused rather than added without its
   label.
 - `importPastedPng(bytes)` reads ChemDraft's embedded selection from a clipboard PNG
-  (`readChemDraftSelectionFromPng` in `packages/clipboard-adapter/src/pngSelection.ts`). When the browser
+  (`readChemDraftSelectionFromPng` in `packages/clipboard-adapter/src/pngSelection.ts`, which returns it
+  only from a well-framed picture: IHDR first, at least one IDAT, a valid IEND). When the browser
   dropped it, the result is `PNG_WITHOUT_DRAWING`, which says to use Copy As SMILES or to upload a
   .chemdraft file.
 - Paste routing (canvas or paste box only) is the page's job: text fields keep their native paste.
@@ -156,8 +162,11 @@ Imports never throw, apart from an aborted paste.
   - A failed fetch is a miss and is retried on the next lookup.
 - The page must not overwrite a name the tutor typed, and must drop a late result.
 - The index is built at `pnpm build:game` time by `scripts/build-name-index.mjs` from
-  `data/names/dictionary.tsv.gz`, into `apps/desktop/dist/builder/name-index.json`. It is about 0.7 MB
-  (about 0.3 MB gzipped) and takes about 15 s. It is not committed.
+  `data/names/dictionary.tsv.gz`, into `apps/desktop/dist/builder/name-index.json`. It is about 0.3 MB
+  (about 0.1 MB gzipped, 7,176 names) and takes a few seconds. It is not committed.
+- A name is suggested only with positive chemical-name provenance: a column-5 name (one OPSIN understood),
+  or a column-2 name with the dictionary README's `!` marker (one upstream preferred). An unmarked column-2
+  name is never suggested, because a lowercase brand name ("xanax") cannot be told from a chemical name.
 - Dev server (`pnpm dev:game`): the index is not built, so lookups miss until it is. Run
   `node scripts/build-name-index.mjs --out apps/desktop/public/builder/name-index.json` for a local copy, and
   do not commit it.
