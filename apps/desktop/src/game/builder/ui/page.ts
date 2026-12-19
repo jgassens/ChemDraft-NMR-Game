@@ -1,41 +1,56 @@
 /**
- * The problem-set builder page (/builder/): Step 1, the canvas (ChemDraft's editor, the game's surface) with a
- * small toolbar, a paste box and an upload; Step 2, the problems by level, each a tile whose bonds are tapped to
- * cut; Done, which writes structures.js, parses that exact text with the game's own reader and downloads it only
- * when the game would read it with no notices (core/writeStructuresFile.ts, checkBuilderSet).
+ * The Problem Setter page (/builder/): Step 1, the canvas (ChemDraft's editor, the game's surface) with a small
+ * toolbar, a paste box and an upload; Step 2, the problems by level, each a tile whose bonds are tapped to cut
+ * (with an enlarged cut view for small screens); Done, which writes structures.js, has the game's own reader parse
+ * that exact text, and downloads it only when the game would read it with no notices.
  *
- * Everything the page needs from outside (the editor, the name lookup, storage, SMILES paste, the download) is
- * injected, so the page runs in tests on a stand-in canvas.
+ * Everything the page needs from outside (the editor, the checks, the name lookup, storage, SMILES paste, the
+ * download) is injected, so the page runs in tests on a stand-in canvas.
  *
- * Paste: the editor has no paste of its own here (windowPaste: false). The page takes a paste only while the
- * canvas or the paste box has focus, so the name, hint and other text boxes keep their native paste.
+ * - Step 2 is built from one verified snapshot of the canvas. Next waits for every import under way and for the
+ *   editor to publish each append, switches the editor off (setActive(false): no shortcut, paste or click can
+ *   change the canvas behind the tiles), counts the molecules (more than 60 are refused before anything is read),
+ *   and reads the snapshot (core readCanvas: a bracket anywhere refuses the canvas whole).
+ * - Every chemistry check runs off the UI thread (core/checksClient.ts): default cuts, saved cuts, taps and Done,
+ *   each within its budget. A tile says "Checking…" until its answer is in, and Done waits for every tile.
+ * - Paste: the editor has no paste of its own here (windowPaste: false). The page takes a paste only while the
+ *   canvas or the paste box has focus, so the name, hint and other text boxes keep their native paste.
+ * - Drafts: a saved drawing the editor refuses to reopen unchanged (DraftRestoreRefused) is cleared with one
+ *   line; a saved Step 2 is rebuilt from the document the editor published. Saves are flushed on pagehide and
+ *   when the page is hidden.
  */
-import { createEmptyDocument, type ChemDraftDocument, type MoleculeObject } from "@chemdraft/chem-core";
+import type { ChemDraftDocument } from "@chemdraft/chem-core";
 import { markToolForKey, type DrawTool, type EditorSurface } from "../../mark/drawSurface";
-import { pageMolecules } from "../../mark/molecule";
-import { toggleCut, fragmentsForCuts, type BuilderFragments } from "../core/cuts";
+import { createBuilderChecks, SET_TILE, type BuilderChecks } from "../core/checksClient";
+import { fragmentsForCuts, TOO_MANY_WAYS, type BuilderFragments } from "../core/cuts";
 import {
   FOREIGN_PASTE, importPastedPng, importPastedText, importStructureFile, MAX_IMPORT_BYTES, TOO_LARGE, type ImportResult, type SmilesPasteDeps
 } from "../core/importStructures";
 import type { NameLookup } from "../core/nameLookup";
-import { readBuilderCanvas } from "../core/readMolecule";
-import { builderSetIssues, checkBuilderSet, MAX_BUILDER_PROBLEMS, type BuilderSetIssue } from "../core/writeStructuresFile";
+import { countCanvasMolecules, readCanvas, TOO_MANY_MOLECULES, type BuilderMolecule } from "../core/readMolecule";
+import { MAX_BUILDER_PROBLEMS, type BuilderSetIssue } from "../core/writeStructuresFile";
+import { appendSourceWithMarks, importSourceDocument, notesWithCarriedMarks } from "./appendSource";
 import { DraggableLevels } from "./drag";
-import { drawTile } from "./depiction";
+import { depictTargetSmiles, drawTile, zoomScale, ZOOM_HIT_INSET } from "./depiction";
 import { clearDraft, draftOfState, loadDraft, saveDraft, type Draft } from "./draft";
 import { BUILDER_BODY_HTML, BUILDER_PAGE_TITLE } from "./markup";
 import {
-  addLevel, builderSetOf, canStep, emptyState, moveProblem, parseTimeLimit, problemEdits, reconcile, removeLevel, removeStereo,
-  retitleLevel, stepProblem, updateProblem, type BuilderState, type Problem
+  addLevel, ADJUSTED_NOTE, builderSetOf, canStep, emptyState, moveProblem, parseTimeLimit, problemEdits, reconcile, removeLevel, removeStereo,
+  retitleLevel, SAVED_CUTS_NOTE, stepProblem, updateProblem, type BuilderState, type Problem
 } from "./state";
 
-/** The editor surface as the builder uses it: the game's surface, plus redo. */
+export { oneMoleculePerPage } from "./appendSource";
+
+/** The editor surface as the Problem Setter uses it: the game's surface, plus redo. */
 export interface BuilderSurface extends EditorSurface {
   redo(): void;
 }
 
 export interface BuilderDeps {
-  /** Mount ChemDraft's editor on `host`, opening `initialDocument` when there is one (a restored draft). */
+  /**
+   * Mount ChemDraft's editor on `host`, opening `initialDocument` when there is one (a restored draft). Throws an
+   * Error named "DraftRestoreRefused" when the editor cannot reopen that drawing unchanged.
+   */
   createSurface(host: HTMLElement, initialDocument: ChemDraftDocument | undefined): Promise<BuilderSurface>;
   nameLookup: NameLookup;
   /** localStorage, or undefined when the browser denies it. */
@@ -46,36 +61,45 @@ export interface BuilderDeps {
   download(text: string, fileName: string): void;
   /** Ask the tutor to confirm (Start over). */
   confirm(message: string): boolean;
+  /** The chemistry checks (default: createBuilderChecks(), a module worker; the page disposes the ones it made). */
+  checks?: BuilderChecks;
   /** Draft saves are delayed by this many ms (0 in tests). */
   saveDelayMs?: number;
+  /** How long Next waits for the editor to publish an append, ms. */
+  commitWaitMs?: number;
 }
 
 export const DONE_HOW_TO = [
   "To play it: open NMR Match, press the folder button (Load structures.js) and choose this file.",
   "On your own hosted copy of the game, save it as structures.js beside the game's index.html instead.",
-  "A downloaded file beside this builder page does nothing."
+  "A downloaded file beside this Problem Setter page does nothing."
 ];
 export const START_OVER_QUESTION = "Start over? This deletes the canvas, every problem and its edits.";
 export const NO_MOLECULES = "Add a molecule to the canvas first.";
 export const EDITOR_LOADING = "The drawing canvas is still loading.";
 export const EDITOR_FAILED = "The drawing canvas could not be loaded. Check the connection and reload the page.";
 export const NOT_FOCUSED_PASTE = "Click the canvas or the paste box first, then paste.";
+export const DRAFT_RESTORE_REFUSED = "Your saved drawing could not be reopened unchanged, so it was cleared.";
+export const DRAFT_BACK = "Your saved draft is back.";
+export const READING = "Reading the molecules…";
+export const READING_BUSY = "The molecules are being read; add more after Back.";
+export const COMMIT_PENDING = "The canvas is still adding your last import. Try Next again in a moment.";
+export const CHECKING = "Checking…";
+export const TAP_WAIT = "Still checking this molecule: tap again in a moment.";
+export const DONE_WAITS = "Done is available once every problem has been checked.";
+export const DONE_RESTORING = "Reopening your saved problems…";
+export const DONE_CHECKING_SET = "Checking the set…";
+export const SET_CHANGED = "The set changed while it was being checked, so nothing was downloaded. Press Done again.";
+const COMMIT_WAIT_MS = 5000;
 
 export interface BuilderPage {
   /** Resolves once the editor has loaded (or failed to). */
   readonly ready: Promise<void>;
   readonly state: BuilderState;
   readonly step: 1 | 2;
-  /** Pending work (reads, imports, saves) finished: for tests. */
+  /** Pending work (reads, imports, checks, saves) finished: for tests. */
   settle(): Promise<void>;
   dispose(): void;
-}
-
-/** A document holding each molecule on a page of its own (the append source that places each one separately). */
-export function oneMoleculePerPage(molecules: readonly MoleculeObject[]): ChemDraftDocument {
-  const empty = createEmptyDocument();
-  const page = empty.pages[0]!;
-  return { ...empty, pages: molecules.map((molecule, index) => ({ ...page, id: `${page.id}-${index + 1}`, objects: [molecule] })) };
 }
 
 const nextFrame = (win: Window) => new Promise<void>(resolve => {
@@ -85,9 +109,32 @@ const nextFrame = (win: Window) => new Promise<void>(resolve => {
 
 function element<T extends HTMLElement>(root: ParentNode, selector: string): T {
   const found = root.querySelector<T>(selector);
-  if (!found) throw new Error(`The builder page is missing ${selector}.`);
+  if (!found) throw new Error(`The Problem Setter page is missing ${selector}.`);
   return found;
 }
+
+/** The pieces line under a tile: how many cards, and which comes first. */
+export function piecesText(fragments: BuilderFragments): string {
+  const count = fragments.templates.length;
+  const cuts = fragments.cuts.length;
+  if (count === 1) {
+    if (cuts === 0) return "1 card: the whole molecule (no Start here).";
+    return `1 card: ${cuts === 1 ? "the ring opened at one bond" : `its rings opened at ${cuts} bonds`} (no Start here).`;
+  }
+  return `${count} cards; Start here: ${fragments.templates[0]!.smiles.replaceAll("[Xe]", "*")}`;
+}
+
+/** A canvas snapshot read for Step 2: the molecules, or why the canvas is refused (count first, then readCanvas). */
+export function readSnapshot(document: ChemDraftDocument): { status: "read"; molecules: BuilderMolecule[] } | { status: "refused"; reason: string } {
+  const count = countCanvasMolecules(document);
+  if (count === 0) return { status: "refused", reason: NO_MOLECULES };
+  if (count > MAX_BUILDER_PROBLEMS) return { status: "refused", reason: TOO_MANY_MOLECULES(count) };
+  const reading = readCanvas(document);
+  if (reading.status === "refused") return { status: "refused", reason: reading.detail ? `${reading.reason} (Found: ${reading.detail}.)` : reading.reason };
+  return reading;
+}
+
+const isDraftRestoreRefused = (error: unknown) => typeof error === "object" && error !== null && (error as { name?: unknown }).name === "DraftRestoreRefused";
 
 export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage {
   const doc = root.ownerDocument;
@@ -103,17 +150,36 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
   const pasteBox = $<HTMLTextAreaElement>("b-paste-box");
   const fileInput = $<HTMLInputElement>("b-file");
   const importReport = $("b-import-report");
+  const readRefusal = $("b-read-refusal");
   const nextButton = $<HTMLButtonElement>("b-next");
   const nextReason = $("b-next-reason");
   const levelsHost = $("b-levels");
+  const doneButton = $<HTMLButtonElement>("b-done");
+  const doneReason = $("b-done-reason");
   const doneReport = $("b-done-report");
   const countLabel = $("b-count");
+  const zoom = $("b-zoom");
+  const zoomView = $("b-zoom-view");
+  const zoomStatus = $("b-zoom-status");
+  const zoomTitle = $("b-zoom-title");
+
+  const ownChecks = !deps.checks;
+  const checks = deps.checks ?? createBuilderChecks();
 
   let state: BuilderState = emptyState();
   let step: 1 | 2 = 1;
   let surface: BuilderSurface | undefined;
   let surfaceFailed = false;
   let disposed = false;
+  /** Bumped by Start over: imports and reads begun before it are dropped. */
+  let generation = 0;
+  /** Bumped by every edit: Done downloads only a set that did not change while it was checked. */
+  let editVersion = 0;
+  /** Done's set check is under way. */
+  let doneRunning = false;
+  /** The problem shown in the enlarged cut view, and what opened it. */
+  let zoomProblem: string | undefined;
+  let zoomOpener: HTMLElement | undefined;
   const pending = new Set<Promise<unknown>>();
   const track = <T>(promise: Promise<T>) => {
     pending.add(promise);
@@ -121,7 +187,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     return promise;
   };
   const cleanup: (() => void)[] = [];
-  const listen = <K extends keyof WindowEventMap>(target: Window | Document | HTMLElement, type: K | string, handler: (event: never) => void, options?: AddEventListenerOptions | boolean) => {
+  const listen = (target: Window | Document | HTMLElement, type: string, handler: (event: never) => void, options?: AddEventListenerOptions | boolean) => {
     target.addEventListener(type, handler as EventListener, options);
     cleanup.push(() => target.removeEventListener(type, handler as EventListener, options));
   };
@@ -137,6 +203,10 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     else notices.delete(key);
     showNotices();
   };
+  const setReadRefusal = (text: string | undefined) => {
+    readRefusal.textContent = text ?? "";
+    readRefusal.hidden = !text;
+  };
 
   // ---------------------------------------------------------------------------------------------------------
   // Draft
@@ -146,22 +216,29 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
   if (loaded.status === "loaded") restored = loaded.draft;
   else if (loaded.status === "corrupt") setNotice("draft-read", loaded.notice);
   else if (loaded.status === "denied") setNotice("storage", loaded.notice);
+  /** A saved Step 2 waits for the editor's published document before its tiles are built; Done waits too. */
+  let restorePending = restored?.step === 2 && !!restored.document;
 
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let lastDocument: ChemDraftDocument | undefined = restored?.document;
   const saveNow = () => {
+    if (saveTimer !== undefined) clearTimeout(saveTimer);
     saveTimer = undefined;
     if (disposed) return;
     const problems = Object.values(state.problems).map(problemEdits);
-    const failure = saveDraft(deps.storage, draftOfState(step, surface?.document ?? lastDocument, state, problems));
+    const failure = saveDraft(deps.storage, draftOfState(restorePending ? 2 : step, surface?.document ?? lastDocument, state, problems));
     setNotice("storage", failure);
   };
   const scheduleSave = () => {
     if (disposed) return;
+    editVersion++;
     if (saveTimer !== undefined) clearTimeout(saveTimer);
     saveTimer = setTimeout(saveNow, deps.saveDelayMs ?? 400);
   };
   cleanup.push(() => { if (saveTimer !== undefined) clearTimeout(saveTimer); });
+  // A reload, a closed tab or a phone switching apps must not lose the last edit.
+  listen(win, "pagehide", () => saveNow());
+  listen(doc, "visibilitychange", () => { if (doc.visibilityState === "hidden") saveNow(); });
 
   // ---------------------------------------------------------------------------------------------------------
   // Step 1: the canvas
@@ -169,59 +246,32 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
   const toolButtons = [...toolbar.querySelectorAll<HTMLButtonElement>("[data-builder-tool]")];
   const undoButton = $<HTMLButtonElement>("b-undo");
   const redoButton = $<HTMLButtonElement>("b-redo");
+  let reading = false;
+  /** The editor is switched off for a read: nothing is appended. */
+  let frozen = false;
   const updateStep1 = () => {
     const ready = !!surface?.ready;
-    for (const button of [...toolButtons, undoButton, redoButton]) button.disabled = !ready;
+    for (const button of [...toolButtons, undoButton, redoButton]) button.disabled = !ready || reading;
     const tool = surface?.tool;
     for (const button of toolButtons) button.setAttribute("aria-pressed", String(ready && button.dataset.builderTool === tool));
     const document = surface?.document;
-    const count = document ? readCount(document) : 0;
-    const reason = surfaceFailed ? EDITOR_FAILED : !ready ? EDITOR_LOADING : count === 0 ? NO_MOLECULES : "";
-    nextButton.disabled = reason !== "" || reading;
-    nextReason.textContent = reason;
+    const count = document ? countCanvasMolecules(document) : 0;
+    const reason = surfaceFailed ? EDITOR_FAILED : !ready ? EDITOR_LOADING : reading ? READING : count === 0 ? NO_MOLECULES : "";
+    nextButton.disabled = reason !== "" || restorePending;
+    nextReason.textContent = restorePending && reason === "" ? DONE_RESTORING : reason;
   };
-  const readCount = (document: ChemDraftDocument) => pageMolecules(document).length;
-  let reading = false;
-
-  const ready = (async () => {
-    try {
-      const created = await deps.createSurface(editorHost, restored?.document);
-      if (disposed) {
-        created.dispose();
-        return;
-      }
-      surface = created;
-      editorHost.querySelector(".b-editor-loading")?.remove();
-      cleanup.push(created.subscribe(() => {
-        updateStep1();
-        const document = created.document;
-        if (document && document !== lastDocument && created.ready) {
-          lastDocument = document;
-          scheduleSave();
-        }
-      }));
-      if ((step as 1 | 2) === 2) created.setActive(false);
-      updateStep1();
-    } catch {
-      surfaceFailed = true;
-      const loading = editorHost.querySelector(".b-editor-loading");
-      if (loading) loading.textContent = EDITOR_FAILED;
-      updateStep1();
-    }
-  })();
-  void track(ready);
 
   for (const button of toolButtons) {
     button.addEventListener("click", () => {
-      if (surface?.ready) surface.selectTool(button.dataset.builderTool as DrawTool);
+      if (surface?.ready && !reading) surface.selectTool(button.dataset.builderTool as DrawTool);
       updateStep1();
     });
   }
-  undoButton.addEventListener("click", () => surface?.undo());
-  redoButton.addEventListener("click", () => surface?.redo());
+  undoButton.addEventListener("click", () => { if (!reading) surface?.undo(); });
+  redoButton.addEventListener("click", () => { if (!reading) surface?.redo(); });
   // Mark's tool keys (1, 2, 3, E) while drawing, as in the game's Draw mode.
   listen(win, "keydown", (event: KeyboardEvent) => {
-    if (step !== 1 || !surface?.ready) return;
+    if (step !== 1 || reading || !surface?.ready) return;
     const tool = markToolForKey(event);
     if (!tool) return;
     event.preventDefault();
@@ -231,13 +281,10 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
   // Paste is taken while the canvas (or the paste box) is the place the tutor is working in.
   let canvasEngaged = false;
   listen(doc, "pointerdown", (event: PointerEvent) => { canvasEngaged = editorHost.contains(event.target as Node); }, true);
-  listen(doc, "focusin", (event: FocusEvent) => {
-    const target = event.target as Node;
-    if (!editorHost.contains(target)) canvasEngaged = false;
-    else canvasEngaged = true;
-  }, true);
+  listen(doc, "focusin", (event: FocusEvent) => { canvasEngaged = editorHost.contains(event.target as Node); }, true);
 
-  const showImport = (results: { label: string; result: ImportResult; appended?: string }[]) => {
+  type Report = { label: string; result: ImportResult; appended?: string };
+  const showImport = (results: Report[]) => {
     importReport.replaceChildren();
     for (const { label, result, appended } of results) {
       const block = doc.createElement("div");
@@ -266,16 +313,61 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     }
   };
 
+  // Each append the editor accepted, until the editor has published a document holding it (Next waits for these).
+  const commitWaits = new Set<{ promise: Promise<boolean>; finish(committed: boolean): void }>();
+  const waitForCommit = (live: BuilderSurface, ids: readonly string[]) => {
+    const published = () => {
+      const document = live.document;
+      if (!document) return false;
+      const present = new Set(document.pages.flatMap(page => page.objects.map(object => object.id)));
+      return ids.every(id => present.has(id));
+    };
+    if (published()) return;
+    let finish!: (committed: boolean) => void;
+    const promise = new Promise<boolean>(resolve => { finish = resolve; });
+    const wait = { promise, finish };
+    commitWaits.add(wait);
+    const stop = live.subscribe(() => { if (published()) wait.finish(true); });
+    const timer = setTimeout(() => wait.finish(false), deps.commitWaitMs ?? COMMIT_WAIT_MS);
+    void track(promise.then(committed => {
+      stop();
+      clearTimeout(timer);
+      commitWaits.delete(wait);
+      return committed;
+    }));
+  };
+
   /** Put an import's molecules on the canvas as one undo step; why not, when it could not. */
-  const append = (result: ImportResult, undoLabel: string): string | undefined => {
+  const append = (result: ImportResult, undoLabel: string, source: ChemDraftDocument | undefined): string | undefined => {
     if (result.molecules.length === 0) return undefined;
-    if (!surface?.ready) return EDITOR_LOADING;
-    // One page per molecule: the editor places each page as its own block, clear of the rest, so molecules that
-    // arrive at one spot (every pasted SMILES does) or from several pages of a file never land on each other.
-    const outcome = surface.appendDrawing(oneMoleculePerPage(result.molecules), undoLabel);
-    if (!outcome.appended) return outcome.reason;
+    const live = surface;
+    if (!live?.ready) return EDITOR_LOADING;
+    if (frozen || step !== 1) return READING_BUSY;
+    // One page per molecule, with the charge and radical marks that belong to it: the editor places each page as
+    // its own block, clear of the rest, so molecules that arrive at one spot (every pasted SMILES does) or from
+    // several pages of a file never land on each other.
+    const prepared = appendSourceWithMarks(result.molecules, source);
+    if ("refused" in prepared) return prepared.refused;
+    const outcome = live.appendDrawing(prepared.document, undoLabel);
+    // The editor's warnings are shown whether it added the molecules or refused them.
     for (const warning of outcome.warnings) result.notes.push(warning);
+    if (!outcome.appended) return outcome.reason;
+    result.notes = notesWithCarriedMarks(result.notes, prepared.marks);
+    waitForCommit(live, outcome.objectIds);
     return undefined;
+  };
+
+  // Imports under way (Next waits for every one; Start over drops their results).
+  const imports = new Set<Promise<unknown>>();
+  const runImport = (work: (stillCurrent: () => boolean) => Promise<void>) => {
+    if (reading) {
+      showImport([{ label: "Import", result: { molecules: [], refused: [], notes: [] }, appended: READING_BUSY }]);
+      return;
+    }
+    const at = generation;
+    const promise = track(work(() => at === generation && !disposed));
+    imports.add(promise);
+    void promise.finally(() => imports.delete(promise)).catch(() => undefined);
   };
 
   let smilesDeps: Promise<SmilesPasteDeps> | undefined;
@@ -291,21 +383,28 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     return result;
   };
 
-  const pasteItems = async (data: DataTransfer | null) => {
+  const pasteItems = async (data: DataTransfer | null, stillCurrent: () => boolean) => {
     const text = data?.getData("text/plain") ?? "";
     const png = [...(data?.items ?? [])].find(item => item.kind === "file" && item.type === "image/png")?.getAsFile() ?? null;
     let result: ImportResult | undefined;
-    if (text.trim() !== "") result = await importText(text, "The paste");
+    let source: ChemDraftDocument | undefined;
+    if (text.trim() !== "") {
+      result = await importText(text, "The paste");
+      if (result.molecules.length) source = importSourceDocument({ text });
+    }
     const foreign = result && result.molecules.length === 0 && result.refused.length === 1 && result.refused[0]!.reason === FOREIGN_PASTE;
     if (png && (!result || foreign)) {
-      const fromPng = png.size > MAX_IMPORT_BYTES
-        ? { molecules: [], refused: [{ item: "The picture", reason: TOO_LARGE }], notes: [] }
-        : importPastedPng(new Uint8Array(await png.arrayBuffer()));
+      const bytes = png.size > MAX_IMPORT_BYTES ? undefined : new Uint8Array(await png.arrayBuffer());
+      const fromPng = bytes ? importPastedPng(bytes) : { molecules: [], refused: [{ item: "The picture", reason: TOO_LARGE }], notes: [] };
       // Another program's text with its picture: the picture has no ChemDraft drawing either, so say the one line.
-      result = foreign && fromPng.molecules.length === 0 ? result : fromPng;
+      if (!(foreign && fromPng.molecules.length === 0)) {
+        result = fromPng;
+        source = bytes && fromPng.molecules.length ? importSourceDocument({ png: bytes }) : undefined;
+      }
     }
     if (!result) result = { molecules: [], refused: [{ item: "The paste", reason: FOREIGN_PASTE }], notes: [] };
-    const appended = append(result, "Paste structures");
+    if (!stillCurrent()) return;
+    const appended = append(result, "Paste structures", source);
     showImport([{ label: "Paste", result, appended }]);
     updateStep1();
   };
@@ -320,7 +419,8 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     if (!inPasteBox && target instanceof HTMLElement && (target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
     event.preventDefault();
     event.stopPropagation();
-    void track(pasteItems(event.clipboardData));
+    const data = event.clipboardData;
+    runImport(stillCurrent => pasteItems(data, stillCurrent));
   }, true);
 
   $("b-paste-add").addEventListener("click", () => {
@@ -329,31 +429,41 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
       showImport([{ label: "Paste", result: { molecules: [], refused: [{ item: "Paste", reason: "Type or paste a SMILES first." }], notes: [] } }]);
       return;
     }
-    void track((async () => {
+    runImport(async stillCurrent => {
       const result = await importText(text, "The SMILES");
-      const appended = append(result, "Add SMILES");
+      if (!stillCurrent()) return;
+      const source = result.molecules.length ? importSourceDocument({ text }) : undefined;
+      const appended = append(result, "Add SMILES", source);
       if (!appended && result.refused.length === 0) pasteBox.value = "";
       showImport([{ label: "SMILES", result, appended }]);
       updateStep1();
-    })());
+    });
   });
 
   fileInput.addEventListener("change", () => {
     const files = [...(fileInput.files ?? [])];
     fileInput.value = "";
     if (!files.length) return;
-    void track((async () => {
-      const reports: { label: string; result: ImportResult; appended?: string }[] = [];
+    runImport(async stillCurrent => {
+      const reports: Report[] = [];
       for (const file of files) {
-        const result = file.size > MAX_IMPORT_BYTES
-          ? { molecules: [], refused: [{ item: file.name, reason: TOO_LARGE }], notes: [] }
-          : importStructureFile(file.name, new Uint8Array(await file.arrayBuffer()));
-        const appended = append(result, `Add ${file.name}`);
+        let result: ImportResult;
+        let source: ChemDraftDocument | undefined;
+        if (file.size > MAX_IMPORT_BYTES) {
+          result = { molecules: [], refused: [{ item: file.name, reason: TOO_LARGE }], notes: [] };
+        } else {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          result = importStructureFile(file.name, bytes);
+          // The file read again whole, so each molecule brings its charge and radical marks (appendSource.ts).
+          if (result.molecules.length) source = importSourceDocument({ file: { name: file.name, bytes } });
+        }
+        if (!stillCurrent()) return;
+        const appended = append(result, `Add ${file.name}`, source);
         reports.push({ label: file.name, result, appended });
       }
       showImport(reports);
       updateStep1();
-    })());
+    });
   });
 
   // ---------------------------------------------------------------------------------------------------------
@@ -393,17 +503,32 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     levelSelect: HTMLSelectElement;
     fields: HTMLElement;
     message?: string;
+    /** A tap's check is under way. */
+    tapPending?: boolean;
   }
   const tiles = new Map<string, TileView>();
 
+  // The pieces of a problem's cuts: the checks' answer when it is for these cuts, else drawn from them (cheap).
+  const fragmentsCache = new Map<string, { key: string; fragments: BuilderFragments }>();
+  const cutsKey = (smiles: string, cuts: readonly number[]) => `${smiles}|${[...cuts].sort((a, b) => a - b).join(",")}`;
   const fragmentsOf = (problem: Problem): BuilderFragments | undefined => {
     if (!problem.smiles) return undefined;
+    const key = cutsKey(problem.smiles, problem.cuts);
+    const cached = fragmentsCache.get(problem.id);
+    if (cached?.key === key) return cached.fragments;
     try {
-      return fragmentsForCuts(problem.smiles, problem.cuts);
+      const fragments = fragmentsForCuts(problem.smiles, problem.cuts);
+      fragmentsCache.set(problem.id, { key, fragments });
+      return fragmentsCache.get(problem.id)!.fragments;
     } catch {
       return undefined;
     }
   };
+  const remember = (problemId: string, smiles: string, fragments: BuilderFragments) => {
+    fragmentsCache.set(problemId, { key: cutsKey(smiles, fragments.cuts), fragments });
+  };
+
+  const busy = (problem: Problem | undefined) => !!problem && (!!problem.checking || !!tiles.get(problem.id)?.tapPending);
 
   const renderStructure = (view: TileView, problem: Problem, focusBond?: number) => {
     view.structure.replaceChildren();
@@ -426,11 +551,12 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
         button.addEventListener("click", () => {
           const result = removeStereo(state, problem.id);
           state = result.state;
-          const now = state.problems[problem.id]!;
           refreshTile(problem.id);
+          runChecks(problem.id);
+          const now = state.problems[problem.id]!;
           if (now.smiles && !now.nameEdited && now.name === "") requestName(problem.id);
           scheduleSave();
-          tiles.get(problem.id)?.root.querySelector<HTMLElement>(".b-bond-hit")?.focus();
+          tiles.get(problem.id)?.name.focus();
         });
         view.structure.append(button);
       }
@@ -438,6 +564,13 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
       return;
     }
     view.fields.hidden = false;
+    if (problem.checking) {
+      const text = doc.createElement("p");
+      text.className = "b-checking";
+      text.textContent = CHECKING;
+      view.structure.append(text);
+      return;
+    }
     const fragments = fragmentsOf(problem);
     if (!fragments) {
       const text = doc.createElement("p");
@@ -450,14 +583,23 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     view.structure.append(drawing.element);
     const pieces = doc.createElement("p");
     pieces.className = "b-pieces";
-    const count = fragments.templates.length;
-    pieces.textContent = count === 1 ? "1 card: the whole molecule (no Start here)." : `${count} cards; Start here: ${fragments.templates[0]!.smiles.replaceAll("[Xe]", "*")}`;
+    pieces.textContent = piecesText(fragments);
     view.structure.append(pieces);
+    if (drawing.editable) {
+      const button = doc.createElement("button");
+      button.type = "button";
+      button.className = "b-button b-quiet b-zoom-open";
+      button.textContent = "Zoom";
+      button.setAttribute("aria-label", `Zoom: cut the bonds of ${problem.name.trim() || "this problem"} in a larger view`);
+      button.addEventListener("click", () => openZoom(problem.id, button));
+      view.structure.append(button);
+    }
     if (focusBond !== undefined) view.structure.querySelector<SVGElement>(`[data-bond="${focusBond}"]`)?.focus();
   };
 
   const statusText = (problem: Problem, message?: string) => {
     const parts: string[] = [];
+    if (busy(problem)) parts.push(CHECKING);
     if (problem.stereoRemoved) parts.push(problem.stereoRemoved === "E/Z" ? "E/Z removed by you: the game plays it with an open double bond." : "Stereo removed by you: the game plays it without its configuration.");
     if (problem.cutsNote) parts.push(problem.cutsNote);
     if (message) parts.push(message);
@@ -469,24 +611,98 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     const problem = state.problems[problemId];
     if (!view || !problem) return;
     view.root.classList.toggle("b-tile-refused", !!problem.refusal);
+    view.root.classList.toggle("b-tile-checking", busy(problem));
     renderStructure(view, problem, focusBond);
     view.status.textContent = statusText(problem, view.message);
+    if (zoomProblem === problemId) renderZoom();
   };
 
-  const tapBond = (problemId: string, bond: number) => {
+  /** Check a problem's cuts off the UI thread: its saved cuts when they are for this target, else the defaults. */
+  const checkToken = new Map<string, number>();
+  let checkCounter = 0;
+  const runChecks = (problemId: string) => {
+    const problem = state.problems[problemId];
+    if (!problem?.smiles) return;
+    const smiles = problem.smiles;
+    const token = ++checkCounter;
+    checkToken.set(problemId, token);
+    state = updateProblem(state, problemId, { checking: true });
+    const view = tiles.get(problemId);
+    if (view) view.tapPending = false;
+    refreshTile(problemId);
+    updateDone();
+    const current = () => !disposed && checkToken.get(problemId) === token && state.problems[problemId]?.smiles === smiles;
+    const finish = (change: Partial<Problem>) => {
+      state = updateProblem(state, problemId, { ...change, checking: false });
+      refreshTile(problemId);
+      updateDone();
+      scheduleSave();
+    };
+    void track((async () => {
+      let savedNote: string | undefined;
+      if (problem.cutsSmiles === smiles) {
+        const reply = await checks.checkCuts(problemId, smiles, problem.cuts);
+        if (reply.status === "cancelled" || !current()) return;
+        if (reply.status === "ok") {
+          remember(problemId, smiles, reply.fragments);
+          finish({ cuts: reply.cuts, cutsNote: undefined });
+          return;
+        }
+        savedNote = SAVED_CUTS_NOTE;
+      }
+      const reply = await checks.defaultCuts(problemId, smiles);
+      if (reply.status === "cancelled" || !current()) return;
+      if (reply.status === "cuts") {
+        remember(problemId, smiles, reply.fragments);
+        finish({ cuts: reply.cuts, cutsSmiles: smiles, cutsNote: savedNote ?? (reply.adjusted ? ADJUSTED_NOTE : undefined) });
+      } else if (reply.reason === TOO_MANY_WAYS) {
+        // Too many ways to choose automatically: the tile starts uncut and says to mark the cuts by hand.
+        finish({ cuts: [], cutsSmiles: smiles, cutsNote: TOO_MANY_WAYS });
+      } else {
+        finish({ refusal: reply.reason, smiles: undefined });
+      }
+    })());
+  };
+
+  const tapBond = (problemId: string, bond: number, from: "tile" | "zoom") => {
     const problem = state.problems[problemId];
     const view = tiles.get(problemId);
     if (!problem?.smiles || !view) return;
-    const result = toggleCut(problem.smiles, problem.cuts, bond);
-    if (!result.ok) {
-      view.message = result.reason;
+    if (busy(problem)) {
+      view.message = TAP_WAIT;
       view.status.textContent = statusText(problem, view.message);
+      if (zoomProblem === problemId) zoomStatus.textContent = view.status.textContent;
       return;
     }
+    const smiles = problem.smiles;
+    const cuts = [...problem.cuts];
+    view.tapPending = true;
     view.message = undefined;
-    state = updateProblem(state, problemId, { cuts: result.cuts, cutsSmiles: problem.smiles, cutsNote: undefined });
-    refreshTile(problemId, bond);
-    scheduleSave();
+    view.root.classList.add("b-tile-checking");
+    view.status.textContent = statusText(problem);
+    if (zoomProblem === problemId) zoomStatus.textContent = view.status.textContent;
+    updateDone();
+    void track((async () => {
+      const reply = await checks.toggleCut(problemId, smiles, cuts, bond);
+      if (reply.status === "cancelled" || disposed) return;
+      view.tapPending = false;
+      const now = state.problems[problemId];
+      if (!now || now.smiles !== smiles || cutsKey(smiles, now.cuts) !== cutsKey(smiles, cuts)) {
+        updateDone();
+        return;
+      }
+      if (reply.status === "refused") {
+        view.message = reply.reason;
+      } else {
+        view.message = undefined;
+        remember(problemId, smiles, reply.fragments);
+        state = updateProblem(state, problemId, { cuts: reply.cuts, cutsSmiles: smiles, cutsNote: undefined });
+        scheduleSave();
+      }
+      refreshTile(problemId, from === "tile" ? bond : undefined);
+      if (from === "zoom" && zoomProblem === problemId) zoomView.querySelector<SVGElement>(`[data-bond="${bond}"]`)?.focus();
+      updateDone();
+    })());
   };
 
   const createTile = (problem: Problem): TileView => {
@@ -556,13 +772,13 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     });
     view.structure.addEventListener("click", event => {
       const hit = (event.target as Element).closest?.("[data-bond]");
-      if (hit) tapBond(id, Number(hit.getAttribute("data-bond")));
+      if (hit) tapBond(id, Number(hit.getAttribute("data-bond")), "tile");
     });
     view.structure.addEventListener("keydown", event => {
       const hit = (event.target as Element).closest?.("[data-bond]");
       if (!hit || (event.key !== "Enter" && event.key !== " ")) return;
       event.preventDefault();
-      tapBond(id, Number(hit.getAttribute("data-bond")));
+      tapBond(id, Number(hit.getAttribute("data-bond")), "tile");
     });
     tiles.set(id, view);
     refreshTile(id);
@@ -630,7 +846,14 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
   const layoutLevels = () => {
     const keep = new Set(state.levels.map(level => level.id));
     for (const [id, view] of levelViews) if (!keep.has(id)) { view.root.remove(); levelViews.delete(id); }
-    for (const [id, view] of tiles) if (!state.problems[id]) { view.root.remove(); tiles.delete(id); }
+    for (const [id, view] of tiles) {
+      if (state.problems[id]) continue;
+      view.root.remove();
+      tiles.delete(id);
+      fragmentsCache.delete(id);
+      checks.cancel(id);
+      if (zoomProblem === id) closeZoom();
+    }
     let number = 0;
     state.levels.forEach((level, index) => {
       const view = levelViews.get(level.id) ?? createLevel(level.id);
@@ -650,8 +873,9 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     });
     refreshLevelSelects();
     const total = Object.keys(state.problems).length;
-    countLabel.textContent = `${total} problem${total === 1 ? "" : "s"} (the builder takes at most ${MAX_BUILDER_PROBLEMS})`;
+    countLabel.textContent = `${total} problem${total === 1 ? "" : "s"} (a set holds at most ${MAX_BUILDER_PROBLEMS})`;
     countLabel.classList.toggle("b-over", total > MAX_BUILDER_PROBLEMS);
+    updateDone();
   };
 
   const drag = new DraggableLevels(levelsHost, {
@@ -663,8 +887,79 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
   });
   cleanup.push(() => drag.dispose());
 
+  // ---------------------------------------------------------------------------------------------------------
+  // The enlarged cut view: one molecule, scaled so that no two bonds' tap targets overlap, scrolling as needed.
+
+  const renderZoom = (focusBond?: number) => {
+    const problem = zoomProblem ? state.problems[zoomProblem] : undefined;
+    if (!problem) return;
+    const view = tiles.get(problem.id);
+    zoomTitle.textContent = `Cut bonds: ${problem.name.trim() || "this problem"}`;
+    zoomStatus.textContent = statusText(problem, view?.message);
+    zoomView.replaceChildren();
+    const fragments = problem.smiles && !problem.checking ? fragmentsOf(problem) : undefined;
+    const depiction = problem.smiles ? depictTargetSmiles(problem.smiles) : undefined;
+    if (!fragments || !problem.smiles || depiction?.status !== "drawn") {
+      const text = doc.createElement("p");
+      text.className = problem.checking ? "b-checking" : "b-refusal";
+      text.textContent = problem.checking ? CHECKING : problem.refusal ?? "It cannot be cut here.";
+      zoomView.append(text);
+      return;
+    }
+    const scale = zoomScale(depiction);
+    const drawing = drawTile(doc, problem.smiles, fragments, problem.name, { scale, hitInset: ZOOM_HIT_INSET });
+    drawing.element.classList.add("b-zoom-structure");
+    drawing.element.setAttribute("data-scale", scale.toFixed(3));
+    zoomView.append(drawing.element);
+    const pieces = doc.createElement("p");
+    pieces.className = "b-pieces";
+    pieces.textContent = piecesText(fragments);
+    zoomView.append(pieces);
+    if (focusBond !== undefined) zoomView.querySelector<SVGElement>(`[data-bond="${focusBond}"]`)?.focus();
+  };
+  const openZoom = (problemId: string, opener: HTMLElement) => {
+    zoomProblem = problemId;
+    zoomOpener = opener;
+    zoom.hidden = false;
+    step2.toggleAttribute("inert", true);
+    renderZoom();
+    zoom.focus();
+  };
+  const closeZoom = () => {
+    if (zoomProblem === undefined) return;
+    const problemId = zoomProblem;
+    zoomProblem = undefined;
+    zoom.hidden = true;
+    zoomView.replaceChildren();
+    step2.toggleAttribute("inert", false);
+    const opener = zoomOpener?.isConnected ? zoomOpener : tiles.get(problemId)?.root.querySelector<HTMLElement>(".b-zoom-open");
+    zoomOpener = undefined;
+    opener?.focus();
+  };
+  $("b-zoom-close").addEventListener("click", closeZoom);
+  zoom.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeZoom();
+    }
+  });
+  zoomView.addEventListener("click", event => {
+    const hit = (event.target as Element).closest?.("[data-bond]");
+    if (hit && zoomProblem) tapBond(zoomProblem, Number(hit.getAttribute("data-bond")), "zoom");
+  });
+  zoomView.addEventListener("keydown", event => {
+    const hit = (event.target as Element).closest?.("[data-bond]");
+    if (!hit || !zoomProblem || (event.key !== "Enter" && event.key !== " ")) return;
+    event.preventDefault();
+    tapBond(zoomProblem, Number(hit.getAttribute("data-bond")), "zoom");
+  });
+
+  // ---------------------------------------------------------------------------------------------------------
+  // Steps
+
   const showStep = (next: 1 | 2) => {
     step = next;
+    if (next === 1) closeZoom();
     // Step 1 is moved out of sight rather than hidden, so the editor keeps its size and view while Step 2 shows.
     step1.classList.toggle("b-away", next !== 1);
     step1.toggleAttribute("inert", next !== 1);
@@ -674,51 +969,83 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     $("b-step2-tab").toggleAttribute("aria-current", next === 2);
     if (next === 1) $("b-step1-tab").setAttribute("aria-current", "step");
     else $("b-step2-tab").setAttribute("aria-current", "step");
+    // While Step 2 shows, the editor is off: nothing can change the canvas behind the tiles.
     surface?.setActive(next === 1);
+    updateDone();
   };
 
-  /** Read the canvas into problems (Next, or a restored Step 2). */
-  const readProblems = (document: ChemDraftDocument) => {
-    const reads = readBuilderCanvas(document);
-    const result = reconcile(state, reads);
+  /** Turn a verified reading into problems (Next, or a restored Step 2), and start their checks. */
+  const applyReading = (molecules: readonly BuilderMolecule[]) => {
+    const result = reconcile(state, molecules);
     state = result.state;
     doneReport.replaceChildren();
     for (const view of tiles.values()) view.issues.replaceChildren();
     for (const id of Object.keys(state.problems)) {
       const view = tiles.get(id);
-      if (view) {
-        const problem = state.problems[id]!;
-        view.message = undefined;
-        if (view.name.value !== problem.name) view.name.value = problem.name;
-        refreshTile(id);
-      }
+      if (!view) continue;
+      const problem = state.problems[id]!;
+      view.message = undefined;
+      view.tapPending = false;
+      if (view.name.value !== problem.name) view.name.value = problem.name;
+      if (view.hint.value !== problem.hint) view.hint.value = problem.hint;
+      if (view.time.value !== problem.timeLimit) view.time.value = problem.timeLimit;
+      refreshTile(id);
     }
     layoutLevels();
     for (const id of result.needsName) requestName(id);
-    return reads.length;
+    for (const id of result.needsChecks) runChecks(id);
+  };
+
+  /** Wait for every append the editor accepted to be published; false when one never was. */
+  const commitsPublished = async () => {
+    const results = await Promise.all([...commitWaits].map(wait => wait.promise));
+    return results.every(Boolean);
   };
 
   nextButton.addEventListener("click", () => {
-    if (reading) return;
+    if (reading || restorePending) return;
+    const at = generation;
+    const stillCurrent = () => at === generation && !disposed;
     void track((async () => {
       reading = true;
+      setReadRefusal(undefined);
       updateStep1();
-      nextReason.textContent = "Reading the molecules…";
-      // A label still being typed on the canvas is committed when it loses focus; wait for the editor to publish it.
-      const active = doc.activeElement as HTMLElement | null;
-      if (active && active !== doc.body) active.blur();
-      await nextFrame(win);
-      await nextFrame(win);
+      let live: BuilderSurface | undefined;
       try {
-        const document = surface?.document;
-        if (!document || readCount(document) === 0) return;
-        readProblems(document);
+        // Every import under way lands first (its molecules belong in this reading).
+        while (imports.size) await Promise.allSettled([...imports]);
+        if (!stillCurrent()) return;
+        // A label still being typed on the canvas is committed when it loses focus; wait for the editor to publish it.
+        const active = doc.activeElement as HTMLElement | null;
+        if (active && active !== doc.body) active.blur();
+        await nextFrame(win);
+        await nextFrame(win);
+        live = surface;
+        if (!stillCurrent() || !live?.ready) return;
+        // Off from here: no shortcut, paste, click or import changes the canvas while it is read and while Step 2 shows.
+        frozen = true;
+        live.setActive(false);
+        if (!(await commitsPublished())) {
+          setReadRefusal(COMMIT_PENDING);
+          return;
+        }
+        await nextFrame(win);
+        const snapshot = live.document;
+        if (!stillCurrent() || !snapshot) return;
+        const outcome = readSnapshot(snapshot);
+        if (outcome.status === "refused") {
+          setReadRefusal(outcome.reason);
+          return;
+        }
+        applyReading(outcome.molecules);
         showStep(2);
         scheduleSave();
         $("b-step2-title").scrollIntoView?.({ block: "start" });
         $<HTMLButtonElement>("b-back").focus();
       } finally {
         reading = false;
+        frozen = false;
+        if (step === 1 && live && surface === live && !disposed) live.setActive(true);
         updateStep1();
       }
     })());
@@ -739,6 +1066,13 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
 
   // ---------------------------------------------------------------------------------------------------------
   // Done
+
+  function updateDone() {
+    const waiting = Object.values(state.problems).some(problem => busy(problem));
+    const reason = restorePending ? DONE_RESTORING : doneRunning ? DONE_CHECKING_SET : waiting ? DONE_WAITS : "";
+    doneButton.disabled = reason !== "";
+    doneReason.textContent = reason;
+  }
 
   const showIssues = (issues: readonly BuilderSetIssue[]) => {
     doneReport.replaceChildren();
@@ -764,59 +1098,95 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     doneReport.append(heading, list);
   };
 
-  $("b-done").addEventListener("click", () => {
+  doneButton.addEventListener("click", () => {
+    if (doneButton.disabled) return;
+    const version = editVersion;
     const { set, issues } = builderSetOf(state);
-    if (issues.length > 0) {
-      // The set's other issues too, except for refused problems (they have no target to check yet).
-      const refused = new Set<string>();
-      state.levels.forEach((level, levelIndex) => level.problemIds.forEach((id, problemIndex) => {
-        if (!state.problems[id]?.smiles) refused.add(`${levelIndex}:${problemIndex}`);
-      }));
-      const more = builderSetIssues(set).filter(issue => !refused.has(`${issue.level}:${issue.problem}`) &&
-        !issues.some(known => known.message === issue.message));
-      showIssues([...issues, ...more]);
-      return;
-    }
-    const check = checkBuilderSet(set);
-    if (!check.ok) {
-      showIssues(check.issues);
-      return;
-    }
-    deps.download(check.text, "structures.js");
+    // Problems with no target yet: the worker's own issues about them repeat what `issues` says.
+    const noTarget = new Set<string>();
+    state.levels.forEach((level, levelIndex) => level.problemIds.forEach((id, problemIndex) => {
+      const problem = state.problems[id];
+      if (!problem?.smiles || problem.refusal || problem.checking) noTarget.add(`${levelIndex}:${problemIndex}`);
+    }));
+    doneRunning = true;
+    updateDone();
     doneReport.replaceChildren();
-    for (const view of tiles.values()) view.issues.replaceChildren();
-    const heading = doc.createElement("p");
-    heading.className = "b-report-heading b-ok";
-    const problems = set.levels.reduce((sum, level) => sum + level.problems.length, 0);
-    heading.textContent = `structures.js is downloaded: ${set.levels.length} level${set.levels.length === 1 ? "" : "s"}, ${problems} problem${problems === 1 ? "" : "s"}. The game reads it with no notices.`;
-    const how = doc.createElement("ul");
-    for (const line of DONE_HOW_TO) {
-      const item = doc.createElement("li");
-      item.textContent = line;
-      how.append(item);
-    }
-    const again = doc.createElement("button");
-    again.type = "button";
-    again.className = "b-button";
-    again.textContent = "Download again";
-    again.addEventListener("click", () => deps.download(check.text, "structures.js"));
-    doneReport.append(heading, how, again);
+    const checkingLine = doc.createElement("p");
+    checkingLine.className = "b-report-heading";
+    checkingLine.textContent = DONE_CHECKING_SET;
+    doneReport.append(checkingLine);
+    void track((async () => {
+      const reply = await checks.checkSet(set);
+      doneRunning = false;
+      updateDone();
+      if (reply.status === "cancelled" || disposed) return;
+      if (editVersion !== version) {
+        doneReport.replaceChildren();
+        const line = doc.createElement("p");
+        line.className = "b-report-heading b-refused";
+        line.textContent = SET_CHANGED;
+        doneReport.append(line);
+        return;
+      }
+      if (issues.length > 0 || reply.status === "refused") {
+        const more = reply.status === "refused"
+          ? reply.issues.filter(issue => !(issue.level !== undefined && noTarget.has(`${issue.level}:${issue.problem}`)) &&
+            !issues.some(known => known.message === issue.message))
+          : [];
+        showIssues([...issues, ...more]);
+        return;
+      }
+      const text = reply.text;
+      deps.download(text, "structures.js");
+      doneReport.replaceChildren();
+      for (const view of tiles.values()) view.issues.replaceChildren();
+      const heading = doc.createElement("p");
+      heading.className = "b-report-heading b-ok";
+      const problems = set.levels.reduce((sum, level) => sum + level.problems.length, 0);
+      heading.textContent = `structures.js is downloaded: ${set.levels.length} level${set.levels.length === 1 ? "" : "s"}, ${problems} problem${problems === 1 ? "" : "s"}. The game reads it with no notices.`;
+      const how = doc.createElement("ul");
+      for (const line of DONE_HOW_TO) {
+        const item = doc.createElement("li");
+        item.textContent = line;
+        how.append(item);
+      }
+      const again = doc.createElement("button");
+      again.type = "button";
+      again.className = "b-button";
+      again.textContent = "Download again";
+      again.addEventListener("click", () => deps.download(text, "structures.js"));
+      doneReport.append(heading, how, again);
+    })());
   });
-
 
   // ---------------------------------------------------------------------------------------------------------
   // Start over
 
-  $("b-start-over").addEventListener("click", () => {
-    if (!deps.confirm(START_OVER_QUESTION)) return;
-    clearDraft(deps.storage);
+  const clearProblems = () => {
+    for (const id of tiles.keys()) checks.cancel(id);
+    closeZoom();
     state = emptyState();
     for (const view of tiles.values()) view.root.remove();
     tiles.clear();
+    fragmentsCache.clear();
+    checkToken.clear();
     for (const view of levelViews.values()) view.root.remove();
     levelViews.clear();
+  };
+
+  $("b-start-over").addEventListener("click", () => {
+    if (!deps.confirm(START_OVER_QUESTION)) return;
+    // Imports and reads begun before this are dropped, and nothing waits for their appends any more.
+    generation++;
+    for (const wait of [...commitWaits]) wait.finish(true);
+    checks.cancel(SET_TILE);
+    clearDraft(deps.storage);
+    clearProblems();
+    restorePending = false;
+    doneRunning = false;
     importReport.replaceChildren();
     doneReport.replaceChildren();
+    setReadRefusal(undefined);
     pasteBox.value = "";
     setNotice("draft-read", undefined);
     surface?.newProblem();
@@ -827,20 +1197,108 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
   });
 
   // ---------------------------------------------------------------------------------------------------------
-  // Restore
+  // Restore, and the editor
 
   if (restored) {
     state = { levels: restored.levels.map(level => ({ ...level, problemIds: [...level.problemIds] })), problems: {}, nextId: restored.nextId };
-    // The problems' edits come back through a reading of the saved canvas (nothing derived is trusted).
+    // The problems' edits come back through a reading of the canvas the editor publishes (nothing derived is
+    // trusted): until then (and, for a Step 1 draft, until Next) they wait as placeholders.
     const placeholders = Object.fromEntries(restored.problems.map(edits => [edits.id, { ...edits, read: { status: "refused" as const, objectId: edits.objectId, reason: "" } }]));
     state.problems = placeholders;
     if (!restored.document) state = { ...state, problems: {}, levels: state.levels.map(level => ({ ...level, problemIds: [] })) };
-    // Step 2 is read now; a Step 1 draft keeps the edits until Next reads the canvas.
-    else if (restored.step === 2) readProblems(restored.document);
-    if (restored.step === 2 && Object.keys(state.problems).length > 0) showStep(2);
-    setNotice("draft-read", "Your saved draft is back.");
   }
+
+  /** The editor refused to reopen the saved drawing unchanged: the whole draft goes, with one plain line. */
+  const discardRestoredDraft = () => {
+    clearDraft(deps.storage);
+    restored = undefined;
+    restorePending = false;
+    lastDocument = undefined;
+    clearProblems();
+    setNotice("draft-read", DRAFT_RESTORE_REFUSED);
+  };
+
+  /** The document the editor has published, once it has one (a restored drawing is published as the editor opens it). */
+  const publishedDocument = (live: BuilderSurface) => new Promise<ChemDraftDocument | undefined>(resolve => {
+    if (live.ready && live.document) {
+      resolve(live.document);
+      return;
+    }
+    const timer = setTimeout(() => { stop(); resolve(live.document); }, deps.commitWaitMs ?? COMMIT_WAIT_MS);
+    const stop = live.subscribe(() => {
+      if (!live.ready || !live.document) return;
+      clearTimeout(timer);
+      stop();
+      resolve(live.document);
+    });
+  });
+
+  /** A saved Step 2 rebuilt from the published document: read again, then the saved edits re-applied by object id or fingerprint. */
+  const rebuildRestoredStep2 = async (live: BuilderSurface) => {
+    const document = await publishedDocument(live);
+    if (disposed || !restorePending) return;
+    restorePending = false;
+    if (!document) {
+      updateStep1();
+      updateDone();
+      return;
+    }
+    lastDocument = document;
+    const outcome = readSnapshot(document);
+    if (outcome.status === "refused") {
+      // The edits stay as placeholders for Next; the tutor sees why the canvas cannot be read.
+      setReadRefusal(outcome.reason);
+      updateStep1();
+      updateDone();
+      return;
+    }
+    applyReading(outcome.molecules);
+    showStep(2);
+    updateStep1();
+  };
+
+  const ready = (async () => {
+    let created: BuilderSurface;
+    try {
+      try {
+        created = await deps.createSurface(editorHost, restored?.document);
+      } catch (error) {
+        if (!isDraftRestoreRefused(error) || !restored?.document || disposed) throw error;
+        discardRestoredDraft();
+        created = await deps.createSurface(editorHost, undefined);
+      }
+    } catch {
+      surfaceFailed = true;
+      restorePending = false;
+      const loading = editorHost.querySelector(".b-editor-loading");
+      if (loading) loading.textContent = EDITOR_FAILED;
+      updateStep1();
+      updateDone();
+      return;
+    }
+    if (disposed) {
+      created.dispose();
+      return;
+    }
+    surface = created;
+    editorHost.querySelector(".b-editor-loading")?.remove();
+    if (restored) setNotice("draft-read", DRAFT_BACK);
+    cleanup.push(created.subscribe(() => {
+      updateStep1();
+      const document = created.document;
+      if (document && document !== lastDocument && created.ready && !restorePending) {
+        lastDocument = document;
+        scheduleSave();
+      }
+    }));
+    if ((step as 1 | 2) === 2) created.setActive(false);
+    updateStep1();
+    if (restorePending) await rebuildRestoredStep2(created);
+  })();
+  void track(ready);
+
   updateStep1();
+  updateDone();
 
   return {
     ready,
@@ -848,14 +1306,14 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     get step() { return step; },
     async settle() {
       while (pending.size) await Promise.allSettled([...pending]);
-      if (saveTimer !== undefined) {
-        clearTimeout(saveTimer);
-        saveNow();
-      }
+      if (saveTimer !== undefined) saveNow();
     },
     dispose() {
       disposed = true;
       for (const remove of cleanup.splice(0)) remove();
+      for (const wait of [...commitWaits]) wait.finish(false);
+      if (ownChecks) checks.dispose();
+      else for (const id of tiles.keys()) checks.cancel(id);
       surface?.dispose();
       root.replaceChildren();
     }

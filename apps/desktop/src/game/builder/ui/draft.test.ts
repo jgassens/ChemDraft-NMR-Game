@@ -1,4 +1,4 @@
-/** The builder's draft: written and read back whole, and every malformed draft refused. */
+/** The Problem Setter's draft: written and read back whole, and every malformed draft refused. */
 import { describe, expect, it } from "vitest";
 import { applyPatch } from "@chemdraft/chem-core";
 import { emptyGameDocument, nativeMolecule } from "../../mark/molecule";

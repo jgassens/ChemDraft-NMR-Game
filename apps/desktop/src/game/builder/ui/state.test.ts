@@ -1,12 +1,12 @@
 /**
- * The builder's problems and levels as data: matching a canvas reading to earlier edits, the tutor's stereo
+ * The Problem Setter's problems and levels as data: matching a canvas reading to earlier edits, the tutor's stereo
  * choice, moves across levels, time limits, and what Done writes.
  */
 import * as OCL from "openchemlib";
 import { describe, expect, it } from "vitest";
 import { STEREO_REFUSAL, type BuilderMolecule } from "../core/readMolecule";
 import {
-  addLevel, builderSetOf, canStep, emptyState, moveProblem, parseTimeLimit, reconcile, removeLevel, removeStereo, SAVED_CUTS_NOTE,
+  addLevel, builderSetOf, canStep, CHECKING_ISSUE, emptyState, moveProblem, parseTimeLimit, reconcile, removeLevel, removeStereo, SAVED_CUTS_NOTE,
   statedStereoKind, stepProblem, stereoFreeTarget, updateProblem
 } from "./state";
 
@@ -43,13 +43,17 @@ describe("reconcile", () => {
     expect(needsName).toEqual([id]);
   });
 
-  it("says when saved cuts no longer fit and the defaults are used", () => {
-    const first = reconcile(emptyState(), [target("a", "CCOC(C)=O")]).state;
-    const id = first.levels[0]!.problemIds[0]!;
-    const broken = updateProblem(first, id, { cuts: [999] });
-    const { state } = reconcile(broken, [target("a", "CCOC(C)=O")]);
-    expect(state.problems[id]!.cutsNote).toBe(SAVED_CUTS_NOTE);
-    expect(state.problems[id]!.cuts).toEqual(first.problems[id]!.cuts);
+  it("checks nothing itself: every problem with a target waits for the page's checks, its saved cuts kept until then", () => {
+    const first = reconcile(emptyState(), [target("a", "CCOC(C)=O"), { status: "refused", objectId: "b", reason: "Nope." }]);
+    const [id, refused] = first.state.levels[0]!.problemIds;
+    expect(first.needsChecks).toEqual([id]);
+    expect(first.state.problems[id!]).toMatchObject({ checking: true, cuts: [] });
+    expect(first.state.problems[refused!]!.checking).toBeUndefined();
+    const saved = updateProblem(first.state, id!, { cuts: [999], cutsSmiles: canonical("CCOC(C)=O"), cutsNote: SAVED_CUTS_NOTE, checking: false });
+    const { state, needsChecks } = reconcile(saved, [target("a", "CCOC(C)=O")]);
+    expect(needsChecks).toEqual([id]);
+    expect(state.problems[id!]).toMatchObject({ checking: true, cuts: [999], cutsSmiles: canonical("CCOC(C)=O") });
+    expect(state.problems[id!]!.cutsNote).toBeUndefined();
   });
 });
 
@@ -66,6 +70,14 @@ describe("stereo", () => {
     const chosen = removeStereo(state, id);
     expect(chosen.changed).toBe(true);
     expect(chosen.state.problems[id]).toMatchObject({ smiles: "CC=CC", stereoRemoved: "E/Z", refusal: undefined });
+  });
+
+  it("offers Play without stereo for a drawing refused only for a drawn wedge, whose SMILES states nothing", () => {
+    expect(stereoFreeTarget("CC")).toEqual({ kind: "stereo", smiles: "CC" });
+    const { state } = reconcile(emptyState(), [{ status: "refused", objectId: "a", reason: STEREO_REFUSAL, smiles: "CC" }]);
+    const id = state.levels[0]!.problemIds[0]!;
+    expect(state.problems[id]!.stereoChoice).toEqual({ kind: "stereo", smiles: "CC" });
+    expect(removeStereo(state, id).state.problems[id]).toMatchObject({ smiles: "CC", stereoRemoved: "stereo", refusal: undefined, checking: true });
   });
 
   it("offers no choice for other refusals", () => {
@@ -112,9 +124,13 @@ describe("done", () => {
   it("lists refused problems and bad time limits as issues on their tiles", () => {
     const { state } = reconcile(emptyState(), [target("a", "CCO"), { status: "refused", objectId: "b", reason: "Nope." }]);
     const [a] = state.levels[0]!.problemIds;
-    const { set, issues } = builderSetOf(updateProblem(state, a!, { timeLimit: "0" }));
+    const { set, issues } = builderSetOf(updateProblem(state, a!, { timeLimit: "0", checking: false }));
     expect(set.defaultTimeLimit).toBe(25);
     expect(issues.map(issue => [issue.level, issue.problem])).toEqual([[0, 0], [0, 1]]);
     expect(issues[1]!.message).toContain("Nope.");
+    // A problem still being checked is never written: it is an issue, with no target in the set.
+    const waiting = builderSetOf(state);
+    expect(waiting.issues[0]!.message).toContain(CHECKING_ISSUE);
+    expect(waiting.set.levels[0]!.problems[0]!.smiles).toBe("");
   });
 });

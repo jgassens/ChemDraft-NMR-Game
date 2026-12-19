@@ -1583,16 +1583,23 @@ start (macOS and Windows).
   the view does not jump. Plain `dev:web:plugins` and the desktop app open at 100% with the page centred
   in the whole canvas, as before.
 
-## Problem-set builder (browser, /builder/)
+## Problem Setter (browser, /builder/)
 
 Serve the game build with its real headers: `pnpm build:game`, then `npx wrangler dev` from the repo root,
 and open `/builder/` in a fresh browser profile at desktop width, at 375 px wide (device emulation, touch
-on), and with a phone held sideways (about 844x390). Keep the console and network panels open. The page
-names no commercial drawing program anywhere.
+on), and with a phone held sideways (about 844x390). Keep the console and network panels open. The page is
+titled "Problem Setter — NMR Match" and names no commercial drawing program anywhere.
 
-- Structures: draw ethyl acetate with the builder's toolbar; paste `CC(=O)c1ccccc1` into the paste box;
+- Links from the game: on `/`, the splash says "Teaching? Try the Problem Setter". After the splash has
+  gone, at 375 px, sideways and at laptop width (1280 and 1440 px), the header shows the Problem Setter icon
+  beside the ? button (with the words from 1536 px); Tab reaches it and Enter opens `/builder/`. Nothing in
+  the header is clipped or pushed off at 375 px or sideways.
+
+- Structures: draw ethyl acetate with the Problem Setter's toolbar; paste `CC(=O)c1ccccc1` into the paste box;
   upload a .cdx and a .chemdraft file. All four sets of molecules are on the canvas, clear of each other,
-  and Undo removes each import in one step (Redo puts it back). Copy a structure from another drawing
+  and Undo removes each import in one step (Redo puts it back). Upload a .chemdraft of tetramethylammonium
+  drawn with a + mark: it arrives with its +, and its tile reads C[N+](C)(C)C. Tab to "Upload a file": its
+  button shows a focus ring. Copy a structure from another drawing
   program and paste it on the canvas: nothing is added and the one line about Copy As SMILES shows. In
   ChemDraft use Edit > Copy As > SMILES (Alt+Cmd+C) and paste: it is added. Also try an ordinary Copy from
   desktop ChemDraft into Chrome and Safari (macOS) and Chrome and Edge (Windows) and record whether the
@@ -1600,12 +1607,19 @@ names no commercial drawing program anywhere.
 - Paste routing: with the cursor in a name, hint or level-title box, paste text: it goes into the box,
   never onto the canvas.
 - Next: with an atom label still being typed on the canvas, press Next: the label is committed and read.
+  Paste a SMILES and press Next at once: the pasted molecule is in the tiles. While the tiles show, the
+  canvas's keyboard shortcuts and paste do nothing. Draw a bracket (Shift+T) round part of a molecule and
+  press Next: the page refuses with the one line about brackets and stays on the canvas. Paste 61 SMILES and
+  press Next: refused, with the count, before any tile appears.
   The tiles are cleaned-up drawings with names filled in. A double bond drawn with the bond tool is
-  refused with its reason and a "Play without E/Z" button; a wedge gets "Play without stereo". Nothing is
-  removed until you click it, and then the tile says "E/Z removed by you".
+  refused with its reason and a "Play without E/Z" button; a wedge gets "Play without stereo", including a
+  wedge on ethane, which states nothing. Nothing is removed until you click it, and then the tile says
+  "E/Z removed by you". Each tile says "Checking…" until its cuts are checked, and Done waits for all of them.
 - Cuts: tap a double bond: refused, "Only single bonds can be cut". Tap a single ring bond: accepted, and
-  the Start here label moves when the heaviest piece changes. Every bond is easy to hit with a finger at
-  375 px; nothing needs hover.
+  the Start here label moves when the heaviest piece changes. Cut a single bond of cyclohexane: the tile says
+  "1 card: the ring opened at one bond". Draw a 40-carbon chain; at 375 px press its Zoom button: the
+  enlarged view scrolls, and every bond can be tapped on its own with a finger; Close (or Escape) returns to
+  the tile. Nothing needs hover.
 - Levels: add a level, drag a tile into it by its handle (mouse), and at 375 px with touch emulation press
   and hold a tile's head, then drag it into the other level; a quick swipe on a tile scrolls the page and
   drags nothing. Drag near the bottom edge: the page scrolls. Move a tile with the up, down and to-level
@@ -1613,11 +1627,12 @@ names no commercial drawing program anywhere.
 - Done: set a hint and a time limit, press Done: structures.js downloads. Load it in the game with the
   folder button (Load structures.js): no notices. Play a problem in Fragments mode: Start here is the first
   card and it assembles, including a ring-cut problem.
-- Draft: reload the builder: the drawing, the step, the cuts and every field are back. Start over asks
-  first. In a private window with storage blocked, the page says the draft will not survive a reload.
+- Draft: reload the Problem Setter: the drawing, the step, the cuts and every field are back. Type a hint
+  and reload at once: the hint is back. Start over asks first. In a private window with storage blocked, the
+  page says the draft will not survive a reload.
 - Layout: at 375 px and sideways nothing is clipped or scrolls sideways; every control is at least 24 px.
-- Console and network: no Content-Security-Policy errors; `/builder/name-index.json` is fetched by the
-  builder only (the game at `/` never asks for it).
+- Console and network: no Content-Security-Policy errors; the checks worker loads from the site;
+  `/builder/name-index.json` is fetched by the Problem Setter only (the game at `/` never asks for it).
 
 ## NMR panel (macOS and Windows)
 

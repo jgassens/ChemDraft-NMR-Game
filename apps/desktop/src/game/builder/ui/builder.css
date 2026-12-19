@@ -1,5 +1,5 @@
 /*
- * The problem-set builder page (/builder/). Plain CSS, no inline script. Every control is at least 24 px in
+ * The Problem Setter page (/builder/). Plain CSS, no inline script. Every control is at least 24 px in
  * each direction (bond tap targets 28 px across), nothing depends on hover, and nothing is wider than the
  * viewport at 375 px or in a phone held sideways.
  */
@@ -50,7 +50,8 @@ body.builder-body {
 .b-button:disabled { opacity: .5; cursor: default; }
 .b-primary { background: #3730a3; border-color: #3730a3; color: white; }
 .b-quiet { border-color: transparent; background: transparent; color: #475569; }
-.b-upload input[type="file"]:focus-visible + label, .b-upload label:focus-within { outline: 3px solid #2563eb; }
+/* The file input sits just before its label (markup.ts), so the label shows the input's keyboard focus. */
+.b-upload input[type="file"]:focus-visible + label { outline: 3px solid #2563eb; outline-offset: 2px; }
 
 /* Step 1; out of sight (not display: none) while Step 2 shows, so the editor keeps its size. */
 .b-step.b-away { position: absolute; top: 0; left: -300vw; width: min(1148px, 100vw); visibility: hidden; pointer-events: none; }
@@ -87,6 +88,8 @@ body.builder-body {
 .b-ok { color: #166534; }
 .b-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; margin: 12px 0; }
 .b-nav-top { justify-content: space-between; }
+.b-read-refusal { margin: 10px 0; padding: 8px 12px; border: 1px solid #fda4af; border-radius: 10px; background: #fff1f2; color: #9f1239; overflow-wrap: anywhere; }
+.b-read-refusal[hidden] { display: none; }
 .b-over { color: #9f1239; font-weight: 600; }
 
 /* Step 2 */
@@ -133,6 +136,19 @@ body.builder-body {
 .b-tile-status:empty { display: none; }
 .b-tile-issues { margin: 0; padding-left: 18px; color: #9f1239; font-size: .85rem; }
 .b-tile-issues:empty { display: none; }
+.b-checking { margin: 12px 0; color: #475569; font-weight: 600; }
+.b-tile-checking .b-structure { opacity: .6; }
+.b-zoom-open { margin-top: 2px; }
+
+/* The enlarged cut view: the molecule at a scale where no two bonds' tap targets overlap, scrolling both ways. */
+.b-zoom { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 12px; background: rgba(15, 23, 42, .55); }
+.b-zoom[hidden] { display: none; }
+.b-zoom:focus-visible { outline: none; }
+.b-zoom-card { display: flex; flex-direction: column; gap: 6px; width: min(100%, 1100px); max-height: 100%; padding: 10px; border-radius: 14px; background: white; }
+.b-zoom-head { display: flex; align-items: center; gap: 8px; }
+.b-zoom-title { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.b-zoom-view { flex: 1 1 auto; min-height: 120px; overflow: auto; overscroll-behavior: contain; border: 1px solid #e2e8f0; border-radius: 10px; }
+.b-structure.b-zoom-structure { max-width: none; margin: 0 auto; }
 .b-fields { display: flex; flex-direction: column; gap: 6px; }
 .b-fields[hidden] { display: none; }
 .b-fields label { display: flex; flex-direction: column; gap: 2px; font-size: .8rem; font-weight: 600; color: #475569; }
@@ -146,6 +162,8 @@ body.builder-body {
   .b-tool { width: 36px; height: 36px; }
   .b-editor { height: 56vh; min-height: 240px; }
   .b-level { padding: 6px; }
+  .b-zoom { padding: 0; }
+  .b-zoom-card { border-radius: 0; height: 100%; }
 }
 /* A phone held sideways: the canvas keeps most of the short screen. */
 @media (orientation: landscape) and (max-height: 500px) {

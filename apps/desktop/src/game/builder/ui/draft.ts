@@ -1,5 +1,5 @@
 /**
- * The builder's draft in localStorage: the canvas document (so restoring puts the real drawing back, through
+ * The Problem Setter's draft in localStorage: the canvas document (so restoring puts the real drawing back, through
  * the editor's initialDocument) and the tutor's edits to problems and levels. Nothing derived is saved: a
  * restored draft is read from its canvas again, and saved cuts are checked again before they are used.
  *
@@ -15,7 +15,7 @@ export const DRAFT_FORMAT = "chemdraft-builder-draft.v1";
 export const MAX_DRAFT_CHARS = 4_000_000;
 
 export const CORRUPT_DRAFT_NOTICE = "The saved draft could not be read, so it was discarded. You are starting with an empty canvas.";
-export const STORAGE_DENIED_NOTICE = "This browser is not letting the builder save a draft, so your work will not survive a reload. Finish and download in one go.";
+export const STORAGE_DENIED_NOTICE = "This browser is not letting the Problem Setter save a draft, so your work will not survive a reload. Finish and download in one go.";
 export const STORAGE_FULL_NOTICE = "The browser's storage is full, so the latest changes are not saved and will not survive a reload.";
 
 export interface Draft {

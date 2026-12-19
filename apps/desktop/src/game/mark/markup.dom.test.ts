@@ -148,22 +148,62 @@ describe("Draw's App.css page sizing", () => {
   });
 });
 
-describe("the link to the problem-set builder", () => {
-  it("is on the splash screen at every size and beside the title only from 1536px, outside the phone layouts", () => {
+describe("the links to the Problem Setter", () => {
+  /** Every @media block of the stylesheet, with its query. */
+  const mediaBlocks = (css: string) => {
+    const blocks: { query: string; body: string }[] = [];
+    for (let at = css.indexOf("@media"); at !== -1; at = css.indexOf("@media", at + 1)) {
+      const open = css.indexOf("{", at);
+      let depth = 0;
+      let end = open;
+      for (; end < css.length; end++) {
+        if (css[end] === "{") depth++;
+        else if (css[end] === "}" && --depth === 0) break;
+      }
+      blocks.push({ query: css.slice(at + 6, open).trim(), body: css.slice(open + 1, end) });
+    }
+    return blocks;
+  };
+
+  it("offers the Problem Setter on the splash screen", () => {
     document.body.innerHTML = MARK_BODY_HTML;
-    const css = document.body.querySelector("style")!.textContent!;
     const splash = document.getElementById("splash-builder-link") as HTMLAnchorElement;
     expect(splash.getAttribute("href")).toBe("/builder/");
+    expect(splash.textContent).toBe("Teaching? Try the Problem Setter");
     expect(splash.closest("#splash-screen")).not.toBeNull();
-    const header = document.querySelector<HTMLAnchorElement>(".hdr-brand .hdr-builder-link")!;
-    expect(header.getAttribute("href")).toBe("/builder/");
-    expect(header.textContent).toBe("Make your own problem set");
-    expect(getComputedStyle(header).display).toBe("none");
-    expect(css).toContain("@media (min-width: 1536px) { .hdr-brand .hdr-builder-link { display: inline-flex; } }");
-    expect(css).toMatch(/\.builder-link \{[^}]*min-height: 24px/);
-    for (const query of [LANDSCAPE_PHONE_MEDIA_QUERY, UPRIGHT_PHONE_MEDIA_QUERY]) {
-      const at = css.indexOf(`@media ${query}`);
-      expect(css.slice(at, at + 20000).split("@media").slice(0, 2).join("@media")).not.toContain("builder-link");
+  });
+
+  it("keeps a header link reachable, by keyboard too, once the splash has gone, at 375 px and at laptop widths", () => {
+    document.body.innerHTML = MARK_BODY_HTML;
+    const css = document.body.querySelector("style")!.textContent!;
+    // Dismissed as app.ts dismisses it.
+    const splash = document.getElementById("splash-screen")!;
+    splash.dataset.dismissed = "true";
+    splash.classList.add("opacity-0", "pointer-events-none", "hidden");
+    const link = document.getElementById("hdr-setter-link") as HTMLAnchorElement;
+    expect(link.closest("#splash-screen")).toBeNull();
+    expect(link.closest("header.hdr-bar")).not.toBeNull();
+    expect(link.getAttribute("href")).toBe("/builder/");
+    expect(link.getAttribute("aria-label")).toBe("Problem Setter");
+    expect(link.querySelector(".setter-label")!.textContent).toBe("Problem Setter");
+    // Beside How to play, outside the groups the phone layouts hide (the brand, the problem info).
+    expect(link.parentElement).toBe(document.getElementById("btn-how-to-play")!.parentElement);
+    expect(link.closest(".hdr-brand, .hdr-problem-info, .hdr-status, [hidden], [inert], [aria-hidden=\"true\"]")).toBeNull();
+    // In the tab order: a link with an href, nothing taking it out.
+    expect(link.tabIndex).toBe(0);
+    expect(link.hasAttribute("tabindex")).toBe(false);
+    link.focus();
+    expect(document.activeElement).toBe(link);
+    // Shown by the base rules (every width) and hidden by no width's rules: phones, laptops and wide screens.
+    expect(getComputedStyle(link).display).toBe("inline-flex");
+    expect(css).toMatch(/\.hdr-bar \.hdr-setter-link \{[^}]*min-width: 32px; min-height: 32px;/);
+    for (const { query, body } of mediaBlocks(css)) {
+      expect(body, query).not.toMatch(/(hdr-setter-link|hdr-help|#hdr-setter-link)[^{]*\{[^}]*display: none/);
+      expect(body, query).not.toMatch(/(^|[\s,}])header[^{]*\{[^}]*display: none/);
     }
+    for (const query of [LANDSCAPE_PHONE_MEDIA_QUERY, UPRIGHT_PHONE_MEDIA_QUERY]) expect(css).toContain(`@media ${query}`);
+    // Its words show from 1536px; below that the icon carries the same accessible name.
+    expect(css).toContain("@media (min-width: 1536px) { .hdr-setter-link .setter-label { display: inline; } }");
+    expect(document.querySelector(".hdr-builder-link")).toBeNull();
   });
 });
