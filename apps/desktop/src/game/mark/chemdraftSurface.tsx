@@ -63,7 +63,8 @@ export interface ChemDraftSurfaceOptions {
    * The editor normalizes every document it opens (MainWindow), which can read old data differently: a
    * floating charge mark beside an atom, saved before marks were tied to atoms, would charge that atom. A
    * drawing that normalization would change (initialDocumentChange) is refused: createChemDraftSurface throws
-   * before mounting anything, and the page discards the draft and says so.
+   * a DraftRestoreRefusedError (`name` "DraftRestoreRefused") before mounting anything, and the page discards the
+   * draft and says so.
    */
   initialDocument?: ChemDraftDocument;
   /**
@@ -137,11 +138,23 @@ export function initialDocumentChange(document: ChemDraftDocument): string | und
   return undefined;
 }
 
+/** The name of the error createChemDraftSurface throws for a draft it cannot restore unchanged (initialDocument). */
+export const DRAFT_RESTORE_REFUSED = "DraftRestoreRefused";
+
+/** A saved drawing (initialDocument) the editor would open changed: refused before anything is mounted. Callers
+ *  tell it from other failures by `name` (DRAFT_RESTORE_REFUSED); the message says what would change. */
+export class DraftRestoreRefusedError extends Error {
+  constructor(change: string) {
+    super(`The saved drawing cannot be restored unchanged: ${change}.`);
+    this.name = DRAFT_RESTORE_REFUSED;
+  }
+}
+
 export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurfaceOptions = {}): EditorSurface {
   // Before anything is mounted or listened to: a draft the editor would open changed is refused outright.
   if (options.initialDocument) {
     const change = initialDocumentChange(options.initialDocument);
-    if (change) throw new Error(`The saved drawing cannot be restored unchanged: ${change}.`);
+    if (change) throw new DraftRestoreRefusedError(change);
   }
   const win = host.ownerDocument.defaultView ?? window;
   const listeners = new Set<() => void>();
@@ -348,6 +361,10 @@ export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurf
     screenHeight: win.screen?.height,
     phone: phoneLayout()
   });
+  // Hidden (setActive(false)), the editor's window and document key and clipboard handlers do nothing
+  // (MainWindowProps.inputActive): a key pressed elsewhere on the page never edits the drawing.
+  let disposed = false;
+  const inputActive = () => surfaceActive && !disposed;
   const root = createRoot(host);
   const initialPageView: InitialPageView = {
     ...MARK_DRAW_PAGE_VIEW,
@@ -355,14 +372,14 @@ export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurf
   };
   root.render(<StrictMode>
     <Suspense fallback={null}><MainWindow initialPageView={initialPageView} initialDocument={initialDocument}
-      {...(options.windowPaste === false ? { windowPaste: false } : {})} {...options.mainWindowProps} /></Suspense>
+      {...(options.windowPaste === false ? { windowPaste: false } : {})} {...options.mainWindowProps}
+      inputActive={inputActive} /></Suspense>
   </StrictMode>);
 
   const command = (commandId: string) => {
     win.dispatchEvent(new CustomEvent(DOM_COMMAND_EVENT, { detail: { commandId } }));
   };
 
-  let disposed = false;
   const ready = () => !disposed && markEditorBridge.editor !== undefined && markEditorBridge.elementBar !== undefined;
   const canClear = () => ready() && markEditorBridge.elementBar?.canClear === true;
 

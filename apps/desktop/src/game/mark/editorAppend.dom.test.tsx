@@ -17,7 +17,8 @@ import { measureObjectDepiction, moleculeVisualBoundsForArrangement } from "@che
 import { documentObjectInteractionBounds } from "../../documentWorkflow";
 import { activeMoleculePage } from "../../plugins/selectionSnapshot";
 import { DOM_COMMAND_EVENT } from "../../window-manager";
-import { createChemDraftSurface, initialDocumentChange, type ChemDraftSurfaceOptions } from "./chemdraftSurface";
+import { BRACKETS_REFUSAL, findBracket } from "./brackets";
+import { createChemDraftSurface, DRAFT_RESTORE_REFUSED, initialDocumentChange, type ChemDraftSurfaceOptions } from "./chemdraftSurface";
 import { createMarkDrawDocument } from "./drawPage";
 import { placeClearOf, type EditorSurface, type PageBox } from "./drawSurface";
 import { canonicalSmiles } from "./fragmentsToDraw";
@@ -468,7 +469,10 @@ describe("appendDrawing keeps every molecule and every reference", () => {
     const before = editor.document;
     const result = await append(editor, source(editor.document!));
     expect(result.appended).toBe(false);
-    if (!result.appended) expect(result.reason).toMatch(/bracket[^]*Nothing was added/);
+    if (!result.appended) {
+      expect(result.reason.startsWith(`${BRACKETS_REFUSAL} Found: `)).toBe(true);
+      expect(result.reason).toMatch(/Nothing was added\.$/);
+    }
     expect(editor.document).toBe(before);
     expect(pageMolecules(editor.document!)).toHaveLength(1);
     await act(async () => surface?.dispose());
@@ -515,6 +519,38 @@ describe("appendDrawing keeps every molecule and every reference", () => {
     <bracketattachment id="t1" GraphicID="b1"/><bracketattachment id="t2" GraphicID="b2"/>
   </bracketedgroup>
 </page></CDXML>`));
+  });
+
+  it("refuses a CDXML file whose threefold bracket group is kept inside an unknown embeddedobject, beside ethane", async () => {
+    const cdxml = `<?xml version="1.0" encoding="UTF-8"?>
+<CDXML><page id="p1" BoundingBox="0 0 612 792">
+  <fragment id="f1"><n id="a1" p="110 110"/><n id="a2" p="140 110"/><b id="bond1" B="a1" E="a2" Order="1"/></fragment>
+  <embeddedobject id="e1" BoundingBox="200 200 300 300">
+    <bracketedgroup id="mg" BracketUsage="MultipleGroup" RepeatCount="3" BracketedObjectIDs="f1"/>
+  </embeddedobject>
+</page></CDXML>`;
+    const file = openCdxml(cdxml);
+    const objects = file.pages.flatMap(page => page.objects);
+    // As read: ethane, and the group only inside an unknown object, never a bracket object of its own.
+    expect(objects.filter(object => object.type === "molecule").map(object => smilesOf(object as MoleculeObject))).toEqual(["CC"]);
+    expect(objects.some(object => object.type === "bracket")).toBe(false);
+    expect(objects.some(object => object.type === "unknown-compatibility-object" && object.sourceObjectType === "embeddedobject")).toBe(true);
+    expect(findBracket(file)).toMatch(/bracket|repeat/i);
+    await expectRefusedWhole(() => file);
+  });
+
+  it("returns its warnings with a refusal, as with a success", async () => {
+    const editor = await mountSurface();
+    const doc = editor.document!;
+    const bracketed = await append(editor, documentOf([ethanol(doc, "free"),
+      { id: "decor", type: "bracket", bracketKind: "round", bracketUsage: "generic", containedObjectIds: [],
+        x: 600, y: 100, width: 8, height: 60, rotation: 0, style: {} } satisfies BracketObject]));
+    expect(bracketed).toEqual({ appended: false, reason: expect.stringContaining(BRACKETS_REFUSAL),
+      warnings: ["The drawing also holds 1 object that is not a molecule (bracket), which would not have been added."] });
+    const markOnly = await append(editor, documentOf([chargeMark("plus", { x: 100, y: 100 })]));
+    expect(markOnly).toEqual({ appended: false, reason: "There is no molecule to add.",
+      warnings: ["The drawing also holds 1 object that is not a molecule (electron-mark), which would not have been added."] });
+    expect(pageMolecules(editor.document!)).toHaveLength(0);
   });
 
   it("refuses a loose molecule carrying a cached repeat-unit note", async () => {
@@ -659,7 +695,16 @@ describe("restoring a draft (initialDocument)", () => {
       molecule, chargeMark("plus", { x: oxygen.x + 7, y: oxygen.y - 7 })] }] };
     const host = document.createElement("div");
     document.body.append(host);
-    expect(() => createChemDraftSurface(host, { initialDocument: draft })).toThrow(/cannot be restored unchanged/);
+    let refused: unknown;
+    try {
+      createChemDraftSurface(host, { initialDocument: draft });
+    } catch (error) {
+      refused = error;
+    }
+    expect(refused).toBeInstanceOf(Error);
+    expect((refused as Error).name).toBe(DRAFT_RESTORE_REFUSED);
+    expect((refused as Error).name).toBe("DraftRestoreRefused");
+    expect((refused as Error).message).toMatch(/^The saved drawing cannot be restored unchanged: in molecule saved-1, atom a3 \(O\) changed\.$/);
     expect(host.childElementCount).toBe(0);
     host.remove();
     expect(initialDocumentChange(draft)).toMatch(/atom a3 \(O\) changed/);
@@ -756,5 +801,105 @@ describe("placement on a real page", () => {
       page = prepared.document;
     }
     expect(pageMolecules(page)).toHaveLength(30);
+  });
+});
+
+describe("setActive switches the editor's keys and clipboard off and on", () => {
+  /** A real key event on `target`, bubbling and cancelable as the browser sends it. */
+  const press = async (target: EventTarget, init: KeyboardEventInit) => {
+    await act(async () => {
+      target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+      target.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, cancelable: true, ...init }));
+    });
+  };
+  /** A clipboard event on `target` carrying `text`; whether a handler took it (preventDefault). */
+  const clipboardEvent = async (target: EventTarget, type: "copy" | "cut" | "paste", text = "") => {
+    const data = new Map<string, string>(text ? [["text/plain", text]] : []);
+    const clipboardData = {
+      types: [...data.keys()], items: [], files: [],
+      getData: (format: string) => data.get(format) ?? "",
+      setData: vi.fn((format: string, value: string) => { data.set(format, value); }),
+      clearData: vi.fn()
+    };
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: clipboardData });
+    await act(async () => { target.dispatchEvent(event); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    return { taken: event.defaultPrevented, written: clipboardData.setData.mock.calls.length };
+  };
+  /** A button outside the editor, focused, as the builder's own controls are. */
+  const outsideButton = () => {
+    const button = document.createElement("button");
+    button.textContent = "Next";
+    document.body.append(button);
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    return button;
+  };
+
+  it("inactive, leaves the drawing alone whatever is pressed; active again, Cmd+Z undoes", async () => {
+    const editor = await mountSurface();
+    const added = await append(editor, [ethanol(editor.document!, "mol-1")]);
+    expect(added.appended).toBe(true);
+    const before = editor.document;
+    const tool = editor.tool;
+    expect(before!.selection.objectIds).toHaveLength(1);
+    const button = outsideButton();
+
+    await act(async () => editor.setActive(false));
+    expect(document.activeElement).toBe(button);
+    await press(button, { key: "z", code: "KeyZ", metaKey: true });
+    await press(button, { key: "z", code: "KeyZ", ctrlKey: true });
+    await press(button, { key: "z", code: "KeyZ", metaKey: true, shiftKey: true });
+    await press(button, { key: "y", code: "KeyY", ctrlKey: true });
+    await press(button, { key: "Delete", code: "Delete" });
+    await press(button, { key: "Backspace", code: "Backspace" });
+    await press(button, { key: "a", code: "KeyA", metaKey: true });
+    await press(button, { key: "Escape", code: "Escape" });
+    for (const key of ["2", "3", "e", "t", "o"]) await press(button, { key, code: key.match(/\d/) ? `Digit${key}` : `Key${key.toUpperCase()}` });
+    // On the body too, where the editor's own shortcuts normally land.
+    await press(document.body, { key: "z", code: "KeyZ", metaKey: true });
+    await press(document.body, { key: "Delete", code: "Delete" });
+    expect(editor.document).toBe(before);
+    expect(editor.tool).toBe(tool);
+    expect(await clipboardEvent(button, "copy")).toEqual({ taken: false, written: 0 });
+    expect(await clipboardEvent(button, "cut")).toEqual({ taken: false, written: 0 });
+    expect(await clipboardEvent(document.body, "paste", "CCO")).toEqual({ taken: false, written: 0 });
+    expect(editor.document).toBe(before);
+    expect(pageMolecules(editor.document!)).toHaveLength(1);
+
+    await act(async () => editor.setActive(true));
+    button.focus();
+    await press(button, { key: "z", code: "KeyZ", metaKey: true });
+    expect(pageMolecules(editor.document!)).toHaveLength(0);
+    button.remove();
+  });
+
+  it("inactive, copy on the body takes nothing; active again, it copies the selection", async () => {
+    const editor = await mountSurface();
+    await append(editor, [ethanol(editor.document!, "mol-1")]);
+    await act(async () => editor.setActive(false));
+    expect(await clipboardEvent(document.body, "copy")).toEqual({ taken: false, written: 0 });
+    await act(async () => editor.setActive(true));
+    const copied = await clipboardEvent(document.body, "copy");
+    expect(copied.taken).toBe(true);
+    expect(copied.written).toBeGreaterThan(0);
+  });
+
+  it("on Windows keys, inactive Ctrl+Z and Delete do nothing; active again, Ctrl+Z undoes", async () => {
+    const editor = await mountSurface({ mainWindowProps: { shortcutPlatform: "windows" } });
+    await append(editor, [ethanol(editor.document!, "mol-1")]);
+    const before = editor.document;
+    const button = outsideButton();
+    await act(async () => editor.setActive(false));
+    await press(button, { key: "z", code: "KeyZ", ctrlKey: true });
+    await press(button, { key: "Delete", code: "Delete" });
+    await press(button, { key: "a", code: "KeyA", ctrlKey: true });
+    expect(editor.document).toBe(before);
+    await act(async () => editor.setActive(true));
+    button.focus();
+    await press(button, { key: "z", code: "KeyZ", ctrlKey: true });
+    expect(pageMolecules(editor.document!)).toHaveLength(0);
+    button.remove();
   });
 });

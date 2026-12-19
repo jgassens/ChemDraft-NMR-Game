@@ -245,7 +245,11 @@ export interface DrawSurface {
   viewCentre(): Point | undefined;
   /** A new problem: the drawing emptied on a fresh undo history, and the starting view restored. */
   newProblem(): void;
-  /** Draw mode shown (true) or Fragments mode (the surface hidden and inert). */
+  /**
+   * Draw mode shown (true) or Fragments mode (the surface hidden and inert). Inactive, the editor's keyboard
+   * shortcuts and clipboard handlers bound on the window or the document (undo, redo, delete, tool keys, select
+   * all, Escape, copy, cut, paste) do nothing, wherever focus is; active again, they act as before.
+   */
   setActive(active: boolean): void;
   /** Where a point of the drawing's page is on the surface's host (CSS pixels), if the canvas is laid out. */
   pageToHost(point: Point): Point | undefined;

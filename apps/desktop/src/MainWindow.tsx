@@ -950,6 +950,7 @@ import { EDITOR_NOTICE_MS, isEditorRefusal, type EditorNotice } from "./game/gam
 import { isHiddenGameCommand, suppressHiddenGameShortcut } from "./game/gameShortcuts";
 import { LoadingCard } from "./game/ui/GameDialog";
 import { GameElementBar, gameElementName, type GameElement } from "./game/ui/GameElementBar";
+import { BRACKETS_REFUSAL, findBracket } from "./game/mark/brackets";
 import { appendedMoleculeChange, placeClearOf, type PageBox } from "./game/mark/drawSurface";
 import type { AppendDrawingResult, AppendDrawingSource } from "./game/mark/editorBridge";
 import { buildAppMenuModel, structureSearchMenuItems, PLUGIN_MANAGER_COMMAND_ID, PLUGIN_UPDATES_COMMAND_ID } from "./appMenu";
@@ -2321,7 +2322,19 @@ export interface MainWindowProps {
    * its paste box, through appendDrawing), so nothing pasted can also reach MainWindow's own insertion.
    */
   windowPaste?: boolean;
+  /**
+   * Whether the editor's keyboard shortcuts and clipboard handlers act now: everything MainWindow binds on the
+   * window or the document that acts on a key or a clipboard event (undo, redo, delete, tool keys, select all,
+   * Escape, the keyboard context menu, the game's hidden-shortcut suppression, copy, cut and paste). Read at
+   * every event. Left out, they always act. The problem-set builder's surface passes its active state, so with
+   * the editor hidden (setActive(false)) a key pressed anywhere on the page leaves the drawing alone. Handlers
+   * that only observe (modifier hints, IME composition, focus release) and the browser reload guard stay on.
+   */
+  inputActive?: () => boolean;
 }
+
+/** True when the host has switched the editor's keyboard and clipboard handlers off (MainWindowProps.inputActive). */
+const editorInputOff = (inputActive: { readonly current: (() => boolean) | undefined }) => inputActive.current?.() === false;
 
 /** One block of an append: a source page's molecules, where they went and how far they moved. */
 interface AppendedBlock {
@@ -2402,26 +2415,34 @@ function objectReferences(object: DocumentObject): string[] {
 }
 
 /**
- * Why `source` holds a bracket, or undefined when it holds none: a bracket object (a repeat unit, a multiple
- * group, a generic or decorative pair or a lone glyph, whatever its usage or rotation), a bracket group kept
- * from a file (an object whose preserved source data is a bracket's or a bracketed group's), or a molecule
- * carrying a repeat-unit note cached from where it came from. A molecule read without its bracket can mean
- * something else (a polymer's repeat unit read as a small molecule), and which molecules a bracket covers is not
- * decided here: an append from such a source is refused whole, with nothing added.
+ * Why a molecule of `source` cannot be added with its chemistry intact because it carries a cached repeat-unit
+ * or bracket note (a `chemistry.bracket_multiplier` warning, or a chemistry warning naming a repeat unit or a
+ * bracket) without a bracket beside it, or undefined when none does. This is not a bracket detector: brackets,
+ * wherever they are kept, are findBracket's (game/mark/brackets.ts), which reads no warnings. The note says the
+ * molecule was read inside a repeat unit, and the game refuses a molecule that carries it; the editor refreshes
+ * such notes against the brackets on its page, so on the way in the note would be dropped and the molecule would
+ * read as an ordinary one. Refused rather than changed.
  */
-function sourceBracket(source: ChemDraftDocument): string | undefined {
-  const bracketData = (object: DocumentObject) => Object.keys(object.compatibility?.unknown ?? {}).some(key => /bracket/i.test(key));
+function staleRepeatUnitNote(source: ChemDraftDocument): string | undefined {
   for (const page of source.pages) {
     for (const object of page.objects) {
-      if (object.type === "bracket" || bracketData(object) ||
-        (object.type === "unknown-compatibility-object" && /bracket/i.test(object.sourceObjectType))) return "a bracket";
       if (object.type === "molecule" && (moleculeBracketWarningMessages(object).length > 0 ||
         (object.chemistry?.warnings ?? []).some(warning => /repeat unit|bracket/i.test(warning.code + " " + warning.message)))) {
-        return "a molecule noted as part of a repeat unit or a bracketed group";
+        return `molecule ${object.id} is noted as part of a repeat unit or a bracketed group`;
       }
     }
   }
   return undefined;
+}
+
+/** What an append of `source` leaves out (objects that are not molecules, and pages with no molecule), by type. */
+function appendLeftOutNote(leftOut: ReadonlyMap<string, number>, refused: boolean): string | undefined {
+  if (!leftOut.size) return undefined;
+  const count = [...leftOut.values()].reduce((sum, value) => sum + value, 0);
+  const types = [...leftOut.keys()].join(", ");
+  return refused
+    ? `The drawing also holds ${count} object${count === 1 ? "" : "s"} that ${count === 1 ? "is" : "are"} not a molecule (${types}), which would not have been added.`
+    : `Left out ${count} object${count === 1 ? "" : "s"} that ${count === 1 ? "is" : "are"} not a molecule (${types}).`;
 }
 
 /**
@@ -2482,33 +2503,50 @@ function nativeExtensionObject(path: readonly unknown[]): { pageId: string; obje
  * 3. Every copy is given a session-unique id (`mintId`), with every reference to it (an abbreviation's or
  *    R-group's attachment point, a mark's anchor) remapped and attachment positions moved with the block.
  *
- * A source holding any bracket (sourceBracket) is refused whole, before anything else.
+ * A source holding any bracket anywhere (findBracket, game/mark/brackets.ts: bracket objects, bracket groups and
+ * repeat counts, kept in raw, unknown, compatibility or embedded data or in the preserved native extensions) is
+ * refused whole, before anything else, and so is one whose molecule carries a repeat-unit note the editor would
+ * drop (staleRepeatUnitNote).
  *
  * What was added is left selected. Objects other than molecules and their marks are not added, and the warnings
  * say so. Refused, with the reason, when the active page is not the first (the paste writes there), when `source`
  * has no molecule it can add, when a reference is ambiguous or names something that cannot come along, or when
- * no clear spot is left on the page. The commit then checks the result (appendedDocumentProblem).
+ * no clear spot is left on the page. The commit then checks the result (appendedDocumentProblem). A refusal
+ * carries every warning known by then, the paste's and what would have been left out, as a success does.
  */
 export function appendMoleculesToDocument(document: ChemDraftDocument, source: AppendDrawingSource,
   mintId: AppendIdMinter = createAppendIdMinter()): PreparedAppend | { reason: string; warnings: string[] } {
   const warnings: string[] = [];
-  const page = document.pages[0];
-  if (!page || activeMoleculePage(document)?.id !== page.id) return { reason: "Molecules can only be added to the drawing's first page.", warnings };
   const sourceDocument: ChemDraftDocument = isMoleculeList(source) ? (() => {
     const empty = createEmptyDocument();
     return { ...empty, pages: [{ ...empty.pages[0]!, objects: [...source] }] };
   })() : source;
-  const bracket = sourceBracket(sourceDocument);
-  if (bracket) {
-    return { reason: `This drawing holds ${bracket}. Molecules drawn with brackets (repeat units, multiple groups or any other bracket) cannot be added: without the bracket they could mean something else. Nothing was added.`, warnings };
+  // What will be left out, known before anything is copied so a refusal can say it too: every object of a page
+  // with no molecule, and everything but molecules and their marks elsewhere. Marks the copy leaves behind are
+  // added per block below.
+  const leftOut = new Map<string, number>();
+  const leaveOut = (type: string) => leftOut.set(type, (leftOut.get(type) ?? 0) + 1);
+  for (const sourcePage of sourceDocument.pages) {
+    const hasMolecule = sourcePage.objects.some(object => object.type === "molecule");
+    for (const object of sourcePage.objects) {
+      if (!hasMolecule || (object.type !== "molecule" && object.type !== "electron-mark")) leaveOut(object.type);
+    }
   }
+  const refuse = (reason: string) => {
+    const note = appendLeftOutNote(leftOut, true);
+    return { reason, warnings: note ? [...warnings, note] : [...warnings] };
+  };
+  const page = document.pages[0];
+  if (!page || activeMoleculePage(document)?.id !== page.id) return refuse("Molecules can only be added to the drawing's first page.");
+  // The one bracket gate, on the whole source (every page, every object and everything nested in it).
+  const bracket = findBracket(sourceDocument) ?? staleRepeatUnitNote(sourceDocument);
+  if (bracket) return refuse(`${BRACKETS_REFUSAL} Found: ${bracket}. Nothing was added.`);
   const bondLength = documentDrawingDefaults(document).bondLengthPx;
   const gap = 1.5 * bondLength;
   const occupied: PageBox[] = page.objects.map(object => appendInkBounds(object, page, bondLength));
   const previousIds: ReadonlySet<string> = new Set(page.objects.map(object => object.id));
   const taken = new Set(previousIds);
   const stagingId = createAppendIdMinter(`staged${randomAppendToken()}`);
-  const leftOut = new Map<string, number>();
   const objectIds: string[] = [];
   const blocks: AppendedBlock[] = [];
   let next = document;
@@ -2533,13 +2571,11 @@ export function appendMoleculesToDocument(document: ChemDraftDocument, source: A
       return { ...copy, id: own } as DocumentObject;
     });
     if (ambiguous !== undefined) {
-      return { reason: `Several objects in this drawing share the id "${ambiguous}" and another object refers to it, so which one it means is unclear. Nothing was added.`, warnings };
+      return refuse(`Several objects in this drawing share the id "${ambiguous}" and another object refers to it, so which one it means is unclear. Nothing was added.`);
     }
     const selected = staged.filter(object => object.type === "molecule").map(object => object.id);
-    if (!selected.length) {
-      for (const object of sourcePage.objects) leftOut.set(object.type, (leftOut.get(object.type) ?? 0) + 1);
-      continue;
-    }
+    // A page with no molecule is left out whole (counted above).
+    if (!selected.length) continue;
     const { nativeExtensions: _sourceExtensions, ...compatibility } = sourceDocument.compatibility;
     const payload = createSelectionClipboardPayload({
       ...sourceDocument,
@@ -2550,26 +2586,23 @@ export function appendMoleculesToDocument(document: ChemDraftDocument, source: A
     // Every molecule goes in as its own copy: none merged with another or dropped on the way.
     const copiedMolecules = payload?.objects.filter(object => object.type === "molecule").length ?? 0;
     if (!payload || copiedMolecules !== selected.length) {
-      return { reason: `The editor could not add these molecules unchanged: ${selected.length} went in but ${copiedMolecules} would arrive.`, warnings };
+      return refuse(`The editor could not add these molecules unchanged: ${selected.length} went in but ${copiedMolecules} would arrive.`);
     }
     const copiedIds = new Set(payload.objects.map(object => object.id));
     for (const object of payload.objects) {
       const stray = objectReferences(object).find(id => !copiedIds.has(id));
       if (stray !== undefined) {
-        return { reason: `A ${object.type === "molecule" ? "molecule" : object.type} in this drawing refers to an object that cannot come with it ("${stray}"), so it cannot be added unchanged.`, warnings };
+        return refuse(`A ${object.type === "molecule" ? "molecule" : object.type} in this drawing refers to an object that cannot come with it ("${stray}"), so it cannot be added unchanged.`);
       }
     }
-    const notKept = sourcePage.objects.filter(object => object.type !== "molecule" && object.type !== "electron-mark");
-    for (const object of [...notKept, ...kept.filter((_object, index) => !copiedIds.has(stagedIds[index]!))]) {
-      leftOut.set(object.type, (leftOut.get(object.type) ?? 0) + 1);
-    }
+    for (const object of kept.filter((_object, index) => !copiedIds.has(stagedIds[index]!))) leaveOut(object.type);
     // Placed by its ink: the block's painted extent, strokes, rotation and labels included.
     const payloadPage: DocumentPage = { ...sourcePage, objects: payload.objects };
     const extent = unionOfBoxes(payload.objects.map(object => appendInkBounds(object, payloadPage, bondLength)));
-    if (!extent) return { reason: "The editor could not measure these molecules.", warnings };
+    if (!extent) return refuse("The editor could not measure these molecules.");
     const corner = placeClearOf(occupied, extent, { width: page.width, height: page.height, margin: page.margin },
       gap, Math.max(16 * bondLength, extent.width));
-    if (!corner) return { reason: "There is no room left on the page for these molecules.", warnings };
+    if (!corner) return refuse("There is no room left on the page for these molecules.");
     const dx = corner.x - extent.x, dy = corner.y - extent.y;
     const before = next;
     const beforeIds = new Set(before.pages[0]!.objects.map(object => object.id));
@@ -2581,7 +2614,7 @@ export function appendMoleculesToDocument(document: ChemDraftDocument, source: A
     const added = pasted.pages[0]!.objects.filter(object => !beforeIds.has(object.id));
     const sourceChildren = payload.objects.filter(object => object.type !== "group");
     if (added.length !== sourceChildren.length || added.some((object, index) => object.type !== sourceChildren[index]!.type)) {
-      return { reason: "The editor could not add these molecules unchanged.", warnings };
+      return refuse("The editor could not add these molecules unchanged.");
     }
     const ids = new Map<string, string>();
     added.forEach((object, index) => {
@@ -2608,7 +2641,7 @@ export function appendMoleculesToDocument(document: ChemDraftDocument, source: A
         return (idCounts.get(scoped.objectId) ?? 0) > 1 && kept.some(object => object.id === scoped.objectId);
       });
       if (shared) {
-        return { reason: `Several objects in this drawing share the id "${nativeExtensionObject(shared.path)!.objectId}" and saved data names it, so which one it belongs to is unclear. Nothing was added.`, warnings };
+        return refuse(`Several objects in this drawing share the id "${nativeExtensionObject(shared.path)!.objectId}" and saved data names it, so which one it belongs to is unclear. Nothing was added.`);
       }
       next = copyNativeObjectExtensions({ ...sourceDocument, pages: [sourcePage],
         compatibility: { ...sourceDocument.compatibility, nativeExtensions: sourceExtensions } }, next, finalBySourceId);
@@ -2622,11 +2655,9 @@ export function appendMoleculesToDocument(document: ChemDraftDocument, source: A
     objectIds.push(...blockIds);
     occupied.push({ x: corner.x, y: corner.y, width: extent.width, height: extent.height });
   }
-  if (!blocks.length) return { reason: "There is no molecule to add.", warnings };
-  if (leftOut.size) {
-    const count = [...leftOut.values()].reduce((sum, value) => sum + value, 0);
-    warnings.push(`Left out ${count} object${count === 1 ? "" : "s"} that ${count === 1 ? "is" : "are"} not a molecule (${[...leftOut.keys()].join(", ")}).`);
-  }
+  if (!blocks.length) return refuse("There is no molecule to add.");
+  const note = appendLeftOutNote(leftOut, false);
+  if (note) warnings.push(note);
   next = applyPatches(next, [{ op: "setSelection", pageId: page.id, objectIds }]);
   return { document: next, objectIds, blocks, previousIds, warnings };
 }
@@ -2750,12 +2781,15 @@ export function MainWindow({
   webStartupCommand = webStartupCommandId,
   nativePalette = shouldDefaultToNativePalettes(),
   initialPageView,
-  windowPaste = true
+  windowPaste = true,
+  inputActive
 }: MainWindowProps) {
   const gameMode = import.meta.env.MODE === "game";
   // The starting zoom and centring: the build's, or in the game build the host's (NMR Match's Draw mode).
   const windowPasteRef = useRef(windowPaste);
   windowPasteRef.current = windowPaste;
+  const inputActiveRef = useRef(inputActive);
+  inputActiveRef.current = inputActive;
   // The problem-set builder's import ids: one minter per editor, so no id is issued twice (appendGamePage).
   const appendIdMinterRef = useRef<AppendIdMinter | undefined>(undefined);
   const [startingPageView] = useState<InitialPageView | undefined>(() =>
@@ -2786,7 +2820,7 @@ export function MainWindow({
     // Escape stops the armed element and nothing else: the tool stays as it was. A dialog, menu or
     // text field that has the key keeps its own Escape as well.
     const disarmOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || !gameElementRef.current) return;
+      if (event.key !== "Escape" || !gameElementRef.current || editorInputOff(inputActiveRef)) return;
       disarmGameElement();
       const target = event.target instanceof Element ? event.target : null;
       if (isBlockedByModalDialog(event.target) || isEditableTarget(event.target) ||
@@ -15836,7 +15870,9 @@ export function MainWindow({
 
   useEffect(() => {
     if (!gameMode) return;
-    const onKey = (event: KeyboardEvent) => suppressHiddenGameShortcut(event, shortcutRegistry, shortcutPlatform);
+    const onKey = (event: KeyboardEvent) => {
+      if (!editorInputOff(inputActiveRef)) suppressHiddenGameShortcut(event, shortcutRegistry, shortcutPlatform);
+    };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [gameMode, shortcutPlatform, shortcutRegistry]);
@@ -16493,6 +16529,7 @@ export function MainWindow({
 
   useEffect(() => {
     const targetsCanvasClipboard = (event: Event, key: string) =>
+      !editorInputOff(inputActiveRef) &&
       !event.defaultPrevented &&
       !isBlockedByModalDialog(event.target) &&
       !shouldIgnoreShortcutTarget(event.target, key);
@@ -17061,7 +17098,7 @@ export function MainWindow({
     // text formatting must reach their registered commands first. Resolve without the editable-target
     // filter, using the same platform-aware registry as the canvas, and keep the #273 flush path.
     const commandFromInlineEditor = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.key === "Process" || event.keyCode === 229 ||
+      if (editorInputOff(inputActiveRef) || event.defaultPrevented || event.isComposing || event.key === "Process" || event.keyCode === 229 ||
           isBlockedByModalDialog(event.target) || !(event.target instanceof Element) ||
           !event.target.matches(".text-object-editor, [data-table-cell-editor] textarea, [data-atom-label-editor], [data-bracket-label-editor]")) return;
       const commandId = shortcutRegistry.resolve({
@@ -17110,6 +17147,8 @@ export function MainWindow({
       }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
+      // The host switched the editor's keys off (inputActive): no shortcut reaches the drawing.
+      if (editorInputOff(inputActiveRef)) return;
       // WebKit reports the typed character during IME composition; WebView2 uses Process/229.
       // Neither is a canvas shortcut or hover-label continuation until composition commits.
       if (event.isComposing || event.key === "Process" || event.keyCode === 229) {
@@ -17555,6 +17594,7 @@ export function MainWindow({
   // before the overlay is up, abandons the in-flight conformer generation.
   useEffect(() => {
     const handleSpinEscape = (event: KeyboardEvent) => {
+      if (editorInputOff(inputActiveRef)) return;
       if (event.target instanceof Element && event.target.closest(".plugin-canvas-overlay")) return;
       if (isBlockedByModalDialog(event.target)) return;
       if (event.key !== "Escape") return;
@@ -17936,7 +17976,7 @@ export function MainWindow({
       return;
     }
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (isBlockedByModalDialog(event.target)) {
+      if (editorInputOff(inputActiveRef) || isBlockedByModalDialog(event.target)) {
         return;
       }
       if (event.key === "Escape") {
@@ -17959,7 +17999,7 @@ export function MainWindow({
       return undefined;
     }
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || isBlockedByModalDialog(event.target)) {
+      if (event.key !== "Escape" || event.defaultPrevented || editorInputOff(inputActiveRef) || isBlockedByModalDialog(event.target)) {
         return;
       }
       const target = event.target instanceof Element ? event.target : undefined;
@@ -23754,7 +23794,7 @@ export function MainWindow({
 
   useEffect(() => {
     const cancelOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") cancelPendingCanvasContextMenu();
+      if (event.key === "Escape" && !editorInputOff(inputActiveRef)) cancelPendingCanvasContextMenu();
     };
     window.addEventListener("pointerdown", cancelPendingCanvasContextMenu, true);
     window.addEventListener("keydown", cancelOnEscape, true);
@@ -25035,7 +25075,7 @@ export function MainWindow({
 
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.defaultPrevented || isBlockedByModalDialog(event.target) || (event.target !== globalThis.document.body && event.target !== globalThis.document.documentElement)
+      if (event.defaultPrevented || editorInputOff(inputActiveRef) || isBlockedByModalDialog(event.target) || (event.target !== globalThis.document.body && event.target !== globalThis.document.documentElement)
         || (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10"))) return;
       event.preventDefault();
       event.stopPropagation();
