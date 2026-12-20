@@ -73,10 +73,12 @@ Tests: `pnpm test:game` (the suites beside each module, `mark/brackets.test.ts`,
   - The Problem Setter's valence table (`valenceTable.ts`, `tableFinding`), on the drawing as the game read it
     and on its SMILES. OpenChemLib's own valence model (`getFreeValence`, abnormal valences, `validate()`) is
     never asked. An atom's occupied valence (bond orders, hydrogen atoms of their own included, plus implicit
-    hydrogens) must be one the table allows: C 4 (C+ 3, C- 3); N 3 (N+ 4, N- 2); O 2 (O+ 3, O- 1); S 2, 4 or 6;
-    P 3 or 5; F, Cl, Br, I 1; B 3; H 1 (D and T are H). Refusals:
+    hydrogens) must be one the table allows: C 4 (C+ 3, C- 3); N 3 (N+ 4, N- 2); O 2 (O+ 3, O- 1); S 2, 4 or 6
+    (S+ 3: a sulfoxide written `C[S+](C)[O-]`, or a sulfonium); P 3 or 5; F, Cl, Br, I 1; B 3; H 1 (D and T
+    are H). Refusals:
     - `ELEMENT_REFUSAL(symbol)`: an element the table does not list (silicon, selenium, ...);
-    - `CHARGE_NOT_TAKEN_REFUSAL(atom)`: a charge it does not list for the element (sulfonium S+, borate B-);
+    - `CHARGE_NOT_TAKEN_REFUSAL(atom)`: a charge it does not list for the element (phosphonium P+, borate B-);
+      the message lists the charges taken (`TABLE_CHARGED_NAMES`: C+, C-, N+, N-, O+, O- and S+);
     - `VALENCE_REFUSAL(atom, occupied, allowed)`: a carbon with five bonds, a neutral nitrogen with four.
   - `SIZE_REFUSAL`: more than 40 heavy atoms (`MAX_BUILDER_HEAVY_ATOMS` in `cuts.ts`, the owner's cap).
     `cutTarget` throws `TOO_LARGE_FOR_SET` for such a target, so no cut, tap or check of it runs.
@@ -264,37 +266,53 @@ Imports never throw, apart from an aborted paste.
   stays fully supported. In order, per line:
   1. Before any parser reads it:
      - a CXSMILES block (`CXSMILES_REFUSAL`);
+     - a line longer than `MAX_WRITTEN_LINE_CHARS` (2,000) characters (`PASTE_LINE_TOO_LONG`), before it is
+       tokenized (and before the SMILES-shape test, whose patterns are run only on lines of a readable length);
      - a stereo mark `/`, `\` or `@` (`PASTE_STEREO`: draw it on the canvas, where the tutor can choose Play
        without stereo);
      - more than `MAX_PASTE_WRITTEN_ATOMS` (200) written atoms of any kind (`PASTE_TOO_MANY_ATOMS`);
      - more than 40 heavy atoms (`PASTE_TOO_LARGE`). D, T, [2H], [3H], [D], [T] and [H] count as hydrogens, not
        heavy atoms;
      - '.' (`PASTE_SEVERAL_PARTS`);
-     - text outside the subset `readWrittenSmiles` reads: organic-subset atoms, bracket atoms without stereo,
-       bonds `- = # :`, branches and ring closures (`PASTE_UNREADABLE`);
-     - an element the table does not list (`PASTE_ELEMENT`).
+     - text outside the strict subset `readWrittenSmiles` reads: organic-subset atoms, bracket atoms without
+       stereo, bonds `- = # :`, branches and ring closures (`PASTE_UNREADABLE`). A branch opens on an atom, after
+       at most one bond symbol: `C()C`, `C((C))`, `C(=)C` and unbalanced branches are refused, and so is a ring
+       closure after a branch (`C(C)1CC1`) and `:` unless both ends are written aromatic;
+     - an element the table does not list (`PASTE_ELEMENT`);
+     - an aromatic ring the text cannot give alternating single and double bonds while keeping every explicit
+       bond (`writtenGraph` finds no Kekulé assignment): `PASTE_AROMATIC_RING`, plus `PASTE_NH_HINT` when the
+       text writes a ring nitrogen with no H (explicit hydrogens or not). `c1cccc1`, `c1ccnc1` and
+       `c1-c-c-c-c-c-1` (which OpenChemLib would read as benzene) are refused here.
   2. OpenChemLib reads the line once. Its reading must be one part, without a radical, with exactly the charged
-     atoms written, and pass the table. Every atom's element, charge, mass, hydrogens and heavy neighbours must be
-     as the text writes them (`writtenFacts` against `moleculeFacts`). The refusals:
-     - a radical: `PASTE_AROMATIC_RING` for an aromatic ring that cannot alternate, plus `PASTE_NH_HINT` when
-       the text writes a ring nitrogen with no H (explicit hydrogens or not); `PASTE_CHARGE` for a bonded
-       chloride; else `PASTE_RADICAL`;
+     atoms written, and pass the table, and it must be the graph the text writes (`compareGraphs`, below). The
+     refusals:
+     - a radical: `PASTE_AROMATIC_MISREAD` on an aromatic atom (the text's own Kekulé assignment exists, so the
+       reading misread the ring: lowercase pyridine written with `=`); `PASTE_CHARGE` for a bonded chloride or a
+       four-bonded S+; else `PASTE_RADICAL`;
      - `PASTE_CHARGES` when the charged atoms (element and charge) differ from the bracket atoms written with
        a charge. CN(=O)=O and CN=N#N are refused this way, not redrawn: "write the charges as you mean them,
        e.g. C[N+](=O)[O-]";
      - `PASTE_VALENCE`, `PASTE_CHARGE_NOT_TAKEN` from the table;
-     - `PASTE_LOSES_CHEMISTRY` for any other difference, or `PASTE_HYDROGEN_ISOTOPE` only when a written D or T
-       is missing.
+     - from the graph comparison: `PASTE_HYDROGEN_ISOTOPE` when the stated masses differ and a written D or T is
+       missing (the mass comparison, the first step); `PASTE_NOT_AROMATIC` when the one difference is a ring
+       written aromatic that the reading holds as plain single and double bonds (2-pyridone, `O=c1cccc[nH]1`:
+       write it `O=C1C=CC=CN1`); `PASTE_CHECK_TOO_COMPLEX` when the bounded search ran out; else
+       `PASTE_LOSES_CHEMISTRY`.
   3. It is drawn and read by the game, and that reading goes through the same checks as step 2. It must also be
      OpenChemLib's reading (the same stereo-, isotope-, charge- and radical-sensitive idcode and isomeric
-     canonical SMILES).
+     canonical SMILES); a difference found only there is `PASTE_LOSES_CHEMISTRY` (a lost D or T was already
+     named at the mass comparison).
 
   An atom is named by its written number only when the written-to-parsed mapping is certain: the line has no
   hydrogen atom of its own (OpenChemLib moves or drops those), and OpenChemLib has as many atoms as written,
   element by element in the written order. Otherwise the message names the element. The page gets a turn
-  between two lines. A line that lands costs, in all, three SMILES parses and one molfile parse: the importer's,
-  the depiction's, the game's reading of the drawing, and the read-back. A drawing with bracket atoms costs one
-  more SMILES parse in the game's reading. `pasteChecks.test.ts` counts every call.
+  between two lines. A line that lands costs, in all, three SMILES parses and one molfile parse: the importer's
+  SMILES parse, the depiction's, the game's reading of the drawing (the molfile), and the read-back. A line with
+  bracket atoms costs one more SMILES parse in the depiction (its bracket check reads the line again with atom
+  maps), and one more again when a bracket atom is a hydrogen (`[2H]`, `[H]`: the depiction reads it with
+  explicit hydrogens through a `SmilesParser` of its own). `pasteChecks.test.ts` counts every call at
+  `SmilesParser.parseMolecule`, which `Molecule.fromSmiles` also goes through: `OCC` 3, `[13CH3]C(=O)OC` 4,
+  `[2H]C(C)=O` 5, each with one molfile parse.
 - `importPastedPng(bytes)` reads ChemDraft's embedded selection from a clipboard PNG
   (`readChemDraftSelectionFromPng` in `packages/clipboard-adapter/src/pngSelection.ts`, which returns it
   only from a well-framed picture: exactly one IHDR, first, 13 bytes, with a correct CRC; a correct CRC on every
@@ -308,13 +326,32 @@ Imports never throw, apart from an aborted paste.
 - `tableFinding(molecule)` is the valence table's verdict on an OpenChemLib molecule:
   `{ kind: "element" | "charge" | "valence", ... }` for the first atom it refuses, or undefined. A bond stored
   without an order (an unresolved delocalized bond) is refused too.
-- `readWrittenSmiles(smiles)` reads the subset as written, with no OpenChemLib. It returns undefined outside it.
+- `readWrittenSmiles(smiles)` reads the strict subset as written, with no OpenChemLib: atoms, and bonds with the
+  symbol written (or none). It returns undefined outside it, and for any line over `MAX_WRITTEN_LINE_CHARS`.
 - `countWrittenAtoms(smiles)` gives `{ all, heavy }`. It is linear, and it is the size gate.
-- `writtenCharges` and `writtenFacts` give what the text says each atom must be, and `moleculeCharges` and
-  `moleculeFacts` give the same keys for a reading. A bracket atom has the hydrogens written. An
-  organic-subset atom has enough to reach the table's lowest valence not below its bonds, and an aromatic one
-  one fewer, for its ring double bond.
-- Tests: `pasteChecks.test.ts`. Every expected atom fact there is written out by hand.
+- `writtenCharges` and `moleculeCharges` give the charged atoms of the text and of a reading.
+- `writtenGraph(written)` is the full graph the text writes: `{ status: "graph", graph }`, or `"kekule"` when its
+  aromatic rings cannot alternate as written, or `"tooComplex"`.
+  - Bonds: `-` single, `=` double, `#` triple, `:` aromatic, exactly as written. A bond with no symbol is aromatic
+    between two aromatic atoms in a ring, else single (biphenyl's middle bond is single).
+  - Kekulé: an aromatic atom takes one ring double bond when it has no `=` or `#` of its own and the table
+    allows it (c, n and p with two bonds; not o, s or three-bonded n; a bracket atom when its written H and bonds
+    fall one short of an allowed valence, as `[nH+]` and `[o+]` do). Those atoms are matched in pairs along
+    aromatic bonds (a bounded search, most-constrained atom first); explicit bonds are kept as written.
+  - Hydrogens: a bracket atom has those written; an organic-subset atom enough to reach the table's lowest
+    valence not below its bonds after the Kekulé assignment (-1 when none: no reading has it). A plain `[H]`
+    bonded once by a single bond to a heavy atom is counted on that atom; D and T stay atoms.
+- `moleculeGraph(molecule)` is the same graph for a reading, with OpenChemLib's aromaticity and bond orders.
+- `compareGraphs(written, landed, { orderCertain?, maxSteps? })` maps one onto the other. Every atom keeps its
+  element, charge, mass, hydrogens, neighbour count and bond-order sum, and an atom written aromatic must land
+  aromatic. Every bond keeps its adjacency, and a written aromatic bond must land aromatic. A written single,
+  double or triple bond must land with that order, or inside a ring the reading holds aromatic: that is how a
+  Kekulé spelling (`C1=CC=CC=C1`, `c1=c-c=c-c=c-1`) is the same ring as `c1ccccc1`, with equal per-atom sums. The
+  written order is tried first when it is certain; otherwise (or when it does not fit) colour refinement and a
+  bounded backtracking search (`MAX_SEARCH_STEPS`, 200,000) find a mapping. It gives `"same"`,
+  `"hydrogenIsotope"` (masses differ and D or T is missing: the first check), `"differs"` or `"tooComplex"`. An
+  isomer rewrite (`CC(C)CCC` read as `CCC(C)CC`, which has the same per-atom summary) is `"differs"`.
+- Tests: `pasteChecks.test.ts`. Every expected atom fact and graph there is written out by hand.
 
 ### `nameLookup.ts`
 

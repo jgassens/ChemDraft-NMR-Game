@@ -1,23 +1,40 @@
 /**
- * A pasted SMILES as WRITTEN, read without OpenChemLib: its atoms (element, aromatic or not, charge, stated mass,
- * stated hydrogens) and bonds, and what each atom must be when the molecule lands on the canvas. The Problem
- * Setter's SMILES paste compares OpenChemLib's reading, and the game's reading of the drawing, against this, so
- * that a structure OpenChemLib normalizes while parsing (a nitro group given charges, a hydrogen added) cannot
- * "verify" against itself.
+ * A pasted SMILES as WRITTEN, read without OpenChemLib, as a full graph: atoms (element, aromatic or not, charge,
+ * stated mass, hydrogens written or implied) and bonds (the order written, or the one implied). The Problem
+ * Setter's SMILES paste compares OpenChemLib's reading, and the game's reading of the drawing that landed, with this
+ * graph under an atom mapping (compareGraphs), so that a structure OpenChemLib normalizes or rewrites while parsing
+ * (a nitro group given charges, a hydrogen added, a branch moved to another carbon) cannot "verify" against itself.
  *
  * The subset read here is deliberately small: organic-subset atoms (B C N O P S F Cl Br I, aromatic b c n o p s,
  * and '*'), bracket atoms without stereo ([13CH3], [N+], [O-], [nH], [2H], [D], [T], an atom map), bonds - = # :,
- * branches and ring closures (digits and %nn). Stereo marks ('/', '\', '@'), '.', '$' and anything else make the
- * line unreadable here; the importer refuses stereo and several parts before this runs, with their own messages.
+ * branches and ring closures (digits and %nn). It is strict: a branch opens on an atom (after an optional bond
+ * symbol), so C()C, C((C)) and C(=) are refused, as is a ring closure after a branch ("C(C)1"), ':' unless both
+ * ends are written aromatic, and any line longer than MAX_WRITTEN_LINE_CHARS. Stereo marks ('/', '\', '@'), '.',
+ * '$' and anything else make the line unreadable here; the importer refuses stereo and several parts before this
+ * runs, with their own messages.
  *
- * The expected hydrogens of each atom come from the text and the Problem Setter's valence table (valenceTable.ts):
- * a bracket atom has exactly the hydrogens written; an organic-subset atom has as many as bring its bonds up to
- * the table's lowest valence that is not below them (none when its bonds exceed every one); an aromatic one counts
- * each bond not written '=' or '#' as 1 and one more for its ring's double bond (c: 4 - bonds - 1; n, o, s, p, b
- * none beyond their bonds). A hydrogen atom of its own ([H]) bonded to one heavy atom is counted on that atom.
+ * Bonds: '-' single, '=' double, '#' triple, ':' aromatic, exactly as written. A bond with no symbol is aromatic
+ * between two aromatic atoms in a ring, and single otherwise (so the bond joining the two rings of biphenyl,
+ * c1ccccc1c1ccccc1, is single, as OpenChemLib and every reader take it).
+ *
+ * Hydrogens come from the text and the Problem Setter's valence table (valenceTable.ts), after the aromatic bonds
+ * are given alternating single and double bonds (a Kekulé assignment that keeps every explicit bond as written):
+ * - an aromatic atom takes one ring double bond when it has no '=' or '#' of its own and the table allows it
+ *   (organic subset: c, n and p with two bonds do; o and s, and n with three bonds, do not; a bracket atom does when
+ *   its written hydrogens and bonds fall one short of a valence the table allows its charge, as [nH+] and [o+] do);
+ * - those atoms must be matched in pairs along aromatic bonds; when they cannot be (c1cccc1, c1-c-c-c-c-c-1, a
+ *   pyrrole nitrogen written without its H), the line is refused before OpenChemLib reads it;
+ * - a bracket atom then has exactly the hydrogens written; an organic-subset atom as many as bring its bonds up to
+ *   the table's lowest valence that is not below them (none when its bonds exceed every one: hydrogens -1, which
+ *   no reading has).
+ * A plain hydrogen atom of its own ([H]) bonded by a single bond to one atom that is not a hydrogen is counted on
+ * that atom, on both sides of the comparison; D and T stay atoms of their own.
  */
 import * as OCL from "openchemlib";
 import { TABLE_ATOMIC_NUMBER, tableValences } from "./valenceTable";
+
+/** The longest pasted line read at all: a longer one is refused before it is tokenized. */
+export const MAX_WRITTEN_LINE_CHARS = 2000;
 
 /** One atom as written. */
 export interface WrittenAtom {
@@ -37,13 +54,13 @@ export interface WrittenAtom {
   text: string;
 }
 
+export type WrittenBondSymbol = "-" | "=" | "#" | ":";
+
 export interface WrittenBond {
   from: number;
   to: number;
-  /** 2 for '=', 3 for '#', else 1 (single, aromatic or unstated). */
-  order: number;
-  /** Written '=' or '#'. */
-  multiple: boolean;
+  /** The bond symbol written, or undefined when none was. */
+  symbol: WrittenBondSymbol | undefined;
 }
 
 export interface WrittenSmiles {
@@ -123,51 +140,69 @@ export function countWrittenAtoms(smiles: string): { all: number; heavy: number 
   return { all, heavy };
 }
 
-/** A SMILES read as written (see the module comment), or undefined when it is outside the subset or malformed. */
+/**
+ * A SMILES read as written (see the module comment), or undefined when it is outside the subset or malformed:
+ * longer than MAX_WRITTEN_LINE_CHARS, an empty or unbalanced branch, a branch that does not open on an atom, a
+ * dangling bond, an unclosed ring, a ring closure after a branch, ':' between atoms not both written aromatic,
+ * or a bond written twice.
+ */
 export function readWrittenSmiles(smiles: string): WrittenSmiles | undefined {
+  if (smiles.length === 0 || smiles.length > MAX_WRITTEN_LINE_CHARS) return undefined;
   const atoms: WrittenAtom[] = [];
   const bonds: WrittenBond[] = [];
+  const joined = new Set<string>();
   const branches: number[] = [];
-  const rings = new Map<number, { atom: number; bond: string | undefined }>();
+  const rings = new Map<number, { atom: number; bond: WrittenBondSymbol | undefined }>();
   let previous: number | undefined;
-  let bond: string | undefined;
-  const join = (from: number, to: number, symbol: string | undefined): boolean => {
-    if (from === to || bonds.some(entry => (entry.from === from && entry.to === to) || (entry.from === to && entry.to === from))) return false;
-    bonds.push({ from, to, order: symbol === "=" ? 2 : symbol === "#" ? 3 : 1, multiple: symbol === "=" || symbol === "#" });
+  let bond: WrittenBondSymbol | undefined;
+  // A branch was just opened: an atom must come next, after at most one bond symbol.
+  let branchOpen = false;
+  // A branch was just closed: a ring closure may not come next (it belongs straight after its atom).
+  let branchClosed = false;
+  const join = (from: number, to: number, symbol: WrittenBondSymbol | undefined): boolean => {
+    const key = from < to ? `${from},${to}` : `${to},${from}`;
+    if (from === to || joined.has(key)) return false;
+    if (symbol === ":" && !(atoms[from]!.aromatic && atoms[to]!.aromatic)) return false;
+    joined.add(key);
+    bonds.push({ from, to, symbol });
     return true;
   };
   for (let at = 0; at < smiles.length;) {
     const char = smiles[at]!;
     if (char === "(") {
-      if (previous === undefined || bond !== undefined) return undefined;
+      if (previous === undefined || bond !== undefined || branchOpen) return undefined;
       branches.push(previous);
+      branchOpen = true;
+      branchClosed = false;
       at++;
       continue;
     }
     if (char === ")") {
-      if (branches.length === 0 || bond !== undefined) return undefined;
+      if (branches.length === 0 || bond !== undefined || branchOpen) return undefined;
       previous = branches.pop();
+      branchClosed = true;
       at++;
       continue;
     }
-    if ("-=#:".includes(char)) {
+    if (char === "-" || char === "=" || char === "#" || char === ":") {
       if (previous === undefined || bond !== undefined) return undefined;
       bond = char;
       at++;
       continue;
     }
-    if (/[0-9%]/.test(char)) {
+    if ((char >= "0" && char <= "9") || char === "%") {
+      if (previous === undefined || branchOpen || branchClosed) return undefined;
       let number: number;
       if (char === "%") {
-        const digits = /^%(\d\d)/.exec(smiles.slice(at));
-        if (!digits) return undefined;
-        number = Number(digits[1]);
+        const first = smiles[at + 1];
+        const second = smiles[at + 2];
+        if (first === undefined || second === undefined || !/\d/.test(first) || !/\d/.test(second)) return undefined;
+        number = Number(first + second);
         at += 3;
       } else {
         number = Number(char);
         at++;
       }
-      if (previous === undefined) return undefined;
       const open = rings.get(number);
       if (open) {
         if (open.bond !== undefined && bond !== undefined && open.bond !== bond) return undefined;
@@ -201,9 +236,11 @@ export function readWrittenSmiles(smiles: string): WrittenSmiles | undefined {
       return undefined;
     }
     bond = undefined;
+    branchOpen = false;
+    branchClosed = false;
     previous = index;
   }
-  if (atoms.length === 0 || branches.length > 0 || rings.size > 0 || bond !== undefined) return undefined;
+  if (atoms.length === 0 || branches.length > 0 || rings.size > 0 || bond !== undefined || branchOpen) return undefined;
   return { atoms, bonds };
 }
 
@@ -227,73 +264,413 @@ export function atomSymbol(molecule: OCL.Molecule, atom: number): string {
   return molecule.getAtomicNo(atom) === 1 ? "H" : molecule.getAtomLabel(atom);
 }
 
-/** One atom's facts, as a key: element, charge, mass, hydrogens and heavy neighbours ("C q0 m0 h3 d1"). */
-const factKey = (symbol: string, charge: number, mass: number, hydrogens: number, degree: number) =>
-  `${symbol} q${charge} m${mass} h${hydrogens} d${degree}`;
+/** One atom of a graph that is compared (compareGraphs). */
+export interface GraphAtom {
+  symbol: string;
+  charge: number;
+  /** 0 when no mass is stated. */
+  mass: number;
+  /** Implicit hydrogens plus plain hydrogen atoms counted on this atom; -1 when the text allows it none. */
+  hydrogens: number;
+  aromatic: boolean;
+  /** The atom's index where it came from: the written atom, or OpenChemLib's atom. */
+  source: number;
+}
 
-/** Whether a written atom is a plain hydrogen of its own, bonded once to an atom that is not a hydrogen (counted on that atom). */
-function foldedHydrogen(written: WrittenSmiles, atom: number, neighbours: readonly number[][]): boolean {
-  const entry = written.atoms[atom]!;
-  if (!isWrittenHydrogen(entry) || entry.mass !== 0 || entry.charge !== 0 || (entry.hydrogens ?? 0) !== 0) return false;
-  const [only, ...more] = neighbours[atom]!;
-  return only !== undefined && more.length === 0 && !isWrittenHydrogen(written.atoms[only]!) &&
-    written.bonds.some(bond => ((bond.from === atom && bond.to === only) || (bond.to === atom && bond.from === only)) && bond.order === 1);
+/** One bond of a graph that is compared: its order (a written aromatic bond's from the Kekulé assignment) and aromaticity. */
+export interface GraphBond {
+  a: number;
+  b: number;
+  order: number;
+  aromatic: boolean;
+}
+
+export interface ComparedGraph {
+  atoms: GraphAtom[];
+  bonds: GraphBond[];
+}
+
+/** The written graph, or why there is none: no Kekulé assignment ("kekule"), or it could not be found quickly ("tooComplex"). */
+export type WrittenGraphResult =
+  | { status: "graph"; graph: ComparedGraph }
+  | { status: "kekule" }
+  | { status: "tooComplex" };
+
+/** The most steps the Kekulé search and the mapping search may take each before the line is refused as too complex. */
+export const MAX_SEARCH_STEPS = 200_000;
+
+class SearchTooLong extends Error {}
+
+/** The bonds that lie on a ring (every bond that is not a bridge), by index. */
+function ringBonds(count: number, bonds: readonly { from: number; to: number }[]): Set<number> {
+  const adjacent: { to: number; bond: number }[][] = Array.from({ length: count }, () => []);
+  bonds.forEach((bond, index) => {
+    adjacent[bond.from]!.push({ to: bond.to, bond: index });
+    adjacent[bond.to]!.push({ to: bond.from, bond: index });
+  });
+  const order = new Array<number>(count).fill(-1);
+  const low = new Array<number>(count).fill(0);
+  const bridges = new Set<number>();
+  let time = 0;
+  for (let root = 0; root < count; root++) {
+    if (order[root] !== -1) continue;
+    // Iterative depth-first search: (atom, the bond it was reached by, the next neighbour to look at).
+    const stack: [number, number, number][] = [[root, -1, 0]];
+    order[root] = low[root] = time++;
+    while (stack.length > 0) {
+      const frame = stack[stack.length - 1]!;
+      const [atom, via] = frame;
+      const next = adjacent[atom]![frame[2]++];
+      if (next) {
+        if (next.bond === via) continue;
+        if (order[next.to] === -1) {
+          order[next.to] = low[next.to] = time++;
+          stack.push([next.to, next.bond, 0]);
+        } else {
+          low[atom] = Math.min(low[atom]!, order[next.to]!);
+        }
+        continue;
+      }
+      stack.pop();
+      const parent = stack[stack.length - 1];
+      if (parent) {
+        low[parent[0]] = Math.min(low[parent[0]]!, low[atom]!);
+        if (low[atom]! > order[parent[0]]!) bridges.add(via);
+      }
+    }
+  }
+  return new Set(bonds.map((_, index) => index).filter(index => !bridges.has(index)));
 }
 
 /**
- * What every atom of the written SMILES must be once read, as sorted fact keys: element, charge, mass, hydrogens
- * and the number of neighbours that are not plain hydrogens. An atom whose bonds exceed every valence the table
- * allows it gets hydrogens -1, which no reading has.
+ * A perfect matching of the atoms that need a ring double bond, along aromatic bonds whose two ends both need one:
+ * the bonds made double, undefined when there is none. Most-constrained atom first; bounded by `maxSteps`.
  */
-export function writtenFacts(written: WrittenSmiles): string[] {
-  const neighbours = written.atoms.map(() => [] as number[]);
-  const sums = written.atoms.map(() => 0);
-  for (const bond of written.bonds) {
-    neighbours[bond.from]!.push(bond.to);
-    neighbours[bond.to]!.push(bond.from);
-    sums[bond.from]! += bond.order;
-    sums[bond.to]! += bond.order;
+function kekuleDoubleBonds(needs: readonly boolean[], adjacent: readonly { to: number; bond: number }[][], maxSteps: number): Set<number> | undefined {
+  const partner = needs.map(() => -1);
+  const doubles = new Set<number>();
+  let steps = 0;
+  const solve = (): boolean => {
+    let chosen = -1;
+    let fewest = Infinity;
+    for (let atom = 0; atom < needs.length; atom++) {
+      if (!needs[atom] || partner[atom] !== -1) continue;
+      const free = adjacent[atom]!.filter(next => needs[next.to] && partner[next.to] === -1).length;
+      if (free < fewest) {
+        fewest = free;
+        chosen = atom;
+      }
+    }
+    if (chosen === -1) return true;
+    if (fewest === 0) return false;
+    for (const next of adjacent[chosen]!) {
+      if (!needs[next.to] || partner[next.to] !== -1) continue;
+      if (++steps > maxSteps) throw new SearchTooLong();
+      partner[chosen] = next.to;
+      partner[next.to] = chosen;
+      doubles.add(next.bond);
+      if (solve()) return true;
+      partner[chosen] = -1;
+      partner[next.to] = -1;
+      doubles.delete(next.bond);
+    }
+    return false;
+  };
+  return solve() ? doubles : undefined;
+}
+
+/** Whether a written atom is a plain hydrogen of its own ([H]), bonded once, by a single bond, to an atom that is not a hydrogen. */
+function foldedHydrogen(written: WrittenSmiles, atom: number, neighbours: readonly { to: number; order: number; aromatic: boolean }[][]): boolean {
+  const entry = written.atoms[atom]!;
+  if (!isWrittenHydrogen(entry) || entry.mass !== 0 || entry.charge !== 0 || (entry.hydrogens ?? 0) !== 0) return false;
+  const mine = neighbours[atom]!;
+  return mine.length === 1 && !isWrittenHydrogen(written.atoms[mine[0]!.to]!) && mine[0]!.order === 1 && !mine[0]!.aromatic;
+}
+
+/** The graph the text writes (see the module comment). */
+export function writtenGraph(written: WrittenSmiles, maxSteps = MAX_SEARCH_STEPS): WrittenGraphResult {
+  const count = written.atoms.length;
+  const inRing = ringBonds(count, written.bonds);
+  // Each bond's kind as written or implied.
+  const kinds = written.bonds.map((bond, index) => {
+    if (bond.symbol === "=") return { order: 2, aromatic: false };
+    if (bond.symbol === "#") return { order: 3, aromatic: false };
+    if (bond.symbol === "-") return { order: 1, aromatic: false };
+    if (bond.symbol === ":") return { order: 1, aromatic: true };
+    const bothAromatic = written.atoms[bond.from]!.aromatic && written.atoms[bond.to]!.aromatic;
+    return { order: 1, aromatic: bothAromatic && inRing.has(index) };
+  });
+  const aromaticAdjacent: { to: number; bond: number }[][] = written.atoms.map(() => []);
+  const singles = written.atoms.map(() => 0);
+  const ownMultiple = written.atoms.map(() => false);
+  written.bonds.forEach((bond, index) => {
+    const kind = kinds[index]!;
+    for (const [atom, other] of [[bond.from, bond.to], [bond.to, bond.from]] as const) {
+      singles[atom]! += kind.aromatic ? 1 : kind.order;
+      if (kind.aromatic) aromaticAdjacent[atom]!.push({ to: other, bond: index });
+      else if (kind.order > 1) ownMultiple[atom] = true;
+    }
+  });
+  // Which aromatic atoms take a ring double bond.
+  const needs = written.atoms.map((atom, index) => {
+    if (!atom.aromatic || ownMultiple[index]) return false;
+    if (atom.bracket) {
+      const allowed = tableValences(atom.symbol, atom.charge);
+      const base = singles[index]! + (atom.hydrogens ?? 0);
+      return allowed !== undefined && !allowed.includes(base) && allowed.includes(base + 1);
+    }
+    const valences = tableValences(atom.symbol, 0);
+    return valences !== undefined && valences[0]! - singles[index]! - 1 >= 0;
+  });
+  let doubles: Set<number> | undefined;
+  try {
+    doubles = kekuleDoubleBonds(needs, aromaticAdjacent, maxSteps);
+  } catch (error) {
+    if (error instanceof SearchTooLong) return { status: "tooComplex" };
+    throw error;
   }
+  if (!doubles) return { status: "kekule" };
+  const orders = kinds.map((kind, index) => (kind.aromatic ? (doubles!.has(index) ? 2 : 1) : kind.order));
+  const neighbours: { to: number; order: number; aromatic: boolean }[][] = written.atoms.map(() => []);
+  const sums = written.atoms.map(() => 0);
+  written.bonds.forEach((bond, index) => {
+    const entry = { order: orders[index]!, aromatic: kinds[index]!.aromatic };
+    neighbours[bond.from]!.push({ to: bond.to, ...entry });
+    neighbours[bond.to]!.push({ to: bond.from, ...entry });
+    sums[bond.from]! += orders[index]!;
+    sums[bond.to]! += orders[index]!;
+  });
   const folded = written.atoms.map((_, atom) => foldedHydrogen(written, atom, neighbours));
-  const keys: string[] = [];
+  const node = new Array<number>(count).fill(-1);
+  const atoms: GraphAtom[] = [];
   written.atoms.forEach((atom, index) => {
     if (folded[index]) return;
-    const mine = neighbours[index]!;
-    const foldedHere = mine.filter(other => folded[other]).length;
     let hydrogens: number;
     if (atom.hydrogens !== undefined) {
       hydrogens = atom.hydrogens;
     } else {
-      const valences = tableValences(atom.symbol, 0) ?? [];
-      const sum = sums[index]!;
-      if (atom.aromatic) {
-        hydrogens = valences.length === 0 ? -1 : Math.max(0, valences[0]! - sum - 1);
-      } else {
-        const valence = valences.find(value => value >= sum);
-        hydrogens = valence === undefined ? -1 : valence - sum;
-      }
+      const valence = (tableValences(atom.symbol, 0) ?? []).find(value => value >= sums[index]!);
+      hydrogens = valence === undefined ? -1 : valence - sums[index]!;
     }
-    keys.push(factKey(atom.symbol, atom.charge, atom.mass, hydrogens < 0 ? -1 : hydrogens + foldedHere, mine.length - foldedHere));
+    const foldedHere = neighbours[index]!.filter(next => folded[next.to]).length;
+    node[index] = atoms.push({
+      symbol: atom.symbol, charge: atom.charge, mass: atom.mass, hydrogens: hydrogens < 0 ? -1 : hydrogens + foldedHere,
+      aromatic: atom.aromatic, source: index
+    }) - 1;
   });
-  return keys.sort();
+  const bonds: GraphBond[] = [];
+  written.bonds.forEach((bond, index) => {
+    if (folded[bond.from] || folded[bond.to]) return;
+    bonds.push({ a: node[bond.from]!, b: node[bond.to]!, order: orders[index]!, aromatic: kinds[index]!.aromatic });
+  });
+  return { status: "graph", graph: { atoms, bonds } };
 }
 
-/** The same facts for a molecule as OpenChemLib holds it (a plain hydrogen atom bonded once to a heavy atom is counted on that atom). */
-export function moleculeFacts(molecule: OCL.Molecule): string[] {
-  molecule.ensureHelperArrays(OCL.Molecule.cHelperNeighbours);
+/**
+ * A molecule's graph as OpenChemLib holds it: every atom but the plain hydrogen atoms bonded by a single bond to
+ * one atom that is not a hydrogen (those are counted on that atom), with OpenChemLib's aromaticity for atoms and
+ * bonds and its bond orders.
+ */
+export function moleculeGraph(molecule: OCL.Molecule): ComparedGraph {
+  molecule.ensureHelperArrays(OCL.Molecule.cHelperRings);
   const count = molecule.getAllAtoms();
   const plainHydrogen = (atom: number) => molecule.getAtomicNo(atom) === 1 && molecule.getAtomMass(atom) === 0 && molecule.getAtomCharge(atom) === 0;
   const folded = (atom: number) => plainHydrogen(atom) && molecule.getAllConnAtoms(atom) === 1 &&
     molecule.getAtomicNo(molecule.getConnAtom(atom, 0)) !== 1 && molecule.getConnBondOrder(atom, 0) === 1;
-  const keys: string[] = [];
+  const node = new Array<number>(count).fill(-1);
+  const atoms: GraphAtom[] = [];
   for (let atom = 0; atom < count; atom++) {
     if (folded(atom)) continue;
     let foldedHere = 0;
     for (let index = 0; index < molecule.getAllConnAtoms(atom); index++) if (folded(molecule.getConnAtom(atom, index))) foldedHere++;
-    keys.push(factKey(atomSymbol(molecule, atom), molecule.getAtomCharge(atom), molecule.getAtomMass(atom),
-      molecule.getImplicitHydrogens(atom) + foldedHere, molecule.getAllConnAtoms(atom) - foldedHere));
+    node[atom] = atoms.push({
+      symbol: atomSymbol(molecule, atom), charge: molecule.getAtomCharge(atom), mass: molecule.getAtomMass(atom),
+      hydrogens: molecule.getImplicitHydrogens(atom) + foldedHere, aromatic: molecule.isAromaticAtom(atom), source: atom
+    }) - 1;
   }
-  return keys.sort();
+  const bonds: GraphBond[] = [];
+  for (let bond = 0; bond < molecule.getAllBonds(); bond++) {
+    const a = molecule.getBondAtom(0, bond);
+    const b = molecule.getBondAtom(1, bond);
+    if (node[a] === -1 || node[b] === -1) continue;
+    const delocalized = molecule.getBondTypeSimple(bond) === OCL.Molecule.cBondTypeDelocalized;
+    // A bond stored without an order has none to compare (order 0): it never matches a written bond.
+    bonds.push({ a: node[a]!, b: node[b]!, order: delocalized ? 0 : molecule.getBondOrder(bond), aromatic: molecule.isAromaticBond(bond) });
+  }
+  return { atoms, bonds };
+}
+
+/** How a reading compares with the written graph. */
+export type GraphComparison = "same" | "hydrogenIsotope" | "differs" | "tooComplex";
+
+/** How strictly aromaticity is compared: "strict" always; "kekule" only to explain a refusal (see compareGraphs). */
+type AromaticRule = "strict" | "kekule";
+
+/** A written atom may land as an atom OpenChemLib holds aromatic or not, unless it was written aromatic. */
+const atomFits = (written: GraphAtom, landed: GraphAtom, rule: AromaticRule) => rule === "kekule" || !written.aromatic || landed.aromatic;
+
+/**
+ * A written bond and a landed one: a written aromatic bond must land aromatic; a written single, double or triple
+ * bond must land with that order, or inside an aromatic ring (a Kekulé spelling: the per-atom bond order sums,
+ * compared separately, then make it the same ring with its double bonds placed the other way). Under the "kekule"
+ * rule a written aromatic bond may also land non-aromatic with the order the written Kekulé assignment gave it.
+ */
+const bondFits = (written: GraphBond, landed: GraphBond, rule: AromaticRule) =>
+  written.aromatic ? landed.aromatic || (rule === "kekule" && written.order === landed.order) : landed.aromatic || written.order === landed.order;
+
+interface Indexed {
+  graph: ComparedGraph;
+  neighbours: { to: number; bond: GraphBond }[][];
+  keys: string[];
+}
+
+function indexed(graph: ComparedGraph): Indexed {
+  const neighbours: { to: number; bond: GraphBond }[][] = graph.atoms.map(() => []);
+  const sums = graph.atoms.map(() => 0);
+  for (const bond of graph.bonds) {
+    neighbours[bond.a]!.push({ to: bond.b, bond });
+    neighbours[bond.b]!.push({ to: bond.a, bond });
+    sums[bond.a]! += bond.order;
+    sums[bond.b]! += bond.order;
+  }
+  // Every property an atom must keep: element, charge, mass, hydrogens, neighbours and the sum of its bond orders.
+  const keys = graph.atoms.map((atom, index) =>
+    `${atom.symbol} q${atom.charge} m${atom.mass} h${atom.hydrogens} d${neighbours[index]!.length} s${sums[index]}`);
+  return { graph, neighbours, keys };
+}
+
+const dTCount = (graph: ComparedGraph) => graph.atoms.filter(atom => atom.symbol === "H" && (atom.mass === 2 || atom.mass === 3)).length;
+const massKeys = (graph: ComparedGraph) => graph.atoms.filter(atom => atom.mass !== 0).map(atom => `${atom.symbol}${atom.mass}`).sort().join();
+
+/** Whether `map` (written atom → landed atom) maps every atom and bond of `written` onto a fitting one of `landed`. */
+function verifies(written: Indexed, landed: Indexed, map: readonly number[], rule: AromaticRule): boolean {
+  if (new Set(map).size !== map.length) return false;
+  for (let atom = 0; atom < map.length; atom++) {
+    const image = map[atom]!;
+    if (image < 0 || image >= landed.keys.length || written.keys[atom] !== landed.keys[image]) return false;
+    if (!atomFits(written.graph.atoms[atom]!, landed.graph.atoms[image]!, rule)) return false;
+  }
+  for (const bond of written.graph.bonds) {
+    const match = landed.neighbours[map[bond.a]!]!.find(next => next.to === map[bond.b]);
+    if (!match || !bondFits(bond, match.bond, rule)) return false;
+  }
+  return true;
+}
+
+/** Colour refinement of both graphs together: atoms keep the same colour only while their neighbourhoods do. */
+function refinedColours(written: Indexed, landed: Indexed): { written: number[]; landed: number[] } | undefined {
+  const names = new Map<string, number>();
+  const name = (key: string) => {
+    let known = names.get(key);
+    if (known === undefined) names.set(key, known = names.size);
+    return known;
+  };
+  let colours = { written: written.keys.map(name), landed: landed.keys.map(name) };
+  const histogram = (values: number[]) => [...values].sort((x, y) => x - y).join();
+  let classes = new Set([...colours.written, ...colours.landed]).size;
+  for (let round = 0; round <= written.keys.length; round++) {
+    if (histogram(colours.written) !== histogram(colours.landed)) return undefined;
+    names.clear();
+    const next = (side: Indexed, own: number[]) => own.map((colour, atom) =>
+      name(`${colour}|${side.neighbours[atom]!.map(entry => own[entry.to]!).sort((x, y) => x - y).join(",")}`));
+    const refined = { written: next(written, colours.written), landed: next(landed, colours.landed) };
+    const refinedClasses = new Set([...refined.written, ...refined.landed]).size;
+    colours = refined;
+    if (refinedClasses === classes) break;
+    classes = refinedClasses;
+  }
+  return histogram(colours.written) === histogram(colours.landed) ? colours : undefined;
+}
+
+/**
+ * Whether a reading (`landed`: OpenChemLib's reading of the line, or the game's reading of the drawing that landed)
+ * is the graph the text writes, under an atom mapping that keeps every atom's element, charge, mass, hydrogens,
+ * aromaticity (an atom written aromatic must land aromatic), neighbours and bond-order sum, and every bond's
+ * adjacency, order and aromaticity (bondFits).
+ * - "hydrogenIsotope": the stated masses differ and the reading has fewer D or T atoms than written;
+ * - "differs": any other difference;
+ * - "tooComplex": the mapping search did not finish within `maxSteps`;
+ * - "same".
+ * `orderCertain` says the reading keeps the written atom order (atom i is written atom i); that mapping is tried
+ * first and the search runs only when it does not fit. `aromatic: "kekule"` never decides a paste: it only tells
+ * a ring written aromatic that the reading holds non-aromatic, with the same bonds (2-pyridone, O=c1cccc[nH]1),
+ * from any other difference, so the refusal can say to write that ring with alternating bonds.
+ */
+export function compareGraphs(written: ComparedGraph, landed: ComparedGraph,
+  options: { orderCertain?: boolean; maxSteps?: number; aromatic?: AromaticRule } = {}): GraphComparison {
+  const rule = options.aromatic ?? "strict";
+  if (massKeys(written) !== massKeys(landed)) return dTCount(landed) < dTCount(written) ? "hydrogenIsotope" : "differs";
+  if (written.atoms.length !== landed.atoms.length || written.bonds.length !== landed.bonds.length) return "differs";
+  const left = indexed(written);
+  const right = indexed(landed);
+  if (options.orderCertain && verifies(left, right, written.atoms.map((_, atom) => atom), rule)) return "same";
+  const colours = refinedColours(left, right);
+  if (!colours) return "differs";
+  const count = written.atoms.length;
+  // Visit the written atoms breadth first from one of the rarest colour, so each (after the first of a part) has a
+  // neighbour already mapped and its candidates are that neighbour's image's neighbours.
+  const frequency = new Map<number, number>();
+  for (const colour of colours.written) frequency.set(colour, (frequency.get(colour) ?? 0) + 1);
+  const order: number[] = [];
+  const parent: number[] = new Array(count).fill(-1);
+  const seen = new Array<boolean>(count).fill(false);
+  while (order.length < count) {
+    let root = -1;
+    for (let atom = 0; atom < count; atom++) {
+      if (!seen[atom] && (root === -1 || frequency.get(colours.written[atom]!)! < frequency.get(colours.written[root]!)!)) root = atom;
+    }
+    seen[root] = true;
+    const queue = [root];
+    for (let head = 0; head < queue.length; head++) {
+      const atom = queue[head]!;
+      order.push(atom);
+      for (const next of left.neighbours[atom]!) {
+        if (seen[next.to]) continue;
+        seen[next.to] = true;
+        parent[next.to] = atom;
+        queue.push(next.to);
+      }
+    }
+  }
+  const map = new Array<number>(count).fill(-1);
+  const used = new Array<boolean>(count).fill(false);
+  const maxSteps = options.maxSteps ?? MAX_SEARCH_STEPS;
+  let steps = 0;
+  const fits = (atom: number, image: number): boolean => {
+    if (used[image] || colours.written[atom] !== colours.landed[image]) return false;
+    if (!atomFits(written.atoms[atom]!, landed.atoms[image]!, rule)) return false;
+    let mappedNeighbours = 0;
+    for (const next of left.neighbours[atom]!) {
+      const target = map[next.to]!;
+      if (target < 0) continue;
+      mappedNeighbours++;
+      const match = right.neighbours[image]!.find(entry => entry.to === target);
+      if (!match || !bondFits(next.bond, match.bond, rule)) return false;
+    }
+    // No bond in the reading between this image and an image whose written atom it is not bonded to.
+    return right.neighbours[image]!.filter(entry => used[entry.to]).length === mappedNeighbours;
+  };
+  const search = (depth: number): boolean => {
+    if (depth === count) return true;
+    const atom = order[depth]!;
+    const candidates = parent[atom]! >= 0 ? right.neighbours[map[parent[atom]!]!]!.map(entry => entry.to) : landed.atoms.map((_, index) => index);
+    for (const image of candidates) {
+      if (++steps > maxSteps) throw new SearchTooLong();
+      if (!fits(atom, image)) continue;
+      map[atom] = image;
+      used[image] = true;
+      if (search(depth + 1)) return true;
+      map[atom] = -1;
+      used[image] = false;
+    }
+    return false;
+  };
+  try {
+    return search(0) ? "same" : "differs";
+  } catch (error) {
+    if (error instanceof SearchTooLong) return "tooComplex";
+    throw error;
+  }
 }
 
 /** The written D and T atoms (hydrogens with a stated mass of 2 or 3). */

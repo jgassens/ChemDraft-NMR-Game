@@ -7,9 +7,15 @@
  * - size is judged as written, hydrogens (D, T, [2H], [3H], [H]) counted as hydrogens, and a line of more than 200
  *   written atoms is refused before it is read;
  * - atom numbers appear only when the written-to-parsed mapping is certain; the D/T message only when a D or T was
- *   lost; the [nH] hint survives explicit hydrogens.
- * Every expected atom fact below is written out by hand, never derived from OpenChemLib's reading of the input,
- * and the parser calls for a line are counted in full, so a normalization cannot satisfy both sides of a check.
+ *   lost; the [nH] hint survives explicit hydrogens;
+ * - both readings must be the graph the text writes under an atom mapping (adjacency, bond order, aromaticity and
+ *   every atom property), so an isomer rewrite, or explicit single bonds landing as benzene, is refused, and a
+ *   Kekulé spelling of an aromatic ring is accepted;
+ * - S+ with three bonds (a sulfoxide written C[S+](C)[O-]) is in the table;
+ * - branches are strict, and a line of more than 2,000 characters is refused before it is tokenized.
+ * Every expected atom fact and graph below is written out by hand, never derived from OpenChemLib's reading of the
+ * input, and the parser calls for a line are counted in full at SmilesParser.parseMolecule (Molecule.fromSmiles
+ * goes through it too), so a normalization cannot satisfy both sides of a check.
  */
 import { applyPatch, type MoleculeObject } from "@chemdraft/chem-core";
 import { createSmilesMolecule, pastedStructureDepictionFromMolfile, SMILES_PASTE_SOURCE } from "@chemdraft/document-workflow-core";
@@ -18,12 +24,17 @@ import * as OCL from "openchemlib";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { emptyGameDocument, readDrawing } from "../../mark/molecule";
 import {
-  appSmilesPasteDeps, depictSmilesWithOpenChemLib, importPastedText, MAX_PASTE_CHARS, MAX_PASTE_LINES, MAX_PASTE_WRITTEN_ATOMS, PASTE_AROMATIC_RING,
-  PASTE_CHARGE, PASTE_CHARGE_NOT_TAKEN, PASTE_CHARGES, PASTE_ELEMENT, PASTE_HYDROGEN_ISOTOPE, PASTE_LOSES_CHEMISTRY, PASTE_NH_HINT, PASTE_RADICAL,
-  PASTE_STEREO, PASTE_TOO_LARGE, PASTE_TOO_MANY_ATOMS, PASTE_VALENCE, type SmilesPasteDeps
+  appSmilesPasteDeps, depictSmilesWithOpenChemLib, FOREIGN_PASTE, importPastedText, MAX_PASTE_CHARS, MAX_PASTE_LINES, MAX_PASTE_WRITTEN_ATOMS,
+  PASTE_AROMATIC_MISREAD, PASTE_AROMATIC_RING, PASTE_CHARGE, PASTE_CHARGE_NOT_TAKEN, PASTE_CHARGES, PASTE_CHECK_TOO_COMPLEX, PASTE_ELEMENT, PASTE_HYDROGEN_ISOTOPE,
+  PASTE_LINE_TOO_LONG, PASTE_LOSES_CHEMISTRY, PASTE_NH_HINT, PASTE_NOT_AROMATIC, PASTE_RADICAL, PASTE_STEREO, PASTE_TOO_LARGE, PASTE_TOO_MANY_ATOMS,
+  PASTE_UNREADABLE, PASTE_VALENCE, type SmilesPasteDeps
 } from "./importStructures";
+import { defaultCuts } from "./cuts";
 import { builderTargetRefusal, CHARGE_NOT_TAKEN_REFUSAL, CHARGE_REFUSAL, ELEMENT_REFUSAL, readBuilderMolecule, VALENCE_REFUSAL } from "./readMolecule";
-import { countWrittenAtoms, readWrittenSmiles, writtenCharges, writtenFacts } from "./writtenSmiles";
+import { TABLE_CHARGED_NAMES, tableFinding } from "./valenceTable";
+import {
+  compareGraphs, countWrittenAtoms, MAX_WRITTEN_LINE_CHARS, moleculeGraph, readWrittenSmiles, writtenCharges, writtenGraph, type ComparedGraph
+} from "./writtenSmiles";
 
 let deps: SmilesPasteDeps;
 beforeAll(async () => {
@@ -55,6 +66,16 @@ function landedAtoms(molecule: MoleculeObject): string[] {
   return atoms.sort();
 }
 
+/** The written graph of a line, by hand-checkable strings: "C q0 m0 h1 ar" per atom, "0-1 2 ar" per bond. */
+function graphOf(smiles: string): { atoms: string[]; bonds: string[] } {
+  const shape = writtenGraph(readWrittenSmiles(smiles)!);
+  if (shape.status !== "graph") throw new Error(`${smiles}: ${shape.status}`);
+  return {
+    atoms: shape.graph.atoms.map(atom => `${atom.symbol} q${atom.charge} m${atom.mass} h${atom.hydrogens}${atom.aromatic ? " ar" : ""}`),
+    bonds: shape.graph.bonds.map(bond => `${bond.a}-${bond.b} ${bond.order}${bond.aromatic ? " ar" : ""}`)
+  };
+}
+
 /** One pasted line that lands: its one molecule's atoms as the game reads them. */
 async function pastedAtoms(smiles: string): Promise<string[]> {
   const result = await importPastedText(smiles, deps);
@@ -69,9 +90,13 @@ function drawn(smiles: string): MoleculeObject {
     pastedStructureDepictionFromMolfile(OCL.Molecule.fromSmiles(smiles).toMolfile()), smiles, SMILES_PASTE_SOURCE, {});
 }
 
-/** Every SMILES and molfile parse OpenChemLib is asked for, by anyone, while `run` runs. */
+/**
+ * Every SMILES and molfile parse OpenChemLib is asked for, by anyone, while `run` runs. SMILES parses are counted at
+ * SmilesParser.parseMolecule, which every path reaches: Molecule.fromSmiles and a SmilesParser of one's own (the
+ * depiction's explicit-hydrogen read) alike.
+ */
 async function countParses<T>(run: () => Promise<T>): Promise<{ result: T; smiles: number; molfile: number }> {
-  const smiles = vi.spyOn(OCL.Molecule, "fromSmiles");
+  const smiles = vi.spyOn(OCL.SmilesParser.prototype, "parseMolecule");
   const molfile = vi.spyOn(OCL.Molecule, "fromMolfile");
   const result = await run();
   const counts = { result, smiles: smiles.mock.calls.length, molfile: molfile.mock.calls.length };
@@ -152,9 +177,12 @@ describe("valence by the Problem Setter's table", () => {
     const { result, smiles: parses } = await countParses(() => importPastedText("CC[Se]C", deps));
     expect(result.refused).toEqual([{ item: "CC[Se]C", reason: PASTE_ELEMENT("Se") }]);
     expect(parses).toBe(0);
-    expect((await importPastedText("C[S+](C)C", deps)).refused).toEqual([{ item: "C[S+](C)C", reason: PASTE_CHARGE_NOT_TAKEN("S+", 2) }]);
+    expect((await importPastedText("C[P+](C)(C)C", deps)).refused).toEqual([{ item: "C[P+](C)(C)C", reason: PASTE_CHARGE_NOT_TAKEN("P+", 2) }]);
     expect((await importPastedText("C[B-](C)(C)C", deps)).refused).toEqual([{ item: "C[B-](C)(C)C", reason: PASTE_CHARGE_NOT_TAKEN("B-", 2) }]);
-    expect(builderTargetRefusal("C[S+](C)C")).toBe(CHARGE_NOT_TAKEN_REFUSAL("S+"));
+    expect(builderTargetRefusal("C[P+](C)(C)C")).toBe(CHARGE_NOT_TAKEN_REFUSAL("P+"));
+    expect(TABLE_CHARGED_NAMES).toBe("C+, C-, N+, N-, O+, O- and S+");
+    expect(PASTE_CHARGE_NOT_TAKEN("P+", 2)).toContain("(only C+, C-, N+, N-, O+, O- and S+)");
+    expect(CHARGE_NOT_TAKEN_REFUSAL("P+")).toContain("(only C+, C-, N+, N-, O+, O- and S+)");
     expect(builderTargetRefusal("C[Si](C)(C)C")).toBe(ELEMENT_REFUSAL("Si"));
     expect(readBuilderMolecule(drawn("C[Si](C)(C)C"))).toMatchObject({ status: "refused", reason: ELEMENT_REFUSAL("Si") });
   });
@@ -169,13 +197,21 @@ describe("valence by the Problem Setter's table", () => {
     expect(await pastedAtoms("CP")).toEqual(["C H3", "P H2"]);
   });
 
-  it("predicts each atom's facts from the text alone", () => {
-    expect(writtenFacts(readWrittenSmiles("c1ccccc1")!)).toEqual(Array(6).fill("C q0 m0 h1 d2"));
-    expect(writtenFacts(readWrittenSmiles("[H]C([H])([H])C")!)).toEqual(["C q0 m0 h3 d1", "C q0 m0 h3 d1"]);
-    expect(writtenFacts(readWrittenSmiles("[2H]C")!)).toEqual(["C q0 m0 h3 d1", "H q0 m2 h0 d1"]);
-    expect(writtenFacts(readWrittenSmiles("CS(C)=O")!)).toEqual(["C q0 m0 h3 d1", "C q0 m0 h3 d1", "O q0 m0 h0 d1", "S q0 m0 h0 d3"]);
+  it("predicts each atom and bond from the text alone", () => {
+    expect(graphOf("c1ccccc1")).toEqual({
+      atoms: Array(6).fill("C q0 m0 h1 ar"),
+      bonds: ["0-1 2 ar", "1-2 1 ar", "2-3 2 ar", "3-4 1 ar", "4-5 2 ar", "0-5 1 ar"]
+    });
+    expect(graphOf("[H]C([H])([H])C")).toEqual({ atoms: ["C q0 m0 h3", "C q0 m0 h3"], bonds: ["0-1 1"] });
+    expect(graphOf("[2H]C")).toEqual({ atoms: ["H q0 m2 h0", "C q0 m0 h3"], bonds: ["0-1 1"] });
+    expect(graphOf("CS(C)=O")).toEqual({ atoms: ["C q0 m0 h3", "S q0 m0 h0", "C q0 m0 h3", "O q0 m0 h0"], bonds: ["0-1 1", "1-2 1", "1-3 2"] });
+    expect(graphOf("c1cc[nH]c1")).toEqual({
+      atoms: ["C q0 m0 h1 ar", "C q0 m0 h1 ar", "C q0 m0 h1 ar", "N q0 m0 h1 ar", "C q0 m0 h1 ar"],
+      // Pyrrole's one Kekulé form: C2=C3 and C1=C5, the nitrogen's two bonds single.
+      bonds: ["0-1 1 ar", "1-2 2 ar", "2-3 1 ar", "3-4 1 ar", "0-4 2 ar"]
+    });
     // A neutral nitrogen written with five bonds has no valence in the table: no reading can match it.
-    expect(writtenFacts(readWrittenSmiles("CN(=O)=O")!)).toContain("N q0 m0 h-1 d3");
+    expect(graphOf("CN(=O)=O").atoms).toContain("N q0 m0 h-1");
   });
 });
 
@@ -199,13 +235,14 @@ describe("size, counted as written before any parser reads the line", () => {
     expect((await importPastedText(counted, deps)).refused[0]!.reason).toBe(PASTE_TOO_LARGE(41));
   });
 
-  it("refuses 999 [2H] at once, without any parse", async () => {
-    const line = "[2H]".repeat(999);
-    const started = performance.now();
-    const { result, smiles, molfile } = await countParses(() => importPastedText(line, deps));
-    expect(performance.now() - started).toBeLessThan(250);
-    expect(result.refused).toEqual([{ item: line, reason: PASTE_TOO_MANY_ATOMS(999) }]);
-    expect(smiles + molfile).toBe(0);
+  it("refuses 499 [2H] at once, and 999 for its length, without any parse", async () => {
+    for (const [line, reason] of [["[2H]".repeat(499), PASTE_TOO_MANY_ATOMS(499)], ["[2H]".repeat(999), PASTE_LINE_TOO_LONG(3996)]] as const) {
+      const started = performance.now();
+      const { result, smiles, molfile } = await countParses(() => importPastedText(line, deps));
+      expect(performance.now() - started).toBeLessThan(250);
+      expect(result.refused).toEqual([{ item: line, reason }]);
+      expect(smiles + molfile).toBe(0);
+    }
   });
 
   it("refuses more than 200 written atoms of any kind, and only then the heavy-atom count", async () => {
@@ -252,14 +289,16 @@ describe("size, counted as written before any parser reads the line", () => {
 });
 
 describe("every parser call for a line is counted", () => {
-  // A line that lands: the importer's one SMILES parse, the depiction's, the game's reading of the drawing (a
-  // molfile, plus a SMILES parse when the drawing has bracket atoms), and the read-back of the game's reading.
+  // A line that lands: the importer's one SMILES parse, the depiction's, the game's reading of the drawing (one
+  // molfile), and the read-back of the game's reading. A line with bracket atoms costs one more SMILES parse in the
+  // depiction (its bracket check reads the line again with atom maps), and one more again when a bracket atom is a
+  // hydrogen ([2H], [H]: the depiction reads it once more with explicit hydrogens, through a SmilesParser of its own).
   it.each([
     ["OCC", 3, 1],
     ["c1ccccc1", 3, 1],
     ["[13CH3]C(=O)OC", 4, 1],
     ["C[N+](=O)[O-]", 4, 1],
-    ["[2H]C(C)=O", 4, 1]
+    ["[2H]C(C)=O", 5, 1]
   ])("%s: %i SMILES parses and %i molfile parse in all", async (smiles, expectedSmiles, expectedMolfile) => {
     const { result, smiles: parses, molfile } = await countParses(() => importPastedText(smiles, deps));
     expect(result.molecules).toHaveLength(1);
@@ -268,21 +307,25 @@ describe("every parser call for a line is counted", () => {
   });
 
   it("a line refused by the checks is parsed once and never drawn; one refused from its text, never", async () => {
-    for (const smiles of ["CO(C)C", "CN(=O)=O", "C[S+](C)C"]) {
+    for (const smiles of ["CO(C)C", "CN(=O)=O", "C[P+](C)(C)C"]) {
       const { smiles: parses, molfile } = await countParses(() => importPastedText(smiles, deps));
       expect([smiles, parses, molfile]).toEqual([smiles, 1, 0]);
     }
-    for (const smiles of ["C[C@H](O)CC", "CC[Se]C", "C".repeat(41), "CCO.CC", "C1CC"]) {
+    for (const smiles of ["C[C@H](O)CC", "CC[Se]C", "C".repeat(41), "CCO.CC", "C1CC", "c1-c-c-c-c-c-1", "c1cccc1", "C()C", "C".repeat(2001)]) {
       const { smiles: parses, molfile } = await countParses(() => importPastedText(smiles, deps));
       expect([smiles, parses, molfile]).toEqual([smiles, 0, 0]);
     }
   });
 
   it("refuses a parser that normalizes the line, even when the drawing agrees with it", async () => {
-    // OpenChemLib is made to read the text as something else everywhere (importer, depiction, game reading):
-    // its two readings agree with each other, so only the comparison with the text can refuse them.
-    const original = OCL.Molecule.fromSmiles.bind(OCL.Molecule);
-    const swap = (from: string, to: string) => vi.spyOn(OCL.Molecule, "fromSmiles").mockImplementation((smiles, options) => original(smiles === from ? to : smiles, options));
+    // OpenChemLib is made to read the text as something else everywhere (importer, depiction, game reading), at
+    // SmilesParser.parseMolecule, which every path reaches: its readings agree with each other, so only the
+    // comparison with the text can refuse them.
+    const original = OCL.SmilesParser.prototype.parseMolecule;
+    const swap = (from: string, to: string) => vi.spyOn(OCL.SmilesParser.prototype, "parseMolecule")
+      .mockImplementation(function (this: OCL.SmilesParser, smiles: string, options?: OCL.SmilesParserParseMoleculeOptions) {
+        return original.call(this, smiles === from ? to : smiles, options);
+      });
     swap("CC(C)=O", "CC(C)O");
     expect((await importPastedText("CC(C)=O", deps)).refused).toEqual([{ item: "CC(C)=O", reason: PASTE_LOSES_CHEMISTRY }]);
     vi.restoreAllMocks();
@@ -335,5 +378,181 @@ describe("messages", () => {
     expect(await pastedAtoms("c1ccn([H])c1")).toEqual(["C H1", "C H1", "C H1", "C H1", "N H1"]);
     // A drawn chloride bonded to carbon: the same rule on the tile.
     expect(builderTargetRefusal("C[Cl-]")).toBe(CHARGE_REFUSAL("Cl-"));
+  });
+});
+
+/** OpenChemLib's reading of a SMILES as a compared graph. */
+const oclGraph = (smiles: string): ComparedGraph => moleculeGraph(OCL.Molecule.fromSmiles(smiles));
+/** The written graph of a line. */
+function written(smiles: string): ComparedGraph {
+  const shape = writtenGraph(readWrittenSmiles(smiles)!);
+  if (shape.status !== "graph") throw new Error(`${smiles}: ${shape.status}`);
+  return shape.graph;
+}
+
+describe("the written graph is compared with each reading under an atom mapping", () => {
+  it("refuses an isomer rewrite that keeps every atom's summary (2-methylpentane read as 3-methylpentane)", async () => {
+    // Both have three CH3, two CH2 and one CH with the same neighbour counts: only the graph tells them apart.
+    expect(compareGraphs(written("CC(C)CCC"), oclGraph("CCC(C)CC"))).toBe("differs");
+    expect(compareGraphs(written("CC(C)CCC"), oclGraph("CCC(C)CC"), { orderCertain: true })).toBe("differs");
+    expect(compareGraphs(written("CC(C)CCC"), oclGraph("CC(C)CCC"), { orderCertain: true })).toBe("same");
+    // The same molecule in another atom order is found by the search.
+    expect(compareGraphs(written("CC(C)CCC"), oclGraph("CCCC(C)C"))).toBe("same");
+    // Through the page's route, with OpenChemLib made to rewrite it everywhere.
+    const original = OCL.SmilesParser.prototype.parseMolecule;
+    vi.spyOn(OCL.SmilesParser.prototype, "parseMolecule").mockImplementation(function (this: OCL.SmilesParser, smiles: string, options?: OCL.SmilesParserParseMoleculeOptions) {
+      return original.call(this, smiles === "CC(C)CCC" ? "CCC(C)CC" : smiles, options);
+    });
+    expect((await importPastedText("CC(C)CCC", deps)).refused).toEqual([{ item: "CC(C)CCC", reason: PASTE_LOSES_CHEMISTRY }]);
+    vi.restoreAllMocks();
+    expect((await importPastedText("CC(C)CCC", deps)).molecules).toHaveLength(1);
+  });
+
+  it("refuses a bond order moved along a chain, a ring closed elsewhere and an aromatic flag lost", () => {
+    expect(compareGraphs(written("C=CCC=O"), oclGraph("CC=CC=O"))).toBe("differs");
+    expect(compareGraphs(written("C1CCC1C"), oclGraph("C1CC1CC"))).toBe("differs");
+    expect(compareGraphs(written("C1CCCCC1"), oclGraph("c1ccccc1"))).toBe("differs");
+  });
+
+  it("refuses explicit single bonds between aromatic atoms, which OpenChemLib would read as benzene", async () => {
+    // OpenChemLib itself reads c1-c-c-c-c-c-1 as benzene; the text writes six single bonds no ring double bond can join.
+    expect(OCL.Molecule.fromSmiles("c1-c-c-c-c-c-1").getIDCode()).toBe(OCL.Molecule.fromSmiles("c1ccccc1").getIDCode());
+    expect(writtenGraph(readWrittenSmiles("c1-c-c-c-c-c-1")!)).toEqual({ status: "kekule" });
+    expect((await importPastedText("c1-c-c-c-c-c-1", deps)).refused).toEqual([{ item: "c1-c-c-c-c-c-1", reason: PASTE_AROMATIC_RING }]);
+    // A ring nitrogen with no '=' and no H written beside two carbons that each have their own '=': no partner is left.
+    expect((await importPastedText("c1=cc=cn1", deps)).refused[0]!.reason).toBe(`${PASTE_AROMATIC_RING} ${PASTE_NH_HINT}`);
+    // A ':' bond written between atoms that are not both aromatic is outside the subset.
+    expect(readWrittenSmiles("C1:C:C:C:C:C1")).toBeUndefined();
+  });
+
+  it("keeps the bond between two aromatic rings single, written or not (biphenyl)", async () => {
+    expect(graphOf("c1ccccc1c1ccccc1").bonds).toContain("5-6 1");
+    expect(graphOf("c1ccccc1-c1ccccc1").bonds).toContain("5-6 1");
+    for (const smiles of ["c1ccccc1c1ccccc1", "c1ccccc1-c1ccccc1"]) expect((await importPastedText(smiles, deps)).molecules, smiles).toHaveLength(1);
+  });
+
+  it("says when a ring written aromatic is read as plain single and double bonds, and takes it written that way", async () => {
+    expect((await importPastedText("O=c1cccc[nH]1", deps)).refused).toEqual([{ item: "O=c1cccc[nH]1", reason: PASTE_NOT_AROMATIC }]);
+    expect(await pastedAtoms("O=C1C=CC=CN1")).toEqual(["C H0", "C H1", "C H1", "C H1", "C H1", "N H1", "O H0"]);
+  });
+
+  it("names a lost D or T at the mass comparison, and a lost 13C in general terms", () => {
+    expect(compareGraphs(written("[2H]C(C)=O"), oclGraph("CC=O"))).toBe("hydrogenIsotope");
+    expect(compareGraphs(written("[2H]C(C)=O"), oclGraph("[H]C(C)=O"))).toBe("hydrogenIsotope");
+    expect(compareGraphs(written("[13CH3]C=O"), oclGraph("CC=O"))).toBe("differs");
+    // A D kept but moved to another carbon is a graph difference, not a lost label.
+    expect(compareGraphs(written("[2H]CC(C)=O"), oclGraph("[2H]C(=O)CC"))).toBe("differs");
+  });
+
+  it("bounds both searches and refuses when one cannot finish", () => {
+    expect(writtenGraph(readWrittenSmiles("c1ccccc1")!, 0)).toEqual({ status: "tooComplex" });
+    expect(compareGraphs(written("CC(C)CCC"), oclGraph("CCCC(C)C"), { maxSteps: 1 })).toBe("tooComplex");
+    expect(PASTE_CHECK_TOO_COMPLEX).toBe("It could not be checked against the text quickly enough, so it was not added. Draw it on the canvas instead.");
+  });
+
+  it("maps 40-atom symmetric molecules quickly", () => {
+    const lines = [
+      "CC(C)(C)C(C(C)(C)C)(C(C)(C)C)C(C)(C)CC(C)(C)C(C(C)(C)C)(C(C)(C)C)C(C)(C)C",
+      "C1CCC(CC1)C1CCC(CC1)C1CCC(CC1)C1CCC(CC1)C1CCC(CC1)C1CCC(CC1)CC",
+      "c1ccc2cc3cc4cc5cc6cc7cc8cc9ccccc9cc8cc7cc6cc5cc4cc3cc2c1"
+    ];
+    for (const smiles of lines) {
+      const started = performance.now();
+      expect(compareGraphs(written(smiles), oclGraph(smiles)), smiles).toBe("same");
+      expect(performance.now() - started, smiles).toBeLessThan(250);
+    }
+  });
+});
+
+describe("Kekulé spellings of aromatic rings", () => {
+  it.each([
+    ["benzene", ["c1ccccc1", "C1=CC=CC=C1", "c1=cc=cc=c1", "c1=c-c=c-c=c-1"], Array(6).fill("C H1")],
+    ["pyridine", ["c1ccncc1", "C1=CC=NC=C1", "N1=CC=CC=C1", "C1=C-C=N-C=C-1"], [...Array(5).fill("C H1"), "N H0"]],
+    ["pyrrole", ["c1cc[nH]c1", "C1=CNC=C1", "c1=c[nH]c=c1", "c1=c-[nH]-c=c-1"], [...Array(4).fill("C H1"), "N H1"]]
+  ])("takes %s written aromatic and written with alternating bonds", async (_, spellings, atoms) => {
+    const idcodes = new Set<string>();
+    for (const smiles of spellings) {
+      expect(await pastedAtoms(smiles), smiles).toEqual(atoms);
+      idcodes.add(OCL.Molecule.fromSmiles(smiles).getIDCode());
+    }
+    expect(idcodes.size).toBe(1);
+  });
+
+  it("refuses lowercase pyridine written with '=', which OpenChemLib misreads with an unpaired electron, saying how to write it", async () => {
+    // The text is a valid Kekulé structure (every atom has its own '='), but OpenChemLib's reading loses two hydrogens.
+    expect(graphOf("c1=cc=nc=c1").atoms).toEqual(["C q0 m0 h1 ar", "C q0 m0 h1 ar", "C q0 m0 h1 ar", "N q0 m0 h0 ar", "C q0 m0 h1 ar", "C q0 m0 h1 ar"]);
+    for (const smiles of ["c1=cc=nc=c1", "c1=c-c=n-c=c-1"]) {
+      expect((await importPastedText(smiles, deps)).refused, smiles).toEqual([{ item: smiles, reason: PASTE_AROMATIC_MISREAD }]);
+    }
+  });
+
+  it("derives the hydrogens of a lowercase Kekulé spelling from the written bonds", () => {
+    expect(graphOf("c1=c-c=c-c=c-1")).toEqual({
+      atoms: Array(6).fill("C q0 m0 h1 ar"),
+      bonds: ["0-1 2", "1-2 1", "2-3 2", "3-4 1", "4-5 2", "0-5 1"]
+    });
+  });
+});
+
+describe("S+ with three bonds (a sulfoxide written with charges)", () => {
+  it("survives paste and target creation unchanged", async () => {
+    expect(await pastedAtoms("C[S+](C)[O-]")).toEqual(["C H3", "C H3", "O- H0", "S+ H0"]);
+    const pasted = (await importPastedText("C[S+](C)[O-]", deps)).molecules[0]!;
+    const target = readBuilderMolecule(pasted);
+    expect(target).toMatchObject({ status: "target", smiles: "C[S+](C)[O-]", formula: "C2H6OS" });
+    expect(builderTargetRefusal("C[S+](C)[O-]")).toBeUndefined();
+    expect(readBuilderMolecule(drawn("C[S+](C)[O-]"))).toMatchObject({ status: "target", smiles: "C[S+](C)[O-]" });
+    expect(defaultCuts("C[S+](C)[O-]")?.cuts.length).toBeGreaterThan(0);
+    // A sulfonium is the same valence.
+    expect(builderTargetRefusal("C[S+](C)C")).toBeUndefined();
+  });
+
+  it("keeps refusing genuinely impossible S+ valences", async () => {
+    expect(tableFinding(OCL.Molecule.fromSmiles("C[S+](C)(C)C"))).toMatchObject({ kind: "valence", name: "S+", occupied: 4, allowed: [3] });
+    // OpenChemLib reads a four-bonded S+ with an unpaired electron: refused for the charge, at paste and as a target.
+    expect((await importPastedText("C[S+](C)(C)C", deps)).refused).toEqual([{ item: "C[S+](C)(C)C", reason: PASTE_CHARGE("S+", 2) }]);
+    expect(builderTargetRefusal("C[S+](C)(C)C")).toBe(CHARGE_REFUSAL("S+"));
+    expect(builderTargetRefusal("C[S-]")).toBe(CHARGE_NOT_TAKEN_REFUSAL("S-"));
+  });
+});
+
+describe("strict branches and a line length limit, before OpenChemLib runs", () => {
+  it.each(["C()C", "C((C))", "C(=)C", "C(C", "C)C", "(C)C", "C(C))", "C(1)CC1", "C(C)1CC1", "CC(=C", "C=(C)C", "C(-)", "C()", "C(())"])(
+    "refuses %s from its text alone", async smiles => {
+      expect(readWrittenSmiles(smiles), smiles).toBeUndefined();
+      const { result, smiles: parses, molfile } = await countParses(() => importPastedText(`${smiles}\nCCO`, deps));
+      expect(result.refused).toEqual([{ item: smiles, reason: PASTE_UNREADABLE }]);
+      expect(result.molecules).toHaveLength(1);
+      // CCO only: three SMILES parses and one molfile.
+      expect([parses, molfile]).toEqual([3, 1]);
+    });
+
+  it("keeps ordinary branches, a bond symbol opening a branch, and ring closures straight after their atom", () => {
+    for (const smiles of ["CC(C)C", "CC(=O)OC", "C(C)(C)C", "C1CC(C)CC1", "C=1CCCCC=1", "CC(C)(C)C1CCCCC1", "C%10CC%10"]) expect(readWrittenSmiles(smiles), smiles).toBeDefined();
+  });
+
+  it("refuses a line of more than 2,000 characters before it is tokenized", async () => {
+    expect(MAX_WRITTEN_LINE_CHARS).toBe(2000);
+    expect(readWrittenSmiles("C".repeat(2001))).toBeUndefined();
+    const line = `C${"(C)".repeat(700)}`;
+    const { result, smiles, molfile } = await countParses(() => importPastedText(line, deps));
+    expect(result.refused).toEqual([{ item: line, reason: PASTE_LINE_TOO_LONG(line.length) }]);
+    expect(smiles + molfile).toBe(0);
+    expect(PASTE_LINE_TOO_LONG(2101)).toBe("It is 2,101 characters long; a pasted line may be at most 2,000, so it was not added.");
+  });
+
+  it("finishes hostile lines fast, without any parse", async () => {
+    const hostile = [
+      "(".repeat(1999), `C${"(".repeat(1998)}`, `C${"(C".repeat(999)}`, "[".repeat(1999), `[${"C".repeat(1998)}`, "C%".repeat(999),
+      `C${"1".repeat(1999)}`, "C(".repeat(MAX_PASTE_CHARS / 2), "[".repeat(MAX_PASTE_CHARS - 1), `C${")".repeat(1999)}`, "=".repeat(1999) + "C"
+    ];
+    for (const line of hostile) {
+      const started = performance.now();
+      const { result, smiles, molfile } = await countParses(() => importPastedText(line, deps));
+      expect(performance.now() - started, line.slice(0, 20)).toBeLessThan(250);
+      expect(result.molecules, line.slice(0, 20)).toEqual([]);
+      expect(smiles + molfile, line.slice(0, 20)).toBe(0);
+      expect([FOREIGN_PASTE, PASTE_UNREADABLE, PASTE_LINE_TOO_LONG(line.length), PASTE_TOO_MANY_ATOMS(countWrittenAtoms(line).all)]).toContain(result.refused[0]!.reason);
+    }
   });
 });

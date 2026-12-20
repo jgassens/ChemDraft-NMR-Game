@@ -1613,10 +1613,17 @@ edit, and names no commercial drawing program anywhere.
   `CN(=O)=O` and `CN=N#N`: each is refused with the line about writing the charges (`C[N+](=O)[O-]`); paste
   `C[N+](=O)[O-]`, `CN=[N+]=[N-]`, `CS(C)=O` and `COP(=O)(OC)OC`: each is added. Paste `F/C=C/F` and
   `C[C@H](O)CC`: each is refused at once with the line about drawing stereo on the canvas. Paste
-  `C[S+](C)C` and `CC[Se]C`: refused (a charge, an element problem sets do not take). Paste `[2H]C(C)=O`:
-  added with its D label. Paste `c1ccnc1` and `[H]c1ccnc1`: each refused with the [nH] hint. Paste one line of
-  999 carbons, one of 999 `[2H]`, and then 100 lines of 999 carbons: each is refused for its size at once, and
-  the page stays responsive (no frozen tab).
+  `C[P+](C)(C)C` and `CC[Se]C`: refused (a charge, an element problem sets do not take). Paste `C[S+](C)[O-]`
+  (a sulfoxide written with charges): added, and on Next its tile is offered with cuts. Paste `[2H]C(C)=O`:
+  added with its D label. Paste `c1ccnc1` and `[H]c1ccnc1`: each refused with the [nH] hint. Paste benzene,
+  pyridine and pyrrole each written two ways, `c1ccccc1` and `C1=CC=CC=C1`, `c1ccncc1` and `C1=CC=NC=C1`,
+  `c1cc[nH]c1` and `C1=CNC=C1`: all six are added, and on Next each pair has the same tile. Paste
+  `c1-c-c-c-c-c-1`: refused with the line about alternating bonds (it is not added as benzene). Paste
+  `O=c1cccc[nH]1`: refused with the line about writing that ring with alternating bonds; `O=C1C=CC=CN1` is
+  added. Paste `C()C`, `C((C))` and `C(C`: each refused as a SMILES the builder cannot read. Paste one line of
+  2,001 characters: refused for its length at once. Paste one line of 999 carbons, one of 499 `[2H]`, and then
+  100 lines of 999 carbons: each is refused for its size at once, and the page stays responsive (no frozen
+  tab).
 - Paste routing: with the cursor in a name, hint or level-title box, paste text: it goes into the box,
   never onto the canvas.
 - Next: with an atom label still being typed on the canvas, press Next: the label is committed and read.

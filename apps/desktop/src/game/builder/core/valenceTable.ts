@@ -6,8 +6,8 @@
  *
  * An atom's occupied valence is the sum of its bond orders (bonds to hydrogen atoms of their own, D and T
  * included) plus its implicit hydrogens. It must be one of the table's values for its element and charge:
- * C 4 (C+ 3, C- 3); N 3 (N+ 4, N- 2); O 2 (O+ 3, O- 1); S 2, 4 or 6; P 3 or 5; F, Cl, Br, I 1; B 3; H 1.
- * An element, or a charge, the table does not list is refused.
+ * C 4 (C+ 3, C- 3); N 3 (N+ 4, N- 2); O 2 (O+ 3, O- 1); S 2, 4 or 6 (S+ 3: a sulfoxide written C[S+](C)[O-], or a
+ * sulfonium); P 3 or 5; F, Cl, Br, I 1; B 3; H 1. An element, or a charge, the table does not list is refused.
  */
 import * as OCL from "openchemlib";
 
@@ -16,7 +16,7 @@ const TABLE: ReadonlyMap<number, { symbol: string; valences: ReadonlyMap<number,
   [6, { symbol: "C", valences: new Map([[0, [4]], [1, [3]], [-1, [3]]]) }],
   [7, { symbol: "N", valences: new Map([[0, [3]], [1, [4]], [-1, [2]]]) }],
   [8, { symbol: "O", valences: new Map([[0, [2]], [1, [3]], [-1, [1]]]) }],
-  [16, { symbol: "S", valences: new Map([[0, [2, 4, 6]]]) }],
+  [16, { symbol: "S", valences: new Map([[0, [2, 4, 6]], [1, [3]]]) }],
   [15, { symbol: "P", valences: new Map([[0, [3, 5]]]) }],
   [9, { symbol: "F", valences: new Map([[0, [1]]]) }],
   [17, { symbol: "Cl", valences: new Map([[0, [1]]]) }],
@@ -31,6 +31,12 @@ export const TABLE_ELEMENTS: readonly string[] = ["C", "H", "N", "O", "S", "P", 
 
 /** The symbol → atomic number of the table's elements (D and T are hydrogen). */
 export const TABLE_ATOMIC_NUMBER: ReadonlyMap<string, number> = new Map([...TABLE].map(([number, entry]) => [entry.symbol, number]));
+
+/** The charged forms the table takes, as a tutor reads them: "C+, C-, N+, N-, O+, O- and S+". */
+export const TABLE_CHARGED_NAMES: string = (() => {
+  const names = [...TABLE.values()].flatMap(entry => [...entry.valences.keys()].filter(charge => charge !== 0).map(charge => chargedName(entry.symbol, charge)));
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+})();
 
 /** The valences the table allows an element (by symbol) with a charge; undefined when it lists none. */
 export function tableValences(symbol: string, charge: number): readonly number[] | undefined {

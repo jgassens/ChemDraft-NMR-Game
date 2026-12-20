@@ -14,7 +14,7 @@
  * - xenon (the fragment generator's placeholder for an open valence);
  * - an atom the Problem Setter's valence table (valenceTable.ts) refuses: an element it does not list (only C, H,
  *   N, O, S, P, B, F, Cl, Br and I; D and T are H), a charge it does not list for that element (C+, C-, N+, N-,
- *   O+, O- only), or a valence it does not allow (a carbon with five bonds, a neutral nitrogen with four).
+ *   O+, O-, S+ only), or a valence it does not allow (a carbon with five bonds, a neutral nitrogen with four).
  *   OpenChemLib reads such a structure without complaint, and its own valence model (getFreeValence, abnormal
  *   valences, validate()) is not asked;
  * - a radical, and a charge an atom cannot carry with its bonds (a bonded chloride: chargedRadicalRefusal);
@@ -41,7 +41,7 @@ import { isSolved } from "../../mark/solved";
 import { targetSmilesRefusal } from "../../mark/structuresFile";
 import { heavyAtomCount, MAX_BUILDER_HEAVY_ATOMS, NOT_CUTTABLE_REFUSAL, TOO_LARGE_FOR_SET } from "./cuts";
 import { MAX_BUILDER_PROBLEMS } from "./limits";
-import { TABLE_ELEMENTS, tableFinding, valenceList, type TableFinding } from "./valenceTable";
+import { TABLE_CHARGED_NAMES, TABLE_ELEMENTS, tableFinding, valenceList, type TableFinding } from "./valenceTable";
 
 export { BRACKETS_REFUSAL, NOT_CUTTABLE_REFUSAL };
 
@@ -61,7 +61,7 @@ export const ELEMENT_REFUSAL = (symbol: string) =>
   `It contains ${symbol}; problem sets take only ${TABLE_ELEMENTS.slice(0, -1).join(", ")} and ${TABLE_ELEMENTS[TABLE_ELEMENTS.length - 1]}. Delete the molecule, or draw it without ${symbol}.`;
 /** A charge the table does not list for its element. */
 export const CHARGE_NOT_TAKEN_REFUSAL = (atom: string) =>
-  `Its ${atom} atom has a charge problem sets do not take (only C+, C-, N+, N-, O+ and O-). Fix the charge there, or delete the molecule.`;
+  `Its ${atom} atom has a charge problem sets do not take (only ${TABLE_CHARGED_NAMES}). Fix the charge there, or delete the molecule.`;
 
 /** The refusal for what the valence table found, for a drawn molecule. */
 export function tableRefusal(finding: TableFinding): string {
