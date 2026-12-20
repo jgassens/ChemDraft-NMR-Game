@@ -8,8 +8,10 @@
  * The subset read here is deliberately small: organic-subset atoms (B C N O P S F Cl Br I, aromatic b c n o p s,
  * and '*'), bracket atoms without stereo ([13CH3], [N+], [O-], [nH], [2H], [D], [T], an atom map), bonds - = # :,
  * branches and ring closures (digits and %nn). It is strict: a branch opens on an atom (after an optional bond
- * symbol), so C()C, C((C)) and C(=) are refused, as is a ring closure after a branch ("C(C)1"), ':' unless both
- * ends are written aromatic, and any line longer than MAX_WRITTEN_LINE_CHARS. Stereo marks ('/', '\', '@'), '.',
+ * symbol), so C()C, C((C)) and C(=) are refused, as is a branch that opens on a ring closure ("C(1)CC1"), ':'
+ * unless both ends are written aromatic, and any line longer than MAX_WRITTEN_LINE_CHARS. A ring closure straight
+ * after a branch closes belongs to the atom the branch hangs from (C(C)1CC1 is methylcyclopropane), as most readers
+ * take it. Stereo marks ('/', '\', '@'), '.',
  * '$' and anything else make the line unreadable here; the importer refuses stereo and several parts before this
  * runs, with their own messages.
  *
@@ -143,8 +145,8 @@ export function countWrittenAtoms(smiles: string): { all: number; heavy: number 
 /**
  * A SMILES read as written (see the module comment), or undefined when it is outside the subset or malformed:
  * longer than MAX_WRITTEN_LINE_CHARS, an empty or unbalanced branch, a branch that does not open on an atom, a
- * dangling bond, an unclosed ring, a ring closure after a branch, ':' between atoms not both written aromatic,
- * or a bond written twice.
+ * dangling bond, an unclosed ring, ':' between atoms not both written aromatic, or a bond written twice. A ring
+ * closure after a branch closes is the restored atom's (C(C)1CC1).
  */
 export function readWrittenSmiles(smiles: string): WrittenSmiles | undefined {
   if (smiles.length === 0 || smiles.length > MAX_WRITTEN_LINE_CHARS) return undefined;
@@ -157,8 +159,6 @@ export function readWrittenSmiles(smiles: string): WrittenSmiles | undefined {
   let bond: WrittenBondSymbol | undefined;
   // A branch was just opened: an atom must come next, after at most one bond symbol.
   let branchOpen = false;
-  // A branch was just closed: a ring closure may not come next (it belongs straight after its atom).
-  let branchClosed = false;
   const join = (from: number, to: number, symbol: WrittenBondSymbol | undefined): boolean => {
     const key = from < to ? `${from},${to}` : `${to},${from}`;
     if (from === to || joined.has(key)) return false;
@@ -173,14 +173,13 @@ export function readWrittenSmiles(smiles: string): WrittenSmiles | undefined {
       if (previous === undefined || bond !== undefined || branchOpen) return undefined;
       branches.push(previous);
       branchOpen = true;
-      branchClosed = false;
       at++;
       continue;
     }
     if (char === ")") {
       if (branches.length === 0 || bond !== undefined || branchOpen) return undefined;
+      // Every branch holds an atom (a branch opens on one), so the atom restored here may take a ring closure next.
       previous = branches.pop();
-      branchClosed = true;
       at++;
       continue;
     }
@@ -191,7 +190,7 @@ export function readWrittenSmiles(smiles: string): WrittenSmiles | undefined {
       continue;
     }
     if ((char >= "0" && char <= "9") || char === "%") {
-      if (previous === undefined || branchOpen || branchClosed) return undefined;
+      if (previous === undefined || branchOpen) return undefined;
       let number: number;
       if (char === "%") {
         const first = smiles[at + 1];
@@ -237,7 +236,6 @@ export function readWrittenSmiles(smiles: string): WrittenSmiles | undefined {
     }
     bond = undefined;
     branchOpen = false;
-    branchClosed = false;
     previous = index;
   }
   if (atoms.length === 0 || branches.length > 0 || rings.size > 0 || bond !== undefined || branchOpen) return undefined;
@@ -503,20 +501,33 @@ export function moleculeGraph(molecule: OCL.Molecule): ComparedGraph {
 /** How a reading compares with the written graph. */
 export type GraphComparison = "same" | "hydrogenIsotope" | "differs" | "tooComplex";
 
-/** How strictly aromaticity is compared: "strict" always; "kekule" only to explain a refusal (see compareGraphs). */
-type AromaticRule = "strict" | "kekule";
+/**
+ * How aromaticity is compared. "kekule" (the default, and what decides a paste): aromaticity flags are not compared,
+ * because they are OpenChemLib's perception rather than chemistry (it holds 2-pyridone, written O=c1cccc[nH]1, as a
+ * ring of plain single and double bonds); the bonds themselves must match an allowed Kekulé assignment of the
+ * written graph. "strict" also requires an atom or bond written aromatic to land aromatic (kept for tests).
+ */
+export type AromaticRule = "strict" | "kekule";
 
-/** A written atom may land as an atom OpenChemLib holds aromatic or not, unless it was written aromatic. */
+/** A written atom may land aromatic or not, unless it was written aromatic under the "strict" rule. */
 const atomFits = (written: GraphAtom, landed: GraphAtom, rule: AromaticRule) => rule === "kekule" || !written.aromatic || landed.aromatic;
 
 /**
- * A written bond and a landed one: a written aromatic bond must land aromatic; a written single, double or triple
- * bond must land with that order, or inside an aromatic ring (a Kekulé spelling: the per-atom bond order sums,
- * compared separately, then make it the same ring with its double bonds placed the other way). Under the "kekule"
- * rule a written aromatic bond may also land non-aromatic with the order the written Kekulé assignment gave it.
+ * A written bond and a landed one.
+ * - A written single, double or triple bond must land with that order, or inside a ring OpenChemLib holds aromatic
+ *   (a Kekulé spelling of an aromatic ring, its double bonds perhaps placed the other way round).
+ * - A written aromatic bond must land aromatic ("strict"), or ("kekule") land as a single or double bond (order 1
+ *   or 2; a bond stored without an order, 0, never fits). Every atom's bond-order sum and hydrogens are compared
+ *   too (the atom keys), and a written aromatic atom's sum is its other bonds plus one ring double bond when it
+ *   takes one (writtenGraph) and plus none when it does not. So the landed double bonds among the written aromatic
+ *   bonds are exactly one at each atom that takes a ring double bond and none elsewhere: a perfect matching of those
+ *   atoms along aromatic bonds, which is an allowed Kekulé assignment of the written graph, whichever one OpenChemLib
+ *   chose.
  */
-const bondFits = (written: GraphBond, landed: GraphBond, rule: AromaticRule) =>
-  written.aromatic ? landed.aromatic || (rule === "kekule" && written.order === landed.order) : landed.aromatic || written.order === landed.order;
+const bondFits = (written: GraphBond, landed: GraphBond, rule: AromaticRule) => {
+  if (!written.aromatic) return landed.aromatic || written.order === landed.order;
+  return landed.aromatic || (rule === "kekule" && (landed.order === 1 || landed.order === 2));
+};
 
 interface Indexed {
   graph: ComparedGraph;
@@ -585,20 +596,20 @@ function refinedColours(written: Indexed, landed: Indexed): { written: number[];
 /**
  * Whether a reading (`landed`: OpenChemLib's reading of the line, or the game's reading of the drawing that landed)
  * is the graph the text writes, under an atom mapping that keeps every atom's element, charge, mass, hydrogens,
- * aromaticity (an atom written aromatic must land aromatic), neighbours and bond-order sum, and every bond's
- * adjacency, order and aromaticity (bondFits).
+ * neighbours and bond-order sum, and every bond's adjacency and order: a written aromatic ring's bonds must be an
+ * allowed Kekulé assignment of it (bondFits). Aromaticity flags alone never make a difference under the default
+ * "kekule" rule: a ring written aromatic that OpenChemLib holds as plain single and double bonds (2-pyridone,
+ * caffeine's six-membered ring) is the same molecule. `aromatic: "strict"` also compares the flags.
  * - "hydrogenIsotope": the stated masses differ and the reading has fewer D or T atoms than written;
  * - "differs": any other difference;
  * - "tooComplex": the mapping search did not finish within `maxSteps`;
  * - "same".
  * `orderCertain` says the reading keeps the written atom order (atom i is written atom i); that mapping is tried
- * first and the search runs only when it does not fit. `aromatic: "kekule"` never decides a paste: it only tells
- * a ring written aromatic that the reading holds non-aromatic, with the same bonds (2-pyridone, O=c1cccc[nH]1),
- * from any other difference, so the refusal can say to write that ring with alternating bonds.
+ * first and the search runs only when it does not fit.
  */
 export function compareGraphs(written: ComparedGraph, landed: ComparedGraph,
   options: { orderCertain?: boolean; maxSteps?: number; aromatic?: AromaticRule } = {}): GraphComparison {
-  const rule = options.aromatic ?? "strict";
+  const rule = options.aromatic ?? "kekule";
   if (massKeys(written) !== massKeys(landed)) return dTCount(landed) < dTCount(written) ? "hydrogenIsotope" : "differs";
   if (written.atoms.length !== landed.atoms.length || written.bonds.length !== landed.bonds.length) return "differs";
   const left = indexed(written);

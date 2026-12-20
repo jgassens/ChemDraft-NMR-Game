@@ -87,7 +87,9 @@ Tests: `pnpm test:game` (the suites beside each module, `mark/brackets.test.ts`,
     refusal, so the tutor's "Play without stereo" (offered only for `STEREO_REFUSAL`) never skips it.
   - A target that cannot be cut even uncut is no longer refused here. The worker's default cuts say so
     (`NOT_CUTTABLE_REFUSAL`, defined in `cuts.ts` and re-exported here).
-- The target SMILES is OpenChemLib's isomeric canonical SMILES. Bond indices for cuts refer to it.
+- The target SMILES is OpenChemLib's isomeric SMILES of the drawing. Bond indices for cuts refer to it. Its text
+  is not canonical (OpenChemLib's `toIsomericSmiles` depends on the atom order and Kekulé form it starts from), so
+  identity is always compared by idcode, never by SMILES text.
 - `idcode` is the stereo-sensitive chemistry fingerprint. Use it, with the object id, for "Back keeps edits".
   Two identical drawings give the same idcode but stay two problems, because their object ids differ.
 - `countCanvasMolecules(document): number`: the molecule objects on the active page. It reads nothing.
@@ -264,10 +266,15 @@ Imports never throw, apart from an aborted paste.
   line is checked against the text as **written** (`writtenSmiles.ts`, which reads it without OpenChemLib) and
   the valence table above. Anything outside the subset is refused with a plain message; drawing on the canvas
   stays fully supported. In order, per line:
+  0. For the whole paste, before the first line: whether it is a SMILES list at all (`smilesShaped`, one linear
+     pass per line that decides what the clipboard adapter's `looksLikeSmilesStrict` decides, without a pattern
+     that can backtrack; a test checks the two agree on 5,000 generated strings). A batch of 50 lines of 1,999
+     characters is judged in a few milliseconds, and the page gets a turn before each line's own checks, the first
+     included (`pasteChecks.test.ts` times the work before the first turn).
   1. Before any parser reads it:
      - a CXSMILES block (`CXSMILES_REFUSAL`);
      - a line longer than `MAX_WRITTEN_LINE_CHARS` (2,000) characters (`PASTE_LINE_TOO_LONG`), before it is
-       tokenized (and before the SMILES-shape test, whose patterns are run only on lines of a readable length);
+       tokenized;
      - a stereo mark `/`, `\` or `@` (`PASTE_STEREO`: draw it on the canvas, where the tutor can choose Play
        without stereo);
      - more than `MAX_PASTE_WRITTEN_ATOMS` (200) written atoms of any kind (`PASTE_TOO_MANY_ATOMS`);
@@ -276,8 +283,9 @@ Imports never throw, apart from an aborted paste.
      - '.' (`PASTE_SEVERAL_PARTS`);
      - text outside the strict subset `readWrittenSmiles` reads: organic-subset atoms, bracket atoms without
        stereo, bonds `- = # :`, branches and ring closures (`PASTE_UNREADABLE`). A branch opens on an atom, after
-       at most one bond symbol: `C()C`, `C((C))`, `C(=)C` and unbalanced branches are refused, and so is a ring
-       closure after a branch (`C(C)1CC1`) and `:` unless both ends are written aromatic;
+       at most one bond symbol: `C()C`, `C((C))`, `C(=)C`, unbalanced branches and a branch that opens on a ring
+       label (`C(1)CC1`) are refused, and so is `:` unless both ends are written aromatic. A ring label straight
+       after a branch closes belongs to the atom the branch hangs from: `C(C)1CC1` is methylcyclopropane;
      - an element the table does not list (`PASTE_ELEMENT`);
      - an aromatic ring the text cannot give alternating single and double bonds while keeping every explicit
        bond (`writtenGraph` finds no Kekulé assignment): `PASTE_AROMATIC_RING`, plus `PASTE_NH_HINT` when the
@@ -294,19 +302,27 @@ Imports never throw, apart from an aborted paste.
        e.g. C[N+](=O)[O-]";
      - `PASTE_VALENCE`, `PASTE_CHARGE_NOT_TAKEN` from the table;
      - from the graph comparison: `PASTE_HYDROGEN_ISOTOPE` when the stated masses differ and a written D or T is
-       missing (the mass comparison, the first step); `PASTE_NOT_AROMATIC` when the one difference is a ring
-       written aromatic that the reading holds as plain single and double bonds (2-pyridone, `O=c1cccc[nH]1`:
-       write it `O=C1C=CC=CN1`); `PASTE_CHECK_TOO_COMPLEX` when the bounded search ran out; else
-       `PASTE_LOSES_CHEMISTRY`.
+       missing (the mass comparison, the first step); `PASTE_CHECK_TOO_COMPLEX` when the bounded search ran out;
+       else `PASTE_LOSES_CHEMISTRY`.
+     - Aromaticity flags alone are never a difference: they are OpenChemLib's perception, not chemistry. A ring
+       written aromatic that a reading holds as plain single and double bonds (2-pyridone `O=c1cccc[nH]1`,
+       caffeine, theobromine, uracil) is accepted when its bonds are an allowed Kekulé assignment of the written
+       ring: every written aromatic bond lands single or double, and every atom keeps its bond-order sum and
+       hydrogens, so the double bonds fall exactly once on each atom that takes a ring double bond (the text's
+       own assignment, `writtenGraph`) and nowhere else. Atoms, bond orders, charges, masses and hydrogens are
+       compared as before; `c1-c-c-c-c-c-1` is still refused from its text.
   3. It is drawn and read by the game, and that reading goes through the same checks as step 2. It must also be
-     OpenChemLib's reading (the same stereo-, isotope-, charge- and radical-sensitive idcode and isomeric
-     canonical SMILES); a difference found only there is `PASTE_LOSES_CHEMISTRY` (a lost D or T was already
-     named at the mass comparison).
+     OpenChemLib's reading: the same stereo-, isotope-, charge- and radical-sensitive idcode, for the game's
+     reading and for its SMILES read again. The SMILES texts themselves are not compared: OpenChemLib's
+     `toIsomericSmiles` depends on the atom order and Kekulé form it starts from (one naphthalene gives
+     `c1cc2ccccc2cc1` or `c(cc1)cc2c1cccc2`), which refused fused aromatic rings such as `C1=CC=C2C=CC=CC2=C1`.
+     A difference found only there is `PASTE_LOSES_CHEMISTRY` (a lost D or T was already named at the mass
+     comparison).
 
   An atom is named by its written number only when the written-to-parsed mapping is certain: the line has no
   hydrogen atom of its own (OpenChemLib moves or drops those), and OpenChemLib has as many atoms as written,
   element by element in the written order. Otherwise the message names the element. The page gets a turn
-  between two lines. A line that lands costs, in all, three SMILES parses and one molfile parse: the importer's
+  before each line. A line that lands costs, in all, three SMILES parses and one molfile parse: the importer's
   SMILES parse, the depiction's, the game's reading of the drawing (the molfile), and the read-back. A line with
   bracket atoms costs one more SMILES parse in the depiction (its bracket check reads the line again with atom
   maps), and one more again when a bracket atom is a hydrogen (`[2H]`, `[H]`: the depiction reads it with
@@ -376,6 +392,10 @@ Imports never throw, apart from an aborted paste.
 - Name choice is documented in the script's header. In short:
   - English-looking names only;
   - no capitals except locants, so no trade names or codes;
-  - a name in both dictionary columns first, then the shortest;
+  - the common English name first, before length: no non-English spelling when the row offers the English one
+    (Naphthalin, Pyridin, Indol, Chinolin, Styrol), no class name or archaic alias (azole for pyrrole, m-diazine,
+    carbinol, carboxyethane), no abbreviated `i-` prefix (i-propanol), then a one-word name at least ten other
+    rows build their names on (thiophene over thiofuran);
+  - then a name in both dictionary columns, then the shortest;
   - ambiguous idcodes get no name;
   - rows that state stereo are skipped, because a builder target never does.

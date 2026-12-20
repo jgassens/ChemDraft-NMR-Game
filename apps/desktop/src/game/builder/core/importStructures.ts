@@ -24,7 +24,9 @@
  *   Content-Security-Policy forbids;
  * - SMILES paste is a deliberately narrow, safe subset, checked against the text as WRITTEN (writtenSmiles.ts)
  *   and the Problem Setter's own valence table (valenceTable.ts), never only against OpenChemLib's reading of
- *   itself (OpenChemLib normalizes some structures while it parses them). Before any parser reads a line, it is
+ *   itself (OpenChemLib normalizes some structures while it parses them). Whether the paste is a SMILES list at all
+ *   is judged by one linear scan per line (smilesShaped), and the page gets a turn before each line's own checks,
+ *   the first included. Before any parser reads a line, it is
  *   refused for a line longer than MAX_WRITTEN_LINE_CHARS (before it is tokenized), for a stereo mark ('/', '\',
  *   '@': stereo is drawn on the canvas), for more than MAX_PASTE_WRITTEN_ATOMS written atoms of any kind or more
  *   than MAX_BUILDER_HEAVY_ATOMS heavy atoms (D, T, [2H], [3H], [H] count as hydrogens), for '.' (several parts),
@@ -33,15 +35,17 @@
  *   bonds as written (c1cccc1, c1-c-c-c-c-c-1). The line is then read once by OpenChemLib, drawn, and read by the
  *   game; both readings must have exactly the charged atoms written (element and charge; CN(=O)=O is refused, not
  *   redrawn with charges), pass the valence table atom by atom, and be the graph the text writes under an atom
- *   mapping (writtenSmiles.ts compareGraphs: every atom's element, charge, mass, hydrogens and aromaticity, every
- *   bond's adjacency, order and aromaticity; a Kekulé spelling of an aromatic ring is the same ring); the game's
- *   reading must also be OpenChemLib's (ID code and isomeric canonical SMILES). A radical, an aromatic ring that
+ *   mapping (writtenSmiles.ts compareGraphs: every atom's element, charge, mass and hydrogens, every bond's
+ *   adjacency and order; a Kekulé spelling of an aromatic ring is the same ring, and a ring written aromatic that a
+ *   reading holds as an allowed Kekulé assignment of it, 2-pyridone or caffeine, is too: aromaticity flags alone are
+ *   OpenChemLib's perception, not chemistry); the game's reading must also be OpenChemLib's (its ID code, and the ID
+ *   code of its SMILES read again). A radical, an aromatic ring that
  *   cannot alternate (with the [nH] hint), a bonded chloride, several parts, a lost D or T label each get their own
  *   message; an atom is named by its written number only when the written-to-parsed mapping is certain;
  * - a paste that is neither SMILES nor ChemDraft's own data is refused with FOREIGN_PASTE, one plain line.
  */
 import type { ChemDraftDocument, DocumentObject, MoleculeObject } from "@chemdraft/chem-core";
-import { looksLikeSmilesStrict, readChemDraftSelectionFromPng } from "@chemdraft/clipboard-adapter";
+import { readChemDraftSelectionFromPng } from "@chemdraft/clipboard-adapter";
 import { applyPatch, createEmptyDocument } from "@chemdraft/chem-core";
 import {
   createSmilesMolecule, pastedStructureDepictionFromMolfile, SMILES_PASTE_SOURCE, type PastedStructureDepiction
@@ -324,7 +328,7 @@ export async function appSmilesPasteDeps(): Promise<SmilesPasteDeps> {
   return { depict: async smiles => depictSmilesWithOpenChemLib(smiles) };
 }
 
-/** A one-atom SMILES (looksLikeSmilesStrict wants two characters). */
+/** A one-atom SMILES (smilesShaped otherwise wants two characters). */
 const ONE_ATOM = /^(?:[BCNOPSFI]|Cl|Br)$/;
 
 export const CXSMILES_REFUSAL =
@@ -336,23 +340,73 @@ interface PastedLine {
   extended: boolean;
 }
 
-/** SMILES characters only (linear: a long line is judged by this alone, never by a pattern that can backtrack). */
-const SMILES_CHARACTERS = /^[A-Za-z0-9@+\-[\]()=#$%./\\:*]+$/;
+/** The characters a SMILES may hold (the clipboard adapter's looksLikeSmiles set), by character code. */
+const SMILES_CHARACTER = (() => {
+  const table = new Uint8Array(128);
+  for (const char of "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789@+-[]()=#$%./\\:*") table[char.charCodeAt(0)] = 1;
+  return table;
+})();
+const isSmilesCharacter = (code: number) => code < 128 && SMILES_CHARACTER[code] === 1;
+const isLetter = (code: number) => (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+const isLowercase = (code: number) => code >= 97 && code <= 122;
 
-/** The lines of a paste: each line's first field and whether a CXSMILES block follows it; undefined when it is not a SMILES list. */
+/**
+ * Whether a line's first field looks like SMILES, in one linear pass (no pattern that can backtrack: a paste of
+ * 100,000 characters is judged in a few milliseconds). It decides what the clipboard adapter's looksLikeSmilesStrict
+ * decides: at least two characters, every one a SMILES character, a letter among them, not an InChI, and outside
+ * bracket atoms ([...], when a ']' closes them) and Cl/Br no lowercase letter but the aromatic b c n o p s. A
+ * one-atom line (C, N, Cl) is SMILES too. A line too long to read is still a SMILES line when it passes (it is
+ * refused on its own, PASTE_LINE_TOO_LONG).
+ */
+export function smilesShaped(smiles: string): boolean {
+  if (ONE_ATOM.test(smiles)) return true;
+  if (smiles.length < 2 || smiles.startsWith("InChI=")) return false;
+  let letter = false;
+  // The first ']' at or after the scan's position: found once each, so the scan stays linear however many '[' there are.
+  let nextClose = smiles.indexOf("]");
+  for (let at = 0; at < smiles.length; at++) {
+    const code = smiles.charCodeAt(at);
+    if (!isSmilesCharacter(code)) return false;
+    if (code === 91 /* [ */ && nextClose > at) {
+      // A bracket atom: its inside may hold any letters; every character of it is still checked.
+      for (let inside = at + 1; inside < nextClose; inside++) {
+        const within = smiles.charCodeAt(inside);
+        if (!isSmilesCharacter(within)) return false;
+        if (isLetter(within)) letter = true;
+      }
+      at = nextClose;
+      nextClose = smiles.indexOf("]", at + 1);
+      continue;
+    }
+    if (at === nextClose) nextClose = smiles.indexOf("]", at + 1);
+    if (!isLetter(code)) continue;
+    letter = true;
+    const next = smiles[at + 1];
+    if ((code === 67 /* C */ && next === "l") || (code === 66 /* B */ && next === "r")) {
+      at++;
+      continue;
+    }
+    if (isLowercase(code) && !"bcnops".includes(smiles[at]!)) return false;
+  }
+  return letter;
+}
+
+/**
+ * The lines of a paste: each line's first field and whether a CXSMILES block follows it; undefined when it is not a
+ * SMILES list. Linear in the paste's length (smilesShaped), so it runs before the first yield.
+ */
 function pastedLines(text: string): PastedLine[] | undefined {
   const lines = text.split(/\r?\n/).map(line => line.trim()).filter(line => line !== "");
   if (lines.length === 0) return undefined;
-  const parsed = lines.map(line => {
-    const [first, ...rest] = line.split(/\s+/);
-    return { smiles: first!.replace(/^["']|["']$/g, ""), extended: rest.join(" ").startsWith("|") };
-  });
-  // A line too long to read is still a SMILES line when it is made of SMILES characters (it is refused on its own,
-  // PASTE_LINE_TOO_LONG); the full test runs only on lines of a readable length.
-  const smilesShaped = (smiles: string) => smiles.length > MAX_WRITTEN_LINE_CHARS
-    ? SMILES_CHARACTERS.test(smiles) && /[A-Za-z]/.test(smiles)
-    : looksLikeSmilesStrict(smiles) || ONE_ATOM.test(smiles);
-  if (!parsed.every(line => smilesShaped(line.smiles))) return undefined;
+  const parsed: PastedLine[] = [];
+  for (const line of lines) {
+    const space = line.search(/\s/);
+    const first = space < 0 ? line : line.slice(0, space);
+    const rest = space < 0 ? "" : line.slice(space).trimStart();
+    const smiles = first.replace(/^["']/, "").replace(/["']$/, "");
+    if (!smilesShaped(smiles)) return undefined;
+    parsed.push({ smiles, extended: rest.startsWith("|") });
+  }
   return parsed;
 }
 
@@ -386,9 +440,6 @@ export const PASTE_UNREADABLE = "It is not a SMILES the builder can read.";
 /** An aromatic ring OpenChemLib cannot give alternating single and double bonds (it would read a radical). */
 export const PASTE_AROMATIC_RING =
   "Its aromatic ring cannot be given alternating single and double bonds as written, so it was not added.";
-/** A ring written aromatic (lowercase) that is read as a ring of plain single and double bonds. */
-export const PASTE_NOT_AROMATIC =
-  "Its ring is written aromatic (lowercase) but is not read as aromatic, so it was not added. Write that ring with alternating single and double bonds, e.g. O=C1C=CC=CN1.";
 /** A correctly written aromatic ring that the reading gives an unpaired electron (lowercase pyridine written with '='). */
 export const PASTE_AROMATIC_MISREAD =
   "Its aromatic ring is not read as written, so it was not added. Write the ring in lowercase without '=' (c1ccncc1), or in capitals with alternating bonds (C1=CC=NC=C1).";
@@ -469,13 +520,12 @@ function pasteRefusal(molecule: OCL.Molecule, written: WrittenSmiles, graph: Com
   if (moleculeCharges(molecule).join() !== writtenCharges(written).join()) return PASTE_CHARGES;
   const finding = tableFinding(molecule);
   if (finding) return pasteTableRefusal(finding, number);
-  const reading = moleculeGraph(molecule);
-  const comparison = compareGraphs(graph, reading, { orderCertain: number !== undefined });
+  // Aromaticity flags are not compared: a ring written aromatic that the reading holds as an allowed Kekulé
+  // assignment of it (2-pyridone, caffeine) is the molecule written (compareGraphs' "kekule" rule).
+  const comparison = compareGraphs(graph, moleculeGraph(molecule), { orderCertain: number !== undefined });
   if (comparison === "hydrogenIsotope") return PASTE_HYDROGEN_ISOTOPE;
   if (comparison === "tooComplex") return PASTE_CHECK_TOO_COMPLEX;
-  if (comparison === "same") return undefined;
-  // Still refused; only the message depends on whether the one difference is a ring written aromatic and read non-aromatic.
-  return compareGraphs(graph, reading, { orderCertain: number !== undefined, aromatic: "kekule" }) === "same" ? PASTE_NOT_AROMATIC : PASTE_LOSES_CHEMISTRY;
+  return comparison === "same" ? undefined : PASTE_LOSES_CHEMISTRY;
 }
 
 /** Gives the page a turn (painting, input) between two pasted lines. */
@@ -490,14 +540,16 @@ function landedReading(molecule: MoleculeObject): OCL.Molecule | undefined {
 
 /**
  * Whether the game's reading of the landed molecule is exactly OpenChemLib's reading of the line, compared by
- * OpenChemLib: the stereo-, isotope-, charge- and radical-sensitive ID code and the isomeric canonical SMILES of
- * both (the game's reading written and read again). This alone is OpenChemLib against itself: pasteRefusal
- * compares both readings with the text as well.
+ * OpenChemLib's stereo-, isotope-, charge- and radical-sensitive ID code: the game's reading itself, and the game's
+ * reading written as SMILES (what the problem set will hold) and read again. The SMILES texts are not compared:
+ * OpenChemLib's toIsomericSmiles depends on the atom order and Kekulé form it starts from, so one molecule can
+ * give c1cc2ccccc2cc1 or c(cc1)cc2c1cccc2 (naphthalene), and the ID code is its canonical form. This alone is
+ * OpenChemLib against itself: pasteRefusal compares both readings with the text as well.
  */
 function readsAs(landed: OCL.Molecule, pasted: OCL.Molecule): boolean {
   try {
-    return landed.getIDCode() === pasted.getIDCode() &&
-      OCL.Molecule.fromSmiles(landed.toIsomericSmiles()).toIsomericSmiles() === pasted.toIsomericSmiles();
+    const idcode = pasted.getIDCode();
+    return landed.getIDCode() === idcode && OCL.Molecule.fromSmiles(landed.toIsomericSmiles()).getIDCode() === idcode;
   } catch {
     return false;
   }
@@ -538,13 +590,12 @@ export async function importPastedText(text: string, deps: SmilesPasteDeps, sign
   let notSmiles = 0;
   const holder = createEmptyDocument();
   const reserved = new Set<string>();
-  for (const [index, { smiles, extended }] of lines.entries()) {
+  for (const { smiles, extended } of lines) {
+    // Each line is read on the page's own thread: the page gets a turn before each, the first included, so only the
+    // linear checks above (size, shape) run before the first turn.
     signal?.throwIfAborted();
-    // Each line is read on the page's own thread: the page gets a turn between two of them.
-    if (index > 0) {
-      await yieldToPage();
-      signal?.throwIfAborted();
-    }
+    await yieldToPage();
+    signal?.throwIfAborted();
     // Refused before anything reads the SMILES: what follows it is chemistry the SMILES alone does not carry.
     if (extended) {
       result.refused.push({ item: smiles, reason: CXSMILES_REFUSAL });

@@ -26,9 +26,10 @@ import { emptyGameDocument, readDrawing } from "../../mark/molecule";
 import {
   appSmilesPasteDeps, depictSmilesWithOpenChemLib, FOREIGN_PASTE, importPastedText, MAX_PASTE_CHARS, MAX_PASTE_LINES, MAX_PASTE_WRITTEN_ATOMS,
   PASTE_AROMATIC_MISREAD, PASTE_AROMATIC_RING, PASTE_CHARGE, PASTE_CHARGE_NOT_TAKEN, PASTE_CHARGES, PASTE_CHECK_TOO_COMPLEX, PASTE_ELEMENT, PASTE_HYDROGEN_ISOTOPE,
-  PASTE_LINE_TOO_LONG, PASTE_LOSES_CHEMISTRY, PASTE_NH_HINT, PASTE_NOT_AROMATIC, PASTE_RADICAL, PASTE_STEREO, PASTE_TOO_LARGE, PASTE_TOO_MANY_ATOMS,
-  PASTE_UNREADABLE, PASTE_VALENCE, type SmilesPasteDeps
+  PASTE_LINE_TOO_LONG, PASTE_LOSES_CHEMISTRY, PASTE_NH_HINT, PASTE_RADICAL, PASTE_STEREO, PASTE_TOO_LARGE, PASTE_TOO_MANY_ATOMS,
+  PASTE_UNREADABLE, PASTE_VALENCE, smilesShaped, type SmilesPasteDeps
 } from "./importStructures";
+import { looksLikeSmilesStrict } from "@chemdraft/clipboard-adapter";
 import { defaultCuts } from "./cuts";
 import { builderTargetRefusal, CHARGE_NOT_TAKEN_REFUSAL, CHARGE_REFUSAL, ELEMENT_REFUSAL, readBuilderMolecule, VALENCE_REFUSAL } from "./readMolecule";
 import { TABLE_CHARGED_NAMES, tableFinding } from "./valenceTable";
@@ -286,6 +287,41 @@ describe("size, counted as written before any parser reads the line", () => {
     expect(ticks).toBeGreaterThanOrEqual(lines.length - 1);
     expect(longest).toBeLessThan(1500);
   }, 60_000);
+
+  it("judges a near-limit batch's shape in one linear pass and yields before any line's own checks", async () => {
+    // 50 lines of 1,999 characters each (99,999 in all): bracket-heavy lines that a backtracking pattern scans
+    // quadratically, and lines that pass the shape test so every line's own checks run after it.
+    const batches = [`C${"[C".repeat(999)}`, `${"[C".repeat(999)}]`, `[${"c".repeat(1998)}`, "C".repeat(1999), `C${"(C".repeat(999)}`];
+    for (const line of batches) {
+      const text = Array.from({ length: 50 }, () => line).join("\n");
+      expect(text.length).toBe(99_999);
+      let yielded = false;
+      setTimeout(() => {
+        yielded = true;
+      }, 0);
+      const started = performance.now();
+      const pending = importPastedText(text, deps);
+      // Everything before the first yield runs synchronously inside the call.
+      const beforeFirstYield = performance.now() - started;
+      expect(yielded).toBe(false);
+      expect(beforeFirstYield, line.slice(0, 12)).toBeLessThan(25);
+      const result = await pending;
+      expect(result.molecules, line.slice(0, 12)).toEqual([]);
+    }
+  });
+
+  it("decides shape exactly as the clipboard adapter's strict SMILES test does", () => {
+    const fixed = ["CCO", "c1ccccc1", "[nH]1cccc1", "ClCCBr", "[Na+].[Cl-]", "the", "aspirin", "Caffeine", "[Se]CC", "[se]1cccc1", "C[Xe]", "[[C]", "[C",
+      "C]", "]C[", "CC]x", "Cl", "C", "InChI=1S/CH4/h1H4", "CCO!", "c", "cc", "Brc1ccccc1", "[13CH3]C(=O)OC", "a[]b", "[]", "C[a]", "CBrr", "CCll"];
+    let seed = 7;
+    const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    const alphabet = "CcNnOolrBbhxSs[]()=#1%+-@./\\:*";
+    const generated = Array.from({ length: 5000 }, () => Array.from({ length: 1 + Math.floor(random() * 12) }, () => alphabet[Math.floor(random() * alphabet.length)]).join(""));
+    for (const text of [...fixed, ...generated]) {
+      const expected = looksLikeSmilesStrict(text) || /^(?:[BCNOPSFI]|Cl|Br)$/.test(text);
+      expect(smilesShaped(text), text).toBe(expected);
+    }
+  });
 });
 
 describe("every parser call for a line is counted", () => {
@@ -408,7 +444,7 @@ describe("the written graph is compared with each reading under an atom mapping"
     expect((await importPastedText("CC(C)CCC", deps)).molecules).toHaveLength(1);
   });
 
-  it("refuses a bond order moved along a chain, a ring closed elsewhere and an aromatic flag lost", () => {
+  it("refuses a bond order moved along a chain, a ring closed elsewhere, and a saturated ring read as aromatic", () => {
     expect(compareGraphs(written("C=CCC=O"), oclGraph("CC=CC=O"))).toBe("differs");
     expect(compareGraphs(written("C1CCC1C"), oclGraph("C1CC1CC"))).toBe("differs");
     expect(compareGraphs(written("C1CCCCC1"), oclGraph("c1ccccc1"))).toBe("differs");
@@ -431,10 +467,6 @@ describe("the written graph is compared with each reading under an atom mapping"
     for (const smiles of ["c1ccccc1c1ccccc1", "c1ccccc1-c1ccccc1"]) expect((await importPastedText(smiles, deps)).molecules, smiles).toHaveLength(1);
   });
 
-  it("says when a ring written aromatic is read as plain single and double bonds, and takes it written that way", async () => {
-    expect((await importPastedText("O=c1cccc[nH]1", deps)).refused).toEqual([{ item: "O=c1cccc[nH]1", reason: PASTE_NOT_AROMATIC }]);
-    expect(await pastedAtoms("O=C1C=CC=CN1")).toEqual(["C H0", "C H1", "C H1", "C H1", "C H1", "N H1", "O H0"]);
-  });
 
   it("names a lost D or T at the mass comparison, and a lost 13C in general terms", () => {
     expect(compareGraphs(written("[2H]C(C)=O"), oclGraph("CC=O"))).toBe("hydrogenIsotope");
@@ -486,6 +518,58 @@ describe("Kekulé spellings of aromatic rings", () => {
     }
   });
 
+  it.each([
+    // Each written aromatic, then with alternating bonds; the atoms as the game reads them are written out by hand.
+    ["2-pyridone", ["O=c1cccc[nH]1", "O=C1C=CC=CN1"], ["C H0", "C H1", "C H1", "C H1", "C H1", "N H1", "O H0"]],
+    ["caffeine", ["Cn1c(=O)c2c(ncn2C)n(C)c1=O", "CN1C(=O)C2=C(N=CN2C)N(C)C1=O"],
+      ["C H0", "C H0", "C H0", "C H0", "C H1", "C H3", "C H3", "C H3", "N H0", "N H0", "N H0", "N H0", "O H0", "O H0"]],
+    ["theobromine", ["Cn1cnc2c1c(=O)[nH]c(=O)n2C", "CN1C=NC2=C1C(=O)NC(=O)N2C"],
+      ["C H0", "C H0", "C H0", "C H0", "C H1", "C H3", "C H3", "N H0", "N H0", "N H0", "N H1", "O H0", "O H0"]],
+    ["uracil", ["O=c1cc[nH]c(=O)[nH]1", "O=C1C=CNC(=O)N1"], ["C H0", "C H0", "C H1", "C H1", "N H1", "N H1", "O H0", "O H0"]],
+    ["naphthalene", ["c1ccc2ccccc2c1", "C1=CC2=CC=CC=C2C=C1", "C1=CC=C2C=CC=CC2=C1", "C1=CC=C2C(=C1)C=CC=C2", "c1ccc2c(c1)cccc2"],
+      [...Array(8).fill("C H1"), "C H0", "C H0"].sort()],
+    ["quinoline", ["c1ccc2ncccc2c1", "C1=CC=C2N=CC=CC2=C1"], [...Array(7).fill("C H1"), "C H0", "C H0", "N H0"].sort()],
+    ["anthracene", ["c1ccc2cc3ccccc3cc2c1", "C1=CC=C2C=C3C=CC=CC3=CC2=C1"], [...Array(10).fill("C H1"), ...Array(4).fill("C H0")].sort()]
+  ])("takes %s whether OpenChemLib holds the ring written aromatic as aromatic or as single and double bonds", async (_, spellings, atoms) => {
+    const idcodes = new Set<string>();
+    for (const smiles of spellings) {
+      expect(await pastedAtoms(smiles), smiles).toEqual(atoms);
+      idcodes.add(OCL.Molecule.fromSmiles(smiles).getIDCode());
+    }
+    expect(idcodes.size).toBe(1);
+  });
+
+  it("accepts aromaticity flags alone differing only when the bonds are an allowed Kekulé assignment of the written ring", () => {
+    // OpenChemLib holds 2-pyridone non-aromatic: the flags differ, the bonds are the written ring's one assignment.
+    const pyridone = oclGraph("O=c1cccc[nH]1");
+    expect(pyridone.atoms.some(atom => atom.aromatic)).toBe(false);
+    expect(compareGraphs(written("O=c1cccc[nH]1"), pyridone, { aromatic: "strict" })).toBe("differs");
+    expect(compareGraphs(written("O=c1cccc[nH]1"), pyridone)).toBe("same");
+    // A written aromatic bond that lands with no order never fits.
+    const unordered = { ...pyridone, bonds: pyridone.bonds.map(bond => ({ ...bond, order: bond.order === 2 && bond.a !== 0 && bond.b !== 0 ? 0 : bond.order })) };
+    expect(compareGraphs(written("O=c1cccc[nH]1"), unordered)).toBe("differs");
+    // The other tautomer (the H moved to O), or the ring double bonds moved so one carbon has two: atoms, orders or H differ.
+    expect(compareGraphs(written("O=c1cccc[nH]1"), oclGraph("OC1=NC=CC=C1"))).toBe("differs");
+    expect(compareGraphs(written("O=c1cccc[nH]1"), oclGraph("O=C1C=CCC=N1"))).toBe("differs");
+    expect(compareGraphs(written("c1ccccc1"), oclGraph("C1=CCC=CC1"))).toBe("differs");
+    expect(compareGraphs(written("c1ccccc1"), oclGraph("C1=CC=CCC1"))).toBe("differs");
+    // A hand-made landing of benzene with the double bonds as a perfect matching, but no aromatic flags: the same.
+    const kekule = moleculeGraph(OCL.Molecule.fromSmiles("C1=CC=CC=C1"));
+    const flat = { atoms: kekule.atoms.map(atom => ({ ...atom, aromatic: false })), bonds: kekule.bonds.map(bond => ({ ...bond, aromatic: false })) };
+    expect(compareGraphs(written("c1ccccc1"), flat)).toBe("same");
+    // Two double bonds at one carbon and none at another keep the sums of neither: refused.
+    const doubled = { ...flat, bonds: flat.bonds.map((bond, index) => ({ ...bond, order: index === 0 || index === 1 ? 2 : index === 2 ? 1 : bond.order })) };
+    expect(compareGraphs(written("c1ccccc1"), doubled)).toBe("differs");
+  });
+
+  it("refuses a parser that rewrites a ring written aromatic into another tautomer, even when every reading agrees", async () => {
+    const original = OCL.SmilesParser.prototype.parseMolecule;
+    vi.spyOn(OCL.SmilesParser.prototype, "parseMolecule").mockImplementation(function (this: OCL.SmilesParser, smiles: string, options?: OCL.SmilesParserParseMoleculeOptions) {
+      return original.call(this, smiles === "O=c1cccc[nH]1" ? "Oc1ccccn1" : smiles, options);
+    });
+    expect((await importPastedText("O=c1cccc[nH]1", deps)).refused).toEqual([{ item: "O=c1cccc[nH]1", reason: PASTE_LOSES_CHEMISTRY }]);
+  });
+
   it("derives the hydrogens of a lowercase Kekulé spelling from the written bonds", () => {
     expect(graphOf("c1=c-c=c-c=c-1")).toEqual({
       atoms: Array(6).fill("C q0 m0 h1 ar"),
@@ -517,7 +601,7 @@ describe("S+ with three bonds (a sulfoxide written with charges)", () => {
 });
 
 describe("strict branches and a line length limit, before OpenChemLib runs", () => {
-  it.each(["C()C", "C((C))", "C(=)C", "C(C", "C)C", "(C)C", "C(C))", "C(1)CC1", "C(C)1CC1", "CC(=C", "C=(C)C", "C(-)", "C()", "C(())"])(
+  it.each(["C()C", "C((C))", "C(=)C", "C(C", "C)C", "(C)C", "C(C))", "C(1)CC1", "C(=1)CC1", "CC(=C", "C=(C)C", "C(-)", "C()", "C(())", "C()1CC1"])(
     "refuses %s from its text alone", async smiles => {
       expect(readWrittenSmiles(smiles), smiles).toBeUndefined();
       const { result, smiles: parses, molfile } = await countParses(() => importPastedText(`${smiles}\nCCO`, deps));
@@ -529,6 +613,18 @@ describe("strict branches and a line length limit, before OpenChemLib runs", () 
 
   it("keeps ordinary branches, a bond symbol opening a branch, and ring closures straight after their atom", () => {
     for (const smiles of ["CC(C)C", "CC(=O)OC", "C(C)(C)C", "C1CC(C)CC1", "C=1CCCCC=1", "CC(C)(C)C1CCCCC1", "C%10CC%10"]) expect(readWrittenSmiles(smiles), smiles).toBeDefined();
+  });
+
+  it("takes a ring label on the atom a non-empty branch closes back to (C(C)1CC1 is methylcyclopropane)", async () => {
+    // Hand-written: the ring closure joins the restored atom 0, not the branch's atom 1.
+    expect(graphOf("C(C)1CC1")).toEqual({ atoms: ["C q0 m0 h1", "C q0 m0 h3", "C q0 m0 h2", "C q0 m0 h2"], bonds: ["0-1 1", "0-2 1", "2-3 1", "0-3 1"] });
+    expect(await pastedAtoms("C(C)1CC1")).toEqual(["C H1", "C H2", "C H2", "C H3"]);
+    expect(await pastedAtoms("C(C)(C)1CC1")).toEqual(["C H0", "C H2", "C H2", "C H3", "C H3"]);
+    expect(await pastedAtoms("CC(C)1CC1")).toEqual(["C H0", "C H2", "C H2", "C H3", "C H3"]);
+    // The same molecule as its ordinary spelling.
+    expect(OCL.Molecule.fromSmiles("C(C)1CC1").getIDCode()).toBe(OCL.Molecule.fromSmiles("CC1CC1").getIDCode());
+    // A bond symbol before the ring label after a branch: C(C)=1CCC=1 is 1-methylcyclobutene.
+    expect(await pastedAtoms("C(C)=1CCC=1")).toEqual(["C H0", "C H1", "C H2", "C H2", "C H3"]);
   });
 
   it("refuses a line of more than 2,000 characters before it is tokenized", async () => {

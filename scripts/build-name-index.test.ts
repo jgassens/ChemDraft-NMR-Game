@@ -10,7 +10,9 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { writeFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createNameLookup, NAME_INDEX_FORMAT as LOOKUP_FORMAT, nameKeyOf } from "../apps/desktop/src/game/builder/core/nameLookup";
-import { buildNameIndex, chooseName, eligibleName, loadOpenChemLib, main, NAME_INDEX_FORMAT } from "./build-name-index.mjs";
+import {
+  buildNameIndex, chooseName, classOrArchaicName, eligibleName, foreignSpelling, loadOpenChemLib, main, NAME_INDEX_FORMAT, nameUsage, WIDELY_USED
+} from "./build-name-index.mjs";
 
 const OCL = loadOpenChemLib();
 const dictionaryText = gunzipSync(readFileSync(join(process.cwd(), "data/names/dictionary.tsv.gz"))).toString("utf8");
@@ -32,6 +34,51 @@ describe("choosing one name per dictionary row", () => {
     expect(chooseName("4-bromoanisole|p-bromoanisole", "4-bromoanisole|p-bromoanisole")).toBe("p-bromoanisole");
     expect(chooseName("!oxobutane|butanone|2-butanone", "butanone")).toBe("Butanone");
     expect(chooseName("Advil|Nurofen", "Ibuprofen")).toBeUndefined();
+  });
+
+  it("ranks the common English name before length: no non-English spelling, class name, archaic alias or i- prefix", () => {
+    // The real rows (columns 2 and 5) of pyrrole, naphthalene, pyridine, quinoline, styrene, methanol, propanoic acid and isopropanol.
+    expect(chooseName("1-aza-2,4-cyclopentadiene|1H-pyrrole|azole|divinyleneimine|divinylenimine|imidazole|monopyrrole|pyrrhol|pyrrole", "1H-Pyrrol|Azol|Pyrrol|azole|pyrrole"))
+      .toBe("Pyrrole");
+    expect(chooseName("Albocarbon|Camphor tar|Mothballs|Naphtalin|Naphthaline|Naphthene|Tolboxane|naphthalene|naphthalin|tar camphor|white tar",
+      "Naphthalen|Naphthalin|Naphthaline|naphthalene|naphthalin")).toBe("Naphthalene");
+    expect(chooseName("Tritisan|azabenzene|piridina|pyridin|pyridine", "Azabenzol|Pyridin|azabenzene|pyridin|pyridine")).toBe("Pyridine");
+    expect(chooseName("Leucolin|Quinolein|benzo[b]pyridine|chinolin|quinoline", "1-Azanaphthalin|Chinolin|chinolin|quinoline")).toBe("Quinoline");
+    expect(chooseName("styrene|styrol|vinylbenzene", "Styren|Styrol|styrene|styrol|vinylbenzene")).toBe("Styrene");
+    expect(chooseName("carbinol|methanol|methyl alcohol", "Carbinol|Methanol|carbinol|methanol|methyl alcohol")).toBe("Methanol");
+    expect(chooseName("carboxyethane|propanoic acid|propionic acid", "carboxyethane|ethanecarboxylic acid|propanoic acid|propionic acid")).toBe("Propanoic acid");
+    expect(chooseName("i-propanol|isopropanol|isopropyl alcohol", "Isopropanol|i-propanol|isopropanol|isopropyl alcohol")).toBe("Isopropanol");
+    expect(chooseName("1,3-diazabenzene|m-diazine|miazine|pyrimidine", "Pyrimidin|m-diazine|pyrimidine")).toBe("Pyrimidine");
+  });
+
+  it("finds non-English spellings only against the row's own candidates, and class names by their form", () => {
+    const candidates = new Set(["naphthalene", "naphthalin", "pyrrole", "pyrrol", "quinoline", "chinolin", "styrene", "styrol"]);
+    for (const name of ["naphthalin", "pyrrol", "chinolin", "styrol"]) expect(foreignSpelling(name, candidates), name).toBe(true);
+    for (const name of ["naphthalene", "pyrrole", "quinoline", "styrene"]) expect(foreignSpelling(name, candidates), name).toBe(false);
+    // A German plural in column 2 ("Phenole") is not a candidate, so it never sets aside "phenol".
+    expect(foreignSpelling("phenol", new Set(["phenol", "benzenol"]))).toBe(false);
+    expect(chooseName("Phenole|phenol|benzenol|hydroxybenzene", "Phenol|benzenol|hydroxybenzene|phenol")).toBe("Phenol");
+    for (const name of ["azole", "azine", "m-diazine", "1,3-diazine", "oxole", "carbinol", "propyl carbinol", "carboxyethane"]) {
+      expect(classOrArchaicName(name), name).toBe(true);
+    }
+    for (const name of ["pyrrole", "imidazole", "pyrazine", "methanol", "thiophene", "thiourea", "oxazole"]) expect(classOrArchaicName(name), name).toBe(false);
+  });
+
+  it("ranks a one-word name other rows build on before a shorter one, only past a threshold", () => {
+    const usage = new Map([["thiophene", WIDELY_USED], ["thiofuran", WIDELY_USED - 1]]);
+    expect(chooseName("thiofuran|thiophene", "thiofuran|thiophene", usage)).toBe("Thiophene");
+    expect(chooseName("thiofuran|thiophene", "thiofuran|thiophene", new Map([["thiophene", WIDELY_USED - 1]]))).toBe("Thiofuran");
+    // Counted per other row, never for the row's own names, and only for one-word candidates.
+    const counted = nameUsage([
+      { nameColumn: "thiophene", opsinColumn: "thiophene|thiofuran" },
+      { nameColumn: "2-methylthiophene|3-methylthiophene", opsinColumn: "2-methylthiophene" },
+      { nameColumn: "", opsinColumn: "benzothiophene" },
+      { nameColumn: "phosgene", opsinColumn: "carbonyl chloride|phosgene" },
+      { nameColumn: "", opsinColumn: "cyclohexanecarbonyl chloride" }
+    ]);
+    expect(counted.get("thiophene")).toBe(2);
+    expect(counted.get("thiofuran")).toBeUndefined();
+    expect(counted.get("carbonyl chloride")).toBeUndefined();
   });
 
   it("never suggests a name marked as a brand or lookup preference, and needs OPSIN's provenance for any name", () => {
@@ -71,6 +118,25 @@ describe("the index of the real dictionary", () => {
     expect(name("O=C1CCCCC1")).toBe("Cyclohexanone");
     expect(name("CC1CCCCC1")).toBe("Methylcyclohexane");
     expect(name("CCOC(C)=O")).toBe("Ethyl acetate");
+    // The common English name, not a class name, a German spelling or an abbreviated prefix.
+    expect(name("c1cc[nH]c1")).toBe("Pyrrole");
+    expect(name("c1ccc2ccccc2c1")).toBe("Naphthalene");
+    expect(name("CC(C)O")).toBe("Isopropanol");
+    expect(name("c1ccncc1")).toBe("Pyridine");
+    expect(name("c1ccc2[nH]ccc2c1")).toBe("Indole");
+    expect(name("c1ccc2ncccc2c1")).toBe("Quinoline");
+    expect(name("c1ccsc1")).toBe("Thiophene");
+    expect(name("C=Cc1ccccc1")).toBe("Styrene");
+    expect(name("CO")).toBe("Methanol");
+    expect(name("CC=O")).toBe("Acetaldehyde");
+    expect(name("CCC(=O)O")).toBe("Propanoic acid");
+    expect(name("c1cncnc1")).toBe("Pyrimidine");
+    expect(name("Oc1ccccc1")).toBe("Phenol");
+    expect(name("O")).toBe("Water");
+    expect(name("ClC(Cl)=O")).toBe("Phosgene");
+    // Alprazolam's row has no OPSIN-provenance name: no suggestion, and never the brand.
+    expect(name("Cc1nnc2n1-c1ccc(Cl)cc1C(c1ccccc1)=NC2")).toBeUndefined();
+    expect(Object.values(index.entries)).not.toContain("Xanax");
     // Stereo-sensitive: an unspecified 2-butanol is named, a configured one is not.
     expect(name("CC(O)CC")).toBe("2-butanol");
     expect(name("C[C@H](O)CC")).toBeUndefined();
