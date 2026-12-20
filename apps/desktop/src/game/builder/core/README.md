@@ -70,9 +70,14 @@ Tests: `pnpm test:game` (the suites beside each module, `mark/brackets.test.ts`,
   - `XENON_REFUSAL`.
   - `RADICAL_REFUSAL`: an unpaired electron; `CHARGE_REFUSAL` when it sits on a charged atom (a chloride
     bonded to carbon: a charge that atom cannot carry with its bonds).
-  - `VALENCE_REFUSAL`: an atom with more bonds than its element can make with its charge (a carbon with five
-    bonds, a neutral nitrogen with four), by OpenChemLib's `getFreeValence`; not `validate()`, which also
-    refuses tetramethylammonium.
+  - The Problem Setter's valence table (`valenceTable.ts`, `tableFinding`), on the drawing as the game read it
+    and on its SMILES. OpenChemLib's own valence model (`getFreeValence`, abnormal valences, `validate()`) is
+    never asked. An atom's occupied valence (bond orders, hydrogen atoms of their own included, plus implicit
+    hydrogens) must be one the table allows: C 4 (C+ 3, C- 3); N 3 (N+ 4, N- 2); O 2 (O+ 3, O- 1); S 2, 4 or 6;
+    P 3 or 5; F, Cl, Br, I 1; B 3; H 1 (D and T are H). Refusals:
+    - `ELEMENT_REFUSAL(symbol)`: an element the table does not list (silicon, selenium, ...);
+    - `CHARGE_NOT_TAKEN_REFUSAL(atom)`: a charge it does not list for the element (sulfonium S+, borate B-);
+    - `VALENCE_REFUSAL(atom, occupied, allowed)`: a carbon with five bonds, a neutral nitrogen with four.
   - `SIZE_REFUSAL`: more than 40 heavy atoms (`MAX_BUILDER_HEAVY_ATOMS` in `cuts.ts`, the owner's cap).
     `cutTarget` throws `TOO_LARGE_FOR_SET` for such a target, so no cut, tap or check of it runs.
   - Whatever the game's reader refuses as a target (`targetSmilesRefusal`).
@@ -251,20 +256,45 @@ Imports never throw, apart from an aborted paste.
   carried onto its atom, and deuterium and tritium as the elements D and T), then ChemDraft's
   `createSmilesMolecule`. RDKit is never started: its JavaScript glue (Emscripten's embind) builds functions
   with `new Function(...)` as it loads, which the site's `script-src 'self' 'wasm-unsafe-eval'` refuses.
-  A line of more than 40 heavy atoms, counted as written, is refused (`PASTE_TOO_LARGE`) before OpenChemLib
-  reads it; every other line is read once by the importer (the depiction reads it once more), and the page
-  gets a turn between two lines. Refused, per SMILES: several parts (`PASTE_SEVERAL_PARTS`: a salt, or
-  molecules joined by '.'); a radical, with its own message for an aromatic ring that cannot be given
-  alternating bonds (`PASTE_AROMATIC_RING`, plus `PASTE_NH_HINT` when it has a ring nitrogen) and for a charge
-  an atom cannot carry with its bonds (`PASTE_CHARGE`, a bonded chloride), else `PASTE_RADICAL`; an atom with
-  more bonds than its element can make with its charge (`PASTE_VALENCE`, OpenChemLib's `getFreeValence` below
-  zero; `validate()` is not used, as it also refuses a lone ion such as tetramethylammonium); a CXSMILES block;
-  and any molecule that does not read back, by the game's reader, as its SMILES (the same stereo-, isotope-,
-  charge- and radical-sensitive idcode and isomeric canonical SMILES, compared by OpenChemLib):
-  `PASTE_LOSES_CHEMISTRY`, or `PASTE_HYDROGEN_ISOTOPE` when a D or T label is what would be lost. A nitro or
-  azide written without charges (N(=O)=O, N=N#N) is kept as OpenChemLib reads it, charge-separated, with a
-  note that says so (`REDRAWN_WITH_CHARGES_NOTE`). Stated stereo that survives is
-  kept; the tile then refuses it with the tutor's override.
+
+  SMILES paste is a deliberately narrow subset. OpenChemLib normalizes some structures while it parses them (a
+  nitro group given charges, a hydrogen added), so a check of its reading against itself proves nothing; each
+  line is checked against the text as **written** (`writtenSmiles.ts`, which reads it without OpenChemLib) and
+  the valence table above. Anything outside the subset is refused with a plain message; drawing on the canvas
+  stays fully supported. In order, per line:
+  1. Before any parser reads it:
+     - a CXSMILES block (`CXSMILES_REFUSAL`);
+     - a stereo mark `/`, `\` or `@` (`PASTE_STEREO`: draw it on the canvas, where the tutor can choose Play
+       without stereo);
+     - more than `MAX_PASTE_WRITTEN_ATOMS` (200) written atoms of any kind (`PASTE_TOO_MANY_ATOMS`);
+     - more than 40 heavy atoms (`PASTE_TOO_LARGE`). D, T, [2H], [3H], [D], [T] and [H] count as hydrogens, not
+       heavy atoms;
+     - '.' (`PASTE_SEVERAL_PARTS`);
+     - text outside the subset `readWrittenSmiles` reads: organic-subset atoms, bracket atoms without stereo,
+       bonds `- = # :`, branches and ring closures (`PASTE_UNREADABLE`);
+     - an element the table does not list (`PASTE_ELEMENT`).
+  2. OpenChemLib reads the line once. Its reading must be one part, without a radical, with exactly the charged
+     atoms written, and pass the table. Every atom's element, charge, mass, hydrogens and heavy neighbours must be
+     as the text writes them (`writtenFacts` against `moleculeFacts`). The refusals:
+     - a radical: `PASTE_AROMATIC_RING` for an aromatic ring that cannot alternate, plus `PASTE_NH_HINT` when
+       the text writes a ring nitrogen with no H (explicit hydrogens or not); `PASTE_CHARGE` for a bonded
+       chloride; else `PASTE_RADICAL`;
+     - `PASTE_CHARGES` when the charged atoms (element and charge) differ from the bracket atoms written with
+       a charge. CN(=O)=O and CN=N#N are refused this way, not redrawn: "write the charges as you mean them,
+       e.g. C[N+](=O)[O-]";
+     - `PASTE_VALENCE`, `PASTE_CHARGE_NOT_TAKEN` from the table;
+     - `PASTE_LOSES_CHEMISTRY` for any other difference, or `PASTE_HYDROGEN_ISOTOPE` only when a written D or T
+       is missing.
+  3. It is drawn and read by the game, and that reading goes through the same checks as step 2. It must also be
+     OpenChemLib's reading (the same stereo-, isotope-, charge- and radical-sensitive idcode and isomeric
+     canonical SMILES).
+
+  An atom is named by its written number only when the written-to-parsed mapping is certain: the line has no
+  hydrogen atom of its own (OpenChemLib moves or drops those), and OpenChemLib has as many atoms as written,
+  element by element in the written order. Otherwise the message names the element. The page gets a turn
+  between two lines. A line that lands costs, in all, three SMILES parses and one molfile parse: the importer's,
+  the depiction's, the game's reading of the drawing, and the read-back. A drawing with bracket atoms costs one
+  more SMILES parse in the game's reading. `pasteChecks.test.ts` counts every call.
 - `importPastedPng(bytes)` reads ChemDraft's embedded selection from a clipboard PNG
   (`readChemDraftSelectionFromPng` in `packages/clipboard-adapter/src/pngSelection.ts`, which returns it
   only from a well-framed picture: exactly one IHDR, first, 13 bytes, with a correct CRC; a correct CRC on every
@@ -272,6 +302,19 @@ Imports never throw, apart from an aborted paste.
   dropped it, the result is `PNG_WITHOUT_DRAWING`, which says to use Copy As SMILES or to upload a
   .chemdraft file.
 - Paste routing (canvas or paste box only) is the page's job: text fields keep their native paste.
+
+### `valenceTable.ts` and `writtenSmiles.ts`
+
+- `tableFinding(molecule)` is the valence table's verdict on an OpenChemLib molecule:
+  `{ kind: "element" | "charge" | "valence", ... }` for the first atom it refuses, or undefined. A bond stored
+  without an order (an unresolved delocalized bond) is refused too.
+- `readWrittenSmiles(smiles)` reads the subset as written, with no OpenChemLib. It returns undefined outside it.
+- `countWrittenAtoms(smiles)` gives `{ all, heavy }`. It is linear, and it is the size gate.
+- `writtenCharges` and `writtenFacts` give what the text says each atom must be, and `moleculeCharges` and
+  `moleculeFacts` give the same keys for a reading. A bracket atom has the hydrogens written. An
+  organic-subset atom has enough to reach the table's lowest valence not below its bonds, and an aromatic one
+  one fewer, for its ring double bond.
+- Tests: `pasteChecks.test.ts`. Every expected atom fact there is written out by hand.
 
 ### `nameLookup.ts`
 

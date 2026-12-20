@@ -20,10 +20,10 @@ import { pngWithChemDraftSelection } from "../../../../../../packages/clipboard-
 import { createSelectionClipboardPayload, openNativeDocument, serializeSelectionClipboardPayload } from "../../../documentWorkflow";
 import { emptyGameDocument } from "../../mark/molecule";
 import {
-  BRACKETS_REFUSAL, CXSMILES_REFUSAL, FOREIGN_PASTE, importPastedPng, importPastedText, importStructureFile, MAX_IMPORT_BYTES, MAX_PASTE_CHARS, MAX_PASTE_LINES, PASTE_LOSES_CHEMISTRY,
+  BRACKETS_REFUSAL, CXSMILES_REFUSAL, FOREIGN_PASTE, importPastedPng, importPastedText, importStructureFile, MAX_IMPORT_BYTES, MAX_PASTE_CHARS, MAX_PASTE_LINES, PASTE_LOSES_CHEMISTRY, PASTE_STEREO,
   pastedSmilesTokens, PNG_WITHOUT_DRAWING, TOO_LARGE, UNATTRIBUTED_WARNING, VISIBLE_LAYER_EDITED, type SmilesPasteDeps
 } from "./importStructures";
-import { readBuilderMolecule, STEREO_REFUSAL } from "./readMolecule";
+import { readBuilderMolecule } from "./readMolecule";
 
 // Vitest runs from the repository root (its config is there).
 const fixture = (path: string) => readFileSync(resolve(process.cwd(), path));
@@ -227,11 +227,10 @@ describe("pasted text", () => {
     expect(new Set(result.molecules.map(molecule => molecule.id)).size).toBe(3);
   });
 
-  it("keeps an unstated E/Z unstated, keeps a stated one (refused later as a target), and keeps an isotope when the depiction does", async () => {
+  it("keeps an unstated E/Z unstated, refuses a stated one before reading it, and keeps an isotope when the depiction does", async () => {
     const [open] = (await importPastedText("CC=CC", oclDeps)).molecules;
     expect(smilesOf(open)).toBe("CC=CC");
-    const [stated] = (await importPastedText("C/C=C/C", oclDeps)).molecules;
-    expect(readBuilderMolecule(stated)).toMatchObject({ status: "refused", reason: STEREO_REFUSAL });
+    expect((await importPastedText("C/C=C/C", oclDeps)).refused).toEqual([{ item: "C/C=C/C", reason: PASTE_STEREO }]);
     const [labelled] = (await importPastedText("[13CH3]C(=O)OC", molfileDeps)).molecules;
     expect(smilesOf(labelled)).toBe(OCL.Molecule.fromSmiles("[13CH3]C(=O)OC").toIsomericSmiles());
   });

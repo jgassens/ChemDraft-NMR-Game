@@ -22,15 +22,19 @@
  *   (the ocl-adapter's depictSmiles2D and ChemDraft's createSmilesMolecule, as the game depicts its targets).
  *   RDKit is never started: its JavaScript glue compiles functions from strings at load, which the site's
  *   Content-Security-Policy forbids;
- * - a pasted SMILES of more than MAX_BUILDER_HEAVY_ATOMS heavy atoms, counted as written, is refused before
- *   OpenChemLib reads it; every other line is read once (one OpenChemLib parse, which every check and the
- *   read-back comparison share), and the page gets a turn between two lines;
- * - a pasted SMILES of several parts (a salt, or several molecules joined by '.'), with a radical, or with an atom
- *   of more bonds than its element can make with its charge (impossibleValenceAtom: CO(C)C, FC(F)(F)(F)F) is
- *   refused (counterions are never split off); one whose molecule does not read back as the SMILES, compared by
- *   OpenChemLib (ID code and isomeric canonical SMILES: a lost or changed isotope, charge, radical or stated
- *   configuration), is refused. Stated stereo that survives is kept: the tile then offers the tutor's override.
- *   A SMILES OpenChemLib reads with separated charges (N(=O)=O, N=N#N) is kept, with a note that says so;
+ * - SMILES paste is a deliberately narrow, safe subset, checked against the text as WRITTEN (writtenSmiles.ts)
+ *   and the Problem Setter's own valence table (valenceTable.ts), never only against OpenChemLib's reading of
+ *   itself (OpenChemLib normalizes some structures while it parses them). Before any parser reads a line, it is
+ *   refused for a stereo mark ('/', '\', '@': stereo is drawn on the canvas), for more than
+ *   MAX_PASTE_WRITTEN_ATOMS written atoms of any kind or more than MAX_BUILDER_HEAVY_ATOMS heavy atoms (D, T,
+ *   [2H], [3H], [H] count as hydrogens), for '.' (several parts), for text outside the subset the builder reads
+ *   itself, and for an element the table does not list. The line is then read once by OpenChemLib, drawn, and
+ *   read by the game; both readings must have exactly the charged atoms written (element and charge; CN(=O)=O is
+ *   refused, not redrawn with charges), pass the valence table atom by atom, and have every atom's element,
+ *   charge, mass, hydrogens and heavy neighbours as the text writes them; the game's reading must also be
+ *   OpenChemLib's (ID code and isomeric canonical SMILES). A radical, an aromatic ring that cannot alternate
+ *   (with the [nH] hint), a bonded chloride, several parts, a lost D or T label each get their own message; an
+ *   atom is named by its written number only when the written-to-parsed mapping is certain;
  * - a paste that is neither SMILES nor ChemDraft's own data is refused with FOREIGN_PASTE, one plain line.
  */
 import type { ChemDraftDocument, DocumentObject, MoleculeObject } from "@chemdraft/chem-core";
@@ -45,7 +49,12 @@ import { openNativeDocument, parseSelectionClipboardPayload, SMILES_PASTE_OPTION
 import { BRACKETS_REFUSAL, findBracket } from "../../mark/brackets";
 import { emptyGameDocument, readDrawing } from "../../mark/molecule";
 import { MAX_BUILDER_HEAVY_ATOMS } from "./cuts";
-import { atomName, impossibleValenceAtom, radicalAtom } from "./readMolecule";
+import { atomName, radicalAtom } from "./readMolecule";
+import { TABLE_ELEMENTS, tableFinding, valenceList, type TableFinding } from "./valenceTable";
+import {
+  atomSymbol, countWrittenAtoms, isWrittenHydrogen, moleculeCharges, moleculeFacts, moleculeHydrogenIsotopes, readWrittenSmiles, unknownWrittenElement,
+  writtenCharges, writtenFacts, writtenHydrogenIsotopes, type WrittenSmiles
+} from "./writtenSmiles";
 
 /** The largest file or picture the builder reads. */
 export const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
@@ -341,121 +350,123 @@ export function pastedSmilesTokens(text: string): string[] | undefined {
   return pastedLines(text)?.map(line => line.smiles);
 }
 
-/** One atom of a SMILES as written. */
-interface SmilesAtomToken {
-  /** The atom as written: "C", "Cl", "c", "[nH]", "[13CH3]", "[N+]". */
-  text: string;
-  /** A lowercase (aromatic) symbol. */
-  aromatic: boolean;
-  /** A hydrogen atom of its own ([H], [2H]). */
-  hydrogen: boolean;
-  /** Its bracket states a charge. */
-  charged: boolean;
-}
-
-/**
- * The atoms of a SMILES as written, in order, without reading its chemistry: cheap and linear, so a paste's
- * size is judged before OpenChemLib (whose reading grows much faster than the SMILES) sees it.
- */
-function smilesAtomTokens(smiles: string): SmilesAtomToken[] {
-  const tokens: SmilesAtomToken[] = [];
-  for (let at = 0; at < smiles.length;) {
-    const char = smiles[at]!;
-    if (char === "[") {
-      const close = smiles.indexOf("]", at);
-      const text = close < 0 ? smiles.slice(at) : smiles.slice(at, close + 1);
-      const inner = text.slice(1, close < 0 ? undefined : -1);
-      // isotope? symbol, the rest (chirality, hydrogens, charge, map).
-      const symbol = /^\d*(\*|[A-Z][a-z]?|[a-z][a-z]?)/.exec(inner)?.[1] ?? "";
-      tokens.push({ text, aromatic: /^[a-z]/.test(symbol), hydrogen: symbol === "H", charged: /[+-]/.test(inner) });
-      at += text.length;
-    } else if ((char === "C" && smiles[at + 1] === "l") || (char === "B" && smiles[at + 1] === "r")) {
-      tokens.push({ text: smiles.slice(at, at + 2), aromatic: false, hydrogen: false, charged: false });
-      at += 2;
-    } else if ("BCNOPSFI*bcnops".includes(char)) {
-      tokens.push({ text: char, aromatic: char >= "a" && char <= "z", hydrogen: false, charged: false });
-      at += 1;
-    } else {
-      at += 1;
-    }
-  }
-  return tokens;
-}
-
+/** The most atoms of any kind (hydrogens included) a pasted line may write; a longer line is refused before anything reads it. */
+export const MAX_PASTE_WRITTEN_ATOMS = 200;
+/** A pasted line of more written atoms of any kind than MAX_PASTE_WRITTEN_ATOMS. */
+export const PASTE_TOO_MANY_ATOMS = (atoms: number) =>
+  `It writes ${atoms} atoms (hydrogens included); a pasted line may write at most ${MAX_PASTE_WRITTEN_ATOMS}, so it was not added.`;
 /** A pasted SMILES of more heavy atoms than a problem may have (MAX_BUILDER_HEAVY_ATOMS), counted as written. */
 export const PASTE_TOO_LARGE = (heavy: number) =>
   `It has ${heavy} heavy atoms; a problem set takes at most ${MAX_BUILDER_HEAVY_ATOMS}, so it was not added.`;
+/** A pasted SMILES with a stereo mark ('/', '\\', '@'), refused before it is read. */
+export const PASTE_STEREO =
+  "Stated stereo cannot be pasted: draw it on the canvas, where you can choose Play without stereo, or paste it without / \\ @.";
+/** A pasted SMILES whose charged atoms would not land as written. */
+export const PASTE_CHARGES =
+  "It would be redrawn with different charges, so it was not added. Write the charges as you mean them, e.g. C[N+](=O)[O-].";
+/** A pasted SMILES the builder's own reading of the text does not cover. */
+export const PASTE_UNREADABLE = "It is not a SMILES the builder can read.";
 /** An aromatic ring OpenChemLib cannot give alternating single and double bonds (it would read a radical). */
 export const PASTE_AROMATIC_RING =
   "Its aromatic ring cannot be given alternating single and double bonds as written, so it was not added.";
 /** The hint added to PASTE_AROMATIC_RING when the ring has a nitrogen written without a hydrogen. */
 export const PASTE_NH_HINT = "If a ring nitrogen carries a hydrogen, write it [nH] (pyrrole is c1cc[nH]c1).";
+
+/** "Its atom 2 (N+)" when the written atom is known for certain, else "Its N+ atom". */
+const subject = (name: string, number: number | undefined) => (number === undefined ? `Its ${name} atom` : `Its atom ${number} (${name})`);
 /** A charged atom that can only be read with an unpaired electron (a chloride bonded to carbon). */
-export const PASTE_CHARGE = (atom: string, number: number) =>
-  `Its atom ${number} (${atom}) cannot have that charge with these bonds (it would need an unpaired electron), so it was not added. Check the charge.`;
-/** An atom with more bonds than its element can make with its charge. */
-export const PASTE_VALENCE = (atom: string, number: number) =>
-  `Its atom ${number} (${atom}) has more bonds than ${atom} can make, so it was not added. Check the bonds and charges there.`;
+export const PASTE_CHARGE = (atom: string, number?: number) =>
+  `${subject(atom, number)} cannot have that charge with these bonds (it would need an unpaired electron), so it was not added. Check the charge.`;
+/** An atom whose bonds and hydrogens add up to a valence the table does not allow its element and charge. */
+export const PASTE_VALENCE = (atom: string, occupied: number, allowed: readonly number[], number?: number) =>
+  `${subject(atom, number)} makes ${occupied} bond${occupied === 1 ? "" : "s"} (hydrogens counted); ${atom} makes ${valenceList(allowed)}, so it was not added. Check the bonds and charges there.`;
+/** A charge the table does not list for its element. */
+export const PASTE_CHARGE_NOT_TAKEN = (atom: string, number?: number) =>
+  `${subject(atom, number)} has a charge problem sets do not take (only C+, C-, N+, N-, O+ and O-), so it was not added. Draw it on the canvas without that charge.`;
+/** An element the table does not list. */
+export const PASTE_ELEMENT = (symbol: string) =>
+  `It contains ${symbol}; problem sets take only ${TABLE_ELEMENTS.slice(0, -1).join(", ")} and ${TABLE_ELEMENTS[TABLE_ELEMENTS.length - 1]}, so it was not added.`;
 /** A deuterium or tritium label the paste would not keep (a drawn D or T label is kept). */
 export const PASTE_HYDROGEN_ISOTOPE =
   "Its deuterium or tritium label would be lost by pasting, so it was not added. Draw the D (or T) label on the canvas instead.";
-/** The note for a SMILES OpenChemLib redrew with separated charges (a nitro group N(=O)=O, an azide N=N#N). */
-export const REDRAWN_WITH_CHARGES_NOTE =
-  "redrawn with separated charges (a nitro group as [N+](=O)[O-], an azide as [N-][N+]#N); it is the same molecule, drawn the usual way.";
 
 /**
- * Why a pasted SMILES is refused before it is drawn, or undefined: several parts; a radical (an aromatic ring
- * OpenChemLib cannot give alternating bonds, a charge an atom cannot carry with its bonds, or a radical as
- * written); an atom with more bonds than it can make (impossibleValenceAtom). `tokens` are the SMILES's atoms
- * as written: an atom is named by its number among them when OpenChemLib kept the order (no hydrogen atoms of
- * their own, which it moves to the end).
+ * The written atom number (1-based) of each OpenChemLib atom, when the mapping is certain: OpenChemLib keeps the
+ * written order of a SMILES without hydrogen atoms of their own (it moves those, and may drop them), so the
+ * mapping is taken only for such a line, with as many atoms as written and every element in the written order.
+ * Otherwise undefined, and messages name the element only.
  */
-function pasteRefusal(molecule: OCL.Molecule, tokens: readonly SmilesAtomToken[]): string | undefined {
+function writtenNumbers(molecule: OCL.Molecule, written: WrittenSmiles): ((atom: number) => number) | undefined {
+  if (written.atoms.some(isWrittenHydrogen) || molecule.getAllAtoms() !== written.atoms.length) return undefined;
+  for (let atom = 0; atom < written.atoms.length; atom++) if (atomSymbol(molecule, atom) !== written.atoms[atom]!.symbol) return undefined;
+  return atom => atom + 1;
+}
+
+/** Whether the text writes an aromatic nitrogen with no hydrogen and two neighbours (pyrrole's nitrogen, written without its H). */
+function writesBareRingNitrogen(written: WrittenSmiles): boolean {
+  return written.atoms.some((atom, index) => {
+    if (!atom.aromatic || atom.symbol !== "N" || (atom.hydrogens ?? 0) > 0) return false;
+    const neighbours = written.bonds.flatMap(bond => (bond.from === index ? [bond.to] : bond.to === index ? [bond.from] : []));
+    return neighbours.length === 2 && !neighbours.some(other => isWrittenHydrogen(written.atoms[other]!));
+  });
+}
+
+/** The refusal for what the valence table found in a pasted molecule. */
+function pasteTableRefusal(finding: TableFinding, number: ((atom: number) => number) | undefined): string {
+  if (finding.kind === "element") return PASTE_ELEMENT(finding.symbol);
+  if (finding.kind === "charge") return PASTE_CHARGE_NOT_TAKEN(finding.name, number?.(finding.atom));
+  return PASTE_VALENCE(finding.name, finding.occupied, finding.allowed, number?.(finding.atom));
+}
+
+/**
+ * Why a molecule (OpenChemLib's reading of the line, or the game's reading of the drawing that landed) is not
+ * what the text writes, or undefined: several parts; a radical (an aromatic ring OpenChemLib cannot give
+ * alternating bonds, a charge an atom cannot carry with its bonds, or a radical as such); charged atoms other than
+ * the written ones; an atom the valence table refuses; any atom whose element, charge, mass, hydrogens or heavy
+ * neighbours differ from the text's (writtenFacts), with its own message when a written D or T is what is missing.
+ * `number` maps an atom to its written number when that is certain (writtenNumbers).
+ */
+function pasteRefusal(molecule: OCL.Molecule, written: WrittenSmiles, number: ((atom: number) => number) | undefined): string | undefined {
   if (molecule.getFragments().length > 1) return PASTE_SEVERAL_PARTS;
-  const inOrder = tokens.length === molecule.getAllAtoms() && !tokens.some(token => token.hydrogen);
-  const written = (atom: number) => (inOrder ? tokens[atom] : undefined);
   const radical = radicalAtom(molecule);
   if (radical !== undefined) {
-    if (written(radical)?.aromatic) {
-      const nitrogen = tokens.some(token => token.text === "n" || /^\[\d*n[^H]*\]$/.test(token.text));
-      return nitrogen ? `${PASTE_AROMATIC_RING} ${PASTE_NH_HINT}` : PASTE_AROMATIC_RING;
-    }
-    if (molecule.getAtomCharge(radical) !== 0) return PASTE_CHARGE(atomName(molecule, radical), radical + 1);
+    // An aromatic atom as written: the written atom itself when the mapping is certain, else a ring atom of an element the text writes aromatic.
+    const aromatic = number
+      ? written.atoms[number(radical) - 1]!.aromatic
+      : molecule.isRingAtom(radical) && written.atoms.some(atom => atom.aromatic && atom.symbol === atomSymbol(molecule, radical));
+    if (aromatic) return writesBareRingNitrogen(written) ? `${PASTE_AROMATIC_RING} ${PASTE_NH_HINT}` : PASTE_AROMATIC_RING;
+    if (molecule.getAtomCharge(radical) !== 0) return PASTE_CHARGE(atomName(molecule, radical), number?.(radical));
     return PASTE_RADICAL;
   }
-  const overbonded = impossibleValenceAtom(molecule);
-  if (overbonded !== undefined) return PASTE_VALENCE(atomName(molecule, overbonded), overbonded + 1);
+  if (moleculeCharges(molecule).join() !== writtenCharges(written).join()) return PASTE_CHARGES;
+  const finding = tableFinding(molecule);
+  if (finding) return pasteTableRefusal(finding, number);
+  if (moleculeFacts(molecule).join() !== writtenFacts(written).join()) {
+    return moleculeHydrogenIsotopes(molecule) < writtenHydrogenIsotopes(written) ? PASTE_HYDROGEN_ISOTOPE : PASTE_LOSES_CHEMISTRY;
+  }
   return undefined;
-}
-
-/** Whether OpenChemLib gave more atoms a charge than the SMILES writes (N(=O)=O read as [N+](=O)[O-]). */
-function redrawnWithCharges(molecule: OCL.Molecule, tokens: readonly SmilesAtomToken[]): boolean {
-  let charged = 0;
-  for (let atom = 0; atom < molecule.getAllAtoms(); atom++) if (molecule.getAtomCharge(atom) !== 0) charged++;
-  return charged > tokens.filter(token => token.charged).length;
-}
-
-/** Whether a molecule has a hydrogen isotope (deuterium or tritium). */
-function hasHydrogenIsotope(molecule: OCL.Molecule): boolean {
-  for (let atom = 0; atom < molecule.getAllAtoms(); atom++) if (molecule.getAtomicNo(atom) === 1 && molecule.getAtomMass(atom) > 1) return true;
-  return false;
 }
 
 /** Gives the page a turn (painting, input) between two pasted lines. */
 const yieldToPage = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
-/**
- * Whether a molecule object reads (as the game reads it) as exactly the pasted molecule, compared by OpenChemLib:
- * the stereo-, isotope-, charge- and radical-sensitive ID code and the isomeric canonical SMILES of both (the
- * game's reading written and read again, so both sides are OpenChemLib's reading of a SMILES).
- */
-function readsAs(molecule: MoleculeObject, pasted: OCL.Molecule): boolean {
+/** The game's reading of a molecule object (as the game reads a drawing), or undefined when it cannot read it. */
+function landedReading(molecule: MoleculeObject): OCL.Molecule | undefined {
   const document = emptyGameDocument("builder-paste");
   const read = readDrawing(applyPatch(document, { op: "addObject", pageId: document.pages[0].id, object: molecule }));
-  if (read.status !== "ready") return false;
+  return read.status === "ready" ? read.molecule : undefined;
+}
+
+/**
+ * Whether the game's reading of the landed molecule is exactly OpenChemLib's reading of the line, compared by
+ * OpenChemLib: the stereo-, isotope-, charge- and radical-sensitive ID code and the isomeric canonical SMILES of
+ * both (the game's reading written and read again). This alone is OpenChemLib against itself: pasteRefusal
+ * compares both readings with the text as well.
+ */
+function readsAs(landed: OCL.Molecule, pasted: OCL.Molecule): boolean {
   try {
-    return read.molecule.getIDCode() === pasted.getIDCode() &&
-      OCL.Molecule.fromSmiles(read.molecule.toIsomericSmiles()).toIsomericSmiles() === pasted.toIsomericSmiles();
+    return landed.getIDCode() === pasted.getIDCode() &&
+      OCL.Molecule.fromSmiles(landed.toIsomericSmiles()).toIsomericSmiles() === pasted.toIsomericSmiles();
   } catch {
     return false;
   }
@@ -508,14 +519,39 @@ export async function importPastedText(text: string, deps: SmilesPasteDeps, sign
       result.refused.push({ item: smiles, reason: CXSMILES_REFUSAL });
       continue;
     }
-    // Too large for a problem, counted as written, before OpenChemLib reads it (its reading of a long chain takes seconds).
-    const tokens = smilesAtomTokens(smiles);
-    const heavy = tokens.filter(token => !token.hydrogen).length;
-    if (heavy > MAX_BUILDER_HEAVY_ATOMS) {
-      result.refused.push({ item: smiles, reason: PASTE_TOO_LARGE(heavy) });
+    // Stated stereo is refused before anything reads the line: it is drawn on the canvas, where the tutor chooses.
+    if (/[\\/@]/.test(smiles)) {
+      result.refused.push({ item: smiles, reason: PASTE_STEREO });
       continue;
     }
-    // The one reading of the line: every check and the read-back comparison use it.
+    // Too large, counted as written before any parser reads it (OpenChemLib's reading of a long chain takes
+    // seconds): every atom, hydrogens included, then the heavy atoms a problem may have.
+    const counted = countWrittenAtoms(smiles);
+    if (counted.all > MAX_PASTE_WRITTEN_ATOMS) {
+      result.refused.push({ item: smiles, reason: PASTE_TOO_MANY_ATOMS(counted.all) });
+      continue;
+    }
+    if (counted.heavy > MAX_BUILDER_HEAVY_ATOMS) {
+      result.refused.push({ item: smiles, reason: PASTE_TOO_LARGE(counted.heavy) });
+      continue;
+    }
+    if (smiles.includes(".")) {
+      result.refused.push({ item: smiles, reason: PASTE_SEVERAL_PARTS });
+      continue;
+    }
+    // The text as written, read without OpenChemLib: what every atom must be once read.
+    const written = readWrittenSmiles(smiles);
+    if (!written) {
+      notSmiles++;
+      result.refused.push({ item: smiles, reason: PASTE_UNREADABLE });
+      continue;
+    }
+    const unknown = unknownWrittenElement(written);
+    if (unknown !== undefined) {
+      result.refused.push({ item: smiles, reason: PASTE_ELEMENT(unknown) });
+      continue;
+    }
+    // The importer's one reading of the line, checked against the text.
     let pasted: OCL.Molecule | undefined;
     try {
       pasted = OCL.Molecule.fromSmiles(smiles);
@@ -524,10 +560,10 @@ export async function importPastedText(text: string, deps: SmilesPasteDeps, sign
     }
     if (!pasted || pasted.getAllAtoms() === 0) {
       notSmiles++;
-      result.refused.push({ item: smiles, reason: "It is not a SMILES the builder can read." });
+      result.refused.push({ item: smiles, reason: PASTE_UNREADABLE });
       continue;
     }
-    const refusal = pasteRefusal(pasted, tokens);
+    const refusal = pasteRefusal(pasted, written, writtenNumbers(pasted, written));
     if (refusal) {
       result.refused.push({ item: smiles, reason: refusal });
       continue;
@@ -536,18 +572,24 @@ export async function importPastedText(text: string, deps: SmilesPasteDeps, sign
       const parsed = await deps.depict(smiles, signal);
       if (!parsed) {
         notSmiles++;
-        result.refused.push({ item: smiles, reason: "It is not a SMILES the builder can read." });
+        result.refused.push({ item: smiles, reason: PASTE_UNREADABLE });
         continue;
       }
       const molecule = parsed.molecule ?? createSmilesMolecule(holder, { x: 100, y: 100 }, parsed.depiction, smiles,
         { ...SMILES_PASTE_SOURCE, reservedObjectIds: reserved }, SMILES_PASTE_OPTIONS);
       reserved.add(molecule.id);
-      if (!readsAs(molecule, pasted)) {
-        result.refused.push({ item: smiles, reason: hasHydrogenIsotope(pasted) ? PASTE_HYDROGEN_ISOTOPE : PASTE_LOSES_CHEMISTRY });
+      // What landed, as the game reads it: checked against the text, then against the importer's reading.
+      const landed = landedReading(molecule);
+      const landedRefusal = landed ? pasteRefusal(landed, written, undefined) : PASTE_LOSES_CHEMISTRY;
+      if (landedRefusal) {
+        result.refused.push({ item: smiles, reason: landedRefusal });
+        continue;
+      }
+      if (!readsAs(landed!, pasted)) {
+        result.refused.push({ item: smiles, reason: moleculeHydrogenIsotopes(landed!) < writtenHydrogenIsotopes(written) ? PASTE_HYDROGEN_ISOTOPE : PASTE_LOSES_CHEMISTRY });
         continue;
       }
       result.molecules.push(molecule);
-      if (redrawnWithCharges(pasted, tokens)) result.notes.push(`${smiles}: ${REDRAWN_WITH_CHARGES_NOTE}`);
       for (const warning of parsed.warnings ?? []) result.notes.push(`${smiles}: ${warning}`);
     } catch (error) {
       if (signal?.aborted) throw error;

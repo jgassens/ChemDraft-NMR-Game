@@ -12,10 +12,11 @@
  * - a molecule of several parts (a salt, or separate pieces drawn as one object): counterions are never
  *   split off;
  * - xenon (the fragment generator's placeholder for an open valence);
- * - an atom with more bonds than its element can make with its charge (a carbon with five bonds, a neutral
- *   nitrogen with four: impossibleValenceRefusal). OpenChemLib reads such a structure without complaint, so the
- *   round trip alone cannot catch it. Its validate() is not used: it also rejects a lone charged ion, such as
- *   tetramethylammonium, which the game plays;
+ * - an atom the Problem Setter's valence table (valenceTable.ts) refuses: an element it does not list (only C, H,
+ *   N, O, S, P, B, F, Cl, Br and I; D and T are H), a charge it does not list for that element (C+, C-, N+, N-,
+ *   O+, O- only), or a valence it does not allow (a carbon with five bonds, a neutral nitrogen with four).
+ *   OpenChemLib reads such a structure without complaint, and its own valence model (getFreeValence, abnormal
+ *   valences, validate()) is not asked;
  * - a radical, and a charge an atom cannot carry with its bonds (a bonded chloride: chargedRadicalRefusal);
  * - more than 40 heavy atoms (MAX_BUILDER_HEAVY_ATOMS, the owner's cap);
  * - whatever the game's own structures.js reader would refuse as a target (targetSmilesRefusal: size,
@@ -40,6 +41,7 @@ import { isSolved } from "../../mark/solved";
 import { targetSmilesRefusal } from "../../mark/structuresFile";
 import { heavyAtomCount, MAX_BUILDER_HEAVY_ATOMS, NOT_CUTTABLE_REFUSAL, TOO_LARGE_FOR_SET } from "./cuts";
 import { MAX_BUILDER_PROBLEMS } from "./limits";
+import { TABLE_ELEMENTS, tableFinding, valenceList, type TableFinding } from "./valenceTable";
 
 export { BRACKETS_REFUSAL, NOT_CUTTABLE_REFUSAL };
 
@@ -51,9 +53,22 @@ export const XENON_REFUSAL = "It contains xenon, which the game's fragments use 
 export const EMPTY_REFUSAL = "It has no atoms.";
 /** A radical: the game's fragments cannot carry an unpaired electron (judged here, cheaply, before any check). */
 export const RADICAL_REFUSAL = "It has a radical (an unpaired electron), which the game's fragments cannot carry. Draw it without the radical, or delete it.";
-/** An atom with more bonds than its element can make (with its charge), named by element and charge. */
-export const VALENCE_REFUSAL = (atom: string) =>
-  `Its ${atom} atom has more bonds than ${atom} can make. Fix the bonds or the charge there, or delete the molecule.`;
+/** An atom whose bonds and hydrogens add up to a valence the table does not allow its element and charge. */
+export const VALENCE_REFUSAL = (atom: string, occupied: number, allowed: readonly number[]) =>
+  `Its ${atom} atom makes ${occupied} bond${occupied === 1 ? "" : "s"} (hydrogens counted); ${atom} makes ${valenceList(allowed)}. Fix the bonds or the charge there, or delete the molecule.`;
+/** An element the table does not list. */
+export const ELEMENT_REFUSAL = (symbol: string) =>
+  `It contains ${symbol}; problem sets take only ${TABLE_ELEMENTS.slice(0, -1).join(", ")} and ${TABLE_ELEMENTS[TABLE_ELEMENTS.length - 1]}. Delete the molecule, or draw it without ${symbol}.`;
+/** A charge the table does not list for its element. */
+export const CHARGE_NOT_TAKEN_REFUSAL = (atom: string) =>
+  `Its ${atom} atom has a charge problem sets do not take (only C+, C-, N+, N-, O+ and O-). Fix the charge there, or delete the molecule.`;
+
+/** The refusal for what the valence table found, for a drawn molecule. */
+export function tableRefusal(finding: TableFinding): string {
+  if (finding.kind === "element") return ELEMENT_REFUSAL(finding.symbol);
+  if (finding.kind === "charge") return CHARGE_NOT_TAKEN_REFUSAL(finding.name);
+  return VALENCE_REFUSAL(finding.name, finding.occupied, finding.allowed);
+}
 /** A charged atom that OpenChemLib can only read with an unpaired electron (a chloride bonded to carbon). */
 export const CHARGE_REFUSAL = (atom: string) =>
   `Its ${atom} atom cannot have that charge with these bonds (it would need an unpaired electron). Fix the charge there, or delete the molecule.`;
@@ -94,19 +109,6 @@ export function atomName(molecule: OCL.Molecule, atom: number): string {
   return `${molecule.getAtomLabel(atom)}${charge === 0 ? "" : `${size}${charge > 0 ? "+" : "-"}`}`;
 }
 
-/**
- * The first atom with more bonds than its element can make with its charge, or undefined: OpenChemLib's own
- * valence model (getFreeValence below zero), which counts a charge (N+ makes four bonds, B- four, O+ three) and
- * the hypervalent states of P, S, Cl, Br, I and others. Not validate(): it refuses a lone ion's unbalanced charge too.
- */
-export function impossibleValenceAtom(molecule: OCL.Molecule): number | undefined {
-  molecule.ensureHelperArrays(OCL.Molecule.cHelperNeighbours);
-  for (let atom = 0; atom < molecule.getAllAtoms(); atom++) {
-    if (molecule.getFreeValence(atom) < 0) return atom;
-  }
-  return undefined;
-}
-
 /** The first atom carrying a radical, or undefined. */
 export function radicalAtom(molecule: OCL.Molecule): number | undefined {
   for (let atom = 0; atom < molecule.getAllAtoms(); atom++) if (molecule.getAtomRadical(atom) !== 0) return atom;
@@ -120,8 +122,8 @@ function statesStereo(smiles: string): boolean {
 
 /**
  * Why a SMILES cannot be a builder target, or undefined (also used for a restored draft's SMILES): the
- * game's target rules, one connected part, no stated configuration, no xenon, no radical, no atom with more bonds
- * than it can make, at most 40 heavy atoms. Cheap:
+ * game's target rules, one connected part, no stated configuration, no xenon, no radical, every atom as the valence
+ * table allows (tableFinding), at most 40 heavy atoms. Cheap:
  * whether it can be cut (NOT_CUTTABLE_REFUSAL) is the worker's to say, with the default cuts.
  */
 export function builderTargetRefusal(smiles: string): string | undefined {
@@ -140,9 +142,10 @@ export function builderTargetRefusal(smiles: string): string | undefined {
   const radical = radicalAtom(molecule);
   // A charged atom given an unpaired electron is a charge it cannot carry, not a radical drawn on purpose.
   if (radical !== undefined) return molecule.getAtomCharge(radical) === 0 ? RADICAL_REFUSAL : CHARGE_REFUSAL(atomName(molecule, radical));
-  const overbonded = impossibleValenceAtom(molecule);
-  if (overbonded !== undefined) return VALENCE_REFUSAL(atomName(molecule, overbonded));
+  // Several parts first: a salt's counterion is refused as a salt, not for its charge.
   if (molecule.getFragments().length > 1) return SEVERAL_PARTS_REFUSAL;
+  const finding = tableFinding(molecule);
+  if (finding) return tableRefusal(finding);
   if (heavyAtomCount(molecule) > MAX_BUILDER_HEAVY_ATOMS) return SIZE_REFUSAL;
   if (statesStereo(smiles)) return STEREO_REFUSAL;
   return undefined;
@@ -176,6 +179,9 @@ export function readBuilderMolecule(object: MoleculeObject): BuilderMolecule {
   }
   // Parts are judged on the drawing itself, before a SMILES is written.
   if (molecule.getFragments().length > 1) return { status: "refused", objectId, reason: SEVERAL_PARTS_REFUSAL };
+  // The valence table on the drawing as the game read it, before any SMILES is written (a radical gets its own message).
+  const finding = radicalAtom(molecule) === undefined ? tableFinding(molecule) : undefined;
+  if (finding) return { status: "refused", objectId, reason: tableRefusal(finding) };
   let smiles: string;
   let idcode: string;
   try {

@@ -10,7 +10,7 @@ import type { MoleculeObject } from "@chemdraft/chem-core";
 import { applyPatch } from "@chemdraft/chem-core";
 import * as OCL from "openchemlib";
 import { emptyGameDocument, readDrawing } from "../../mark/molecule";
-import { appSmilesPasteDeps, importPastedText, PASTE_RADICAL, PASTE_SEVERAL_PARTS, type SmilesPasteDeps } from "./importStructures";
+import { appSmilesPasteDeps, importPastedText, PASTE_RADICAL, PASTE_SEVERAL_PARTS, PASTE_STEREO, type SmilesPasteDeps } from "./importStructures";
 import { readBuilderMolecule } from "./readMolecule";
 
 const CSP_EVAL_ERROR = "Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: script-src 'self' 'wasm-unsafe-eval'";
@@ -97,11 +97,10 @@ describe("SMILES paste with RDKit failing to load: the page's paste (OpenChemLib
     expect((await importPastedText("C[N+](C)(C)C", deps)).molecules).toHaveLength(1);
   });
 
-  it("keeps a stated configuration exactly (the tile then asks the tutor), and refuses a radical and several parts", async () => {
-    const [stereo] = (await importPastedText("C[C@H](O)CC", deps)).molecules;
-    expect(gameReading(stereo!)).toBe(canonical("C[C@H](O)CC"));
-    const [alkene] = (await importPastedText("C/C=C/C", deps)).molecules;
-    expect(gameReading(alkene!)).toBe(canonical("C/C=C/C"));
+  it("refuses a stated configuration before reading it (it is drawn on the canvas), and refuses a radical and several parts", async () => {
+    for (const smiles of ["C[C@H](O)CC", "C/C=C/C"]) {
+      expect((await importPastedText(smiles, deps)).refused).toEqual([{ item: smiles, reason: PASTE_STEREO }]);
+    }
     expect((await importPastedText("C[CH2]", deps)).refused).toEqual([{ item: "C[CH2]", reason: PASTE_RADICAL }]);
     expect((await importPastedText("C[N+](C)(C)C.[Cl-]", deps)).refused).toEqual([{ item: "C[N+](C)(C)C.[Cl-]", reason: PASTE_SEVERAL_PARTS }]);
     expect((await importPastedText("CCO.CC", deps)).molecules).toEqual([]);
