@@ -1175,7 +1175,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
       const heading = doc.createElement("p");
       heading.className = "b-report-heading b-ok";
       const problems = set.levels.reduce((sum, level) => sum + level.problems.length, 0);
-      heading.textContent = `structures.js is downloaded: ${set.levels.length} level${set.levels.length === 1 ? "" : "s"}, ${problems} problem${problems === 1 ? "" : "s"}. The game reads it with no notices.`;
+      heading.textContent = `structures.js is ready: ${set.levels.length} level${set.levels.length === 1 ? "" : "s"}, ${problems} problem${problems === 1 ? "" : "s"}. The game reads it with no notices. If your browser did not save it, press Done again.`;
       const how = doc.createElement("ul");
       for (const line of DONE_HOW_TO) {
         const item = doc.createElement("li");

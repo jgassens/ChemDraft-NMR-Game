@@ -445,7 +445,7 @@ describe("done", () => {
     type(tiles()[0]!.querySelector<HTMLInputElement>(".b-hint")!, "  Fruity smell  ");
     type(tiles()[1]!.querySelector<HTMLInputElement>(".b-time")!, "40");
     await click(page, byId("b-done"));
-    expect(byId("b-done-report").textContent).toMatch(/^structures\.js is downloaded: 2 levels, 4 problems/);
+    expect(byId("b-done-report").textContent).toContain("structures.js is ready: 2 levels, 4 problems. The game reads it with no notices. If your browser did not save it, press Done again.");
     expect(downloads).toHaveLength(1);
     const text = downloads[0]!;
     const bank = parseStructuresFile(text);
