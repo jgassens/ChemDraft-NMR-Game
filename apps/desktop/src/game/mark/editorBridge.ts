@@ -9,7 +9,7 @@
  *
  * No React and no ChemDraft UI imports, so the classic layout can read `hosted` at no cost.
  */
-import type { ChemDraftDocument, DocumentHistory, MoleculeObject } from "@chemdraft/chem-core";
+import type { ChemDraftDocument, MoleculeObject } from "@chemdraft/chem-core";
 import type { EditorNotice } from "../gameNotice";
 import type { GameElement } from "../ui/GameElementBar";
 
@@ -52,18 +52,6 @@ export interface EditorEndpoint {
    * `undoLabel` (the problem-set builder's imports). Left out by an editor that does not offer it.
    */
   appendDrawing?: (source: AppendDrawingSource, undoLabel: string) => AppendDrawingResult;
-  /**
-   * The drawing and its whole history (undo and redo entries) as they are now, opaque to the page, and a return
-   * to exactly that: no undo entry is made and the redo entries are the captured ones (the problem-set
-   * builder's multi-touch guard undoes a touch press this way). Left out by an editor that does not offer it.
-   */
-  captureDrawing?: () => DocumentHistory;
-  restoreDrawing?: (history: DocumentHistory) => void;
-  /**
-   * Run `listener` before every write to the drawing and every step through its history (undo and redo included),
-   * until the returned function is called: how the multi-touch guard knows a capture is still current.
-   */
-  watchDrawingWrites?: (listener: () => void) => () => void;
   /** NMR Match's resize fitting: the current zoom and a view-only scroll/zoom placement. */
   drawingViewScale?: () => number;
   placeDrawingView?: (request: DrawingViewRequest) => void;

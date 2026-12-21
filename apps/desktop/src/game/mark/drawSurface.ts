@@ -6,7 +6,7 @@
  * Mark's toolbar buttons only select ChemDraft's tools (TOOL_COMMANDS): every press, drag, click and key on
  * the canvas is then handled by ChemDraft exactly as in the desktop app.
  */
-import type { ChemDraftDocument, DocumentHistory, MoleculeObject } from "@chemdraft/chem-core";
+import type { ChemDraftDocument, MoleculeObject } from "@chemdraft/chem-core";
 import { isBlockedByModalDialog, shouldIgnoreShortcutTarget } from "@chemdraft/shortcut-engine";
 import type { AppendDrawingResult, AppendDrawingSource } from "./editorBridge";
 import type { Point } from "./molecule";
@@ -277,16 +277,4 @@ export interface EditorSurface extends DrawSurface {
    * the chemistry of a molecule on the way in.
    */
   appendDrawing(source: AppendDrawingSource, undoLabel: string): AppendDrawingResult;
-  /**
-   * The drawing and its whole history as they are now (opaque; undefined while the editor loads or when it offers
-   * no capture), for restoreDrawing.
-   */
-  captureDrawing?(): DocumentHistory | undefined;
-  /** Back to a captured drawing and history exactly: no undo entry is made, and the redo entries are as captured. */
-  restoreDrawing?(snapshot: DocumentHistory): void;
-  /**
-   * Run `listener` before every write to the drawing and every step through its history (undo and redo included)
-   * until the returned function is called; undefined while the editor loads or when it offers no watch.
-   */
-  watchDrawingWrites?(listener: () => void): (() => void) | undefined;
 }
