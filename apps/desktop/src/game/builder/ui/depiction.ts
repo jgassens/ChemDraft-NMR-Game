@@ -1,6 +1,7 @@
 /**
  * A tile's structure: a cleaned 2D depiction of the played target (OpenChemLib's own coordinates) with cut
- * marks on the cut bonds, the Start here piece highlighted and labelled, and a tap target on every bond.
+ * marks on the cut bonds, the Start here piece highlighted and labelled, a cut/join target on every bond,
+ * and a Start here target on every atom.
  *
  * Bond indices are the cut indices of cuts.ts (OpenChemLib's, after explicit hydrogens are removed). The
  * coordinates come from a copy of that same molecule, and each bond is drawn between the copy's atoms only
@@ -17,6 +18,8 @@ const BOND_PX = 46;
 const PADDING = 26;
 /** The tap target across a bond, CSS pixels (at least 24 px: the plan's minimum hit area). */
 export const BOND_HIT_PX = 28;
+/** The diameter of an atom's Start here tap target, CSS pixels at every drawing scale. */
+export const ATOM_HIT_PX = 44;
 /** How far from each end of a bond its tap target starts, as a share of the bond (the tile's drawing). */
 export const TILE_HIT_INSET = 0.16;
 /** The same in the enlarged cut view: shorter targets, so neighbouring bonds part at a smaller scale. */
@@ -195,6 +198,8 @@ export interface TileDrawingOptions {
   scale?: number;
   /** Where each tap target starts along its bond (TILE_HIT_INSET; ZOOM_HIT_INSET in the enlarged view). */
   hitInset?: number;
+  /** The atom the tutor chose for Start here, when they chose one. */
+  startAtom?: number;
 }
 
 export interface TileDrawing {
@@ -206,7 +211,8 @@ export interface TileDrawing {
 
 /**
  * Draw a target's tile structure. `fragments` gives the cuts and the Start here piece (null for one card).
- * Every bond gets a focusable tap target (`data-bond`), labelled with its atoms and whether it is cut.
+ * Every bond gets a focusable cut/join target (`data-bond`), and every atom a focusable Start here target
+ * (`data-atom`), each labelled with its current state.
  */
 export function drawTile(doc: Document, smiles: string, fragments: BuilderFragments, name: string, options: TileDrawingOptions = {}): TileDrawing {
   const scale = options.scale ?? 1;
@@ -226,7 +232,7 @@ export function drawTile(doc: Document, smiles: string, fragments: BuilderFragme
   const { width, height, atoms, bonds } = depiction;
   const svg = svgElement(doc, "svg", {
     viewBox: `0 0 ${width.toFixed(1)} ${height.toFixed(1)}`, width: (width * scale).toFixed(1), height: (height * scale).toFixed(1),
-    role: "group", "aria-label": `Structure of ${name || "this problem"}; tap a single bond to cut or join it`, class: "b-structure"
+    role: "group", "aria-label": `Structure of ${name || "this problem"}; tap a single bond to cut or join it, or an atom to start there`, class: "b-structure"
   });
   // Start here: a soft halo under its atoms and bonds.
   const halo = svgElement(doc, "g", { class: "b-start-halo", "aria-hidden": "true" });
@@ -279,6 +285,14 @@ export function drawTile(doc: Document, smiles: string, fragments: BuilderFragme
     labels.append(text);
   });
   svg.append(labels);
+  const atomTargets = svgElement(doc, "g", { class: "b-atom-targets", "aria-hidden": "true" });
+  atoms.forEach((atom, index) => {
+    atomTargets.append(svgElement(doc, "circle", {
+      cx: atom.x, cy: atom.y, r: 10,
+      class: options.startAtom === index ? "b-atom-target b-atom-target-chosen" : "b-atom-target"
+    }));
+  });
+  svg.append(atomTargets);
   if (fragments.startHere !== null && startAtoms.size > 0) {
     const members = [...startAtoms].map(atom => atoms[atom]!);
     const cx = members.reduce((sum, atom) => sum + atom.x, 0) / members.length;
@@ -301,6 +315,15 @@ export function drawTile(doc: Document, smiles: string, fragments: BuilderFragme
       "aria-label": `${kind} bond ${depiction.atomLabels[bond.from]}–${depiction.atomLabels[bond.to]} (bond ${bond.index}), ${cut ? "cut" : "not cut"}`
     });
     hits.append(hit);
+  });
+  atoms.forEach((atom, index) => {
+    const chosen = options.startAtom === index;
+    hits.append(svgElement(doc, "line", {
+      x1: atom.x, y1: atom.y, x2: atom.x + 0.01, y2: atom.y,
+      class: "b-atom-hit", "data-atom": index, tabindex: 0, role: "button", "stroke-width": ATOM_HIT_PX,
+      "aria-pressed": String(chosen),
+      "aria-label": `${depiction.atomLabels[index]} atom (atom ${index}), ${chosen ? "chosen Start here atom" : "make its piece Start here"}`
+    }));
   });
   svg.append(hits);
   return { element: svg, editable: true };

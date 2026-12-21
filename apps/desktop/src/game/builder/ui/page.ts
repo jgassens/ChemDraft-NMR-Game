@@ -1,7 +1,7 @@
 /**
  * The Problem Setter page (/builder/): Step 1, the canvas (ChemDraft's editor, the game's surface) with a small
  * toolbar, a paste box and an upload; Step 2, the problems by level, each a tile whose bonds are tapped to cut
- * (with an enlarged cut view for small screens); Done, which writes structures.js, has the game's own reader parse
+ * and whose atoms choose Start here (with an enlarged view for small screens); Done, which writes structures.js, has the game's own reader parse
  * that exact text, and downloads it only when the game would read it with no notices.
  *
  * Everything the page needs from outside (the editor, the checks, the name lookup, storage, SMILES paste, the
@@ -24,7 +24,7 @@
 import type { ChemDraftDocument } from "@chemdraft/chem-core";
 import { DRAFT_RESTORE_REFUSED, markToolForKey, type DrawTool, type EditorSurface } from "../../mark/drawSurface";
 import { createBuilderChecks, SET_TILE, type BuilderChecks } from "../core/checksClient";
-import { fragmentsForCuts, TOO_MANY_WAYS, type BuilderFragments } from "../core/cuts";
+import { fragmentsForCuts, fragmentsStartingAtAtom, TOO_MANY_WAYS, type BuilderFragments } from "../core/cuts";
 import {
   FOREIGN_PASTE, importPastedPng, importPastedText, importStructureFile, MAX_IMPORT_BYTES, TOO_LARGE, type ImportResult, type SmilesPasteDeps
 } from "../core/importStructures";
@@ -540,11 +540,11 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     if (!problem.smiles) return undefined;
     const key = cutsKey(problem.smiles, problem.cuts);
     const cached = fragmentsCache.get(problem.id);
-    if (cached?.key === key) return cached.fragments;
+    if (cached?.key === key) return fragmentsStartingAtAtom(cached.fragments, problem.startAtom);
     try {
       const fragments = fragmentsForCuts(problem.smiles, problem.cuts);
       fragmentsCache.set(problem.id, { key, fragments });
-      return fragmentsCache.get(problem.id)!.fragments;
+      return fragmentsStartingAtAtom(fragments, problem.startAtom);
     } catch {
       return undefined;
     }
@@ -570,7 +570,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     view.structure.append(retry);
   };
 
-  const renderStructure = (view: TileView, problem: Problem, focusBond?: number) => {
+  const renderStructure = (view: TileView, problem: Problem, focusBond?: number, focusAtom?: number) => {
     view.structure.replaceChildren();
     if (problem.refusal || !problem.smiles) {
       const text = doc.createElement("p");
@@ -620,7 +620,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
       appendRetry(view, problem);
       return;
     }
-    const drawing = drawTile(doc, problem.smiles, fragments, problem.name);
+    const drawing = drawTile(doc, problem.smiles, fragments, problem.name, { startAtom: problem.startAtom });
     view.structure.append(drawing.element);
     const pieces = doc.createElement("p");
     pieces.className = "b-pieces";
@@ -637,6 +637,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     }
     appendRetry(view, problem);
     if (focusBond !== undefined) view.structure.querySelector<SVGElement>(`[data-bond="${focusBond}"]`)?.focus();
+    if (focusAtom !== undefined) view.structure.querySelector<SVGElement>(`[data-atom="${focusAtom}"]`)?.focus();
   };
 
   const statusText = (problem: Problem, message?: string) => {
@@ -649,15 +650,15 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     return parts.join(" ");
   };
 
-  const refreshTile = (problemId: string, focusBond?: number) => {
+  const refreshTile = (problemId: string, focusBond?: number, focusAtom?: number) => {
     const view = tiles.get(problemId);
     const problem = state.problems[problemId];
     if (!view || !problem) return;
     view.root.classList.toggle("b-tile-refused", !!problem.refusal);
     view.root.classList.toggle("b-tile-checking", busy(problem));
-    renderStructure(view, problem, focusBond);
+    renderStructure(view, problem, focusBond, focusAtom);
     view.status.textContent = statusText(problem, view.message);
-    if (zoomProblem === problemId) renderZoom();
+    if (zoomProblem === problemId) renderZoom(focusBond, focusAtom);
   };
 
   /** Check a problem's cuts off the UI thread: its saved cuts when they are for this target, else the defaults. */
@@ -754,6 +755,24 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     })());
   };
 
+  const tapAtom = (problemId: string, atom: number, from: "tile" | "zoom") => {
+    const problem = state.problems[problemId];
+    const view = tiles.get(problemId);
+    if (!problem?.smiles || !view) return;
+    if (busy(problem)) {
+      view.message = TAP_WAIT;
+      view.status.textContent = statusText(problem, view.message);
+      if (zoomProblem === problemId) zoomStatus.textContent = view.status.textContent;
+      return;
+    }
+    view.message = undefined;
+    state = updateProblem(state, problemId, { startAtom: atom });
+    refreshTile(problemId, undefined, from === "tile" ? atom : undefined);
+    if (from === "zoom" && zoomProblem === problemId) zoomView.querySelector<SVGElement>(`[data-atom="${atom}"]`)?.focus();
+    scheduleSave();
+    updateDone();
+  };
+
   const createTile = (problem: Problem): TileView => {
     const tile = doc.createElement("article");
     tile.className = "b-tile";
@@ -820,14 +839,22 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
       scheduleSave();
     });
     view.structure.addEventListener("click", event => {
-      const hit = (event.target as Element).closest?.("[data-bond]");
-      if (hit) tapBond(id, Number(hit.getAttribute("data-bond")), "tile");
+      const atom = (event.target as Element).closest?.("[data-atom]");
+      if (atom) {
+        tapAtom(id, Number(atom.getAttribute("data-atom")), "tile");
+        return;
+      }
+      const bond = (event.target as Element).closest?.("[data-bond]");
+      if (bond) tapBond(id, Number(bond.getAttribute("data-bond")), "tile");
     });
     view.structure.addEventListener("keydown", event => {
-      const hit = (event.target as Element).closest?.("[data-bond]");
-      if (!hit || (event.key !== "Enter" && event.key !== " ")) return;
+      if (event.key !== "Enter" && event.key !== " ") return;
+      const atom = (event.target as Element).closest?.("[data-atom]");
+      const bond = (event.target as Element).closest?.("[data-bond]");
+      if (!atom && !bond) return;
       event.preventDefault();
-      tapBond(id, Number(hit.getAttribute("data-bond")), "tile");
+      if (atom) tapAtom(id, Number(atom.getAttribute("data-atom")), "tile");
+      else tapBond(id, Number(bond!.getAttribute("data-bond")), "tile");
     });
     tiles.set(id, view);
     refreshTile(id);
@@ -939,7 +966,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
   // ---------------------------------------------------------------------------------------------------------
   // The enlarged cut view: one molecule, scaled so that no two bonds' tap targets overlap, scrolling as needed.
 
-  const renderZoom = (focusBond?: number) => {
+  const renderZoom = (focusBond?: number, focusAtom?: number) => {
     const problem = zoomProblem ? state.problems[zoomProblem] : undefined;
     if (!problem) return;
     const view = tiles.get(problem.id);
@@ -958,7 +985,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     // As large as fills the view's width and the window's height left for it (the card's head and the pieces
     // line take the rest); nothing is known when the view is not laid out (tests), and the parting scale holds.
     const scale = zoomScale(depiction, { width: Math.max(0, zoomView.clientWidth - 24), height: Math.max(0, win.innerHeight - 200) });
-    const drawing = drawTile(doc, problem.smiles, fragments, problem.name, { scale, hitInset: ZOOM_HIT_INSET });
+    const drawing = drawTile(doc, problem.smiles, fragments, problem.name, { scale, hitInset: ZOOM_HIT_INSET, startAtom: problem.startAtom });
     drawing.element.classList.add("b-zoom-structure");
     drawing.element.setAttribute("data-scale", scale.toFixed(3));
     zoomView.append(drawing.element);
@@ -967,6 +994,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     pieces.textContent = piecesText(fragments);
     zoomView.append(pieces);
     if (focusBond !== undefined) zoomView.querySelector<SVGElement>(`[data-bond="${focusBond}"]`)?.focus();
+    if (focusAtom !== undefined) zoomView.querySelector<SVGElement>(`[data-atom="${focusAtom}"]`)?.focus();
   };
   const openZoom = (problemId: string, opener: HTMLElement) => {
     zoomProblem = problemId;
@@ -997,14 +1025,23 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     }
   });
   zoomView.addEventListener("click", event => {
-    const hit = (event.target as Element).closest?.("[data-bond]");
-    if (hit && zoomProblem) tapBond(zoomProblem, Number(hit.getAttribute("data-bond")), "zoom");
+    if (!zoomProblem) return;
+    const atom = (event.target as Element).closest?.("[data-atom]");
+    if (atom) {
+      tapAtom(zoomProblem, Number(atom.getAttribute("data-atom")), "zoom");
+      return;
+    }
+    const bond = (event.target as Element).closest?.("[data-bond]");
+    if (bond) tapBond(zoomProblem, Number(bond.getAttribute("data-bond")), "zoom");
   });
   zoomView.addEventListener("keydown", event => {
-    const hit = (event.target as Element).closest?.("[data-bond]");
-    if (!hit || !zoomProblem || (event.key !== "Enter" && event.key !== " ")) return;
+    if (!zoomProblem || (event.key !== "Enter" && event.key !== " ")) return;
+    const atom = (event.target as Element).closest?.("[data-atom]");
+    const bond = (event.target as Element).closest?.("[data-bond]");
+    if (!atom && !bond) return;
     event.preventDefault();
-    tapBond(zoomProblem, Number(hit.getAttribute("data-bond")), "zoom");
+    if (atom) tapAtom(zoomProblem, Number(atom.getAttribute("data-atom")), "zoom");
+    else tapBond(zoomProblem, Number(bond!.getAttribute("data-bond")), "zoom");
   });
 
   // ---------------------------------------------------------------------------------------------------------

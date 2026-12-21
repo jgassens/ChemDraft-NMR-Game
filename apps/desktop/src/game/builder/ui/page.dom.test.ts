@@ -18,12 +18,14 @@ import { fileURLToPath } from "node:url";
 import * as OCL from "openchemlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseStructuresFile } from "../../mark/structuresFile";
+import { fragmentsForProblem } from "../../mark/fragments";
+import { suggestedStartFragment } from "../../mark/suggestedStart";
 import { BRACKETS_REFUSAL } from "../../mark/brackets";
 import { emptyGameDocument, nativeMolecule } from "../../mark/molecule";
 import { CHECKS_FAILED } from "../core/checks";
 import { MAX_PROBLEM_NAME_LENGTH } from "../core/limits";
 import { createBuilderChecks, type BuilderChecks } from "../core/checksClient";
-import { CANNOT_JOIN, CHECK_TOO_LONG, cuttableBonds, defaultCuts, fragmentsForCuts, NOT_SINGLE, toggleCut } from "../core/cuts";
+import { CANNOT_JOIN, CHECK_TOO_LONG, cuttableBonds, cutTarget, defaultCuts, fragmentsForCuts, fragmentsStartingAtAtom, NOT_SINGLE, toggleCut } from "../core/cuts";
 import { FOREIGN_PASTE, type SmilesPasteDeps } from "../core/importStructures";
 import type { NameLookup } from "../core/nameLookup";
 import { STEREO_REFUSAL, TOO_MANY_MOLECULES } from "../core/readMolecule";
@@ -290,6 +292,38 @@ describe("step 1: structures", () => {
     expect(surface.appendLabels).toEqual(["Add set.chemdraft"]);
     expect(byId("b-import-report").textContent).toContain("set.chemdraft: 2 molecules added");
   });
+
+  it("puts H after C and before N, and exports an explicitly drawn H as the [H] import paths do", async () => {
+    const { surface, page, downloads } = await mount();
+    const tools = [...document.querySelectorAll<HTMLButtonElement>("[data-builder-tool]")].map(button => button.dataset.builderTool);
+    expect(tools.indexOf("atom-H")).toBe(tools.indexOf("atom-C") + 1);
+    expect(tools.indexOf("atom-H")).toBe(tools.indexOf("atom-N") - 1);
+    await click(page, document.querySelector<HTMLButtonElement>('[data-builder-tool="atom-H"]')!);
+    expect(surface.tool).toBe("atom-H");
+
+    const empty = createEmptyDocument();
+    const drawn = nativeMolecule(empty, "drawn-h", [
+      { id: "c1", element: "C", x: 250, y: 250, formalCharge: 0 },
+      { id: "c2", element: "C", x: 272, y: 250, formalCharge: 0 },
+      { id: "o", element: "O", x: 294, y: 250, formalCharge: 0 },
+      { id: "h", element: "H", x: 316, y: 250, formalCharge: 0 }
+    ], [
+      { id: "b1", fromAtomId: "c1", toAtomId: "c2", order: "single" },
+      { id: "b2", fromAtomId: "c2", toAtomId: "o", order: "single" },
+      { id: "b3", fromAtomId: "o", toAtomId: "h", order: "single" }
+    ]);
+    expect(surface.appendDrawing([drawn], "test").appended).toBe(true);
+    await next(page);
+    expect(Object.values(page.state.problems)[0]!.smiles).toBe(canonical("CCO"));
+    type(tiles()[0]!.querySelector<HTMLInputElement>(".b-name")!, "ethanol");
+    await click(page, byId("b-done"));
+    expect(downloads).toHaveLength(1);
+    const bank = parseStructuresFile(downloads[0]!);
+    expect(bank.notices).toEqual([]);
+    const problem = bank.levels[0]!.problems[0]!;
+    expect(problem.smiles).toBe(canonical("CCO"));
+    expect(fragmentsForProblem(problem).some(fragment => fragment.atoms.some(atom => atom.element === "O" && atom.hCount === 1))).toBe(true);
+  });
 });
 
 describe("step 2: problems", () => {
@@ -323,6 +357,78 @@ describe("step 2: problems", () => {
     expect(tileOf(page, id!).querySelector(".b-tile-status")!.textContent).not.toContain(NOT_SINGLE);
     expect(tileOf(page, id!).querySelector(`[data-bond="${single}"]`)!.getAttribute("aria-pressed")).toBe("false");
     expect(tileOf(page, id!).querySelector(".b-start-label")?.textContent).toBe("Start here");
+  });
+
+  it("starts diethylamine at N after an atom tap, keeps that start through cut/join, and exports it first", async () => {
+    const { surface, page, downloads } = await mount();
+    const [id] = place(surface, "CCNCC");
+    await next(page);
+    const smiles = canonical("CCNCC");
+    const molecule = cutTarget(smiles).molecule;
+    const nitrogen = Array.from({ length: molecule.getAllAtoms() }, (_, atom) => atom).find(atom => molecule.getAtomLabel(atom) === "N")!;
+    const problem = () => Object.values(page.state.problems)[0]!;
+    const expectedPieces = () => piecesText(fragmentsStartingAtAtom(fragmentsForCuts(smiles, problem().cuts), nitrogen));
+    tileOf(page, id!).querySelector<SVGElement>(`[data-atom="${nitrogen}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await page.settle();
+    expect(problem().startAtom).toBe(nitrogen);
+    expect(tileOf(page, id!).querySelector(`[data-atom="${nitrogen}"]`)!.getAttribute("aria-pressed")).toBe("true");
+    expect(tileOf(page, id!).querySelector(".b-pieces")!.textContent).toBe(expectedPieces());
+    expect(tileOf(page, id!).querySelector(".b-pieces")!.textContent).toContain("*N*");
+
+    const bond = problem().cuts.find(cut => [molecule.getBondAtom(0, cut), molecule.getBondAtom(1, cut)].includes(nitrogen))!;
+    const beforeJoin = tileOf(page, id!).querySelector(".b-pieces")!.textContent;
+    tileOf(page, id!).querySelector<SVGElement>(`[data-bond="${bond}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await page.settle();
+    expect(problem().cuts).not.toContain(bond);
+    expect(problem().startAtom).toBe(nitrogen);
+    expect(tileOf(page, id!).querySelector(".b-pieces")!.textContent).toBe(expectedPieces());
+    expect(tileOf(page, id!).querySelector(".b-pieces")!.textContent).not.toBe(beforeJoin);
+
+    tileOf(page, id!).querySelector<SVGElement>(`[data-bond="${bond}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await page.settle();
+    expect(problem().cuts).toContain(bond);
+    expect(tileOf(page, id!).querySelector(".b-pieces")!.textContent).toBe(expectedPieces());
+    expect(tileOf(page, id!).querySelector(".b-pieces")!.textContent).toBe(beforeJoin);
+
+    type(tileOf(page, id!).querySelector<HTMLInputElement>(".b-name")!, "diethylamine");
+    await click(page, byId("b-done"));
+    expect(downloads).toHaveLength(1);
+    expect(downloads[0]).not.toContain("startAtom");
+    const bank = parseStructuresFile(downloads[0]!);
+    expect(bank.notices).toEqual([]);
+    const read = bank.levels[0]!.problems[0]!;
+    const fragments = fragmentsForProblem(read);
+    expect(fragments[0]!.atoms.some(atom => atom.element === "N" && atom.hCount === 1)).toBe(true);
+    expect(suggestedStartFragment(read, fragments)).toBe(0);
+  });
+
+  it("chooses Start here atoms with Space on a card and Enter in Zoom, keeping keyboard focus", async () => {
+    const { surface, page } = await mount();
+    const [id] = place(surface, "CCNCC");
+    await next(page);
+    const molecule = cutTarget(canonical("CCNCC")).molecule;
+    const nitrogen = Array.from({ length: molecule.getAllAtoms() }, (_, atom) => atom).find(atom => molecule.getAtomLabel(atom) === "N")!;
+    const problem = () => Object.values(page.state.problems)[0]!;
+    const cardAtom = tileOf(page, id!).querySelector<SVGElement>(`[data-atom="${nitrogen}"]`)!;
+    cardAtom.focus();
+    const cardKey = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+    cardAtom.dispatchEvent(cardKey);
+    await page.settle();
+    expect(cardKey.defaultPrevented).toBe(true);
+    expect(problem().startAtom).toBe(nitrogen);
+    expect(document.activeElement).toBe(tileOf(page, id!).querySelector(`[data-atom="${nitrogen}"]`));
+
+    await click(page, tileOf(page, id!).querySelector<HTMLButtonElement>(".b-zoom-open")!);
+    const carbon = Array.from({ length: molecule.getAllAtoms() }, (_, atom) => atom).find(atom => molecule.getAtomLabel(atom) === "C")!;
+    const zoomAtom = byId("b-zoom-view").querySelector<SVGElement>(`[data-atom="${carbon}"]`)!;
+    zoomAtom.focus();
+    const zoomKey = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    zoomAtom.dispatchEvent(zoomKey);
+    await page.settle();
+    expect(zoomKey.defaultPrevented).toBe(true);
+    expect(problem().startAtom).toBe(carbon);
+    expect(document.activeElement).toBe(byId("b-zoom-view").querySelector(`[data-atom="${carbon}"]`));
+    expect(byId("b-zoom-view").querySelector(`[data-atom="${carbon}"]`)!.getAttribute("aria-pressed")).toBe("true");
   });
 
   it("cuts a ring bond by keyboard, and refuses cuts the game could not join", async () => {

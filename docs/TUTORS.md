@@ -13,7 +13,7 @@ There are two steps and a Done button.
 
 Every molecule on the canvas becomes one problem. There are three ways to get them there, and you can mix them.
 
-- **Draw them.** The toolbar has single, double and triple bonds, a benzene ring, C, N, O, S, F, Cl and Br, an
+- **Draw them.** The toolbar has single, double and triple bonds, a benzene ring, C, H, N, O, S, F, Cl and Br, an
   eraser, and Undo and Redo.
 - **Paste them.** Paste SMILES, one per line, into the canvas or the paste box and the molecules come in at
   once. **Add** is for SMILES you typed or pasted into the box that haven't been brought in yet. A name typed after
@@ -62,8 +62,10 @@ Each molecule now has a tile, grouped by level.
   set of cuts. Tap a single bond to cut it, and tap it again to join it. Only single bonds between two heavy
   atoms can be cut (not aromatic bonds, and not the N–O of a nitro group). **Zoom** makes the molecule big enough
   to tap each bond. The Setter checks every cut, so it refuses one that would leave a piece the game can't join.
-- **Start here.** The heaviest piece is marked Start here. It's the card the game suggests a student start
-  from, not where it puts the cards. You change which piece that is by changing the cuts. A molecule left as one card has no Start here.
+- **Start here.** The heaviest piece is marked Start here at first. Tap an atom to make the piece containing it
+  Start here instead, in the tile or in **Zoom**. Cutting or joining bonds keeps Start here on the piece holding
+  that atom. It's the card the game suggests a student start from, not where it puts the cards. A molecule left
+  as one card has no Start here.
 
 A tile says "Checking…" while its cuts are checked. If a check doesn't finish, the tile says "Not checked yet"
 and keeps your cuts; press **Retry**. A molecule with too many ways to cut starts uncut, and you mark the cuts

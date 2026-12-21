@@ -6,8 +6,8 @@
  */
 import * as OCL from "openchemlib";
 import { describe, expect, it } from "vitest";
-import { cutTarget, defaultCuts, fragmentsForCuts } from "../core/cuts";
-import { BOND_HIT_PX, depictTargetSmiles, drawTile, MAX_ZOOM, MAX_ZOOM_BOND_PX, NOT_DRAWN, zoomScale } from "./depiction";
+import { cutTarget, defaultCuts, fragmentsForCuts, fragmentsStartingAtAtom } from "../core/cuts";
+import { ATOM_HIT_PX, BOND_HIT_PX, depictTargetSmiles, drawTile, MAX_ZOOM, MAX_ZOOM_BOND_PX, NOT_DRAWN, zoomScale } from "./depiction";
 
 const canonical = (smiles: string) => OCL.Molecule.fromSmiles(smiles).toIsomericSmiles();
 
@@ -31,6 +31,27 @@ describe("the tile drawing", () => {
     }
     expect(element.querySelectorAll(".b-cut-mark")).toHaveLength(fragments.cuts.length);
     expect(element.querySelectorAll(".b-start-label")).toHaveLength(fragments.startHere === null ? 0 : 1);
+    const atomHits = [...element.querySelectorAll(".b-atom-hit")];
+    expect(atomHits.map(hit => Number(hit.getAttribute("data-atom")))).toEqual(depiction.atoms.map((_, atom) => atom));
+    expect(element.querySelectorAll(".b-atom-target")).toHaveLength(depiction.atoms.length);
+    expect(ATOM_HIT_PX).toBeGreaterThanOrEqual(44);
+    for (const hit of atomHits) {
+      expect(Number(hit.getAttribute("stroke-width"))).toBe(ATOM_HIT_PX);
+      expect(hit.getAttribute("tabindex")).toBe("0");
+      expect(hit.getAttribute("role")).toBe("button");
+      expect(hit.getAttribute("aria-label")).toContain("Start here");
+    }
+  });
+
+  it("marks the atom chosen for Start here", () => {
+    const smiles = canonical("CCNCC");
+    const molecule = cutTarget(smiles).molecule;
+    const nitrogen = Array.from({ length: molecule.getAllAtoms() }, (_, atom) => atom).find(atom => molecule.getAtomLabel(atom) === "N")!;
+    const fragments = fragmentsStartingAtAtom(defaultCuts(smiles)!.fragments, nitrogen);
+    const { element } = drawTile(document, smiles, fragments, "diethylamine", { startAtom: nitrogen });
+    expect(element.querySelector(`[data-atom="${nitrogen}"]`)!.getAttribute("aria-pressed")).toBe("true");
+    expect(element.querySelector(".b-atom-target-chosen")).not.toBeNull();
+    expect(element.querySelectorAll("[data-atom][aria-pressed=\"true\"]")).toHaveLength(1);
   });
 
   it("labels hetero atoms, isotopes and charges", () => {

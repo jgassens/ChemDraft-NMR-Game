@@ -181,6 +181,18 @@ export interface BuilderFragments {
   startHere: 0 | null;
 }
 
+/** Put the piece holding a chosen target atom first; keep the existing Start here choice when it is not present. */
+export function fragmentsStartingAtAtom(fragments: BuilderFragments, atom: number | undefined): BuilderFragments {
+  if (atom === undefined || fragments.startHere === null) return fragments;
+  const start = fragments.templates.findIndex(template => template.atoms.some(entry => entry.source === atom));
+  if (start <= 0) return fragments;
+  return {
+    ...fragments,
+    templates: [fragments.templates[start]!, ...fragments.templates.filter((_, index) => index !== start)],
+    readBack: [fragments.readBack[start]!, ...fragments.readBack.filter((_, index) => index !== start)]
+  };
+}
+
 export class CutError extends Error {
   constructor(message: string) {
     super(message);

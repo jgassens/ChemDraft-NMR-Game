@@ -112,6 +112,19 @@ describe("the Problem Setter's canvas under touch", () => {
     expect(bondCount()).toBe(1);
   });
 
+  it("draws an explicit H with the H tool", async () => {
+    await mountBuilderCanvas();
+    const { moleculeId } = await drawingWithOneBond();
+    const before = pageMolecules(surface!.document!)[0]!;
+    const target = before.atoms[0]!;
+    await act(async () => surface!.selectTool("atom-H"));
+    await touch("pointerdown", 15, target, true, moleculeId);
+    await touch("pointerup", 15, target, true, moleculeId);
+    const atoms = pageMolecules(surface!.document!)[0]!.atoms;
+    expect(atoms.map(atom => atom.element).sort()).toEqual(["C", "H"]);
+    expect(surface!.tool).toBe("atom-H");
+  });
+
   it("commits no dragged bond when a second finger lands on the canvas, and draws again afterwards", async () => {
     await mountBuilderCanvas();
     await startDrag(11, { x: 200, y: 300 });

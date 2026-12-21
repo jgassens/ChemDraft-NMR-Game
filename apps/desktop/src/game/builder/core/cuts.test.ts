@@ -10,7 +10,7 @@ import { OPEN_VALENCE, templateFromSmiles, type FragmentTemplate } from "../../m
 import { isSolved } from "../../mark/solved";
 import { assembledStructure, cutBondPairs } from "../../mark/testMolecules";
 import {
-  CANNOT_JOIN, clearCutCaches, cutTarget, cuttableBonds, defaultCuts, faithfulCheck, fragmentWeight, fragmentsForCuts, HYDROGEN_BOND, isCuttableBond,
+  CANNOT_JOIN, clearCutCaches, cutTarget, cuttableBonds, defaultCuts, faithfulCheck, fragmentWeight, fragmentsForCuts, fragmentsStartingAtAtom, HYDROGEN_BOND, isCuttableBond,
   MAX_BUILDER_HEAVY_ATOMS, NITRO_BOND, NO_SUCH_BOND, NOT_SINGLE, startHereIndex, toggleCut, TOO_LARGE_FOR_SET, CutError
 } from "./cuts";
 import { CHECK_BUDGET_MS } from "./limits";
@@ -216,6 +216,27 @@ describe("Start here", () => {
     const dioxane = defaultCuts(canonical("C1COCCO1"))!.fragments.templates;
     expect(dioxane.map(template => template.formula).sort()).toEqual(["CH2", "CH2", "CH2", "CH2", "O", "O"]);
     expect(dioxane[0].formula).toBe("O");
+  });
+
+  it("follows a chosen atom through a join and a cut, and falls back when the atom is absent", () => {
+    const smiles = canonical("CCNCC");
+    const molecule = cutTarget(smiles).molecule;
+    const nitrogen = Array.from({ length: molecule.getAllAtoms() }, (_, atom) => atom).find(atom => molecule.getAtomLabel(atom) === "N")!;
+    const initial = fragmentsStartingAtAtom(defaultCuts(smiles)!.fragments, nitrogen);
+    expect(initial.templates[0]!.atoms.some(atom => atom.source === nitrogen)).toBe(true);
+    const bond = initial.cuts.find(cut => [molecule.getBondAtom(0, cut), molecule.getBondAtom(1, cut)].includes(nitrogen))!;
+    const joined = toggleCut(smiles, initial.cuts, bond);
+    expect(joined.ok).toBe(true);
+    if (!joined.ok) return;
+    const afterJoin = fragmentsStartingAtAtom(joined.fragments, nitrogen);
+    expect(afterJoin.templates[0]!.atoms.some(atom => atom.source === nitrogen)).toBe(true);
+    expect(afterJoin.templates[0]!.atoms.length).toBeGreaterThan(initial.templates[0]!.atoms.length);
+    const cut = toggleCut(smiles, afterJoin.cuts, bond);
+    expect(cut.ok).toBe(true);
+    if (!cut.ok) return;
+    const afterCut = fragmentsStartingAtAtom(cut.fragments, nitrogen);
+    expect(afterCut.templates[0]!.atoms.some(atom => atom.source === nitrogen)).toBe(true);
+    expect(fragmentsStartingAtAtom(afterCut, 999)).toBe(afterCut);
   });
 
   it("is none for one card: benzene", () => {

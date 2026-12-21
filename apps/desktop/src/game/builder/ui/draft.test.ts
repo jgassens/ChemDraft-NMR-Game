@@ -37,6 +37,12 @@ describe("the draft", () => {
     expect(parseDraft(draftText(saved))).toEqual(saved);
   });
 
+  it("round-trips the chosen Start here atom", () => {
+    const saved = draft();
+    saved.problems[0] = { ...saved.problems[0]!, startAtom: 1 };
+    expect(parseDraft(draftText(saved))).toEqual(saved);
+  });
+
   it("saves a problem's typed name only while its molecule is on the canvas, keeping the problem's other fields", () => {
     const state = { levels: draft().levels, problems: {}, nextId: 5 };
     const base = draft().problems[0]!;
@@ -74,6 +80,7 @@ describe("the draft", () => {
     ["a problem in two levels", JSON.stringify({ ...JSON.parse(draftText(draft())), levels: [{ id: "a", title: "", problemIds: ["problem-2"] }, { id: "b", title: "", problemIds: ["problem-2"] }] })],
     ["a problem in no level", JSON.stringify({ ...JSON.parse(draftText(draft())), levels: [{ id: "a", title: "", problemIds: [] }] })],
     ["cuts that are not bond numbers", JSON.stringify({ ...JSON.parse(draftText(draft())), problems: [{ ...draft().problems[0], cuts: [-1] }] })],
+    ["a Start here atom that is not an atom number", JSON.stringify({ ...JSON.parse(draftText(draft())), problems: [{ ...draft().problems[0], startAtom: -1 }] })],
     ["an unknown stereo choice", JSON.stringify({ ...JSON.parse(draftText(draft())), problems: [{ ...draft().problems[0], stereoRemoved: "all" }] })],
     ["a drawing that is not a document", JSON.stringify({ ...JSON.parse(draftText(draft())), document: "{\"pages\":3}" })],
     ["step 2 with no drawing", JSON.stringify({ ...JSON.parse(draftText(draft())), document: undefined })],
