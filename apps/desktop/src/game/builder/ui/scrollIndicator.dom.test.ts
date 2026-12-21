@@ -150,6 +150,14 @@ describe("a scroll area the indicator leaves alone", () => {
     expect(drawn(indicator, "y")).toBe(true);
   });
 
+  it("still draws where fractional borders at a browser zoom level leave under a pixel between offset and client sizes", () => {
+    // 0.67px borders: offsetWidth rounds to 302 against a 300 client width, leaving 0.66px that is no scrollbar.
+    const { layer, scroller } = area({ scrollHeight: 800, offsetWidth: 302, offsetHeight: 202 });
+    scroller.style.border = "0.67px solid black";
+    const indicator = keep(attachScrollIndicator(scroller, layer));
+    expect(drawn(indicator, "y")).toBe(true);
+  });
+
   it("draws nothing when nothing overflows, or the area is not laid out", () => {
     const { layer, scroller, sizes } = area();
     const indicator = keep(attachScrollIndicator(scroller, layer));
@@ -247,6 +255,64 @@ describe("the page's own indicator", () => {
     page({ scrollHeight: 600 }, 1024);
     const fits = keep(attachPageScrollIndicator(document, root));
     expect(fits.element.hidden).toBe(true);
+  });
+
+  /** A stand-in for window.visualViewport: changeable geometry plus the events it fires. */
+  function visualViewport(initial: { width: number; height: number; offsetLeft: number; offsetTop: number; pageTop: number }) {
+    const target = new EventTarget();
+    const viewport = Object.assign(target, { ...initial, pageLeft: 0, scale: 1, onresize: null, onscroll: null, onscrollend: null });
+    vi.stubGlobal("visualViewport", viewport);
+    return viewport;
+  }
+
+  it("follows the visual viewport where there is one (a pinch zoom, an open keyboard), updating on its events", () => {
+    page({ scrollHeight: 2400 }, 1024);
+    const viewport = visualViewport({ width: 512, height: 300, offsetLeft: 400, offsetTop: 150, pageTop: 150 });
+    const added = vi.spyOn(viewport, "addEventListener");
+    const removed = vi.spyOn(viewport, "removeEventListener");
+    const root = document.body.appendChild(document.createElement("main"));
+    const indicator = attachPageScrollIndicator(document, root);
+    expect(added).toHaveBeenCalledWith("resize", expect.any(Function), { passive: true });
+    expect(added).toHaveBeenCalledWith("scroll", expect.any(Function), { passive: true });
+    expect(drawn(indicator, "y")).toBe(true);
+    // Placed over the zoomed-in visible region, not the layout viewport.
+    expect(px(indicator.element.style.left)).toBe(400);
+    expect(px(indicator.element.style.top)).toBe(150);
+    expect(px(indicator.element.style.width)).toBe(512);
+    expect(px(indicator.element.style.height)).toBe(300);
+    const length = px(track(indicator, "y").style.height);
+    expect(length).toBe(300 - 2 * INDICATOR_INSET_PX);
+    expect(px(thumb(indicator, "y").style.height)).toBeCloseTo(length * (300 / 2400), 2);
+    // pageTop 150 of the 2100 the visible region can travel.
+    expect(translation(thumb(indicator, "y"))).toBeCloseTo((length - length * (300 / 2400)) * (150 / 2100), 1);
+
+    // The keyboard opens: the visible region shrinks, and the visual viewport reports it.
+    Object.assign(viewport, { height: 200, pageTop: 1050, offsetTop: 0 });
+    viewport.dispatchEvent(new Event("resize"));
+    expect(px(indicator.element.style.height)).toBe(200);
+    expect(px(indicator.element.style.top)).toBe(0);
+    const shorter = px(track(indicator, "y").style.height);
+    expect(shorter).toBe(200 - 2 * INDICATOR_INSET_PX);
+    // A pan while zoomed fires only the visual viewport's scroll.
+    Object.assign(viewport, { offsetLeft: 0, pageTop: 2200 });
+    viewport.dispatchEvent(new Event("scroll"));
+    expect(px(indicator.element.style.left)).toBe(0);
+    expect(translation(thumb(indicator, "y"))).toBeCloseTo(shorter - px(thumb(indicator, "y").style.height), 1);
+
+    indicator.dispose();
+    expect(removed).toHaveBeenCalledWith("resize", expect.any(Function));
+    expect(removed).toHaveBeenCalledWith("scroll", expect.any(Function));
+  });
+
+  it("uses the layout viewport where there is no visual viewport", () => {
+    page({ scrollHeight: 2400 }, 1024);
+    vi.stubGlobal("visualViewport", undefined);
+    const root = document.body.appendChild(document.createElement("main"));
+    const indicator = keep(attachPageScrollIndicator(document, root));
+    expect(px(indicator.element.style.left)).toBe(0);
+    expect(px(indicator.element.style.top)).toBe(0);
+    expect(px(indicator.element.style.width)).toBe(1024);
+    expect(px(indicator.element.style.height)).toBe(600);
   });
 
   it("stops following the page once disposed", () => {

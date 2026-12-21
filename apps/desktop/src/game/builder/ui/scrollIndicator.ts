@@ -50,8 +50,11 @@ const px = (value: number) => `${Math.round(value * 100) / 100}px`;
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 /** Overflow larger than this counts (sub-pixel layouts round scrollHeight up). */
 const OVERFLOW_SLACK_PX = 1;
-/** A scrollbar narrower than this takes no space: the browser overlays it. */
-const NO_SPACE_PX = 0.5;
+/**
+ * A scrollbar this narrow or narrower takes no space: the browser overlays it. Fractional borders at some browser
+ * zoom levels leave up to about 0.67px between offset and client sizes, so the cutoff is a whole CSS pixel.
+ */
+const NO_SPACE_PX = 1;
 
 function scrollsOn(value: string): boolean {
   return value === "auto" || value === "scroll" || value === "overlay";
@@ -215,7 +218,11 @@ export function attachScrollIndicator(scroller: HTMLElement, layer: HTMLElement)
   });
 }
 
-/** The page's own indicator: fixed along the window's right edge, drawn in `layer`. */
+/**
+ * The page's own indicator: fixed along the right edge of what is on screen, drawn in `layer`. With
+ * window.visualViewport it is sized and placed by the visual viewport, so a pinch zoom or an open keyboard on iOS
+ * Safari does not push it off the visible edge; without, by the layout viewport.
+ */
 export function attachPageScrollIndicator(doc: Document, layer: HTMLElement): ScrollIndicator {
   const win = doc.defaultView ?? window;
   const read = (): Reading | undefined => {
@@ -227,14 +234,21 @@ export function attachPageScrollIndicator(doc: Document, layer: HTMLElement): Sc
     const htmlY = style.overflowY;
     const viewportY = htmlY === "" || htmlY === "visible" ? bodyStyle?.overflowY : htmlY;
     if (viewportY === "hidden" || viewportY === "clip") return undefined;
-    const client = html.clientHeight;
     const scroll = scrolling.scrollHeight;
     // The window's scrollbar is outside html's client box: innerWidth counts it, clientWidth does not.
     const bar = win.innerWidth - html.clientWidth;
+    // Where the browser reports the visual viewport (what is actually on screen after a pinch zoom, above an open
+    // on-screen keyboard), the track follows it; otherwise the layout viewport.
+    const visual = win.visualViewport;
+    const box = visual
+      ? { left: visual.offsetLeft, top: visual.offsetTop, width: visual.width, height: visual.height }
+      : { left: 0, top: 0, width: html.clientWidth, height: html.clientHeight };
+    const client = box.height;
+    const offset = visual ? visual.pageTop : scrolling.scrollTop;
     const vertical = client > 0 && scroll - client > OVERFLOW_SLACK_PX && bar <= NO_SPACE_PX
-      ? { client, scroll, offset: scrolling.scrollTop }
+      ? { client, scroll, offset }
       : undefined;
-    return { box: { left: 0, top: 0, width: html.clientWidth, height: client }, vertical };
+    return { box, vertical };
   };
   return createIndicator(layer, "fixed", read, update => {
     const removers: (() => void)[] = [];
@@ -244,6 +258,11 @@ export function attachPageScrollIndicator(doc: Document, layer: HTMLElement): Sc
     };
     on(win, "scroll");
     on(win, "resize");
+    // A pinch zoom, a pan while zoomed and the on-screen keyboard move the visual viewport without a window event.
+    if (win.visualViewport) {
+      on(win.visualViewport, "resize");
+      on(win.visualViewport, "scroll");
+    }
     // The page's length changes with its content (Step 2's tiles, a report, the other step).
     const Observer = resizeObserverOf(win);
     if (Observer) {
