@@ -11,7 +11,7 @@ import { writeFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createNameLookup, NAME_INDEX_FORMAT as LOOKUP_FORMAT, nameKeyOf } from "../apps/desktop/src/game/builder/core/nameLookup";
 import {
-  buildNameIndex, chooseName, classOrArchaicName, eligibleName, foreignSpelling, loadOpenChemLib, main, NAME_INDEX_FORMAT, nameUsage, WIDELY_USED,
+  applyOverride, buildNameIndex, chooseName, classOrArchaicName, eligibleName, foreignSpelling, loadOpenChemLib, main, NAME_INDEX_FORMAT, NAME_OVERRIDES, nameUsage, WIDELY_USED,
   withoutRacemate
 } from "./build-name-index.mjs";
 
@@ -135,6 +135,63 @@ describe("choosing one name per dictionary row", () => {
   });
 });
 
+describe("the reviewed name overrides", () => {
+  const rowOf = (inchiKey: string) => {
+    const line = dictionaryText.split("\n").find(row => row.split("\t")[3] === inchiKey);
+    expect(line, inchiKey).toBeDefined();
+    const [smiles, nameColumn, , , opsinColumn] = line!.split("\t");
+    return { smiles, nameColumn, opsinColumn };
+  };
+
+  it("holds exactly the seven reviewed entries, each keyed by an InChIKey", () => {
+    expect(NAME_OVERRIDES.map(entry => [entry.name, entry.ranked])).toEqual([
+      ["pipecolic acid", "Homoproline"],
+      ["3-amino-5-methylhexanoic acid", "Beta-homoleucine"],
+      ["N-nitrosopiperidine", "Nitrosopiperidine"],
+      ["alloxan", "Alloxane"],
+      ["dithianon", "Dithianone"],
+      ["diethyl ether", "Ethoxyethane"],
+      ["benzyl alcohol", "Benzenemethanol"]
+    ]);
+    for (const entry of NAME_OVERRIDES) expect(entry.inchiKey, entry.name).toMatch(/^[A-Z]{14}-[A-Z]{10}-[A-Z]$/);
+    expect(new Set(NAME_OVERRIDES.map(entry => entry.inchiKey)).size).toBe(NAME_OVERRIDES.length);
+  });
+
+  it.each(NAME_OVERRIDES.map(entry => [entry.name, entry] as const))("%s: the ranking alone picks the worse name, the override the reviewed one", (_, entry) => {
+    const { nameColumn, opsinColumn } = rowOf(entry.inchiKey);
+    const usage = nameUsage(dictionaryText.split("\n").filter(Boolean).map(line => {
+      const [, n, , , o] = line.split("\t");
+      return { nameColumn: n, opsinColumn: o };
+    }));
+    expect(chooseName(nameColumn, opsinColumn, usage)).toBe(entry.ranked);
+    const expected = /^[a-z]{2}/.test(entry.name) ? entry.name[0].toUpperCase() + entry.name.slice(1) : entry.name;
+    expect(applyOverride(entry.inchiKey, nameColumn, opsinColumn, entry.ranked)).toBe(expected);
+    // Every override passes the index's own filters.
+    expect(eligibleName(entry.name), entry.name).toBe(true);
+  });
+
+  it("cannot introduce a brand, a non-English name or a name the row does not hold", () => {
+    const brand = [{ inchiKey: "AAAAAAAAAAAAAA-BBBBBBBBBB-N", name: "xanax", ranked: "Alprazolam" }];
+    // Marked `!` in the row (a brand or lookup preference), in either column's form.
+    expect(() => applyOverride("AAAAAAAAAAAAAA-BBBBBBBBBB-N", "!xanax|alprazolam", "xanax|alprazolam", "Alprazolam", brand)).toThrow(/marked/);
+    expect(() => applyOverride("AAAAAAAAAAAAAA-BBBBBBBBBB-N", "!Xanax|alprazolam", "xanax|alprazolam", "Alprazolam", brand)).toThrow(/marked/);
+    // A capitalised trade name fails eligibleName, even when the row holds it.
+    const capital = [{ inchiKey: "AAAAAAAAAAAAAA-BBBBBBBBBB-N", name: "Xanax", ranked: "Alprazolam" }];
+    expect(() => applyOverride("AAAAAAAAAAAAAA-BBBBBBBBBB-N", "Xanax|alprazolam", "alprazolam", "Alprazolam", capital)).toThrow(/English-looking/);
+    // A name the row does not hold is refused, whatever it is.
+    expect(() => applyOverride("AAAAAAAAAAAAAA-BBBBBBBBBB-N", "alprazolam", "alprazolam", "Alprazolam", brand)).toThrow(/own names/);
+    // The build itself refuses: the override stops the build rather than naming the compound "Xanax".
+    expect(() => buildNameIndex("CC(C)=O\t!xanax|acetone\t\tAAAAAAAAAAAAAA-BBBBBBBBBB-N\tacetone|xanax", OCL, brand)).toThrow(/marked/);
+    // A row with no override keeps its ranked name, and an override is matched by InChIKey, never by display text.
+    expect(applyOverride("CCCCCCCCCCCCCC-DDDDDDDDDD-N", "!xanax", "xanax", undefined, brand)).toBeUndefined();
+    const byText = [{ inchiKey: "AAAAAAAAAAAAAA-BBBBBBBBBB-N", name: "propanone", ranked: "Acetone" }];
+    const { index: small, stats, unusedOverrides } = buildNameIndex("CC(C)=O\tacetone|propanone\t\tZZZZZZZZZZZZZZ-YYYYYYYYYY-N\tacetone|propanone", OCL, byText);
+    expect(small.entries[nameKeyOf("CC(C)=O")!]).toBe("Acetone");
+    expect(stats.overridden).toBe(0);
+    expect(unusedOverrides).toEqual(["AAAAAAAAAAAAAA-BBBBBBBBBB-N"]);
+  });
+});
+
 describe("the index of the real dictionary", () => {
   let index: { format: string; entries: Record<string, string> };
   let stats: Record<string, number>;
@@ -176,7 +233,7 @@ describe("the index of the real dictionary", () => {
     // A racemate descriptor read off, and spellings compared without separators.
     expect(name("CC(O)C(C)=O")).toBe("Acetoin");
     expect(name("CS(C)=O")).toBe("Dimethyl sulfoxide");
-    expect(name("O=NN1CCCCC1")).toBe("Nitrosopiperidine");
+    expect(name("O=NN1CCCCC1")).toBe("N-nitrosopiperidine"); // by override; the ranking alone picks "Nitrosopiperidine"
     expect(name("CSCCC(N)C(=O)O")).toBe("Methionine");
     // Alprazolam's row has no OPSIN-provenance name: no suggestion, and never the brand.
     expect(name("Cc1nnc2n1-c1ccc(Cl)cc1C(c1ccccc1)=NC2")).toBeUndefined();
@@ -185,6 +242,23 @@ describe("the index of the real dictionary", () => {
     expect(name("CC(O)CC")).toBe("2-butanol");
     expect(name("C[C@H](O)CC")).toBeUndefined();
   });
+
+  it("applies every reviewed override, and only those change the ranked index", () => {
+    expect(stats.overridden).toBe(NAME_OVERRIDES.length);
+    const name = (smiles: string) => index.entries[nameKeyOf(smiles)!];
+    expect(name("OC(=O)C1CCCCN1")).toBe("Pipecolic acid");
+    expect(name("CC(C)CC(N)CC(=O)O")).toBe("3-amino-5-methylhexanoic acid");
+    expect(name("O=NN1CCCCC1")).toBe("N-nitrosopiperidine");
+    expect(name("O=C1NC(=O)C(=O)C(=O)N1")).toBe("Alloxan");
+    expect(name("N#CC1=C(C#N)SC2=C(S1)C(=O)c1ccccc1C2=O")).toBe("Dithianon");
+    expect(name("CCOCC")).toBe("Diethyl ether");
+    expect(name("OCc1ccccc1")).toBe("Benzyl alcohol");
+    const unchanged = buildNameIndex(dictionaryText, OCL, []);
+    expect(unchanged.stats.overridden).toBe(0);
+    const changed = Object.keys(index.entries).filter(key => index.entries[key] !== unchanged.index.entries[key]);
+    expect(changed.map(key => unchanged.index.entries[key]).sort()).toEqual(NAME_OVERRIDES.map(entry => entry.ranked).sort());
+    expect(Object.keys(unchanged.index.entries)).toEqual(Object.keys(index.entries));
+  }, 180_000);
 
   it("gives no name to an ID code two rows share with different names", () => {
     const rows = ["CCO\t\t\t\tethanol", "OCC\t\t\t\tethyl alcohol", "CCC\t\t\t\tpropane", "C(C)C\tpropane\t\t\t", "C/C=C/C\t\t\t\ttrans-2-butene", "CC.O\t\t\t\tsomething", "CC(C)C\t!isobutane\t\t\tisobutane"].join("\n");
