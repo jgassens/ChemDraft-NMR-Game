@@ -192,6 +192,9 @@ describe("step 1: structures", () => {
     expect(links[0]!.getAttribute("href")).toBe("/");
     expect(links[0]!.textContent).toBe("game.chemdraft.ai");
     expect(byId("b-step2").textContent).toContain("Tap a single bond to cut it or join it again");
+    const instructions = [...byId("b-step2").querySelectorAll("p")].find(paragraph => paragraph.textContent?.startsWith("Tap a single bond"));
+    expect(instructions?.nextElementSibling).toBe(upload);
+    expect(upload.compareDocumentPosition(byId("b-levels"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it("puts up its own scroll indicators for the cut view and the page, outside the editor, and takes them down on dispose", async () => {
