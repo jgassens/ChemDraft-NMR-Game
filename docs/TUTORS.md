@@ -85,7 +85,7 @@ each problem marked on its own tile.
 1. Open https://game.chemdraft.ai.
 2. In Fragments mode, press the folder button in the Fragments toolbar at the top left of the board, beside
    Break a Bond, Undo and Reset. Its label is **Load structures.js**. It takes `.js`, `.json` and `.txt` files.
-3. Pick your file. The game starts on its first problem, The button keeps its **Load structures.js** label. If the game
+3. Pick your file. The game starts on its first problem. The button keeps its **Load structures.js** label. If the game
    can't use the file, an alert says why and the problems you had stay where they were.
 
 The file is read in your own browser tab and isn't uploaded. It also lasts only as long as that tab: reload the
