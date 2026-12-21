@@ -11,5 +11,17 @@ export const MAX_BUILDER_PROBLEMS = 60;
  */
 export const CHECK_BUDGET_MS = 2000;
 
+/** The longest problem name, in UTF-16 code units: the Name field's maxlength, and the cut a name typed after a pasted
+ *  SMILES gets (limitName). */
+export const MAX_PROBLEM_NAME_LENGTH = 120;
+
+/** `name` cut to MAX_PROBLEM_NAME_LENGTH, as the Name field cuts a longer paste (never half of a surrogate pair). */
+export function limitName(name: string): string {
+  if (name.length <= MAX_PROBLEM_NAME_LENGTH) return name;
+  const cut = name.slice(0, MAX_PROBLEM_NAME_LENGTH);
+  const last = cut.charCodeAt(cut.length - 1);
+  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
+}
+
 /** The clock budgets are kept by, ms (the game's fragment check keeps its deadline by the same one). */
 export const now = (): number => (typeof performance !== "undefined" ? performance.now() : Date.now());

@@ -1,7 +1,8 @@
 /**
  * The Problem Setter's canvas: the game's ChemDraft editor surface (mark/chemdraftSurface.tsx) with MainWindow's own
  * paste switched off (the page routes pastes, page.ts) and its window title left to the page, opening a restored draft's drawing when there is one,
- * and with Redo, which the game's surface has no button for. A pinch on the canvas draws nothing (multiTouchGuard.ts).
+ * and with Redo, which the game's surface has no button for. A pinch on the canvas draws or changes nothing
+ * (multiTouchGuard.ts).
  * Loaded on demand by main.ts, with MainWindow.
  */
 import type { ChemDraftDocument } from "@chemdraft/chem-core";
@@ -14,7 +15,11 @@ export function createBuilderSurface(host: HTMLElement, initialDocument: ChemDra
   const win = host.ownerDocument.defaultView ?? window;
   // The page keeps its own title (Problem Setter — NMR Match): the editor does not rename the tab.
   const surface = createChemDraftSurface(host, { windowPaste: false, mainWindowProps: { windowTitle: false }, ...(initialDocument ? { initialDocument } : {}) });
-  const removeGuard = installMultiTouchGuard(host);
+  // A pinch puts the drawing and its history back as they were before its first finger's press.
+  const removeGuard = installMultiTouchGuard(host, {
+    capture: () => surface.captureDrawing?.(),
+    restore: snapshot => surface.restoreDrawing?.(snapshot)
+  });
   const dispose = surface.dispose.bind(surface);
   return Object.assign(surface, {
     dispose() {

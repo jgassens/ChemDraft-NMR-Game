@@ -1674,7 +1674,16 @@ edit, and names no commercial drawing program anywhere.
   level select. The page does not zoom in, and the Add button stays on screen while the keyboard is up.
   Pinch-to-zoom of the page still works. On the canvas, with the bond tool, press one finger, drag a little,
   then put a second finger down and pinch: no bond is drawn, during or after, and Step 2 gets no extra
-  problem. Lift both fingers, then draw a bond with one finger: it draws.
+  problem. Lift both fingers, then draw a bond with one finger: it draws. Draw a bond, choose Double Bond,
+  press one finger on the bond (it turns double), then put a second finger down: the bond is single again,
+  and Undo removes the bond itself (the press left no undo step). The same with the eraser on a bond: the
+  bond comes back. Press one finger on the canvas and the second on the page beside it (the paste box or a
+  heading), then pinch: the canvas draws nothing, and the page beside it still scrolls and zooms as usual.
+  Start a bond with one finger and switch apps (or lock the phone) before lifting: back in Safari, no half
+  drawn bond is left, and the next stroke draws only its own bond.
+- Typed names: paste `CC(C)=O Dimethyl ketone`, Next (the tile is named Dimethyl ketone), Back, Undo, paste
+  `CC(C)=O` alone, Next: the tile is named by the lookup (acetone), not Dimethyl ketone. Paste a SMILES
+  followed by a name over 120 characters: the tile's Name holds the first 120, as typing it there would.
 - Console and network: no Content-Security-Policy errors; the checks worker loads from the site;
   `/builder/name-index.json` is fetched by the Problem Setter only (the game at `/` never asks for it).
 

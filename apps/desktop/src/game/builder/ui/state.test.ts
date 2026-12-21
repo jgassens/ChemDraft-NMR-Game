@@ -75,6 +75,25 @@ describe("reconcile", () => {
     const repasted = reconcile(edited, [target("e", "CCOC(C)=O"), ...reads.slice(1)], new Map([...typed, ["e", "Ethyl ethanoate"]]));
     expect(repasted.state.problems[a!.id]).toMatchObject({ objectId: "e", name: "Ethyl ethanoate", nameEdited: true });
   });
+
+  it("keeps a typed name with its object: a molecule found only by fingerprint gets the lookup, not the old object's typed name", () => {
+    const typed = new Map([["a", "ethyl acetate"]]);
+    const first = reconcile(emptyState(), [target("a", "CCOC(C)=O")], typed);
+    const id = first.state.levels[0]!.problemIds[0]!;
+    expect(first.state.problems[id]).toMatchObject({ name: "ethyl acetate", nameEdited: true, nameTyped: true });
+    // The same object read again keeps it.
+    expect(reconcile(first.state, [target("a", "CCOC(C)=O")], typed).state.problems[id]).toMatchObject({ name: "ethyl acetate", nameEdited: true });
+    // Undone and pasted again with no name: a new object, matched by fingerprint, with no typed name of its own.
+    const repasted = reconcile(first.state, [target("b", "CCOC(C)=O")], typed);
+    expect(repasted.state.problems[id]).toMatchObject({ objectId: "b", name: "", nameEdited: false });
+    expect(repasted.state.problems[id]!.nameTyped).toBeUndefined();
+    expect(repasted.needsName).toEqual([id]);
+    // A name the tutor edited (which ends the typed mark) still follows its problem to the new object.
+    const edited = updateProblem(first.state, id, { name: "EtOAc", nameEdited: true, nameTyped: undefined });
+    const moved = reconcile(edited, [target("b", "CCOC(C)=O")], typed);
+    expect(moved.state.problems[id]).toMatchObject({ objectId: "b", name: "EtOAc", nameEdited: true });
+    expect(moved.needsName).toEqual([]);
+  });
 });
 
 describe("stereo", () => {

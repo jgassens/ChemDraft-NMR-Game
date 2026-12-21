@@ -30,8 +30,10 @@ Tests: `pnpm test:game` (the suites beside each module, `mark/brackets.test.ts`,
    - A restored draft's cuts: `await checks.checkCuts(tile, smiles, cuts)`, with the same answers.
    - Any of them may resolve `{ status: "cancelled" }`: a newer request for the same tile replaced it. Ignore it.
    - The name comes from `createNameLookup().lookup(smiles)` and is undefined on a miss. A name typed after a
-     pasted SMILES (`ImportResult.names`) comes first: it is the problem's name, and the lookup is asked only
-     for problems without one.
+     pasted SMILES (`ImportResult.names`, cut to `MAX_PROBLEM_NAME_LENGTH` with `limitName` from `limits.ts`, as
+     the Name field cuts a paste) comes first: it is the problem's name, and the lookup is asked only for problems
+     without one. A typed name belongs to the canvas object its paste became: the same SMILES pasted again
+     without a name is looked up.
 4. **Done.** `await checks.checkSet(set)` gives `{ status: "ok", text, parseMs }` (download exactly `text` as
    `structures.js`) or `{ status: "refused", issues, text? }` (show every issue, and do not download).
 

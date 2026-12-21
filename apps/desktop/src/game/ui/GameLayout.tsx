@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { ChemDraftDocument, MoleculeObject } from "@chemdraft/chem-core";
+import type { ChemDraftDocument, DocumentHistory, MoleculeObject } from "@chemdraft/chem-core";
 import { useGame } from "../useGame";
 import type { GameController } from "../GameController";
 import type { EditorNotice } from "../gameNotice";
@@ -62,6 +62,9 @@ interface GameLayoutProps {
   replaceDrawing?: (molecule: MoleculeObject, undoLabel: string) => boolean;
   /** The problem-set builder's imports: molecules added beside the drawing as one undoable edit. */
   appendDrawing?: (source: AppendDrawingSource, undoLabel: string) => AppendDrawingResult;
+  /** The problem-set builder's multi-touch guard: the drawing and its history now, and a return to them. */
+  captureDrawing?: () => DocumentHistory;
+  restoreDrawing?: (history: DocumentHistory) => void;
   drawingViewScale?: () => number;
   placeDrawingView?: (request: DrawingViewRequest) => void;
   initialViewPending?: () => boolean;
@@ -82,13 +85,13 @@ export function GameLayout(props: GameLayoutProps) {
  * nothing. MainWindow owns the starting view; the dock-ready callback lets it place it after this
  * endpoint has published.
  */
-function MarkEditorEndpoint({ document, committedDocument, onDockReady, clearDrawing, newDrawing, editorNotice, replaceDrawing, appendDrawing, drawingViewScale, placeDrawingView, initialViewPending, placeInitialDrawingView }: GameLayoutProps) {
+function MarkEditorEndpoint({ document, committedDocument, onDockReady, clearDrawing, newDrawing, editorNotice, replaceDrawing, appendDrawing, captureDrawing, restoreDrawing, drawingViewScale, placeDrawingView, initialViewPending, placeInitialDrawingView }: GameLayoutProps) {
   // Mark's page reads and scores committed edits only: a label being typed reaches it once committed.
   const published = committedDocument ?? document;
   const startProblem = newDrawing ?? clearDrawing;
   useLayoutEffect(() => {
-    markEditorBridge.publishEditor({ document: published, newDrawing: startProblem, editorNotice, replaceDrawing, appendDrawing, drawingViewScale, placeDrawingView, initialViewPending, placeInitialDrawingView });
-  }, [published, startProblem, editorNotice, replaceDrawing, appendDrawing, drawingViewScale, placeDrawingView, initialViewPending, placeInitialDrawingView]);
+    markEditorBridge.publishEditor({ document: published, newDrawing: startProblem, editorNotice, replaceDrawing, appendDrawing, captureDrawing, restoreDrawing, drawingViewScale, placeDrawingView, initialViewPending, placeInitialDrawingView });
+  }, [published, startProblem, editorNotice, replaceDrawing, appendDrawing, captureDrawing, restoreDrawing, drawingViewScale, placeDrawingView, initialViewPending, placeInitialDrawingView]);
   useLayoutEffect(() => () => markEditorBridge.publishEditor(undefined), []);
   const onDockReadyRef = useRef(onDockReady);
   onDockReadyRef.current = onDockReady;

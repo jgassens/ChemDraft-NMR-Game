@@ -5740,6 +5740,19 @@ export function MainWindow({
     return { appended: true, objectIds: prepared.objectIds, warnings: prepared.warnings };
   }, [assignHoveredNativeDeleteTarget, commitDocumentChange, setSelectedNativeMoleculePart]);
 
+  /** The Problem Setter's multi-touch guard: the drawing and its whole history (undo and redo) as they are now. */
+  const captureGameDrawing = useCallback((): DocumentHistory => documentHistoryRef.current, []);
+  /** Back to a captured drawing and history exactly (no undo entry made, the redo entries as captured): a
+   *  touch gesture that became a pinch, or was interrupted, leaves nothing behind (game/builder/ui/multiTouchGuard.ts). */
+  const restoreGameDrawing = useCallback((history: DocumentHistory) => {
+    if (documentHistoryRef.current === history) return;
+    installDocumentHistory(history);
+    setSelectedNativeMoleculePart(undefined);
+    assignHoveredNativeDeleteTarget(undefined);
+    setHoveredNativeAtom(undefined);
+    setFreeformNativeBond(undefined);
+  }, [assignHoveredNativeDeleteTarget, installDocumentHistory, setSelectedNativeMoleculePart]);
+
   /** The element bar: arm the element a clicked atom becomes, or disarm it when it is already armed.
    *  A tool that cannot take a click on an atom (eraser, text, …) gives way to the bond tool so the
    *  next click applies the element. */
@@ -25168,6 +25181,7 @@ export function MainWindow({
           <GameLayout document={document} committedDocument={gameCommittedDocument} tabId={activeDocumentTabId}
             onDockReady={centreInitialPageView} clearDrawing={clearGameDrawing} newDrawing={startNewGameDrawing}
             pane={gamePane} focusDrawing={focusDrawing} editorNotice={gameNotice} replaceDrawing={replaceGamePage} appendDrawing={appendGamePage}
+            captureDrawing={captureGameDrawing} restoreDrawing={restoreGameDrawing}
             drawingViewScale={() => viewportRef.current.scale} placeDrawingView={placeGameDrawingView}
             initialViewPending={initialViewPending} placeInitialDrawingView={centreInitialPageView} />
         </Suspense>

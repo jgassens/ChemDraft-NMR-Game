@@ -15,7 +15,9 @@
  * (deferredSurface.ts, main.ts).
  */
 import { lazy, StrictMode, Suspense } from "react";
-import { applyPatch, toEngineDocument, type ChemDraftDocument, type DocumentPage, type ElectronMarkObject, type MoleculeObject } from "@chemdraft/chem-core";
+import {
+  applyPatch, toEngineDocument, type ChemDraftDocument, type DocumentHistory, type DocumentPage, type ElectronMarkObject, type MoleculeObject
+} from "@chemdraft/chem-core";
 import { measureObjectDepiction } from "@chemdraft/layout-engine";
 import { createRoot } from "react-dom/client";
 import { isBlockedByModalDialog } from "@chemdraft/shortcut-engine";
@@ -432,6 +434,12 @@ export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurf
     replaceDrawing(molecule: MoleculeObject, undoLabel: string) {
       const replace = ready() ? markEditorBridge.editor?.replaceDrawing : undefined;
       return replace ? replace(molecule, undoLabel) : false;
+    },
+    captureDrawing() {
+      return ready() ? markEditorBridge.editor?.captureDrawing?.() : undefined;
+    },
+    restoreDrawing(snapshot: DocumentHistory) {
+      if (ready()) markEditorBridge.editor?.restoreDrawing?.(snapshot);
     },
     appendDrawing(source: AppendDrawingSource, undoLabel: string): AppendDrawingResult {
       const append = ready() ? markEditorBridge.editor?.appendDrawing : undefined;

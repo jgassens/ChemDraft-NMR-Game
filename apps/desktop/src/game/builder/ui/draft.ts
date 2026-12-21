@@ -2,13 +2,14 @@
  * The Problem Setter's draft in localStorage: the canvas document (so restoring puts the real drawing back, through
  * the editor's initialDocument) and the tutor's edits to problems and levels. Nothing derived is saved: a
  * restored draft is read from its canvas again, and saved cuts are checked again before they are used. The names
- * typed after pasted SMILES are kept by canvas object id, so a pasted molecule not yet read into a problem (a Step 1
- * draft) still gets its typed name at Next.
+ * typed after pasted SMILES are kept by canvas object id, for the molecules still on the saved canvas only, so a
+ * pasted molecule not yet read into a problem (a Step 1 draft) still gets its typed name at Next.
  *
  * A draft that cannot be read is discarded, with a message. Storage that is denied or full is reported, so the
  * tutor knows the draft will not survive a reload.
  */
 import { deserializeDocument, serializeDocument, type ChemDraftDocument } from "@chemdraft/chem-core";
+import { limitName } from "../core/limits";
 import type { BuilderState, Level, ProblemEdits, StereoRemoval } from "./state";
 
 export const DRAFT_KEY = "chemdraft-builder-draft";
@@ -60,9 +61,14 @@ export function draftText(draft: Draft): string {
   return JSON.stringify(saved);
 }
 
+/**
+ * The draft of the page now. Of the typed names, only those whose molecule is on `document` are kept (one whose
+ * paste was undone or erased names nothing a restored draft can show), each cut to the Name field's length.
+ */
 export function draftOfState(step: 1 | 2, document: ChemDraftDocument | undefined, state: BuilderState, problems: ProblemEdits[],
   typedNames: ReadonlyMap<string, string> = new Map()): Draft {
-  const typed = [...typedNames].map(([objectId, name]) => ({ objectId, name }));
+  const onCanvas = new Set(document?.pages.flatMap(page => page.objects.filter(object => object.type === "molecule").map(object => object.id)) ?? []);
+  const typed = [...typedNames].filter(([objectId]) => onCanvas.has(objectId)).map(([objectId, name]) => ({ objectId, name: limitName(name) }));
   return { step, ...(document ? { document } : {}), levels: state.levels, problems, nextId: state.nextId, ...(typed.length ? { typedNames: typed } : {}) };
 }
 
@@ -81,11 +87,13 @@ function readProblem(value: unknown): ProblemEdits {
   }
   if (entry.stereoRemoved !== undefined && !STEREO.includes(entry.stereoRemoved as StereoRemoval)) throw new Error("a problem's stereo choice is unknown");
   if (entry.cutsSmiles !== undefined && !isString(entry.cutsSmiles)) throw new Error("a problem's target is not text");
+  if (entry.nameTyped !== undefined && entry.nameTyped !== true) throw new Error("a problem's typed-name mark is unreadable");
   return {
     id: entry.id, objectId: entry.objectId, fingerprint: entry.fingerprint,
     ...(entry.stereoRemoved ? { stereoRemoved: entry.stereoRemoved as StereoRemoval } : {}),
     ...(entry.cutsSmiles ? { cutsSmiles: entry.cutsSmiles as string } : {}),
-    cuts: entry.cuts as number[], name: entry.name, nameEdited: entry.nameEdited, hint: entry.hint, timeLimit: entry.timeLimit
+    cuts: entry.cuts as number[], name: entry.name, nameEdited: entry.nameEdited, ...(entry.nameTyped ? { nameTyped: true as const } : {}),
+    hint: entry.hint, timeLimit: entry.timeLimit
   };
 }
 
@@ -93,7 +101,7 @@ function readTypedName(value: unknown): TypedName {
   if (typeof value !== "object" || value === null) throw new Error("a typed name is not an object");
   const entry = value as Record<string, unknown>;
   if (!isId(entry.objectId) || !isString(entry.name) || entry.name === "") throw new Error("a typed name is unreadable");
-  return { objectId: entry.objectId, name: entry.name };
+  return { objectId: entry.objectId, name: limitName(entry.name) };
 }
 
 /** A saved draft read back; throws when it is not a complete, consistent draft. */

@@ -2,7 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { applyPatch } from "@chemdraft/chem-core";
 import { emptyGameDocument, nativeMolecule } from "../../mark/molecule";
-import { draftText, loadDraft, parseDraft, saveDraft, STORAGE_DENIED_NOTICE, DRAFT_KEY, type Draft } from "./draft";
+import { MAX_PROBLEM_NAME_LENGTH } from "../core/limits";
+import { draftOfState, draftText, loadDraft, parseDraft, saveDraft, STORAGE_DENIED_NOTICE, DRAFT_KEY, type Draft } from "./draft";
 
 const document = () => {
   const doc = emptyGameDocument("draft");
@@ -30,8 +31,26 @@ describe("the draft", () => {
     expect(parseDraft(draftText(draft())).typedNames).toBeUndefined();
   });
 
+  it("round-trips a problem's typed-name mark", () => {
+    const saved = draft();
+    saved.problems[0] = { ...saved.problems[0]!, nameTyped: true };
+    expect(parseDraft(draftText(saved))).toEqual(saved);
+  });
+
+  it("saves only the typed names whose molecule is on the saved canvas, each cut to the Name field's length", () => {
+    const long = "x".repeat(MAX_PROBLEM_NAME_LENGTH + 30);
+    const state = { levels: draft().levels, problems: {}, nextId: 5 };
+    const saved = draftOfState(1, document(), state, [], new Map([["m1", long], ["m2", "ethyl acetate (undone)"]]));
+    expect(saved.typedNames).toEqual([{ objectId: "m1", name: "x".repeat(MAX_PROBLEM_NAME_LENGTH) }]);
+    expect(draftOfState(1, undefined, state, [], new Map([["m1", "ethanol"]])).typedNames).toBeUndefined();
+    // A longer name in an older draft is cut as it is read, never half of a surrogate pair.
+    const text = JSON.stringify({ ...JSON.parse(draftText(draft())), typedNames: [{ objectId: "m1", name: `${"y".repeat(MAX_PROBLEM_NAME_LENGTH - 1)}😀z` }] });
+    expect(parseDraft(text).typedNames).toEqual([{ objectId: "m1", name: "y".repeat(MAX_PROBLEM_NAME_LENGTH - 1) }]);
+  });
+
   it.each([
     ["not JSON", "{"],
+    ["a typed-name mark that is not true", JSON.stringify({ ...JSON.parse(draftText(draft())), problems: [{ ...draft().problems[0], nameTyped: "yes" }] })],
     ["another format", JSON.stringify({ ...JSON.parse(draftText(draft())), format: "other" })],
     ["a problem in two levels", JSON.stringify({ ...JSON.parse(draftText(draft())), levels: [{ id: "a", title: "", problemIds: ["problem-2"] }, { id: "b", title: "", problemIds: ["problem-2"] }] })],
     ["a problem in no level", JSON.stringify({ ...JSON.parse(draftText(draft())), levels: [{ id: "a", title: "", problemIds: [] }] })],

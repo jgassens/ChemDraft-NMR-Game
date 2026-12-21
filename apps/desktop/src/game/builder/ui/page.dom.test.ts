@@ -21,6 +21,7 @@ import { parseStructuresFile } from "../../mark/structuresFile";
 import { BRACKETS_REFUSAL } from "../../mark/brackets";
 import { emptyGameDocument, nativeMolecule } from "../../mark/molecule";
 import { CHECKS_FAILED } from "../core/checks";
+import { MAX_PROBLEM_NAME_LENGTH } from "../core/limits";
 import { createBuilderChecks, type BuilderChecks } from "../core/checksClient";
 import { CANNOT_JOIN, CHECK_TOO_LONG, cuttableBonds, defaultCuts, fragmentsForCuts, NOT_SINGLE, toggleCut } from "../core/cuts";
 import { FOREIGN_PASTE, type SmilesPasteDeps } from "../core/importStructures";
@@ -1226,5 +1227,43 @@ describe("O: a name typed after a pasted SMILES", () => {
     const third = await mount({ storage });
     expect(third.page.step).toBe(2);
     expect(names()).toEqual(["EtOAc", ...TYPED.slice(1), "Cyclohexanone (ring)"]);
+  });
+
+  it("stays with the molecule it was pasted as: the same SMILES pasted again with no name gets the lookup", async () => {
+    const { asked, lookup } = recordingLookup();
+    const { page, surface } = await mount({ nameLookup: lookup });
+    await addPaste(page, "CC(C)=O Dimethyl ketone");
+    await next(page);
+    expect(names()).toEqual(["Dimethyl ketone"]);
+    expect(asked).toEqual([]);
+    await click(page, byId("b-back"));
+    await click(page, byId("b-undo"));
+    expect(surface.document!.pages[0]!.objects).toHaveLength(0);
+    await addPaste(page, "CC(C)=O");
+    await next(page);
+    expect(names(), "the lookup's name, not the one typed for the undone paste").toEqual(["acetone"]);
+    expect(asked).toEqual([ACETONE]);
+    expect(Object.values(page.state.problems)[0]).toMatchObject({ name: "acetone", nameEdited: false });
+  });
+
+  it("is cut to the Name field's length, as the field cuts a longer paste", async () => {
+    const { page } = await mount();
+    const field = () => tiles()[0]!.querySelector<HTMLInputElement>(".b-name")!;
+    await addPaste(page, `CC(C)=O ${"k".repeat(MAX_PROBLEM_NAME_LENGTH + 40)}`);
+    await next(page);
+    expect(field().maxLength).toBe(MAX_PROBLEM_NAME_LENGTH);
+    expect(names()).toEqual(["k".repeat(MAX_PROBLEM_NAME_LENGTH)]);
+  });
+
+  it("saves in the draft only while its molecule is on the canvas", async () => {
+    const storage = new MemoryStorage();
+    const { page } = await mount({ storage });
+    await addPaste(page, "CC(C)=O Dimethyl ketone\nCCOC(C)=O ethyl acetate");
+    await page.settle();
+    const saved = () => JSON.parse(storage.getItem(DRAFT_KEY)!).typedNames as { objectId: string; name: string }[] | undefined;
+    expect(saved()?.map(entry => entry.name)).toEqual(["Dimethyl ketone", "ethyl acetate"]);
+    await click(page, byId("b-undo"));
+    await page.settle();
+    expect(saved()).toBeUndefined();
   });
 });
