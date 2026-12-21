@@ -29,7 +29,9 @@ import type { NameLookup } from "../core/nameLookup";
 import { STEREO_REFUSAL, TOO_MANY_MOLECULES } from "../core/readMolecule";
 import { checkBuilderSet } from "../core/writeStructuresFile";
 import { CORRUPT_DRAFT_NOTICE, DRAFT_KEY, STORAGE_DENIED_NOTICE, STORAGE_FULL_NOTICE } from "./draft";
-import { PASTE_HELP } from "./markup";
+import { PASTE_HELP, STEP1_LEAD } from "./markup";
+import { SCROLL_INDICATOR_CLASS } from "./scrollIndicator";
+import { MAX_BUILDER_PROBLEMS } from "../core/limits";
 import { DRAFT_RESTORE_REFUSED } from "../../mark/drawSurface";
 import { BOND_HIT_PX, MAX_ZOOM_BOND_PX, segmentDistance, type HitSegment } from "./depiction";
 import {
@@ -167,6 +169,46 @@ describe("step 1: structures", () => {
     expect(byId("b-paste-help").textContent).toBe(PASTE_HELP);
     expect(PASTE_HELP).toContain("Edit > Copy As > SMILES");
     expect(document.body.textContent).toMatch(/double bond drawn on the canvas states E or Z/);
+  });
+
+  it("leads with the owner's words: draw, paste or upload up to the limit, arranged as you like, set the rest next", async () => {
+    await mount();
+    expect(MAX_BUILDER_PROBLEMS).toBe(60);
+    expect(byId("b-step1-lead").textContent).toBe(STEP1_LEAD);
+    expect(byId("b-step1-lead").textContent).toBe(
+      "Draw, paste or upload all the molecules you'd like (up to 60). They don't need to be neatly arranged; just draw them as you want them to be. On the next page you can set, for each molecule, where its fragments form, its name and its time limit."
+    );
+  });
+
+  it("says on Step 2 where the downloaded structures.js goes, linking the game's root page", async () => {
+    await mount();
+    const upload = byId("b-step2-upload");
+    expect(upload.closest("#b-step2")).not.toBeNull();
+    expect(upload.textContent).toBe(
+      "Done downloads a file, structures.js. To play your problem set, open game.chemdraft.ai, press the folder button (Load structures.js) and pick that file."
+    );
+    const links = upload.querySelectorAll("a");
+    expect(links).toHaveLength(1);
+    expect(links[0]!.getAttribute("href")).toBe("/");
+    expect(links[0]!.textContent).toBe("game.chemdraft.ai");
+    expect(byId("b-step2").textContent).toContain("Tap a single bond to cut it or join it again");
+  });
+
+  it("puts up its own scroll indicators for the cut view and the page, outside the editor, and takes them down on dispose", async () => {
+    const { page } = await mount();
+    const indicators = () => [...document.querySelectorAll<HTMLElement>(`.${SCROLL_INDICATOR_CLASS}`)];
+    expect(indicators().length).toBeGreaterThanOrEqual(2);
+    expect(indicators().some(element => element.parentElement === byId("b-zoom-view").parentElement)).toBe(true);
+    for (const element of indicators()) {
+      expect(element.getAttribute("aria-hidden")).toBe("true");
+      expect(element.style.pointerEvents).toBe("none");
+      expect(byId("b-editor").contains(element)).toBe(false);
+      // Nothing to show: jsdom lays nothing out, so nothing overflows.
+      expect(element.hidden).toBe(true);
+    }
+    page.dispose();
+    mounted = mounted.filter(entry => entry.page !== page);
+    expect(indicators()).toHaveLength(0);
   });
 
   it("keeps Next disabled with its reason until there is a molecule", async () => {

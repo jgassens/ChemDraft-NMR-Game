@@ -53,6 +53,8 @@ body.builder-body {
 /* The file input sits just before its label (markup.ts), so the label shows the input's keyboard focus. */
 .b-upload input[type="file"]:focus-visible + label { outline: 3px solid #2563eb; outline-offset: 2px; }
 
+/* Each step is the positioned layer its scroll indicator is drawn in (scrollIndicator.ts); .b-away outranks this. */
+.b-step { position: relative; }
 /* Step 1; out of sight (not display: none) while Step 2 shows, so the editor keeps its size. */
 .b-step.b-away { position: absolute; top: 0; left: -300vw; width: min(1148px, 100vw); visibility: hidden; pointer-events: none; }
 .b-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 8px 0; padding: 4px; border: 1px solid #cbd5e1; border-radius: 14px; background: white; }
@@ -139,12 +141,14 @@ body.builder-body {
 .b-checking { margin: 12px 0; color: #475569; font-weight: 600; }
 .b-tile-checking .b-structure { opacity: .6; }
 .b-zoom-open { margin-top: 2px; }
+#b-step2-upload a { color: #3730a3; font-weight: 600; }
+#b-step2-upload a:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
 
 /* The enlarged cut view: the molecule at a scale where no two bonds' tap targets overlap, scrolling both ways. */
 .b-zoom { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 12px; background: rgba(15, 23, 42, .55); }
 .b-zoom[hidden] { display: none; }
 .b-zoom:focus-visible { outline: none; }
-.b-zoom-card { display: flex; flex-direction: column; gap: 6px; width: min(100%, 1100px); max-height: 100%; padding: 10px; border-radius: 14px; background: white; }
+.b-zoom-card { position: relative; display: flex; flex-direction: column; gap: 6px; width: min(100%, 1100px); max-height: 100%; padding: 10px; border-radius: 14px; background: white; }
 .b-zoom-head { display: flex; align-items: center; gap: 8px; }
 .b-zoom-title { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
 .b-zoom-view { flex: 1 1 auto; min-height: 120px; overflow: auto; overscroll-behavior: contain; border: 1px solid #e2e8f0; border-radius: 10px; display: flex; flex-direction: column; }
@@ -155,6 +159,32 @@ body.builder-body {
 .b-fields label { display: flex; flex-direction: column; gap: 2px; font-size: .8rem; font-weight: 600; color: #475569; }
 .b-fields input { width: 100%; min-width: 0; min-height: 36px; padding: 4px 10px; border: 1px solid #94a3b8; border-radius: 10px; font: inherit; font-size: 16px; color: #1e293b; }
 .b-fields input[aria-invalid="true"] { border-color: #be123c; background: #fff1f2; }
+
+/* Scrollbars that stay in sight, so it is clear there is more to see: the page itself, Step 1's drawing canvas
+   (the editor's .canvas-region, which scrolls both ways; the game's own CSS hides its scrollbar, and these
+   selectors outrank that) and Step 2's enlarged cut view (the problems and level lists scroll with the page).
+   Styling ::-webkit-scrollbar turns WebKit's overlay scrollbars (macOS, iOS Safari) into classic ones that do not
+   fade, in Chromium too. Firefox, which has no such pseudo-elements, gets scrollbar-width and scrollbar-color; they
+   are kept from the browsers that have them, since there a set scrollbar-color makes WebKit and Chromium ignore the
+   pseudo-element styles. Only this page loads this file, and every selector is scoped to it, so the game and the
+   desktop editor keep their own. */
+@supports not selector(::-webkit-scrollbar) {
+  html:root, .builder-body .b-editor .canvas-region, .builder-body .b-zoom-view { scrollbar-width: auto; scrollbar-color: #64748b #e2e8f0; }
+}
+/* The game's CSS turns the canvas's scrollbar-width to none; current Chromium and Safari then ignore the
+   ::-webkit-scrollbar styles below, so the canvas gets auto back in every browser. Only scrollbar-width: auto here:
+   a set scrollbar-color would switch the pseudo-elements off in Chromium. */
+.builder-body .b-editor .canvas-region { scrollbar-width: auto; }
+html:root::-webkit-scrollbar, .builder-body .b-editor .canvas-region::-webkit-scrollbar, .builder-body .b-zoom-view::-webkit-scrollbar { -webkit-appearance: none; width: 12px; height: 12px; }
+html:root::-webkit-scrollbar-track, .builder-body .b-editor .canvas-region::-webkit-scrollbar-track, .builder-body .b-zoom-view::-webkit-scrollbar-track { background: #e2e8f0; }
+html:root::-webkit-scrollbar-thumb, .builder-body .b-editor .canvas-region::-webkit-scrollbar-thumb, .builder-body .b-zoom-view::-webkit-scrollbar-thumb { background: #64748b; border: 2px solid #e2e8f0; border-radius: 9999px; min-height: 32px; min-width: 32px; }
+html:root::-webkit-scrollbar-corner, .builder-body .b-editor .canvas-region::-webkit-scrollbar-corner, .builder-body .b-zoom-view::-webkit-scrollbar-corner { background: #e2e8f0; }
+
+/* Where the browser still overlays its scrollbars (iOS Safari, Firefox with overlay scrollbars), scrollIndicator.ts
+   draws a thin track and thumb that stay. Decorative: no pointer events, never printed. */
+.b-scroll-indicator { pointer-events: none; }
+.b-scroll-indicator[hidden], .b-scroll-track[hidden] { display: none; }
+@media print { .b-scroll-indicator { display: none !important; } }
 
 /* Text fields: iOS Safari zooms the page into any focused field whose text is under 16 px, and leaves it zoomed
    once the keyboard closes (the paste box's Add button was pushed off-screen). Every field of the page's own is

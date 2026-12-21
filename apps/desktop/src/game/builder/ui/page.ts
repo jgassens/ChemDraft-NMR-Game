@@ -37,6 +37,7 @@ import { DraggableLevels } from "./drag";
 import { depictTargetSmiles, drawTile, zoomScale, ZOOM_HIT_INSET } from "./depiction";
 import { clearDraft, draftOfState, loadDraft, saveDraft, type Draft } from "./draft";
 import { BUILDER_BODY_HTML, BUILDER_PAGE_TITLE } from "./markup";
+import { installBuilderScrollIndicators } from "./scrollIndicator";
 import {
   addLevel, ADJUSTED_NOTE, builderSetOf, canStep, emptyState, moveProblem, parseTimeLimit, problemEdits, reconcile, removeLevel, removeStereo,
   retitleLevel, SAVED_CUTS_NOTE, stepProblem, updateProblem, type BuilderState, type Problem
@@ -166,6 +167,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
   const zoomView = $("b-zoom-view");
   const zoomStatus = $("b-zoom-status");
   const zoomTitle = $("b-zoom-title");
+  const zoomCard = element<HTMLElement>(zoom, ".b-zoom-card");
 
   const ownChecks = !deps.checks;
   const checks = deps.checks ?? createBuilderChecks();
@@ -195,6 +197,10 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     target.addEventListener(type, handler as EventListener, options);
     cleanup.push(() => target.removeEventListener(type, handler as EventListener, options));
   };
+
+  // Scroll indicators that stay in sight where the browser overlays its scrollbars (scrollIndicator.ts).
+  const scrollIndicators = installBuilderScrollIndicators({ root, editorHost, canvasLayer: step1, zoomView, zoomLayer: zoomCard });
+  cleanup.push(() => scrollIndicators.dispose());
 
   const notices = new Map<string, string>();
   const showNotices = () => {
@@ -969,6 +975,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     step2.toggleAttribute("inert", true);
     renderZoom();
     zoom.focus();
+    scrollIndicators.update();
   };
   const closeZoom = () => {
     if (zoomProblem === undefined) return;
@@ -977,6 +984,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     zoom.hidden = true;
     zoomView.replaceChildren();
     step2.toggleAttribute("inert", false);
+    scrollIndicators.update();
     const opener = zoomOpener?.isConnected ? zoomOpener : tiles.get(problemId)?.root.querySelector<HTMLElement>(".b-zoom-open");
     zoomOpener = undefined;
     opener?.focus();
@@ -1018,6 +1026,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     else $("b-step2-tab").setAttribute("aria-current", "step");
     // While Step 2 shows, the editor is off: nothing can change the canvas behind the tiles.
     surface?.setActive(next === 1);
+    scrollIndicators.update();
     updateDone();
   };
 

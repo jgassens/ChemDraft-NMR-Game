@@ -1596,6 +1596,25 @@ edit, and names no commercial drawing program anywhere.
   beside the ? button (with the words from 1536 px); Tab reaches it and Enter opens `/builder/`. Nothing in
   the header is clipped or pushed off at 375 px or sideways.
 
+- Instructions and scrollbars: Step 1's lead says "(up to 60)" and that the next page sets each molecule's
+  fragments, name and time limit; Step 2 says Done downloads structures.js, and its game.chemdraft.ai link opens
+  the game at `/` on the host you are on. On iOS Safari (a real iPhone and iPad, not only emulation), macOS
+  Safari and Chrome with "Show scroll bars: When scrolling", Windows Chrome and Edge, and Firefox: the page's
+  scrollbar, Step 1 canvas's scrollbars (zoom in until the page outgrows the canvas) and the enlarged cut view's
+  scrollbars (Zoom on a large molecule at 375 px) are in sight before you scroll and stay in sight when you
+  stop, not overlays that fade. The game at `/` and desktop ChemDraft keep their own scrollbars.
+
+- Persistent scroll indicators where scrollbars overlay: on iOS Safari (a real iPhone and iPad), on Step 1's
+  canvas (zoom in until the drawing outgrows it), Step 2's enlarged cut view (Zoom on a large molecule at
+  375 px) and the page itself, a thin grey track and thumb show along the right edge (and the bottom edge when
+  the area also scrolls sideways) before you scroll, the thumb follows while you scroll, and it is still there
+  after scrolling stops. Its thumb is about as long as the visible share of the content. Repeat in Firefox with
+  overlay scrollbars on (macOS "Show scroll bars: When scrolling", or `widget.gtk.overlay-scrollbars.enabled`).
+  Drawing, panning and tapping bonds right under a track work as if it were not there, no editor control is
+  hidden behind it, and an exported SVG or PNG and a printed page show no track. On desktop Chrome, Edge and
+  Safari with classic scrollbars, Step 1's canvas shows the page's 12 px grey bars (not none), and no second
+  track is drawn beside any real scrollbar. Back from Step 2 and Start over leave exactly one track per area.
+
 - Structures: draw ethyl acetate with the Problem Setter's toolbar; paste `CC(=O)c1ccccc1` into the paste box;
   upload a .cdx and a .chemdraft file. All four sets of molecules are on the canvas, clear of each other,
   and Undo removes each import in one step (Redo puts it back). Paste `CCOC(C)=O ethyl acetate`, `CC(C)=O`

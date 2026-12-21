@@ -132,6 +132,59 @@ describe("the Problem Setter page's CSS", () => {
     expect(rule(".b-zoom")).toContain("position: fixed");
   });
 
+  it("shows always-visible scrollbars on the page, the Step 1 canvas and the cut view, scoped to this page", () => {
+    const scrollers = ["html:root", ".builder-body .b-editor .canvas-region", ".builder-body .b-zoom-view"];
+    const ruleFor = (pseudo: string) => {
+      const prelude = scrollers.map(selector => `${selector}${pseudo}`).join(", ");
+      return rule(prelude);
+    };
+    // Classic (non-overlay) scrollbars in WebKit, iOS Safari included, and Chromium.
+    const bar = ruleFor("::-webkit-scrollbar");
+    expect(px(bar, "width")).toBeGreaterThanOrEqual(8);
+    expect(px(bar, "height")).toBeGreaterThanOrEqual(8);
+    expect(ruleFor("::-webkit-scrollbar-track")).toMatch(/background: #[0-9a-f]+/);
+    expect(ruleFor("::-webkit-scrollbar-thumb")).toMatch(/background: #[0-9a-f]+/);
+    // Firefox: the standard properties, only where the pseudo-elements do not exist (a set scrollbar-color makes
+    // WebKit and Chromium ignore them).
+    const firefox = css.slice(css.indexOf("@supports not selector(::-webkit-scrollbar) {"));
+    expect(firefox.startsWith("@supports not selector(::-webkit-scrollbar) {")).toBe(true);
+    const standard = new RegExp(`\\{\\s*${scrollers.join(", ").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{([^}]*)\\}`).exec(firefox)?.[1] ?? "";
+    expect(standard).toContain("scrollbar-width: auto");
+    expect(standard).toMatch(/scrollbar-color: #[0-9a-f]+ #[0-9a-f]+/);
+    expect(css).not.toContain("scrollbar-width: none");
+    // Every scrollbar rule is this page's: no bare ::-webkit-scrollbar that would reach elsewhere.
+    expect(css.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/(?:^|[,}\s])::-webkit-scrollbar/);
+    // The canvas really scrolls: the editor's .canvas-region is its scroll container, and the zoom view scrolls.
+    expect(read("src/App.css")).toMatch(/\.canvas-region \{[^}]*overflow: auto;/);
+    expect(rule(".b-zoom-view")).toContain("overflow: auto");
+  });
+
+  it("gives the Step 1 canvas back scrollbar-width: auto in every browser, the only standard scrollbar property outside Firefox's block", () => {
+    // The game's CSS sets none on the canvas, and current Chromium and Safari then ignore every ::-webkit-scrollbar style.
+    expect(read("src/game/ui/game.css")).toMatch(/\.game-shell \.canvas-region \{[^}]*scrollbar-width: none;/);
+    const selector = ".builder-body .b-editor .canvas-region";
+    expect(rule(selector).trim()).toBe("scrollbar-width: auto;");
+    // Unconditional: at the top level of the file, inside no @supports or @media block.
+    const uncommented = css.replace(/\/\*[\s\S]*?\*\//g, comment => " ".repeat(comment.length));
+    const at = uncommented.indexOf(`\n${selector} {`);
+    expect(at).toBeGreaterThan(0);
+    const before = uncommented.slice(0, at);
+    expect(before.split("{").length - before.split("}").length).toBe(0);
+    // A scrollbar-color outside Firefox's block would switch the pseudo-elements off in Chromium.
+    const firefoxBlock = /@supports not selector\(::-webkit-scrollbar\) \{[^{}]*\{[^}]*\}\s*\}/.exec(uncommented)![0];
+    expect(uncommented.replace(firefoxBlock, "")).not.toContain("scrollbar-color");
+  });
+
+  it("keeps the page's own scroll indicators decorative and out of print", () => {
+    expect(rule(".b-scroll-indicator")).toContain("pointer-events: none");
+    const print = css.slice(css.indexOf("@media print {"));
+    expect(print).toMatch(/^@media print \{ \.b-scroll-indicator \{ display: none !important; \} \}/);
+    // Each indicator is drawn in a positioned layer: Step 1 (the canvas) and the cut view's card.
+    expect(rule(".b-step")).toContain("position: relative");
+    expect(rule(".b-step.b-away")).toContain("position: absolute");
+    expect(rule(".b-zoom-card")).toContain("position: relative");
+  });
+
   it("puts nothing behind hover and lets nothing overflow sideways", () => {
     expect(css).not.toContain(":hover");
     expect(rule("#builder-root")).toContain("overflow-x: hidden");
