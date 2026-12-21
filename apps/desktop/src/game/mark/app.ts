@@ -26,7 +26,7 @@ import { DRAW_COVER_ATTRIBUTE, markToolForKey, type DrawSurface, type DrawSurfac
 import { renderFragmentCanvas, renderFragmentOverlay } from "./fragmentCanvas";
 import { fragmentPageLayout, isLandscapePhoneSize, MIN_SPECTRUM_HEIGHT, type FragmentPageLayout, type Size } from "./fragmentLayout";
 import { hasCoarsePrimaryPointer, isPhoneSize, isUprightPhoneSize, landscapeDrawSwitchLeft, UPRIGHT_PHONE_SPECTRUM_HEIGHT } from "./phoneLayout";
-import { checkBeforeDeal } from "./fragmentCheck";
+import { checkBeforeDeal, dealHasSpareCard } from "./fragmentCheck";
 import { fragmentsForProblem, fragmentsSupportTarget } from "./fragments";
 import { createFragmentCarry } from "./fragmentCarry";
 import {
@@ -152,6 +152,8 @@ const BANK_NOTICE_LINES = 40;
  * frees anything (nothing is joined and there is nothing to undo), while the problem is not matched. Any valence
  * can be joined to any other, so this happens only in a deal that can never join (a custom bank's fragments).
  */
+/** Told when a problem is dealt with a card its answer does not use. */
+export const SPARE_CARD_NOTICE = "Not every card is needed for this molecule.";
 export const DEAD_END_NOTICE = "None of these open bonds can be joined to another, and there is nothing to break or undo.";
 /** The predicted spectrum's hint in Fragments mode while there is no current piece (a fresh deal). */
 export const JOIN_TO_PREDICT_TEXT = "Join fragments to see the predicted spectrum";
@@ -389,6 +391,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   let fragmentNotice: string | null = null;
   /** That the current problem's fragments wrote stereo marks, which were ignored (shown while nothing else is), or null. */
   let fragmentInfo: string | null = null;
+  /** That the current deal holds a card its answer does not use (fragmentCheck.ts dealHasSpareCard), or null; set when dealt, shown beside fragmentInfo. */
+  let spareCardNotice: string | null = null;
   /**
    * The click notice: why the player's last action in Fragments mode did nothing (a refused join or break, a dead
    * end), or null. One rule keeps it from going stale: it lives until
@@ -1017,7 +1021,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const notice = $("fragment-notice");
     // Why there are no fragments, or what the deal itself did: part of the page layout, which reserves room for it
     // beside or above the fragments (the notices column).
-    const dealText = fragments ? fragmentNotice ?? fragmentInfo : null;
+    const dealText = fragments ? fragmentNotice ?? ([fragmentInfo, spareCardNotice].filter(line => line !== null).join(" ") || null) : null;
     const dealChanged = notice.textContent !== (dealText ?? "") || notice.classList.contains("hidden") !== (dealText === null);
     notice.textContent = dealText ?? "";
     notice.classList.toggle("hidden", dealText === null);
@@ -1276,6 +1280,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       assemblyProblem = null;
       fragmentNotice = null;
       fragmentInfo = null;
+      spareCardNotice = null;
       resetFragmentPointerState();
     }
     if (timerMayRun()) startProblemTimer(problemTimeLimit(problem, defaultTimeSec));
@@ -1825,6 +1830,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     fragmentInfo = templates.some(template => template.statedStereo)
       ? "Stereo marks in this problem's fragments were ignored: Fragments mode builds no stereochemistry."
       : null;
+    spareCardNotice = fragmentNotice === null && dealHasSpareCard(target.problem.smiles, templates) ? SPARE_CARD_NOTICE : null;
     applyFragmentLayout();
     assembly.load(templates, fragmentView(), suggestedStartFragment(target.problem, templates));
     // What the deal itself did (a fragment ChemDraft could not lay out) belongs with the deal, never in the click notice.
