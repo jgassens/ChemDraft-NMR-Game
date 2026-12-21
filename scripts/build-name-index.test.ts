@@ -11,7 +11,8 @@ import { writeFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createNameLookup, NAME_INDEX_FORMAT as LOOKUP_FORMAT, nameKeyOf } from "../apps/desktop/src/game/builder/core/nameLookup";
 import {
-  buildNameIndex, chooseName, classOrArchaicName, eligibleName, foreignSpelling, loadOpenChemLib, main, NAME_INDEX_FORMAT, nameUsage, WIDELY_USED
+  buildNameIndex, chooseName, classOrArchaicName, eligibleName, foreignSpelling, loadOpenChemLib, main, NAME_INDEX_FORMAT, nameUsage, WIDELY_USED,
+  withoutRacemate
 } from "./build-name-index.mjs";
 
 const OCL = loadOpenChemLib();
@@ -64,6 +65,44 @@ describe("choosing one name per dictionary row", () => {
     for (const name of ["pyrrole", "imidazole", "pyrazine", "methanol", "thiophene", "thiourea", "oxazole"]) expect(classOrArchaicName(name), name).toBe(false);
   });
 
+  it("compares spellings without their spaces and hyphens, and shows the chosen name as the row writes it", () => {
+    // The real rows (columns 2 and 5) of N-nitrosopiperidine and dimethyl sulfoxide.
+    const nitroso = ["1-nitroso-piperidine|N-nitroso-piperidin|N-nitrosohexahydropyridine|N-nitrosopentamethyleneimine|N-nitrosopiperidine|NO-Pip|nitrosopiperidin|nitrosopiperidine",
+      "N-Nitrosopiperidin|N-nitroso-piperidin|N-nitrosohexahydropyridine|N-nitrosopiperidine|nitrosopiperidin|nitrosopiperidine"] as const;
+    const dmso = ["(CH3)2SO|(methanesulfinyl)methane|DMSO|Dimethyl sulfur oxide|Dimethyli sulfoxidum|Dimethylsulfoxid|Dimethylsulfoxyde|Domoso|Infiltrina|Rimso 50|Rimso-50|S(O)Me2|SQ-9453|Syntexan|dimethyl sulfoxide|dimethyl sulfur oxide|dimethyl sulphoxide|dimethyl(oxido)sulfur|dimethylsulfoxid|dimethylsulfoxyde|dimetil sulfoxido|methylsulfinylmethane|sulfinylbis(methane)",
+      "Dimethyl sulfur oxide|Dimethylsulfoxid|dimethyl sulfoxide|dimethyl sulfur oxide|dimethyl sulphoxide|dimethylsulfoxid|methylsulfinylmethane"] as const;
+    expect(foreignSpelling("N-nitroso-piperidin", new Set(["n-nitroso-piperidin", "n-nitrosopiperidine"]))).toBe(true);
+    expect(foreignSpelling("dimethylsulfoxid", new Set(["dimethylsulfoxid", "dimethyl sulfoxide"]))).toBe(true);
+    // The English spellings themselves are not set aside, whatever their separators.
+    expect(foreignSpelling("N-nitrosopiperidine", new Set(["n-nitroso-piperidin", "n-nitrosopiperidine"]))).toBe(false);
+    expect(foreignSpelling("dimethyl sulfoxide", new Set(["dimethylsulfoxid", "dimethyl sulfoxide"]))).toBe(false);
+    expect(foreignSpelling("ethyl acetate", new Set(["ethyl acetate", "ethylacetate"]))).toBe(false);
+    // The shortest English spelling left wins (N-nitrosopiperidine and nitrosopiperidine are both English), shown
+    // with the row's own spaces: never the German "N-nitroso-piperidin" or "Dimethylsulfoxid".
+    expect(chooseName(...nitroso)).toBe("Nitrosopiperidine");
+    expect(chooseName(...dmso)).toBe("Dimethyl sulfoxide");
+  });
+
+  it("reads a racemate descriptor off a name, so acetoin is named Acetoin, without letting a brand through", () => {
+    for (const [name, rest] of [["(RS)-acetoin", "acetoin"], ["(+/-)-benzoin", "benzoin"], ["(+-)-benzoin", "benzoin"], ["(±)-benzoin", "benzoin"],
+      ["rac-lactic acid", "lactic acid"], ["DL-proline", "proline"], ["dl-proline", "proline"]]) {
+      expect(withoutRacemate(name), name).toBe(rest);
+    }
+    // Only a leading, whole descriptor: per-centre ones, other prefixes and a bare descriptor are kept.
+    for (const name of ["(2RS,3SR)-tartaric acid", "(R)-acetoin", "D-proline", "L-proline", "racemic acid", "DL-", "trace-x", "(RS)- acetoin"]) {
+      expect(withoutRacemate(name), name).toBe(name);
+    }
+    // Acetoin's real row (columns 2 and 5): "Acetoin" and "3-Hydroxy-2-butanon" are capitalised (ineligible), so only
+    // "(RS)-acetoin" offers it; before, "gamma-hydroxy-beta-oxobutane" was suggested.
+    expect(chooseName("!beta-oxobutane|(+/-)-acetoin|(RS)-acetoin|1-hydroxyethyl methyl ketone|2,3-butanolone|2-butanol-3-one|2-hydroxy-3-butanone|2-hydroxy-3-oxobutane|3-hydroxybutanone|3-hydroxyl-2-butanone|acetoine|acetyl methyl carbinol|b-oxobutane|beta-oxobutane|gamma-hydroxy-beta-oxobutane",
+      "(RS)-acetoin|3-Hydroxy-2-butanon|Acetoin|acetyl methyl carbinol|gamma-hydroxy-beta-oxobutane")).toBe("Acetoin");
+    // Brand filtering is unchanged: a capitalised rest is ineligible, a marked one is refused, column 2 alone is no source.
+    expect(chooseName("", "(RS)-Xanax")).toBeUndefined();
+    expect(chooseName("!xanax", "rac-xanax")).toBeUndefined();
+    expect(chooseName("!rac-xanax", "xanax")).toBeUndefined();
+    expect(chooseName("(RS)-acetoin", "")).toBeUndefined();
+  });
+
   it("ranks a one-word name other rows build on before a shorter one, only past a threshold", () => {
     const usage = new Map([["thiophene", WIDELY_USED], ["thiofuran", WIDELY_USED - 1]]);
     expect(chooseName("thiofuran|thiophene", "thiofuran|thiophene", usage)).toBe("Thiophene");
@@ -106,7 +145,7 @@ describe("the index of the real dictionary", () => {
   it("names the plan's teaching molecules, and nothing for a stated configuration", async () => {
     expect(index.format).toBe(NAME_INDEX_FORMAT);
     expect(NAME_INDEX_FORMAT).toBe(LOOKUP_FORMAT);
-    // Only column-5 names (OPSIN's provenance), none marked `!`: 6,799 on the 2026-11-09 snapshot.
+    // Only column-5 names (OPSIN's provenance), none marked `!`: 6,854 on the 2026-11-09 snapshot.
     expect(stats.named).toBeGreaterThan(6_500);
     const name = (smiles: string) => index.entries[nameKeyOf(smiles)!];
     expect(name("CC(C)=O")).toBe("Acetone");
@@ -134,6 +173,11 @@ describe("the index of the real dictionary", () => {
     expect(name("Oc1ccccc1")).toBe("Phenol");
     expect(name("O")).toBe("Water");
     expect(name("ClC(Cl)=O")).toBe("Phosgene");
+    // A racemate descriptor read off, and spellings compared without separators.
+    expect(name("CC(O)C(C)=O")).toBe("Acetoin");
+    expect(name("CS(C)=O")).toBe("Dimethyl sulfoxide");
+    expect(name("O=NN1CCCCC1")).toBe("Nitrosopiperidine");
+    expect(name("CSCCC(N)C(=O)O")).toBe("Methionine");
     // Alprazolam's row has no OPSIN-provenance name: no suggestion, and never the brand.
     expect(name("Cc1nnc2n1-c1ccc(Cl)cc1C(c1ccccc1)=NC2")).toBeUndefined();
     expect(Object.values(index.entries)).not.toContain("Xanax");
@@ -168,6 +212,9 @@ describe("the index of the real dictionary", () => {
     expect(await lookup.lookup("CCOC(C)=O")).toBe("Ethyl Acetate");
     expect(loads).toBe(0);
     expect(await lookup.lookup("CC(C)=O")).toBe("Acetone");
+    // Mark's name for isopropanol comes before the index's own (Isopropanol, asserted on the index above).
+    expect(index.entries[nameKeyOf("CC(C)O")!]).toBe("Isopropanol");
+    expect(await lookup.lookup("CC(C)O")).toBe("2-Propanol");
     expect(await lookup.lookup("OCC(Br)(I)C(F)(Cl)CN")).toBeUndefined();
     expect(await lookup.lookup("C[C@H](O)CC")).toBeUndefined();
     expect(loads).toBe(1);

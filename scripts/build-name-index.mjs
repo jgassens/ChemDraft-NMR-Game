@@ -13,6 +13,9 @@
  *   of its names is a chemical name, so column 2 is never a source on its own;
  * - a name the row marks in column 2 with the README's leading `!` (a lookup preference upstream kept, which
  *   brands carry too: "!xanax") is never suggested, from either column;
+ * - a racemate descriptor at the start of a name ((RS)-, (+/-)-, (±)-, rac-, DL-) is read off it first, in both
+ *   columns: the row states no configuration, so "(RS)-acetoin" offers "acetoin" (acetoin's only lowercase
+ *   column-5 names are otherwise "acetyl methyl carbinol" and "gamma-hydroxy-beta-oxobutane");
  * - a candidate must look like an English chemical name: printable ASCII, 3 to 60 characters, starting with a
  *   lowercase letter, a digit or a locant (N-, N,N-, O-), with no other capital letter (German nouns and trade
  *   names are capitalised, abbreviations and codes are capitals), no run of three digits (registry codes), no
@@ -24,7 +27,9 @@
  * - among those, the common English name first. The dictionary marks no row's English name (column 2 mixes English
  *   and German labels and aliases, column 5 is in alphabetical order), so it is ranked by what the rows offer:
  *   1. not a non-English spelling: a name is set aside when its row also offers the English spelling of it as a
- *      candidate (so a German plural in column 2, "Phenole", never sets aside "phenol"), found by the
+ *      candidate, spaces and hyphens not compared ("N-nitroso-piperidin" beside "N-nitrosopiperidine",
+ *      "dimethylsulfoxid" beside "dimethyl sulfoxide"; a German plural in column 2, "Phenole", never sets aside
+ *      "phenol", since only candidates count), found by the
  *      German-to-English spelling changes chin→quin, z→c and k→c, then the English endings -e (pyrrol → pyrrole,
  *      pyridin, indol, benzen), -in → -ene (naphthalin → naphthalene) and -ol → -ene (styrol → styrene);
  *   2. not a class name or an archaic alias: a bare Hantzsch-Widman stem (azole, azine, m-diazine, oxole), a
@@ -84,6 +89,9 @@ const letters = name => name.replace(/[\s-]/g, "").length;
 const digits = name => (name.match(/\d/g) ?? []).length;
 const words = name => name.split(/\s+/).length;
 
+/** A name with its spaces and hyphens removed: "N-nitroso-piperidin" and "N-nitrosopiperidin" are one spelling. */
+const withoutSeparators = name => name.replace(/[\s-]/g, "");
+
 /** German-to-English spelling changes, each tried on its own (chinolin → quinolin, azetaldehyd → acetaldehyd). */
 const SPELLING_CHANGES = [[/^chin/, "quin"], [/z/g, "c"], [/k/g, "c"]];
 
@@ -91,16 +99,20 @@ const SPELLING_CHANGES = [[/^chin/, "quin"], [/z/g, "c"], [/k/g, "c"]];
  * Whether a name is a non-English spelling of another name its row offers as a candidate (`others`: the row's
  * candidates, lowercased): the name itself or one German-to-English spelling change of it, given an English ending.
  * Only candidates count, so a German plural in column 2 ("Phenole") never sets aside the English "phenol".
+ * Spaces and hyphens are not compared, so "N-nitroso-piperidin" is a spelling of "N-nitrosopiperidine" and
+ * "dimethylsulfoxid" of "dimethyl sulfoxide"; the name chosen is still shown as the row writes it.
  */
 export function foreignSpelling(name, others) {
   const lower = name.toLowerCase();
+  const flatOthers = new Set([...others].map(withoutSeparators));
+  const flatLower = withoutSeparators(lower);
   const stems = new Set([lower, ...SPELLING_CHANGES.map(([from, to]) => lower.replace(from, to))]);
   for (const stem of stems) {
     const english = [`${stem}e`];
     if (stem.endsWith("in")) english.push(`${stem.slice(0, -2)}ene`);
     if (stem.endsWith("ol")) english.push(`${stem.slice(0, -2)}ene`);
     if (stem !== lower) english.push(stem);
-    if (english.some(candidate => candidate !== lower && others.has(candidate))) return true;
+    if (english.some(candidate => withoutSeparators(candidate) !== flatLower && flatOthers.has(withoutSeparators(candidate)))) return true;
   }
   return false;
 }
@@ -119,18 +131,30 @@ export function classOrArchaicName(name) {
 /** How many other rows must build a name on a candidate before it counts as widely used (rank 4). */
 export const WIDELY_USED = 10;
 
+/**
+ * A racemate descriptor at the start of a name: (RS)-, (+/-)-, (+-)-, (±)-, rac-, DL- or dl- and nothing else
+ * ("(2RS,3SR)-" and per-centre descriptors are kept). Every row the index reads states no configuration, so its
+ * structure is the compound without the descriptor: "(RS)-acetoin" offers "acetoin". The rest must still pass
+ * eligibleName and must not be marked `!`, so brand filtering is unchanged.
+ */
+const RACEMATE_PREFIX = /^(?:\(RS\)|\(\+\/-\)|\(\+-\)|\(±\)|rac|DL|dl)-(?=\S)/;
+
+/** A name without a leading racemate descriptor (RACEMATE_PREFIX). */
+export const withoutRacemate = name => name.replace(RACEMATE_PREFIX, "");
+
 /** A name written with the abbreviated prefix i- (i-propanol). */
 const abbreviatedPrefix = name => /^i-/.test(name);
 
 /**
- * The one name a dictionary row gives its compound, or undefined (see the module comment). Only column 5 holds
+ * The one name a dictionary row gives its compound, or undefined (see the module comment). A racemate descriptor
+ * is read off every name of both columns first (withoutRacemate). Only column 5 holds
  * names with chemical-name provenance (OPSIN understood them, data/names/README.md). Column 2 is read only for its
  * `!` markers (a marked name is a lookup preference, which brands carry too, "!xanax", and is never suggested,
  * whichever column also holds it). `usage` gives a name's count of other
  * rows whose names are built on it (nameUsage).
  */
 export function chooseName(nameColumn = "", opsinColumn = "", usage = new Map()) {
-  const strip = raw => raw.replace(/^!/, "").trim();
+  const strip = raw => withoutRacemate(raw.replace(/^!/, "").trim());
   const raw = nameColumn.split("|").map(name => name.trim()).filter(Boolean);
   const second = new Set(raw.map(strip).filter(Boolean));
   const marked = new Set(raw.filter(name => name.startsWith("!")).map(name => strip(name).toLowerCase()).filter(Boolean));

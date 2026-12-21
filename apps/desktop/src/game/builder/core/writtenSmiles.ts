@@ -17,7 +17,9 @@
  *
  * Bonds: '-' single, '=' double, '#' triple, ':' aromatic, exactly as written. A bond with no symbol is aromatic
  * between two aromatic atoms in a ring, and single otherwise (so the bond joining the two rings of biphenyl,
- * c1ccccc1c1ccccc1, is single, as OpenChemLib and every reader take it).
+ * c1ccccc1c1ccccc1, is single, as OpenChemLib and every reader take it). An atom written aromatic must lie on a
+ * ring: c:c, c#n and the c:c tail of c1ccccc1:c:c are refused (writtenGraph), never read as ethene, hydrogen
+ * cyanide or styrene.
  *
  * Hydrogens come from the text and the Problem Setter's valence table (valenceTable.ts), after the aromatic bonds
  * are given alternating single and double bonds (a Kekulé assignment that keeps every explicit bond as written):
@@ -275,12 +277,16 @@ export interface GraphAtom {
   source: number;
 }
 
-/** One bond of a graph that is compared: its order (a written aromatic bond's from the Kekulé assignment) and aromaticity. */
+/**
+ * One bond of a graph that is compared: its order (a written aromatic bond's from the Kekulé assignment), its
+ * aromaticity, and whether it lies on a ring.
+ */
 export interface GraphBond {
   a: number;
   b: number;
   order: number;
   aromatic: boolean;
+  ring: boolean;
 }
 
 export interface ComparedGraph {
@@ -288,9 +294,14 @@ export interface ComparedGraph {
   bonds: GraphBond[];
 }
 
-/** The written graph, or why there is none: no Kekulé assignment ("kekule"), or it could not be found quickly ("tooComplex"). */
+/**
+ * The written graph, or why there is none: an atom written aromatic that is on no ring ("aromaticOutsideRing": c:c,
+ * c#n, the c:c tail of c1ccccc1:c:c), no Kekulé assignment ("kekule"), or it could not be found quickly
+ * ("tooComplex").
+ */
 export type WrittenGraphResult =
   | { status: "graph"; graph: ComparedGraph }
+  | { status: "aromaticOutsideRing"; atom: number }
   | { status: "kekule" }
   | { status: "tooComplex" };
 
@@ -389,6 +400,15 @@ function foldedHydrogen(written: WrittenSmiles, atom: number, neighbours: readon
 export function writtenGraph(written: WrittenSmiles, maxSteps = MAX_SEARCH_STEPS): WrittenGraphResult {
   const count = written.atoms.length;
   const inRing = ringBonds(count, written.bonds);
+  // Aromaticity is a property of rings: an atom written aromatic on no ring bond (c:c, c#n) is refused before any
+  // Kekulé assignment, which would otherwise make c:c ethene and c#n hydrogen cyanide.
+  const ringAtoms = new Set<number>();
+  for (const bond of inRing) {
+    ringAtoms.add(written.bonds[bond]!.from);
+    ringAtoms.add(written.bonds[bond]!.to);
+  }
+  const outside = written.atoms.findIndex((atom, index) => atom.aromatic && !ringAtoms.has(index));
+  if (outside >= 0) return { status: "aromaticOutsideRing", atom: outside };
   // Each bond's kind as written or implied.
   const kinds = written.bonds.map((bond, index) => {
     if (bond.symbol === "=") return { order: 2, aromatic: false };
@@ -459,7 +479,7 @@ export function writtenGraph(written: WrittenSmiles, maxSteps = MAX_SEARCH_STEPS
   const bonds: GraphBond[] = [];
   written.bonds.forEach((bond, index) => {
     if (folded[bond.from] || folded[bond.to]) return;
-    bonds.push({ a: node[bond.from]!, b: node[bond.to]!, order: orders[index]!, aromatic: kinds[index]!.aromatic });
+    bonds.push({ a: node[bond.from]!, b: node[bond.to]!, order: orders[index]!, aromatic: kinds[index]!.aromatic, ring: inRing.has(index) });
   });
   return { status: "graph", graph: { atoms, bonds } };
 }
@@ -493,7 +513,10 @@ export function moleculeGraph(molecule: OCL.Molecule): ComparedGraph {
     if (node[a] === -1 || node[b] === -1) continue;
     const delocalized = molecule.getBondTypeSimple(bond) === OCL.Molecule.cBondTypeDelocalized;
     // A bond stored without an order has none to compare (order 0): it never matches a written bond.
-    bonds.push({ a: node[a]!, b: node[b]!, order: delocalized ? 0 : molecule.getBondOrder(bond), aromatic: molecule.isAromaticBond(bond) });
+    bonds.push({
+      a: node[a]!, b: node[b]!, order: delocalized ? 0 : molecule.getBondOrder(bond), aromatic: molecule.isAromaticBond(bond),
+      ring: molecule.isRingBond(bond)
+    });
   }
   return { atoms, bonds };
 }
@@ -517,7 +540,10 @@ const atomFits = (written: GraphAtom, landed: GraphAtom, rule: AromaticRule) => 
  * - A written single, double or triple bond must land with that order, or inside a ring OpenChemLib holds aromatic
  *   (a Kekulé spelling of an aromatic ring, its double bonds perhaps placed the other way round).
  * - A written aromatic bond must land aromatic ("strict"), or ("kekule") land as a single or double bond (order 1
- *   or 2; a bond stored without an order, 0, never fits). Every atom's bond-order sum and hydrogens are compared
+ *   or 2; a bond stored without an order, 0, never fits) when it is a ring bond between two atoms written aromatic.
+ *   A written aromatic bond is always between two atoms written aromatic (readWrittenSmiles refuses ':' otherwise,
+ *   and an unwritten bond is aromatic only between two), and writtenGraph refuses an aromatic atom on no ring; a
+ *   ':' written between two rings (c1ccccc1:c1ccccc1) is not a ring bond, so it gets no relaxation. Every atom's bond-order sum and hydrogens are compared
  *   too (the atom keys), and a written aromatic atom's sum is its other bonds plus one ring double bond when it
  *   takes one (writtenGraph) and plus none when it does not. So the landed double bonds among the written aromatic
  *   bonds are exactly one at each atom that takes a ring double bond and none elsewhere: a perfect matching of those
@@ -526,7 +552,7 @@ const atomFits = (written: GraphAtom, landed: GraphAtom, rule: AromaticRule) => 
  */
 const bondFits = (written: GraphBond, landed: GraphBond, rule: AromaticRule) => {
   if (!written.aromatic) return landed.aromatic || written.order === landed.order;
-  return landed.aromatic || (rule === "kekule" && (landed.order === 1 || landed.order === 2));
+  return landed.aromatic || (rule === "kekule" && written.ring && (landed.order === 1 || landed.order === 2));
 };
 
 interface Indexed {

@@ -25,7 +25,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { emptyGameDocument, readDrawing } from "../../mark/molecule";
 import {
   appSmilesPasteDeps, depictSmilesWithOpenChemLib, FOREIGN_PASTE, importPastedText, MAX_PASTE_CHARS, MAX_PASTE_LINES, MAX_PASTE_WRITTEN_ATOMS,
-  PASTE_AROMATIC_MISREAD, PASTE_AROMATIC_RING, PASTE_CHARGE, PASTE_CHARGE_NOT_TAKEN, PASTE_CHARGES, PASTE_CHECK_TOO_COMPLEX, PASTE_ELEMENT, PASTE_HYDROGEN_ISOTOPE,
+  PASTE_AROMATIC_MISREAD, PASTE_AROMATIC_OUTSIDE_RING, PASTE_AROMATIC_RING, PASTE_CHARGE, PASTE_CHARGE_NOT_TAKEN, PASTE_CHARGES, PASTE_CHECK_TOO_COMPLEX, PASTE_ELEMENT, PASTE_HYDROGEN_ISOTOPE,
   PASTE_LINE_TOO_LONG, PASTE_LOSES_CHEMISTRY, PASTE_NH_HINT, PASTE_RADICAL, PASTE_STEREO, PASTE_TOO_LARGE, PASTE_TOO_MANY_ATOMS,
   PASTE_UNREADABLE, PASTE_VALENCE, smilesShaped, type SmilesPasteDeps
 } from "./importStructures";
@@ -575,6 +575,52 @@ describe("Kekulé spellings of aromatic rings", () => {
       atoms: Array(6).fill("C q0 m0 h1 ar"),
       bonds: ["0-1 2", "1-2 1", "2-3 2", "3-4 1", "4-5 2", "0-5 1"]
     });
+  });
+});
+
+describe("aromatic notation outside a ring", () => {
+  it.each([
+    // OpenChemLib reads each as a plain molecule (the strict comparison refused these; the relaxed one would not).
+    ["c:c", "ethene"],
+    ["c#n", "hydrogen cyanide"],
+    ["c1ccccc1:c:c", "styrene"],
+    ["cc", "ethene"],
+    ["c1ccccc1c", "toluene"],
+    ["Cc(C)C", "isobutane"]
+  ])("refuses %s (OpenChemLib would land %s) before any parser reads it", async smiles => {
+    const { result, smiles: parses, molfile } = await countParses(() => importPastedText(smiles, deps));
+    expect(result).toEqual({ molecules: [], refused: [{ item: smiles, reason: PASTE_AROMATIC_OUTSIDE_RING }], notes: [] });
+    expect(parses + molfile).toBe(0);
+  });
+
+  it("names the first aromatic atom on no ring", () => {
+    expect(writtenGraph(readWrittenSmiles("c:c")!)).toEqual({ status: "aromaticOutsideRing", atom: 0 });
+    expect(writtenGraph(readWrittenSmiles("c1ccccc1:c:c")!)).toEqual({ status: "aromaticOutsideRing", atom: 6 });
+    expect(writtenGraph(readWrittenSmiles("C(=O)c1ccccc1")!).status).toBe("graph");
+  });
+
+  it("says plainly what to write instead", () => {
+    expect(PASTE_AROMATIC_OUTSIDE_RING).toBe(
+      "It writes an atom aromatic (lowercase) outside a ring, so it was not added. Only ring atoms can be aromatic: write a chain in capitals with its bonds, e.g. C=C or C#N.");
+  });
+
+  it("takes the same molecules written with capitals and ring-only aromatic atoms", async () => {
+    expect(await pastedAtoms("C=C")).toEqual(["C H2", "C H2"]);
+    expect(await pastedAtoms("C#N")).toEqual(["C H1", "N H0"]);
+    expect(await pastedAtoms("C=Cc1ccccc1")).toEqual([...Array(5).fill("C H1"), "C H0", "C H1", "C H2"].sort());
+  });
+
+  it("gives the Kekulé relaxation only to ring bonds between atoms written aromatic", async () => {
+    // A ':' written between two rings is not a ring bond: OpenChemLib lands biphenyl's single bond, refused.
+    const smiles = "c1ccccc1:c1ccccc1";
+    expect((await importPastedText(smiles, deps)).refused).toEqual([{ item: smiles, reason: PASTE_LOSES_CHEMISTRY }]);
+    expect(written(smiles).bonds.filter(bond => bond.aromatic && !bond.ring)).toHaveLength(1);
+    // The same ring bonds, marked as if they were on no ring: the flat landing no longer fits.
+    const kekule = moleculeGraph(OCL.Molecule.fromSmiles("C1=CC=CC=C1"));
+    const flat = { atoms: kekule.atoms.map(atom => ({ ...atom, aromatic: false })), bonds: kekule.bonds.map(bond => ({ ...bond, aromatic: false })) };
+    expect(compareGraphs(written("c1ccccc1"), flat)).toBe("same");
+    const offRing = written("c1ccccc1");
+    expect(compareGraphs({ ...offRing, bonds: offRing.bonds.map(bond => ({ ...bond, ring: false })) }, flat)).toBe("differs");
   });
 });
 

@@ -287,6 +287,9 @@ Imports never throw, apart from an aborted paste.
        label (`C(1)CC1`) are refused, and so is `:` unless both ends are written aromatic. A ring label straight
        after a branch closes belongs to the atom the branch hangs from: `C(C)1CC1` is methylcyclopropane;
      - an element the table does not list (`PASTE_ELEMENT`);
+     - an atom written aromatic (lowercase) that is on no ring (`writtenGraph` returns `"aromaticOutsideRing"`):
+       `PASTE_AROMATIC_OUTSIDE_RING`. `c:c`, `c#n` and `c1ccccc1:c:c` are refused here, never read as ethene,
+       hydrogen cyanide or styrene;
      - an aromatic ring the text cannot give alternating single and double bonds while keeping every explicit
        bond (`writtenGraph` finds no Kekulé assignment): `PASTE_AROMATIC_RING`, plus `PASTE_NH_HINT` when the
        text writes a ring nitrogen with no H (explicit hydrogens or not). `c1cccc1`, `c1ccnc1` and
@@ -307,7 +310,8 @@ Imports never throw, apart from an aborted paste.
      - Aromaticity flags alone are never a difference: they are OpenChemLib's perception, not chemistry. A ring
        written aromatic that a reading holds as plain single and double bonds (2-pyridone `O=c1cccc[nH]1`,
        caffeine, theobromine, uracil) is accepted when its bonds are an allowed Kekulé assignment of the written
-       ring: every written aromatic bond lands single or double, and every atom keeps its bond-order sum and
+       ring: every written aromatic bond lands single or double, only on a ring bond between two atoms written
+       aromatic (a `:` written between two rings, `c1ccccc1:c1ccccc1`, gets no relaxation), and every atom keeps its bond-order sum and
        hydrogens, so the double bonds fall exactly once on each atom that takes a ring double bond (the text's
        own assignment, `writtenGraph`) and nowhere else. Atoms, bond orders, charges, masses and hydrogens are
        compared as before; `c1-c-c-c-c-c-1` is still refused from its text.
@@ -346,8 +350,10 @@ Imports never throw, apart from an aborted paste.
   symbol written (or none). It returns undefined outside it, and for any line over `MAX_WRITTEN_LINE_CHARS`.
 - `countWrittenAtoms(smiles)` gives `{ all, heavy }`. It is linear, and it is the size gate.
 - `writtenCharges` and `moleculeCharges` give the charged atoms of the text and of a reading.
-- `writtenGraph(written)` is the full graph the text writes: `{ status: "graph", graph }`, or `"kekule"` when its
-  aromatic rings cannot alternate as written, or `"tooComplex"`.
+- `writtenGraph(written)` is the full graph the text writes: `{ status: "graph", graph }`, or
+  `"aromaticOutsideRing"` when an atom written aromatic is on no ring bond, `"kekule"` when its aromatic rings
+  cannot alternate as written, or `"tooComplex"`. Every bond carries whether it is on a ring (`ring`); the
+  relaxed comparison uses it.
   - Bonds: `-` single, `=` double, `#` triple, `:` aromatic, exactly as written. A bond with no symbol is aromatic
     between two aromatic atoms in a ring, else single (biphenyl's middle bond is single).
   - Kekulé: an aromatic atom takes one ring double bond when it has no `=` or `#` of its own and the table
@@ -390,10 +396,13 @@ Imports never throw, apart from an aborted paste.
   `node scripts/build-name-index.mjs --out apps/desktop/public/builder/name-index.json` for a local copy, and
   do not commit it.
 - Name choice is documented in the script's header. In short:
+  - a leading racemate descriptor ((RS)-, (+/-)-, (±)-, rac-, DL-) is read off first, since no row read states
+    a configuration: "(RS)-acetoin" offers acetoin (named Acetoin, not Gamma-hydroxy-beta-oxobutane);
   - English-looking names only;
   - no capitals except locants, so no trade names or codes;
-  - the common English name first, before length: no non-English spelling when the row offers the English one
-    (Naphthalin, Pyridin, Indol, Chinolin, Styrol), no class name or archaic alias (azole for pyrrole, m-diazine,
+  - the common English name first, before length: no non-English spelling when the row offers the English one,
+    spaces and hyphens not compared (Naphthalin, Pyridin, Indol, Chinolin, Styrol, N-nitroso-piperidin,
+    Dimethylsulfoxid; the name chosen keeps the row's own spelling), no class name or archaic alias (azole for pyrrole, m-diazine,
     carbinol, carboxyethane), no abbreviated `i-` prefix (i-propanol), then a one-word name at least ten other
     rows build their names on (thiophene over thiofuran);
   - then a name in both dictionary columns, then the shortest;

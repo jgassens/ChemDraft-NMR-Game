@@ -40,7 +40,7 @@
  *   reading holds as an allowed Kekulé assignment of it, 2-pyridone or caffeine, is too: aromaticity flags alone are
  *   OpenChemLib's perception, not chemistry); the game's reading must also be OpenChemLib's (its ID code, and the ID
  *   code of its SMILES read again). A radical, an aromatic ring that
- *   cannot alternate (with the [nH] hint), a bonded chloride, several parts, a lost D or T label each get their own
+ *   cannot alternate (with the [nH] hint), an atom written aromatic outside a ring (c:c, c#n), a bonded chloride, several parts, a lost D or T label each get their own
  *   message; an atom is named by its written number only when the written-to-parsed mapping is certain;
  * - a paste that is neither SMILES nor ChemDraft's own data is refused with FOREIGN_PASTE, one plain line.
  */
@@ -443,6 +443,9 @@ export const PASTE_AROMATIC_RING =
 /** A correctly written aromatic ring that the reading gives an unpaired electron (lowercase pyridine written with '='). */
 export const PASTE_AROMATIC_MISREAD =
   "Its aromatic ring is not read as written, so it was not added. Write the ring in lowercase without '=' (c1ccncc1), or in capitals with alternating bonds (C1=CC=NC=C1).";
+/** An atom written aromatic (lowercase) that is on no ring (c:c, c#n). */
+export const PASTE_AROMATIC_OUTSIDE_RING =
+  "It writes an atom aromatic (lowercase) outside a ring, so it was not added. Only ring atoms can be aromatic: write a chain in capitals with its bonds, e.g. C=C or C#N.";
 /** The hint added to PASTE_AROMATIC_RING when the ring has a nitrogen written without a hydrogen. */
 export const PASTE_NH_HINT = "If a ring nitrogen carries a hydrogen, write it [nH] (pyrrole is c1cc[nH]c1).";
 
@@ -638,10 +641,13 @@ export async function importPastedText(text: string, deps: SmilesPasteDeps, sign
       result.refused.push({ item: smiles, reason: PASTE_ELEMENT(unknown) });
       continue;
     }
-    // The graph the text writes: an aromatic ring that cannot alternate as written is refused here.
+    // The graph the text writes: an aromatic atom on no ring, or an aromatic ring that cannot alternate as
+    // written, is refused here.
     const shape = writtenGraph(written);
     if (shape.status !== "graph") {
-      result.refused.push({ item: smiles, reason: shape.status === "kekule" ? aromaticRingRefusal(written) : PASTE_CHECK_TOO_COMPLEX });
+      const reason = shape.status === "aromaticOutsideRing" ? PASTE_AROMATIC_OUTSIDE_RING
+        : shape.status === "kekule" ? aromaticRingRefusal(written) : PASTE_CHECK_TOO_COMPLEX;
+      result.refused.push({ item: smiles, reason });
       continue;
     }
     // The importer's one reading of the line, checked against the text.

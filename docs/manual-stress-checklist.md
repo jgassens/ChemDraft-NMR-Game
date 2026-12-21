@@ -1622,7 +1622,9 @@ edit, and names no commercial drawing program anywhere.
   `O=c1cccc[nH]1` and `O=C1C=CC=CN1` (2-pyridone), `Cn1c(=O)c2c(ncn2C)n(C)c1=O` (caffeine),
   `O=c1cc[nH]c(=O)[nH]1` (uracil), and naphthalene as `c1ccc2ccccc2c1`, `C1=CC2=CC=CC=C2C=C1` and
   `C1=CC=C2C=CC=CC2=C1`: all are added, and on Next each molecule's spellings give the same tile. Paste
-  `C(C)1CC1`: added as methylcyclopropane. Paste `C()C`, `C((C))`, `C(C` and `C(1)CC1`: each refused as a SMILES
+  `C(C)1CC1`: added as methylcyclopropane. Paste `c:c`, `c#n` and `c1ccccc1:c:c`: each refused with the line
+  about aromatic atoms outside a ring (never added as ethene, hydrogen cyanide or styrene); `C=Cc1ccccc1` is
+  added. Paste `C()C`, `C((C))`, `C(C` and `C(1)CC1`: each refused as a SMILES
   the builder cannot read. Paste one line of 2,001 characters: refused for its length at once. Paste one line of
   999 carbons, one of 499 `[2H]`, and then 100 lines of 999 carbons: each is refused for its size at once, and
   the page stays responsive (no frozen tab). Paste 50 lines of `C[C[C[C…` (about 100,000 characters): refused
@@ -1635,9 +1637,13 @@ edit, and names no commercial drawing program anywhere.
   press Next: the page refuses with the one line about brackets and stays on the canvas. Paste 61 SMILES and
   press Next: refused, with the count, before any tile appears.
   The tiles are cleaned-up drawings with names filled in, in common English: pyrrole, naphthalene, pyridine,
-  quinoline, thiophene, styrene, methanol and isopropanol pasted as SMILES are named Pyrrole, Naphthalene,
-  Pyridine, Quinoline, Thiophene, Styrene, Methanol and Isopropanol (never Azole, Naphthalin, Pyridin,
-  Chinolin, Thiofuran, Styrol, Carbinol or i-propanol). A double bond drawn with the bond tool is
+  quinoline, thiophene, styrene and methanol pasted as SMILES are named Pyrrole, Naphthalene, Pyridine,
+  Quinoline, Thiophene, Styrene and Methanol (never Azole, Naphthalin, Pyridin, Chinolin, Thiofuran, Styrol or
+  Carbinol). `CC(C)O` is named 2-Propanol: the game's own problem name comes before the name index (whose entry
+  for it is Isopropanol, never i-propanol; the index is checked by `scripts/build-name-index.test.ts`, not on
+  this page). `CC(O)C(C)=O` is named Acetoin (never Gamma-hydroxy-beta-oxobutane), `CS(C)=O` Dimethyl
+  sulfoxide (never Dimethylsulfoxid) and `O=NN1CCCCC1` Nitrosopiperidine (never N-nitroso-piperidin). A double
+  bond drawn with the bond tool is
   refused with its reason and a "Play without E/Z" button; a wedge gets "Play without stereo", including a
   wedge on ethane, which states nothing. Nothing is removed until you click it, and then the tile says
   "E/Z removed by you". Each tile says "Checking…" until its cuts are checked, and Done waits for all of them.
