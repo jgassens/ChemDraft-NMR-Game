@@ -101,7 +101,13 @@ export class FakeBuilderSurface implements BuilderSurface {
     const ids: string[] = [];
     for (const objects of pages) {
       // A fresh id per occurrence (the same object listed twice is two molecules); a mark's anchor follows a unique id.
-      const fresh = objects.map(() => `object-${this.nextObject++}`);
+      // Never an id already on the page (a restored draft's), as the editor never reissues one.
+      const taken = new Set(next.pages.flatMap(page => page.objects.map(object => object.id)));
+      const fresh = objects.map(() => {
+        let id: string;
+        do id = `object-${this.nextObject++}`; while (taken.has(id));
+        return id;
+      });
       const counts = new Map<string, number>();
       for (const object of objects) counts.set(object.id, (counts.get(object.id) ?? 0) + 1);
       const renamed = new Map(objects.flatMap((object, index) => (counts.get(object.id) === 1 ? [[object.id, fresh[index]!] as const] : [])));

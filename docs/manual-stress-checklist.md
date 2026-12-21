@@ -1598,7 +1598,10 @@ edit, and names no commercial drawing program anywhere.
 
 - Structures: draw ethyl acetate with the Problem Setter's toolbar; paste `CC(=O)c1ccccc1` into the paste box;
   upload a .cdx and a .chemdraft file. All four sets of molecules are on the canvas, clear of each other,
-  and Undo removes each import in one step (Redo puts it back). Upload a .chemdraft of tetramethylammonium
+  and Undo removes each import in one step (Redo puts it back). Paste `CCOC(C)=O ethyl acetate`, `CC(C)=O`
+  and `CC(=O)C(C)C 3-methyl-2-butanone (MIPK)` on three lines and press Next: the tiles are named "ethyl
+  acetate", the looked-up name for acetone, and "3-methyl-2-butanone (MIPK)" whole; edit one, go Back and Next,
+  and reload: every name is as left. Upload a .chemdraft of tetramethylammonium
   drawn with a + mark: it arrives with its +, and its tile reads C[N+](C)(C)C. Tab to "Upload a file": its
   button shows a focus ring. Copy a structure from another drawing
   program and paste it on the canvas: nothing is added and the one line about Copy As SMILES shows. In
@@ -1667,6 +1670,23 @@ edit, and names no commercial drawing program anywhere.
   and reload at once: the hint is back. Start over asks first. In a private window with storage blocked, the
   page says the draft will not survive a reload.
 - Layout: at 375 px and sideways nothing is clipped or scrolls sideways; every control is at least 24 px.
+- On a real iPhone (Safari): tap the paste box, a tile's Name, Hint and Time limit, a level title and the
+  level select. The page does not zoom in, and the Add button stays on screen while the keyboard is up.
+  Pinch-to-zoom of the page still works. On the canvas, with the bond tool, press one finger, drag a little,
+  then put a second finger down and pinch: no bond is drawn, during or after, and Step 2 gets no extra
+  problem. Lift both fingers, then draw a bond with one finger: it draws. Draw a bond, choose Double Bond,
+  press one finger on the bond (it turns double), then put a second finger down and pinch: the bond stays
+  double (the press is an ordinary edit, not put back), no other bond is drawn, and Undo makes it single
+  again. Press one finger on the canvas and the second on the page beside it (the paste box or a heading),
+  then pinch: the canvas draws nothing, and the page beside it still scrolls and zooms as usual. Start a bond
+  with one finger and switch apps (or lock the phone) before lifting: back in Safari, no half drawn bond is
+  left, and the next stroke draws only its own bond. Start a bond with one finger, then pinch quickly enough
+  that Safari takes the gesture over (no second-finger drawing at all): no bond is drawn, and one finger
+  draws again once both have lifted.
+- Typed names: paste `CC(C)=O Dimethyl ketone`, Next (the tile is named Dimethyl ketone), Back, Undo, paste
+  `CC(C)=O` alone, Next: the tile is named by the lookup (acetone), not Dimethyl ketone. Again with a reload
+  between the Undo and the second paste: still acetone. Paste a SMILES
+  followed by a name over 120 characters: the tile's Name holds the first 120, as typing it there would.
 - Console and network: no Content-Security-Policy errors; the checks worker loads from the site;
   `/builder/name-index.json` is fetched by the Problem Setter only (the game at `/` never asks for it).
 

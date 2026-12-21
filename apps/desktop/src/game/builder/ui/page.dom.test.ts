@@ -12,12 +12,16 @@ import {
 } from "@chemdraft/chem-core";
 import { createSmilesMolecule, SMILES_PASTE_SOURCE } from "@chemdraft/document-workflow-core";
 import { depictSmiles2D } from "@chemdraft/ocl-adapter";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import * as OCL from "openchemlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseStructuresFile } from "../../mark/structuresFile";
 import { BRACKETS_REFUSAL } from "../../mark/brackets";
 import { emptyGameDocument, nativeMolecule } from "../../mark/molecule";
 import { CHECKS_FAILED } from "../core/checks";
+import { MAX_PROBLEM_NAME_LENGTH } from "../core/limits";
 import { createBuilderChecks, type BuilderChecks } from "../core/checksClient";
 import { CANNOT_JOIN, CHECK_TOO_LONG, cuttableBonds, defaultCuts, fragmentsForCuts, NOT_SINGLE, toggleCut } from "../core/cuts";
 import { FOREIGN_PASTE, type SmilesPasteDeps } from "../core/importStructures";
@@ -445,7 +449,7 @@ describe("done", () => {
     type(tiles()[0]!.querySelector<HTMLInputElement>(".b-hint")!, "  Fruity smell  ");
     type(tiles()[1]!.querySelector<HTMLInputElement>(".b-time")!, "40");
     await click(page, byId("b-done"));
-    expect(byId("b-done-report").textContent).toMatch(/^structures\.js is downloaded: 2 levels, 4 problems/);
+    expect(byId("b-done-report").textContent).toContain("structures.js is ready: 2 levels, 4 problems. The game reads it with no notices. If your browser did not save it, press Done again.");
     expect(downloads).toHaveLength(1);
     const text = downloads[0]!;
     const bank = parseStructuresFile(text);
@@ -1055,5 +1059,232 @@ describe("M: one name per thing", () => {
     expect(exported).not.toContain("DRAFT_RESTORE_REFUSED");
     expect(DRAFT_RESTORE_REFUSED).toBe("DraftRestoreRefused");
     expect(DRAFT_RESTORE_REFUSED_NOTICE).toMatch(/could not be reopened unchanged/);
+  });
+});
+
+describe("N: text fields never make iOS zoom the page", () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  // iOS Safari zooms into a focused field whose text is under 16 px and stays zoomed after the keyboard closes.
+  // jsdom's getComputedStyle ignores specificity, so the stylesheet is read here: every rule of builder.css
+  // (in any media block, so phones and touch screens included) that sets the font size of one of the page's
+  // fields must set at least 16 px, and at least one rule outside any media block must set it, so no field is
+  // left with the body's 15 px on any device.
+  const css = readFileSync(join(here, "builder.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  interface Rule { selectors: string[]; declarations: string; media: string }
+  /** Selector lists split at their top-level commas (not those inside :is(...)). */
+  const splitSelectors = (prelude: string) => {
+    const parts: string[] = [];
+    let depth = 0, start = 0;
+    for (let index = 0; index < prelude.length; index++) {
+      const char = prelude[index];
+      if (char === "(") depth++;
+      else if (char === ")") depth--;
+      else if (char === "," && depth === 0) { parts.push(prelude.slice(start, index).trim()); start = index + 1; }
+    }
+    parts.push(prelude.slice(start).trim());
+    return parts.filter(Boolean);
+  };
+  const rulesOf = (text: string, media: string): Rule[] => {
+    const rules: Rule[] = [];
+    let at = 0;
+    while (at < text.length) {
+      const open = text.indexOf("{", at);
+      if (open < 0) break;
+      const prelude = text.slice(at, open).trim();
+      if (prelude.startsWith("@")) {
+        let depth = 1, end = open + 1;
+        for (; depth > 0; end++) depth += text[end] === "{" ? 1 : text[end] === "}" ? -1 : 0;
+        rules.push(...rulesOf(text.slice(open + 1, end - 1), prelude));
+        at = end;
+      } else {
+        const close = text.indexOf("}", open);
+        rules.push({ selectors: splitSelectors(prelude), declarations: text.slice(open + 1, close), media });
+        at = close + 1;
+      }
+    }
+    return rules;
+  };
+  /** The font size a rule's declarations leave in px (the last of font-size and the font shorthand), "inherit", or undefined. */
+  const fontSizeOf = (declarations: string): number | "inherit" | "unknown" | undefined => {
+    let size: number | "inherit" | "unknown" | undefined;
+    for (const declaration of declarations.split(";")) {
+      const colon = declaration.indexOf(":");
+      if (colon < 0) continue;
+      const property = declaration.slice(0, colon).trim();
+      const value = declaration.slice(colon + 1).trim();
+      if (property !== "font" && property !== "font-size") continue;
+      if (/^(inherit|initial|unset|revert)$/.test(value)) { size = "inherit"; continue; }
+      const length = /(?:^|\s)(\d*\.?\d+)(px|rem)\b/.exec(value);
+      size = length ? Number(length[1]) * (length[2] === "rem" ? 16 : 1) : "unknown";
+    }
+    return size;
+  };
+  const rules = rulesOf(css, "");
+
+  it("sets 16 px or more for the paste box, names, hints, time limits, level titles and the level select", async () => {
+    const { surface, page, root } = await mount();
+    root.id = "builder-root";
+    place(surface, ETHYL_ACETATE);
+    await page.settle();
+    await next(page);
+    await click(page, byId("b-add-level"));
+    const fields = [...root.querySelectorAll<HTMLElement>("input, textarea, select")]
+      .filter(field => (field as HTMLInputElement).type !== "file" && !field.closest(".b-editor"));
+    const described = fields.map(field => field.id || field.className || field.closest("label")?.className || field.tagName);
+    expect(described).toEqual(expect.arrayContaining(["b-paste-box", "b-name", "b-hint", "b-time", "b-level-select", "b-level-title"]));
+    expect(fields.filter(field => field.matches(".b-level-title input"))).toHaveLength(2);
+    for (const [index, field] of fields.entries()) {
+      const sizes = rules.flatMap(rule => {
+        const size = fontSizeOf(rule.declarations);
+        return size !== undefined && rule.selectors.some(selector => field.matches(selector))
+          ? [{ selector: rule.selectors.join(", "), media: rule.media, size }] : [];
+      });
+      expect(sizes.length, `${described[index]} has a font size of its own`).toBeGreaterThan(0);
+      expect(sizes.some(entry => entry.media === ""), `${described[index]} is sized on every device`).toBe(true);
+      for (const entry of sizes) {
+        expect(typeof entry.size === "number" && entry.size >= 16, `${described[index]}: ${entry.selector} ${entry.media} gives ${entry.size}`).toBe(true);
+      }
+    }
+  });
+
+  it("leaves page zoom enabled", () => {
+    const html = readFileSync(join(here, "..", "..", "..", "..", "builder", "index.html"), "utf8");
+    const viewport = /<meta name="viewport" content="([^"]*)"/.exec(html)?.[1];
+    expect(viewport).toBeDefined();
+    expect(viewport).not.toMatch(/user-scalable\s*=\s*(no|0)|maximum-scale/);
+  });
+});
+
+describe("O: a name typed after a pasted SMILES", () => {
+  const PASTE = "CCOC(C)=O ethyl acetate\nCC(C)=O\nCC(=O)C(C)C 3-methyl-2-butanone (MIPK)\nCCOC(C)=O Ester two";
+  const TYPED = ["ethyl acetate", "acetone", "3-methyl-2-butanone (MIPK)", "Ester two"];
+  const names = () => tiles().map(tile => tile.querySelector<HTMLInputElement>(".b-name")!.value);
+  /** The name lookup, recording what it was asked. */
+  const recordingLookup = () => {
+    const asked: string[] = [];
+    const lookup: NameLookup = { lookup: async smiles => { asked.push(smiles); return NAMES[smiles]; } };
+    return { asked, lookup };
+  };
+  const addPaste = async (page: BuilderPage, text: string) => {
+    byId<HTMLTextAreaElement>("b-paste-box").value = text;
+    await click(page, byId("b-paste-add"));
+  };
+
+  it("becomes the problem's name as typed; the lookup names only the lines without one; each copy keeps its own", async () => {
+    const { asked, lookup } = recordingLookup();
+    const { page } = await mount({ nameLookup: lookup });
+    await addPaste(page, PASTE);
+    await next(page);
+    expect(names()).toEqual(TYPED);
+    expect(asked).toEqual([ACETONE]);
+    expect(Object.values(page.state.problems).map(problem => problem.nameEdited)).toEqual([true, false, true, true]);
+  });
+
+  it("takes the name from a clipboard paste too", async () => {
+    const { page } = await mount();
+    pasteEvent(byId("b-paste-box"), { text: "CC(C)=O Dimethyl ketone" });
+    await page.settle();
+    await next(page);
+    expect(names()).toEqual(["Dimethyl ketone"]);
+  });
+
+  it("stays editable, and survives going Back and on again", async () => {
+    const { page } = await mount();
+    await addPaste(page, PASTE);
+    await next(page);
+    type(tiles()[2]!.querySelector<HTMLInputElement>(".b-name")!, "MIPK");
+    await click(page, byId("b-back"));
+    await next(page);
+    expect(names()).toEqual(["ethyl acetate", "acetone", "MIPK", "Ester two"]);
+  });
+
+  it("survives a draft restore before Next (Step 1) and after it (Step 2)", async () => {
+    const storage = new MemoryStorage();
+    const first = await mount({ storage });
+    await addPaste(first.page, PASTE);
+    await first.page.settle();
+    first.page.dispose();
+    mounted = [];
+    document.body.replaceChildren();
+
+    const { asked, lookup } = recordingLookup();
+    const second = await mount({ storage, nameLookup: lookup });
+    expect(second.page.step).toBe(1);
+    await next(second.page);
+    expect(names()).toEqual(TYPED);
+    expect(asked).toEqual([ACETONE]);
+    // A paste after the restore names its own molecule, never one restored.
+    await click(second.page, byId("b-back"));
+    await addPaste(second.page, "O=C1CCCCC1 Cyclohexanone (ring)");
+    await next(second.page);
+    expect(names()).toEqual([...TYPED, "Cyclohexanone (ring)"]);
+    type(tiles()[0]!.querySelector<HTMLInputElement>(".b-name")!, "EtOAc");
+    await second.page.settle();
+    second.page.dispose();
+    mounted = [];
+    document.body.replaceChildren();
+
+    const third = await mount({ storage });
+    expect(third.page.step).toBe(2);
+    expect(names()).toEqual(["EtOAc", ...TYPED.slice(1), "Cyclohexanone (ring)"]);
+  });
+
+  it("stays with the molecule it was pasted as: the same SMILES pasted again with no name gets the lookup", async () => {
+    const { asked, lookup } = recordingLookup();
+    const { page, surface } = await mount({ nameLookup: lookup });
+    await addPaste(page, "CC(C)=O Dimethyl ketone");
+    await next(page);
+    expect(names()).toEqual(["Dimethyl ketone"]);
+    expect(asked).toEqual([]);
+    await click(page, byId("b-back"));
+    await click(page, byId("b-undo"));
+    expect(surface.document!.pages[0]!.objects).toHaveLength(0);
+    await addPaste(page, "CC(C)=O");
+    await next(page);
+    expect(names(), "the lookup's name, not the one typed for the undone paste").toEqual(["acetone"]);
+    expect(asked).toEqual([ACETONE]);
+    expect(Object.values(page.state.problems)[0]).toMatchObject({ name: "acetone", nameEdited: false });
+  });
+
+  it("is cut to the Name field's length, as the field cuts a longer paste", async () => {
+    const { page } = await mount();
+    const field = () => tiles()[0]!.querySelector<HTMLInputElement>(".b-name")!;
+    await addPaste(page, `CC(C)=O ${"k".repeat(MAX_PROBLEM_NAME_LENGTH + 40)}`);
+    await next(page);
+    expect(field().maxLength).toBe(MAX_PROBLEM_NAME_LENGTH);
+    expect(names()).toEqual(["k".repeat(MAX_PROBLEM_NAME_LENGTH)]);
+  });
+
+  it("saves in the draft only while its molecule is on the canvas", async () => {
+    const storage = new MemoryStorage();
+    const { page } = await mount({ storage });
+    await addPaste(page, "CC(C)=O Dimethyl ketone\nCCOC(C)=O ethyl acetate");
+    await page.settle();
+    const saved = () => JSON.parse(storage.getItem(DRAFT_KEY)!).typedNames as { objectId: string; name: string }[] | undefined;
+    expect(saved()?.map(entry => entry.name)).toEqual(["Dimethyl ketone", "ethyl acetate"]);
+    await click(page, byId("b-undo"));
+    await page.settle();
+    expect(saved()).toBeUndefined();
+  });
+
+  it("is saved on its problem marked as typed, and dropped from the saved problem once its molecule leaves the canvas", async () => {
+    const storage = new MemoryStorage();
+    const { page, surface } = await mount({ storage });
+    await addPaste(page, "CC(C)=O Dimethyl ketone");
+    await next(page);
+    const id = Object.keys(page.state.problems)[0]!;
+    const hint = tiles()[0]!.querySelector<HTMLInputElement>(".b-hint")!;
+    hint.value = "a ketone";
+    hint.dispatchEvent(new Event("input", { bubbles: true }));
+    await page.settle();
+    const savedProblem = () => (JSON.parse(storage.getItem(DRAFT_KEY)!).problems as Record<string, unknown>[]).find(problem => problem.id === id);
+    expect(savedProblem()).toMatchObject({ name: "Dimethyl ketone", nameEdited: true, nameTyped: true, hint: "a ketone" });
+    await click(page, byId("b-back"));
+    await click(page, byId("b-undo"));
+    expect(surface.document!.pages[0]!.objects).toHaveLength(0);
+    await page.settle();
+    const cleared = savedProblem()!;
+    expect(cleared).toMatchObject({ name: "", nameEdited: false, hint: "a ketone" });
+    expect(cleared.nameTyped).toBeUndefined();
   });
 });

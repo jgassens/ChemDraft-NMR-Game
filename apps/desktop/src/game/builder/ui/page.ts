@@ -30,6 +30,7 @@ import {
 } from "../core/importStructures";
 import type { NameLookup } from "../core/nameLookup";
 import { countCanvasMolecules, readCanvas, TOO_MANY_MOLECULES, type BuilderMolecule } from "../core/readMolecule";
+import { limitName, MAX_PROBLEM_NAME_LENGTH } from "../core/limits";
 import { MAX_BUILDER_PROBLEMS, type BuilderSetIssue } from "../core/writeStructuresFile";
 import { appendSourceWithMarks, importSourceDocument, notesWithCarriedMarks } from "./appendSource";
 import { DraggableLevels } from "./drag";
@@ -219,6 +220,11 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
   if (loaded.status === "loaded") restored = loaded.draft;
   else if (loaded.status === "corrupt") setNotice("draft-read", loaded.notice);
   else if (loaded.status === "denied") setNotice("storage", loaded.notice);
+  /**
+   * The name typed after each pasted SMILES, by the canvas molecule object it became (the editor never reissues an
+   * object id): Next makes it the problem's name (reconcile). Saved in the draft; emptied by Start over.
+   */
+  const typedNames = new Map<string, string>((restored?.typedNames ?? []).map(entry => [entry.objectId, entry.name]));
   /** A saved Step 2 waits for the editor's published document before its tiles are built; Done waits too. */
   let restorePending = restored?.step === 2 && !!restored.document;
 
@@ -229,7 +235,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     saveTimer = undefined;
     if (disposed) return;
     const problems = Object.values(state.problems).map(problemEdits);
-    const failure = saveDraft(deps.storage, draftOfState(restorePending ? 2 : step, surface?.document ?? lastDocument, state, problems));
+    const failure = saveDraft(deps.storage, draftOfState(restorePending ? 2 : step, surface?.document ?? lastDocument, state, problems, typedNames));
     setNotice("storage", failure);
   };
   const scheduleSave = () => {
@@ -355,6 +361,16 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     // The editor's warnings are shown whether it added the molecules or refused them.
     for (const warning of outcome.warnings) result.notes.push(warning);
     if (!outcome.appended) return outcome.reason;
+    // A SMILES paste carries no marks: its new objects are its molecules, in order, each with the name typed after it.
+    const names = result.names;
+    if (names && names.some(name => name !== undefined) && outcome.objectIds.length === result.molecules.length) {
+      outcome.objectIds.forEach((id, index) => {
+        const name = names[index];
+        // As long as the Name field allows, cut as the field cuts a longer paste.
+        if (name !== undefined) typedNames.set(id, limitName(name));
+      });
+      scheduleSave();
+    }
     result.notes = notesWithCarriedMarks(result.notes, prepared.marks);
     waitForCommit(live, outcome.objectIds);
     return undefined;
@@ -752,7 +768,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
       <p class="b-tile-status" aria-live="polite"></p>
       <ul class="b-tile-issues"></ul>
       <div class="b-fields">
-        <label>Name <input type="text" class="b-name" maxlength="120" autocomplete="off" /></label>
+        <label>Name <input type="text" class="b-name" maxlength="${MAX_PROBLEM_NAME_LENGTH}" autocomplete="off" /></label>
         <label>Hint <input type="text" class="b-hint" maxlength="200" autocomplete="off" placeholder="Shown instead of the name. Leave empty to show the name" /></label>
         <label>Time limit (seconds) <input type="text" class="b-time" inputmode="decimal" autocomplete="off" /></label>
       </div>`;
@@ -775,7 +791,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     const id = problem.id;
     view.name.addEventListener("input", () => {
       nameRequests.delete(id);
-      state = updateProblem(state, id, { name: view.name.value, nameEdited: true });
+      state = updateProblem(state, id, { name: view.name.value, nameEdited: true, nameTyped: undefined });
       scheduleSave();
     });
     view.hint.addEventListener("input", () => {
@@ -1007,7 +1023,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
 
   /** Turn a verified reading into problems (Next, or a restored Step 2), and start their checks. */
   const applyReading = (molecules: readonly BuilderMolecule[]) => {
-    const result = reconcile(state, molecules);
+    const result = reconcile(state, molecules, typedNames);
     state = result.state;
     doneReport.replaceChildren();
     for (const view of tiles.values()) view.issues.replaceChildren();
@@ -1175,7 +1191,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
       const heading = doc.createElement("p");
       heading.className = "b-report-heading b-ok";
       const problems = set.levels.reduce((sum, level) => sum + level.problems.length, 0);
-      heading.textContent = `structures.js is downloaded: ${set.levels.length} level${set.levels.length === 1 ? "" : "s"}, ${problems} problem${problems === 1 ? "" : "s"}. The game reads it with no notices.`;
+      heading.textContent = `structures.js is ready: ${set.levels.length} level${set.levels.length === 1 ? "" : "s"}, ${problems} problem${problems === 1 ? "" : "s"}. The game reads it with no notices. If your browser did not save it, press Done again.`;
       const how = doc.createElement("ul");
       for (const line of DONE_HOW_TO) {
         const item = doc.createElement("li");
@@ -1214,6 +1230,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     checks.cancel(SET_TILE);
     clearDraft(deps.storage);
     clearProblems();
+    typedNames.clear();
     restorePending = false;
     doneRunning = false;
     importReport.replaceChildren();
@@ -1247,6 +1264,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     restorePending = false;
     lastDocument = undefined;
     clearProblems();
+    typedNames.clear();
     setNotice("draft-read", DRAFT_RESTORE_REFUSED_NOTICE);
   };
 

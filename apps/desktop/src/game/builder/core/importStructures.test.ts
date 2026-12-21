@@ -227,6 +227,26 @@ describe("pasted text", () => {
     expect(new Set(result.molecules.map(molecule => molecule.id)).size).toBe(3);
   });
 
+  it("returns the name typed after each accepted SMILES, as typed and whole, beside its molecule", async () => {
+    const one = await importPastedText("CCOC(C)=O ethyl acetate", oclDeps);
+    expect(one.molecules.map(smilesOf)).toEqual(["CCOC(C)=O"]);
+    expect(one.names).toEqual(["ethyl acetate"]);
+    // No line named: the result is as it always was, with no names.
+    expect((await importPastedText("CC(C)=O\nCCO", oclDeps)).names).toBeUndefined();
+    // Spaces, punctuation and capitals are kept; surrounding whitespace and a tab separator are not.
+    expect((await importPastedText("CC(=O)C(C)C   3-methyl-2-butanone (MIPK)  ", oclDeps)).names).toEqual(["3-methyl-2-butanone (MIPK)"]);
+    expect((await importPastedText("CCO	Ethanol, absolute", oclDeps)).names).toEqual(["Ethanol, absolute"]);
+    // Mixed lines: a refused line takes its name with it, and the rest stay index for index with the molecules.
+    const mixed = await importPastedText("CCOC(C)=O ethyl acetate\nCC(C)=O\nC/C=C/C trans-2-butene\nCCOC(C)=O Ester two\nO=C1CCCCC1", oclDeps);
+    expect(mixed.molecules.slice(0, 3).map(smilesOf)).toEqual(["CCOC(C)=O", "CC(C)=O", "CCOC(C)=O"]);
+    expect(mixed.molecules).toHaveLength(4);
+    expect(mixed.refused).toEqual([{ item: "C/C=C/C", reason: PASTE_STEREO }]);
+    expect(mixed.names).toEqual(["ethyl acetate", undefined, "Ester two", undefined]);
+    // A name never decides whether a line is SMILES: prose after a SMILES-shaped word is a name, prose alone is not SMILES.
+    expect(pastedSmilesTokens("CCO ethanol (absolute)")).toEqual(["CCO"]);
+    expect(pastedSmilesTokens("ethanol CCO")).toBeUndefined();
+  });
+
   it("keeps an unstated E/Z unstated, refuses a stated one before reading it, and keeps an isotope when the depiction does", async () => {
     const [open] = (await importPastedText("CC=CC", oclDeps)).molecules;
     expect(smilesOf(open)).toBe("CC=CC");

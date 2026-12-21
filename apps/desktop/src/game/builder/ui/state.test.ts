@@ -7,8 +7,10 @@ import { describe, expect, it } from "vitest";
 import { STEREO_REFUSAL, type BuilderMolecule } from "../core/readMolecule";
 import {
   addLevel, builderSetOf, canStep, CHECKING_ISSUE, emptyState, moveProblem, parseTimeLimit, reconcile, removeLevel, removeStereo, SAVED_CUTS_NOTE,
-  statedStereoKind, stepProblem, stereoFreeTarget, updateProblem
+  problemEdits, statedStereoKind, stepProblem, stereoFreeTarget, updateProblem
 } from "./state";
+import { emptyGameDocument } from "../../mark/molecule";
+import { draftText, parseDraft } from "./draft";
 
 const canonical = (smiles: string) => OCL.Molecule.fromSmiles(smiles).toIsomericSmiles();
 const target = (objectId: string, smiles: string): BuilderMolecule => {
@@ -54,6 +56,59 @@ describe("reconcile", () => {
     expect(needsChecks).toEqual([id]);
     expect(state.problems[id!]).toMatchObject({ checking: true, cuts: [999], cutsSmiles: canonical("CCOC(C)=O") });
     expect(state.problems[id!]!.cutsNote).toBeUndefined();
+  });
+
+  it("names a new problem by the name typed after its pasted SMILES, as an edited name; the lookup is asked only for the rest", () => {
+    const typed = new Map([["a", "ethyl acetate"], ["c", "Ester two"], ["d", "3-methyl-2-butanone (MIPK)"]]);
+    const reads = [target("a", "CCOC(C)=O"), target("b", "CC(C)=O"), target("c", "CCOC(C)=O"), target("d", "CC(=O)C(C)C")];
+    const { state, needsName } = reconcile(emptyState(), reads, typed);
+    const [a, b, c, d] = state.levels[0]!.problemIds.map(id => state.problems[id]!);
+    expect([a, b, c, d].map(problem => [problem.name, problem.nameEdited])).toEqual([
+      ["ethyl acetate", true], ["", false], ["Ester two", true], ["3-methyl-2-butanone (MIPK)", true]
+    ]);
+    expect(needsName).toEqual([b!.id]);
+    // Read again (Back, Next): a problem found by its object id keeps its own name, the tutor's edit included.
+    const edited = updateProblem(state, a!.id, { name: "My ester" });
+    const again = reconcile(edited, reads, typed);
+    expect(again.state.problems[a!.id]!.name).toBe("My ester");
+    expect(again.state.problems[c!.id]!.name).toBe("Ester two");
+    expect(again.needsName).toEqual([b!.id]);
+    // Deleted and pasted again under a new name: the problem found by fingerprint takes the newer typed name.
+    const repasted = reconcile(edited, [target("e", "CCOC(C)=O"), ...reads.slice(1)], new Map([...typed, ["e", "Ethyl ethanoate"]]));
+    expect(repasted.state.problems[a!.id]).toMatchObject({ objectId: "e", name: "Ethyl ethanoate", nameEdited: true });
+  });
+
+  it("keeps a typed name with its object: a molecule found only by fingerprint gets the lookup, not the old object's typed name", () => {
+    const typed = new Map([["a", "ethyl acetate"]]);
+    const first = reconcile(emptyState(), [target("a", "CCOC(C)=O")], typed);
+    const id = first.state.levels[0]!.problemIds[0]!;
+    expect(first.state.problems[id]).toMatchObject({ name: "ethyl acetate", nameEdited: true, nameTyped: true });
+    // The same object read again keeps it.
+    expect(reconcile(first.state, [target("a", "CCOC(C)=O")], typed).state.problems[id]).toMatchObject({ name: "ethyl acetate", nameEdited: true });
+    // Undone and pasted again with no name: a new object, matched by fingerprint, with no typed name of its own.
+    const repasted = reconcile(first.state, [target("b", "CCOC(C)=O")], typed);
+    expect(repasted.state.problems[id]).toMatchObject({ objectId: "b", name: "", nameEdited: false });
+    expect(repasted.state.problems[id]!.nameTyped).toBeUndefined();
+    expect(repasted.needsName).toEqual([id]);
+    // A name the tutor edited (which ends the typed mark) still follows its problem to the new object.
+    const edited = updateProblem(first.state, id, { name: "EtOAc", nameEdited: true, nameTyped: undefined });
+    const moved = reconcile(edited, [target("b", "CCOC(C)=O")], typed);
+    expect(moved.state.problems[id]).toMatchObject({ objectId: "b", name: "EtOAc", nameEdited: true });
+    expect(moved.needsName).toEqual([]);
+  });
+
+  it("keeps a typed name's provenance through a saved draft: a fingerprint match after a reload does not inherit it", () => {
+    const first = reconcile(emptyState(), [target("a", "CCOC(C)=O")], new Map([["a", "ethyl acetate"]]));
+    const id = first.state.levels[0]!.problemIds[0]!;
+    // Saved and read back while its molecule is still on the canvas: the name comes back marked as typed.
+    const restored = parseDraft(draftText({ step: 2, document: emptyGameDocument("d"), levels: first.state.levels,
+      problems: Object.values(first.state.problems).map(problemEdits), nextId: first.state.nextId }));
+    expect(restored.problems[0]).toMatchObject({ name: "ethyl acetate", nameTyped: true });
+    const placeholders = Object.fromEntries(restored.problems.map(edits => [edits.id, { ...edits, read: target(edits.objectId, "CCOC(C)=O") }]));
+    // The paste undone and the molecule drawn again: a new object, found only by fingerprint, gets the lookup.
+    const again = reconcile({ levels: restored.levels, problems: placeholders, nextId: restored.nextId }, [target("b", "CCOC(C)=O")]);
+    expect(again.state.problems[id]).toMatchObject({ objectId: "b", name: "", nameEdited: false });
+    expect(again.needsName).toEqual([id]);
   });
 });
 
