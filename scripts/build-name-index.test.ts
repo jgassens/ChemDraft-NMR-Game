@@ -10,6 +10,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { writeFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createNameLookup, NAME_INDEX_FORMAT as LOOKUP_FORMAT, nameKeyOf } from "../apps/desktop/src/game/builder/core/nameLookup";
+import { createNameDictionary } from "../packages/document-workflow-core/src/nameDictionary";
 import {
   applyOverride, buildNameIndex, chooseName, classOrArchaicName, eligibleName, foreignSpelling, loadOpenChemLib, main, NAME_INDEX_FORMAT, NAME_OVERRIDES, nameUsage, WIDELY_USED,
   withoutRacemate
@@ -189,6 +190,73 @@ describe("the reviewed name overrides", () => {
     expect(small.entries[nameKeyOf("CC(C)=O")!]).toBe("Acetone");
     expect(stats.overridden).toBe(0);
     expect(unusedOverrides).toEqual(["AAAAAAAAAAAAAA-BBBBBBBBBB-N"]);
+  });
+
+  it("needs column 5's provenance and the ranking's spelling check: an unmarked brand and a flagged spelling are refused", () => {
+    const key = "AAAAAAAAAAAAAA-BBBBBBBBBB-N";
+    // An unmarked lowercase brand from column 2 alone: eligible, the row's own name, not marked, but no provenance.
+    const xanax = [{ inchiKey: key, name: "xanax", ranked: "Alprazolam" }];
+    expect(() => applyOverride(key, "xanax|alprazolam", "alprazolam", "Alprazolam", xanax)).toThrow(/column 5/);
+    expect(() => buildNameIndex(`Cc1nnc2n1-c1ccc(Cl)cc1C(c1ccccc1)=NC2\txanax|alprazolam\t\t${key}\talprazolam`, OCL, xanax)).toThrow(/xanax.*column 5/);
+    // A flagged non-English spelling beside the English one, both in column 5.
+    const pyrrol = [{ inchiKey: key, name: "pyrrol", ranked: "Pyrrole" }];
+    expect(() => applyOverride(key, "pyrrol|pyrrole", "pyrrol|pyrrole", "Pyrrole", pyrrol)).toThrow(/non-English spelling/);
+    expect(() => buildNameIndex(`c1cc[nH]c1\tpyrrole\t\t${key}\tpyrrol|pyrrole`, OCL, pyrrol)).toThrow(/pyrrol.*non-English spelling/);
+    // A recorded exception waives exactly the check it names, and only with a reason and names to resolve.
+    const waived = (waives: string, extra: Record<string, unknown> = {}) =>
+      [{ inchiKey: key, name: "pyrrol", ranked: "Pyrrole", exception: { waives, reason: "test", resolvedBy: ["pyrrol"], ...extra } }];
+    expect(applyOverride(key, "pyrrol|pyrrole", "pyrrol|pyrrole", "Pyrrole", waived("spelling"))).toBe("Pyrrol");
+    expect(() => applyOverride(key, "pyrrol|pyrrole", "pyrrol|pyrrole", "Pyrrole", waived("provenance"))).toThrow(/stale exception/);
+    expect(() => applyOverride(key, "pyrrol|pyrrole", "pyrrol|pyrrole", "Pyrrole", waived("spelling", { reason: " " }))).toThrow(/without a reason/);
+    expect(() => applyOverride(key, "pyrrol|pyrrole", "pyrrol|pyrrole", "Pyrrole", waived("spelling", { resolvedBy: [] }))).toThrow(/names to resolve/);
+    expect(() => applyOverride(key, "pyrrol|pyrrole", "pyrrol|pyrrole", "Pyrrole", waived("brand"))).toThrow(/unknown exception/);
+    // A spelling waiver does not waive provenance, and no exception waives the `!` mark.
+    expect(() => applyOverride(key, "pyrrol|pyrrole", "pyrrole", "Pyrrole", waived("spelling"))).toThrow(/column 5/);
+    expect(() => applyOverride(key, "!xanax|alprazolam", "alprazolam", "Alprazolam",
+      [{ inchiKey: key, name: "xanax", ranked: "Alprazolam", exception: { waives: "provenance", reason: "test", resolvedBy: ["xanax"] } }])).toThrow(/marked/);
+    expect(() => applyOverride(key, "xanax|alprazolam", "xanax|alprazolam", "Alprazolam",
+      [{ inchiKey: key, name: "xanax", ranked: "Alprazolam", exception: { waives: "provenance", reason: "test", resolvedBy: ["xanax"] } }])).toThrow(/stale exception/);
+  });
+
+  it("records every exception with a reason, and the dictionary's name->structure lookup confirms its names", async () => {
+    const lookup = createNameDictionary(async () => dictionaryText);
+    const excepted = NAME_OVERRIDES.filter(entry => "exception" in entry && entry.exception);
+    expect(excepted.map(entry => [entry.name, entry.exception!.waives])).toEqual([
+      ["pipecolic acid", "provenance"], ["alloxan", "spelling"], ["dithianon", "spelling"]
+    ]);
+    for (const entry of excepted) {
+      const { smiles } = rowOf(entry.inchiKey);
+      const idcode = OCL.Molecule.fromSmiles(smiles).getIDCode();
+      expect(entry.exception!.reason.length, entry.name).toBeGreaterThan(40);
+      for (const name of entry.exception!.resolvedBy) {
+        const match = await lookup(name);
+        expect(match, name).toBeDefined();
+        expect(OCL.Molecule.fromSmiles(match!.smiles).getIDCode(), name).toBe(idcode);
+      }
+      // The override itself never resolves to another structure.
+      const own = await lookup(entry.name);
+      if (own) expect(OCL.Molecule.fromSmiles(own.smiles).getIDCode(), entry.name).toBe(idcode);
+    }
+  }, 60_000);
+
+  it("stops the build when an override's row is read but its name is missing from the final index", () => {
+    const key = "AAAAAAAAAAAAAA-BBBBBBBBBB-N";
+    const trimethylene = [{ inchiKey: key, name: "trimethylene", ranked: "Cyclopropane" }];
+    // An unreadable row: OpenChemLib cannot parse the SMILES, so no ID code carries the override.
+    expect(() => buildNameIndex(`C1CC\t\t\t${key}\tcyclopropane|trimethylene`, OCL, trimethylene))
+      .toThrow(/missing from the final index: "trimethylene" \(AAAAAAAAAAAAAA-BBBBBBBBBB-N\): its row's SMILES "C1CC" is unreadable/);
+    // A conflicting row: another row of the same structure names it otherwise, so the ID code is left unnamed.
+    const ethyl = [{ inchiKey: key, name: "ethyl alcohol", ranked: "Ethanol" }];
+    expect(() => buildNameIndex([`CCO\t\t\t${key}\tethanol|ethyl alcohol`, "OCC\t\t\t\tethanol"].join("\n"), OCL, ethyl))
+      .toThrow(/"ethyl alcohol" \(AAAAAAAAAAAAAA-BBBBBBBBBB-N\): its ID code is ambiguous/);
+    // Rows the index skips, of several parts or stating a configuration, and a row too long to read.
+    expect(() => buildNameIndex(`C1CC1.O\t\t\t${key}\tcyclopropane|trimethylene`, OCL, trimethylene)).toThrow(/several parts/);
+    expect(() => buildNameIndex(`C[C@H]1CC1\t\t\t${key}\tcyclopropane|trimethylene`, OCL, trimethylene)).toThrow(/states a configuration/);
+    expect(() => buildNameIndex(`${"C".repeat(401)}\t\t\t${key}\tcyclopropane|trimethylene`, OCL, trimethylene)).toThrow(/missing or too long/);
+    // The same rows build when the override is present at its ID code; another row agreeing on the name is no conflict.
+    const { index: ok, stats } = buildNameIndex([`CCO\t\t\t${key}\tethanol|ethyl alcohol`, "OCC\t\t\t\tethyl alcohol"].join("\n"), OCL, ethyl);
+    expect(ok.entries[nameKeyOf("CCO")!]).toBe("Ethyl alcohol");
+    expect(stats.overridden).toBe(1);
   });
 });
 
