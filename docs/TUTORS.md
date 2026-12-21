@@ -15,22 +15,22 @@ Every molecule on the canvas becomes one problem. There are three ways to get th
 
 - **Draw them.** The toolbar has single, double and triple bonds, a benzene ring, C, N, O, S, F, Cl and Br, an
   eraser, and Undo and Redo.
-- **Paste them.** Type or paste SMILES, one per line, into the paste box and press **Add**. A name can follow each
-  SMILES on the same line (`CCOC(C)=O ethyl acetate`), but only the SMILES is read; names are set in Step 2. A
-  paste takes up to 100 lines. Pasting straight into the canvas or the paste box brings the molecules in at once,
-  no Add needed, and that paste can also be a selection copied in ChemDraft, a ChemDraft CDXML, or a picture that
-  still carries its ChemDraft drawing.
+- **Paste them.** Paste SMILES, one per line, into the canvas or the paste box and the molecules come in at
+  once. **Add** is for SMILES you typed or pasted into the box that haven't been brought in yet. A name typed after
+  a SMILES on the same line becomes that problem's name, so `CCOC(C)=O ethyl acetate` gives a problem named ethyl
+  acetate. A paste takes up to 100 lines, and that paste can also be a selection copied in ChemDraft, a ChemDraft
+  CDXML, or a picture that still carries its ChemDraft drawing.
 - **Upload a file** (.cdx, .cdxml or .chemdraft, up to 5 MB each). Every page of the file is read.
 
 Drawings pasted from other programs are refused. Copy the structure as SMILES there and paste that instead.
 
 Some molecules are turned away, each with its reason on screen. The ones you are most likely to meet:
 
-- **Stated stereo** (a wedge, a hash, an `@`, or an E/Z double bond). The pieces students join carry no stereo,
+- **Stated stereo** (a wedge, a hash, an `@` at a stereocentre, or `/` or `\` around a double bond). The pieces students join carry no stereo,
   so the game could only play that molecule in Draw mode. A drawn molecule still comes through to Step 2, and if
   it would be playable without the stereo, its tile offers **Play without stereo** (or **Play without E/Z**). That
   is your OK to play it without the configuration, and the tile says so afterwards. A pasted SMILES with `/`, `\`
-  or `@` is refused outright; draw it instead, or paste it without the marks. Be aware that a double bond drawn on
+  or `@` is refused outright; draw it instead and choose **Play without stereo**, or paste it without the marks. Be aware that a double bond drawn on
   the canvas states E or Z just by its shape, so a drawn alkene that could be E or Z (outside a small ring) needs
   that OK too. A terminal alkene can't be either, so it goes straight through, and so does a pasted SMILES with no
   `/` or `\`.
@@ -49,7 +49,7 @@ Press **Next: problems** when the canvas is ready.
 
 Each molecule now has a tile, grouped by level.
 
-- **Name.** The Setter fills in a name when it recognizes the molecule. Otherwise the box is empty and you type
+- **Name.** A name you pasted after the SMILES is already there. For the rest, the Setter fills in a name when it recognizes the molecule. Otherwise the box is empty and you type
   one. Every problem needs a name, and a name you type is never replaced.
 - **Hint.** Shown in the game's header in place of the name. Leave it empty and the name is shown.
 - **Time limit**, a positive number of seconds. It starts at 25.
@@ -85,7 +85,7 @@ each problem marked on its own tile.
 1. Open https://game.chemdraft.ai.
 2. In Fragments mode, press the folder button in the Fragments toolbar at the top left of the board, beside
    Break a Bond, Undo and Reset. Its label is **Load structures.js**. It takes `.js`, `.json` and `.txt` files.
-3. Pick your file. The game starts on its first problem, and the button now shows the file's name. If the game
+3. Pick your file. The game starts on its first problem, The button keeps its **Load structures.js** label. If the game
    can't use the file, an alert says why and the problems you had stay where they were.
 
 The file is read in your own browser tab and isn't uploaded. It also lasts only as long as that tab: reload the
