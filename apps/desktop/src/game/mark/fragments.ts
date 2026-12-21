@@ -333,19 +333,24 @@ export function deterministicShuffle<T>(items: readonly T[], key: string): T[] {
 }
 
 /**
- * Fragments of a target SMILES. The fragment holding the SMILES's first atom other than hydrogen comes
- * first (a [2H] written first is not taken for it; the order is only the deal's, no card is special in play); the rest follow in a deterministic per-SMILES shuffle. Generated atoms carry their
+ * The fragments a prepared target (OpenChemLib, explicit hydrogens removed, ring helpers made) falls into
+ * when exactly the bonds in `cutBonds` are cut: one fragment per connected piece of the uncut bonds, in the
+ * order of each piece's lowest atom index, its atoms in index order. Every cut bond becomes one open valence
+ * of its order on each of its two atoms, also when both atoms stay in one piece (a ring opened by one cut:
+ * that piece gets both open valences, `*CCCCCC*`). Every bond that is not cut is kept. Atoms carry their
  * target atom index in `source` and open-valence bonds the target bond they cut.
  */
-export function generateFragments(smiles: string): FragmentTemplate[] {
-  const molecule = OCL.Molecule.fromSmiles(smiles);
-  molecule.removeExplicitHydrogens();
-  molecule.ensureHelperArrays(OCL.Molecule.cHelperRings);
+export function fragmentsFromCuts(molecule: OCL.Molecule, cutBonds: ReadonlySet<number>): FragmentTemplate[] {
   const heavy = molecule.getAtoms();
-  if (heavy === 0) throw new Error(`SMILES ${smiles} has no atoms`);
-  const group = fragmentGroups(molecule);
+  const pieces = new UnionFind(heavy);
+  for (let bond = 0; bond < molecule.getBonds(); bond++) {
+    const a1 = molecule.getBondAtom(0, bond);
+    const a2 = molecule.getBondAtom(1, bond);
+    if (a1 < heavy && a2 < heavy && !cutBonds.has(bond)) pieces.union(a1, a2);
+  }
+  const group = Array.from({ length: heavy }, (_, atom) => pieces.find(atom));
   const roots = [...new Set(group)];
-  const templates = roots.map(root => {
+  return roots.map(root => {
     const members = Array.from({ length: heavy }, (_, atom) => atom).filter(atom => group[atom] === root);
     const local = new Map<number, number>();
     const atoms: FragmentAtom[] = members.map((atom, index) => {
@@ -359,28 +364,71 @@ export function generateFragments(smiles: string): FragmentTemplate[] {
       };
     });
     const bonds: FragmentBond[] = [];
+    const openValence = (host: number, order: number, bond: number) => {
+      atoms.push({ element: OPEN_VALENCE, charge: 0, hCount: 0 });
+      bonds.push({ a1: host, a2: atoms.length - 1, order, source: bond });
+    };
     for (let bond = 0; bond < molecule.getBonds(); bond++) {
       const a1 = molecule.getBondAtom(0, bond);
       const a2 = molecule.getBondAtom(1, bond);
       const in1 = local.has(a1);
       const in2 = local.has(a2);
       const order = molecule.getBondOrder(bond);
-      if (in1 && in2) {
+      if (in1 && in2 && !cutBonds.has(bond)) {
         bonds.push({ a1: local.get(a1)!, a2: local.get(a2)!, order });
+      } else if (in1 && in2) {
+        openValence(local.get(a1)!, order, bond);
+        openValence(local.get(a2)!, order, bond);
       } else if (in1 || in2) {
-        const host = local.get(in1 ? a1 : a2)!;
-        atoms.push({ element: OPEN_VALENCE, charge: 0, hCount: 0 });
-        bonds.push({ a1: host, a2: atoms.length - 1, order, source: bond });
+        openValence(local.get(in1 ? a1 : a2)!, order, bond);
       }
     }
     const formula = fragmentFormula(atoms);
     const openValences = atoms.filter(atom => atom.element === OPEN_VALENCE).length;
     return { name: openValenceName(formula, openValences), smiles: generatedSmiles(atoms, bonds), formula, atoms, bonds };
   });
+}
+
+/** A target SMILES read as fragmentsFromCuts and generateFragments number it: explicit hydrogens removed, ring helpers made. */
+export function preparedTarget(smiles: string): OCL.Molecule {
+  const molecule = OCL.Molecule.fromSmiles(smiles);
+  molecule.removeExplicitHydrogens();
+  molecule.ensureHelperArrays(OCL.Molecule.cHelperRings);
+  return molecule;
+}
+
+/** The bonds generateFragments cuts: every bond between two of its groups (see the module comment). */
+export function generatedCuts(molecule: OCL.Molecule): Set<number> {
+  const group = fragmentGroups(molecule);
+  const cuts = new Set<number>();
+  for (let bond = 0; bond < molecule.getBonds(); bond++) {
+    if (group[molecule.getBondAtom(0, bond)] !== group[molecule.getBondAtom(1, bond)]) cuts.add(bond);
+  }
+  return cuts;
+}
+
+/**
+ * The deal order of fragments cut from a target: the fragment holding the first atom other than hydrogen
+ * comes first, the rest follow in a deterministic shuffle keyed by the SMILES. `templates` are
+ * fragmentsFromCuts's, in its order.
+ */
+export function generatedOrder(molecule: OCL.Molecule, templates: readonly FragmentTemplate[], smiles: string): FragmentTemplate[] {
+  const heavy = molecule.getAtoms();
   const first = Math.max(0, Array.from({ length: heavy }, (_, atom) => atom).findIndex(atom => molecule.getAtomicNo(atom) !== 1));
-  const primaryIndex = roots.indexOf(group[first]);
+  const primaryIndex = Math.max(0, templates.findIndex(template => template.atoms.some(atom => atom.source === first)));
   const primary = templates[primaryIndex];
   return [primary, ...deterministicShuffle(templates.filter((_, index) => index !== primaryIndex), smiles)];
+}
+
+/**
+ * Fragments of a target SMILES. The fragment holding the SMILES's first atom other than hydrogen comes
+ * first (a [2H] written first is not taken for it; the order is only the deal's, no card is special in play); the rest follow in a deterministic per-SMILES shuffle. Generated atoms carry their
+ * target atom index in `source` and open-valence bonds the target bond they cut.
+ */
+export function generateFragments(smiles: string): FragmentTemplate[] {
+  const molecule = preparedTarget(smiles);
+  if (molecule.getAtoms() === 0) throw new Error(`SMILES ${smiles} has no atoms`);
+  return generatedOrder(molecule, fragmentsFromCuts(molecule, generatedCuts(molecule)), smiles);
 }
 
 const supportedTargets = new Map<string, boolean>();

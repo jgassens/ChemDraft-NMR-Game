@@ -150,6 +150,10 @@ import {
   admitParsedDocument,
   adoptDerivedDocument,
   applyPatches,
+  checkChangedObjectReferences,
+  copyNativeObjectExtensions,
+  createEmptyDocument,
+  moleculeBracketWarningMessages,
   toEngineDocument,
   createDocumentHistory,
   isDativeBond,
@@ -342,7 +346,12 @@ import {
   projectedPlaneSvgTransformForObject,
   type NativeArtPaintPlan,
   type NativeArtVisualPlan,
-  type ResolvedBondCrossing
+  type ResolvedBondCrossing,
+  measureObjectDepiction,
+  moleculeVisualBoundsForArrangement,
+  objectFrameBoundsForPageFit,
+  tableVisualBoundsForArrangement,
+  textVisualBoundsForPageFit
 } from "@chemdraft/layout-engine";
 import { measureTextEditorMetrics, measureTextEditorViewport } from "./textEditorMetrics";
 import {
@@ -941,6 +950,9 @@ import { EDITOR_NOTICE_MS, isEditorRefusal, type EditorNotice } from "./game/gam
 import { isHiddenGameCommand, suppressHiddenGameShortcut } from "./game/gameShortcuts";
 import { LoadingCard } from "./game/ui/GameDialog";
 import { GameElementBar, gameElementName, type GameElement } from "./game/ui/GameElementBar";
+import { BRACKETS_REFUSAL, findBracket } from "./game/mark/brackets";
+import { appendedMoleculeChange, placeClearOf, type PageBox } from "./game/mark/drawSurface";
+import type { AppendDrawingResult, AppendDrawingSource } from "./game/mark/editorBridge";
 import { buildAppMenuModel, structureSearchMenuItems, PLUGIN_MANAGER_COMMAND_ID, PLUGIN_UPDATES_COMMAND_ID } from "./appMenu";
 import { registerVibeCodeStarter, VIBE_CODE_SAVE_COMMAND_ID } from "./commands/vibeCodeStarter";
 import {
@@ -2304,6 +2316,447 @@ export interface MainWindowProps {
    * passes nothing and keeps the build's. Read once, when the window mounts.
    */
   initialPageView?: InitialPageView;
+  /**
+   * Whether MainWindow handles paste itself: its window paste handler and its Paste command. Defaults to on.
+   * The problem-set builder turns it off and routes every paste on its page itself (only to the canvas or
+   * its paste box, through appendDrawing), so nothing pasted can also reach MainWindow's own insertion.
+   */
+  windowPaste?: boolean;
+  /**
+   * Whether the editor's keyboard shortcuts and clipboard handlers act now: everything MainWindow binds on the
+   * window or the document that acts on a key or a clipboard event (undo, redo, delete, tool keys, select all,
+   * Escape, the keyboard context menu, the game's hidden-shortcut suppression, copy, cut and paste). Read at
+   * every event. Left out, they always act. The problem-set builder's surface passes its active state, so with
+   * the editor hidden (setActive(false)) a key pressed anywhere on the page leaves the drawing alone. Handlers
+   * that only observe (modifier hints, IME composition, focus release) and the browser reload guard stay on.
+   */
+  inputActive?: () => boolean;
+  /**
+   * Whether MainWindow names the browser tab or window after its document ("Untitled.chemdraft — ChemDraft …",
+   * with • while edited). Defaults to on. The Problem Setter turns it off: its page keeps its own title.
+   */
+  windowTitle?: boolean;
+}
+
+/** True when the host has switched the editor's keyboard and clipboard handlers off (MainWindowProps.inputActive). */
+const editorInputOff = (inputActive: { readonly current: (() => boolean) | undefined }) => inputActive.current?.() === false;
+
+/** One block of an append: a source page's molecules, where they went and how far they moved. */
+interface AppendedBlock {
+  /** Each source molecule (as copied, under its staging id) and the id its copy was given on the page. */
+  molecules: { source: MoleculeObject; insertedId: string }[];
+  /** The ids of everything this block added, molecules and their marks. */
+  objectIds: string[];
+  /** Every id a reference inside this block's copied objects may hold (its staging and paste ids), mapped to the
+   *  id it holds on the page. */
+  ids: ReadonlyMap<string, string>;
+  dx: number;
+  dy: number;
+}
+
+/** An append ready to commit (appendMoleculesToDocument), with what its commit must find (appendedDocumentProblem). */
+export interface PreparedAppend {
+  document: ChemDraftDocument;
+  objectIds: string[];
+  blocks: AppendedBlock[];
+  /** The ids on the page before the append. */
+  previousIds: ReadonlySet<string>;
+  warnings: string[];
+}
+
+/**
+ * Mints the ids appended objects get on the page: `<prefix>_<token>_<n>`, with `n` counting up for as long as the
+ * minter lives and never reused, and never one in `taken`. MainWindow keeps one per editor, with a random token,
+ * so an id is never given to two different imports in a session, even after Undo took the first away; and a
+ * restored draft's ids, minted under another token, are never reissued either.
+ */
+export type AppendIdMinter = (prefix: string, taken: ReadonlySet<string>) => string;
+
+export function createAppendIdMinter(token = randomAppendToken()): AppendIdMinter {
+  let count = 0;
+  return (prefix, taken) => {
+    let id: string;
+    do id = `${prefix}_${token}_${String(++count).padStart(3, "0")}`; while (taken.has(id));
+    return id;
+  };
+}
+
+function randomAppendToken(): string {
+  const bytes = new Uint8Array(5);
+  globalThis.crypto.getRandomValues(bytes);
+  return [...bytes].map(byte => (byte % 36).toString(36)).join("");
+}
+
+/** The keys under which a native object holds another object's id: an anchor's, attachment point's, bond
+ *  reference's, bracket member's or warning's `objectId`, a conditions text's `parentObjectId`, and id lists. */
+const OBJECT_REFERENCE_KEY = /^(objectId|parentObjectId)$|ObjectIds$/;
+
+/** A copy of `value` with every id held under a reference key passed through `map` (undefined keeps it). The
+ *  object's own `id`, and atom and bond ids, are not references and are left alone. */
+function remapObjectReferences<T>(value: T, map: (id: string) => string | undefined): T {
+  const walk = (item: unknown, referenceKey: boolean): unknown => {
+    if (typeof item === "string") return referenceKey ? map(item) ?? item : item;
+    if (Array.isArray(item)) return item.map(entry => walk(entry, referenceKey));
+    if (item === null || typeof item !== "object") return item;
+    return Object.fromEntries(Object.entries(item).map(([key, entry]) => [key, walk(entry, OBJECT_REFERENCE_KEY.test(key))]));
+  };
+  return walk(value, false) as T;
+}
+
+/** A molecule's abbreviation and R-group attachment points that hold a page position, moved by (dx, dy). */
+function withAttachmentPointsMoved(object: DocumentObject, dx: number, dy: number): DocumentObject {
+  if (object.type !== "molecule" || (dx === 0 && dy === 0)) return object;
+  const move = <E extends { attachmentPoints: MoleculeObject["superatoms"][number]["attachmentPoints"] }>(entries: E[]) =>
+    entries.map(entry => ({ ...entry, attachmentPoints: entry.attachmentPoints.map(anchor =>
+      anchor.point ? { ...anchor, point: { ...anchor.point, x: anchor.point.x + dx, y: anchor.point.y + dy } } : anchor) }));
+  return { ...object, superatoms: move(object.superatoms), rGroups: move(object.rGroups) };
+}
+
+/** Every object id `object` refers to (the schema's own list of live references). */
+function objectReferences(object: DocumentObject): string[] {
+  const ids: string[] = [];
+  checkChangedObjectReferences(undefined, object, id => ids.push(id));
+  return ids;
+}
+
+/**
+ * Why a molecule of `source` cannot be added with its chemistry intact because it carries a cached repeat-unit
+ * or bracket note (a `chemistry.bracket_multiplier` warning, or a chemistry warning naming a repeat unit or a
+ * bracket) without a bracket beside it, or undefined when none does. This is not a bracket detector: brackets,
+ * wherever they are kept, are findBracket's (game/mark/brackets.ts), which reads no warnings. The note says the
+ * molecule was read inside a repeat unit, and the game refuses a molecule that carries it; the editor refreshes
+ * such notes against the brackets on its page, so on the way in the note would be dropped and the molecule would
+ * read as an ordinary one. Refused rather than changed.
+ */
+function staleRepeatUnitNote(source: ChemDraftDocument): string | undefined {
+  for (const page of source.pages) {
+    for (const object of page.objects) {
+      if (object.type === "molecule" && (moleculeBracketWarningMessages(object).length > 0 ||
+        (object.chemistry?.warnings ?? []).some(warning => /repeat unit|bracket/i.test(warning.code + " " + warning.message)))) {
+        return `molecule ${object.id} is noted as part of a repeat unit or a bracketed group`;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** What an append of `source` leaves out (objects that are not molecules, and pages with no molecule), by type. */
+function appendLeftOutNote(leftOut: ReadonlyMap<string, number>, refused: boolean): string | undefined {
+  if (!leftOut.size) return undefined;
+  const count = [...leftOut.values()].reduce((sum, value) => sum + value, 0);
+  const types = [...leftOut.keys()].join(", ");
+  return refused
+    ? `The drawing also holds ${count} object${count === 1 ? "" : "s"} that ${count === 1 ? "is" : "are"} not a molecule (${types}), which would not have been added.`
+    : `Left out ${count} object${count === 1 ? "" : "s"} that ${count === 1 ? "is" : "are"} not a molecule (${types}).`;
+}
+
+/**
+ * The ink an object paints on the page, in page units, as the append keeps it clear: its bounds as drawn
+ * (rotation, atom labels and painted text included, as the page-fit check measures) padded by its bond stroke's
+ * half-width, united with the layout engine's painted extent (measureObjectDepiction: bond strokes at their
+ * width, label glyphs and indicators). An object the layout engine cannot measure is padded by one standard bond
+ * length instead.
+ */
+export function appendInkBounds(object: DocumentObject, page: DocumentPage, bondLength: number): PageBox {
+  const drawn = object.type === "table" ? tableVisualBoundsForArrangement(object)
+    : object.type === "text" ? textVisualBoundsForPageFit(object)
+      : object.type === "graphic" || object.type === "mechanism-arrow" ? documentObjectVisualBounds(object, page.objects)
+        : object.type === "molecule" ? moleculeVisualBoundsForArrangement(object) : objectFrameBoundsForPageFit(object);
+  let painted: PageBox | null | undefined;
+  try {
+    painted = measureObjectDepiction(page, object)?.bounds;
+  } catch {
+    painted = undefined;
+  }
+  const measured = painted && [painted.x, painted.y, painted.width, painted.height].every(Number.isFinite);
+  const stroke = nativeDrawingStyleFromObjectStyle(object.style).bondStrokeWidthPx;
+  const pad = measured ? Math.max(0, Number.isFinite(stroke) ? stroke / 2 : 0) : bondLength;
+  const padded = { x: drawn.x - pad, y: drawn.y - pad, width: drawn.width + 2 * pad, height: drawn.height + 2 * pad };
+  return (measured ? unionOfBoxes([padded, painted!]) : undefined) ?? padded;
+}
+
+function unionOfBoxes(boxes: readonly PageBox[]): PageBox | undefined {
+  if (!boxes.length) return undefined;
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const box of boxes) {
+    left = Math.min(left, box.x); top = Math.min(top, box.y);
+    right = Math.max(right, box.x + box.width); bottom = Math.max(bottom, box.y + box.height);
+  }
+  return [left, top, right, bottom].every(Number.isFinite) ? { x: left, y: top, width: right - left, height: bottom - top } : undefined;
+}
+
+/** The page, object id and rest of a native extension's path, when it belongs to one object. */
+function nativeExtensionObject(path: readonly unknown[]): { pageId: string; objectId: string } | undefined {
+  const [pages, page, objects, object] = path;
+  const id = (segment: unknown) => segment !== null && typeof segment === "object" && "id" in segment &&
+    typeof (segment as { id: unknown }).id === "string" ? (segment as { id: string }).id : undefined;
+  const pageId = id(page), objectId = id(object);
+  return pages === "pages" && objects === "objects" && pageId !== undefined && objectId !== undefined ? { pageId, objectId } : undefined;
+}
+
+/** The page as placeClearOf reads it: its size and margins. */
+type AppendPageBox = Parameters<typeof placeClearOf>[2];
+
+/**
+ * The page grown so that `block` fits on it clear of `occupied`: at least as wide as the block and the page's side
+ * margins, and tall enough to hold the block `gap` below the lowest thing on the page (placeClearOf then finds
+ * that spot). Never smaller than the page was.
+ */
+export function appendPageGrownFor(occupied: readonly PageBox[], block: { width: number; height: number },
+  page: AppendPageBox, gap: number): AppendPageBox {
+  const side = (value: number | undefined) => Math.max(0, Number.isFinite(value) ? value! : 0);
+  const margin = typeof page.margin === "object"
+    ? { top: side(page.margin.top), right: side(page.margin.right), bottom: side(page.margin.bottom), left: side(page.margin.left) }
+    : { top: side(page.margin), right: side(page.margin), bottom: side(page.margin), left: side(page.margin) };
+  const boxes = occupied.filter(box => [box.x, box.y, box.width, box.height].every(Number.isFinite));
+  const lowest = boxes.length ? Math.max(...boxes.map(box => box.y + box.height)) + gap : margin.top;
+  return {
+    ...page,
+    width: Math.ceil(Math.max(page.width, margin.left + block.width + margin.right)),
+    height: Math.ceil(Math.max(page.height, Math.max(margin.top, lowest) + block.height + margin.bottom))
+  };
+}
+
+/**
+ * The problem-set builder's append (MainWindow's appendGamePage), without committing it. Each page of `source`
+ * that holds a molecule becomes one block:
+ *
+ * 1. Its molecules and electron marks are given staging ids of their own first, one per occurrence (the same
+ *    object listed twice is two molecules), every reference among them remapped, so two molecules that share an
+ *    id stay two molecules. A reference to a shared id from another object cannot say which one it means: the
+ *    whole append is refused.
+ * 2. The block is copied in through the clipboard paste (`pasteSelectionClipboardPayload`: the marks that belong
+ *    to its molecules come along), placed clear of the ink of everything on the page (appendInkBounds,
+ *    placeClearOf over the whole usable page; when no clear spot is left, the page grows to hold the block
+ *    below everything, appendPageGrownFor, so an append is never refused for space).
+ * 3. Every copy is given a session-unique id (`mintId`), with every reference to it (an abbreviation's or
+ *    R-group's attachment point, a mark's anchor) remapped and attachment positions moved with the block.
+ *
+ * A source holding any bracket anywhere (findBracket, game/mark/brackets.ts: bracket objects, bracket groups and
+ * repeat counts, kept in raw, unknown, compatibility or embedded data or in the preserved native extensions) is
+ * refused whole, before anything else, and so is one whose molecule carries a repeat-unit note the editor would
+ * drop (staleRepeatUnitNote).
+ *
+ * What was added is left selected. Objects other than molecules and their marks are not added, and the warnings
+ * say so. Refused, with the reason, when the active page is not the first (the paste writes there), when `source`
+ * has no molecule it can add, or when a reference is ambiguous or names something that cannot come along. The commit then checks the result (appendedDocumentProblem). A refusal
+ * carries every warning known by then, the paste's and what would have been left out, as a success does.
+ */
+export function appendMoleculesToDocument(document: ChemDraftDocument, source: AppendDrawingSource,
+  mintId: AppendIdMinter = createAppendIdMinter()): PreparedAppend | { reason: string; warnings: string[] } {
+  const warnings: string[] = [];
+  const sourceDocument: ChemDraftDocument = isMoleculeList(source) ? (() => {
+    const empty = createEmptyDocument();
+    return { ...empty, pages: [{ ...empty.pages[0]!, objects: [...source] }] };
+  })() : source;
+  // What will be left out, known before anything is copied so a refusal can say it too: every object of a page
+  // with no molecule, and everything but molecules and their marks elsewhere. Marks the copy leaves behind are
+  // added per block below.
+  const leftOut = new Map<string, number>();
+  const leaveOut = (type: string) => leftOut.set(type, (leftOut.get(type) ?? 0) + 1);
+  for (const sourcePage of sourceDocument.pages) {
+    const hasMolecule = sourcePage.objects.some(object => object.type === "molecule");
+    for (const object of sourcePage.objects) {
+      if (!hasMolecule || (object.type !== "molecule" && object.type !== "electron-mark")) leaveOut(object.type);
+    }
+  }
+  const refuse = (reason: string) => {
+    const note = appendLeftOutNote(leftOut, true);
+    return { reason, warnings: note ? [...warnings, note] : [...warnings] };
+  };
+  const page = document.pages[0];
+  if (!page || activeMoleculePage(document)?.id !== page.id) return refuse("Molecules can only be added to the drawing's first page.");
+  // The one bracket gate, on the whole source (every page, every object and everything nested in it).
+  const bracket = findBracket(sourceDocument) ?? staleRepeatUnitNote(sourceDocument);
+  if (bracket) return refuse(`${BRACKETS_REFUSAL} Found: ${bracket}. Nothing was added.`);
+  const bondLength = documentDrawingDefaults(document).bondLengthPx;
+  const gap = 1.5 * bondLength;
+  const occupied: PageBox[] = page.objects.map(object => appendInkBounds(object, page, bondLength));
+  // The page as the blocks are placed on it: grown (appendPageGrownFor) when a block finds no clear spot.
+  let pageBox: AppendPageBox = { width: page.width, height: page.height, margin: page.margin };
+  const previousIds: ReadonlySet<string> = new Set(page.objects.map(object => object.id));
+  const taken = new Set(previousIds);
+  const stagingId = createAppendIdMinter(`staged${randomAppendToken()}`);
+  const objectIds: string[] = [];
+  const blocks: AppendedBlock[] = [];
+  let next = document;
+  for (const sourcePage of sourceDocument.pages) {
+    const idCounts = new Map<string, number>();
+    for (const object of sourcePage.objects) idCounts.set(object.id, (idCounts.get(object.id) ?? 0) + 1);
+    const sourceIds = new Set(idCounts.keys());
+    // Only molecules and the charge and radical marks on their atoms come along: the paste carries exactly the
+    // marks that belong to a copied molecule (createSelectionClipboardPayload).
+    const kept = sourcePage.objects.filter(object => object.type === "molecule" || object.type === "electron-mark");
+    // One staging id per occurrence, by position, never by object: the same object listed twice is two molecules.
+    const stagedIds = kept.map(object => stagingId(object.type === "molecule" ? "molecule" : "mark", sourceIds));
+    const stagedByUniqueId = new Map<string, string>();
+    kept.forEach((object, index) => { if (idCounts.get(object.id) === 1) stagedByUniqueId.set(object.id, stagedIds[index]!); });
+    let ambiguous: string | undefined;
+    const staged = kept.map((object, index) => {
+      const own = stagedIds[index]!;
+      // A reference inside an object to its own id is its own, even when another object shares that id. A live
+      // reference (the schema's) to an id other objects share cannot say which it means.
+      ambiguous ??= objectReferences(object).find(id => id !== object.id && (idCounts.get(id) ?? 0) > 1);
+      const copy = remapObjectReferences(object, id => id === object.id ? own : stagedByUniqueId.get(id));
+      return { ...copy, id: own } as DocumentObject;
+    });
+    if (ambiguous !== undefined) {
+      return refuse(`Several objects in this drawing share the id "${ambiguous}" and another object refers to it, so which one it means is unclear. Nothing was added.`);
+    }
+    const selected = staged.filter(object => object.type === "molecule").map(object => object.id);
+    // A page with no molecule is left out whole (counted above).
+    if (!selected.length) continue;
+    const { nativeExtensions: _sourceExtensions, ...compatibility } = sourceDocument.compatibility;
+    const payload = createSelectionClipboardPayload({
+      ...sourceDocument,
+      compatibility,
+      pages: [{ ...sourcePage, objects: staged }],
+      selection: { ...sourceDocument.selection, pageId: sourcePage.id, objectIds: selected }
+    });
+    // Every molecule goes in as its own copy: none merged with another or dropped on the way.
+    const copiedMolecules = payload?.objects.filter(object => object.type === "molecule").length ?? 0;
+    if (!payload || copiedMolecules !== selected.length) {
+      return refuse(`The editor could not add these molecules unchanged: ${selected.length} went in but ${copiedMolecules} would arrive.`);
+    }
+    const copiedIds = new Set(payload.objects.map(object => object.id));
+    for (const object of payload.objects) {
+      const stray = objectReferences(object).find(id => !copiedIds.has(id));
+      if (stray !== undefined) {
+        return refuse(`A ${object.type === "molecule" ? "molecule" : object.type} in this drawing refers to an object that cannot come with it ("${stray}"), so it cannot be added unchanged.`);
+      }
+    }
+    for (const object of kept.filter((_object, index) => !copiedIds.has(stagedIds[index]!))) leaveOut(object.type);
+    // Placed by its ink: the block's painted extent, strokes, rotation and labels included.
+    const payloadPage: DocumentPage = { ...sourcePage, objects: payload.objects };
+    const extent = unionOfBoxes(payload.objects.map(object => appendInkBounds(object, payloadPage, bondLength)));
+    if (!extent) return refuse("The editor could not measure these molecules.");
+    const rowWidth = Math.max(16 * bondLength, extent.width);
+    let corner = placeClearOf(occupied, extent, pageBox, gap, rowWidth);
+    if (!corner) {
+      // No clear spot on the page as it is (a small screen's page, a long chain): the page grows, wider for a
+      // block wider than it and taller to hold the block below everything, so an append is never refused for space.
+      const grown = appendPageGrownFor(occupied, extent, pageBox, gap);
+      corner = placeClearOf(occupied, extent, grown, gap, rowWidth);
+      if (!corner) return refuse("There is no room left on the page for these molecules.");
+      pageBox = grown;
+      const layout = next.pages[0]!.layout;
+      next = applyPatches(next, [{ op: "updatePageLayout", pageId: page.id, layout: { ...layout, widthPx: grown.width, heightPx: grown.height } }]);
+    }
+    const dx = corner.x - extent.x, dy = corner.y - extent.y;
+    const before = next;
+    const beforeIds = new Set(before.pages[0]!.objects.map(object => object.id));
+    // Native extensions are copied below, under the final ids.
+    const { nativeSource: _nativeSource, ...pastePayload } = payload;
+    const pasted = pasteSelectionClipboardPayload(before, pastePayload,
+      { x: payload.bounds.centerX + dx, y: payload.bounds.centerY + dy }, warnings);
+    // The paste adds its objects in the payload's order (groups, which a molecule list never has, last).
+    const added = pasted.pages[0]!.objects.filter(object => !beforeIds.has(object.id));
+    const sourceChildren = payload.objects.filter(object => object.type !== "group");
+    if (added.length !== sourceChildren.length || added.some((object, index) => object.type !== sourceChildren[index]!.type)) {
+      return refuse("The editor could not add these molecules unchanged.");
+    }
+    const ids = new Map<string, string>();
+    added.forEach((object, index) => {
+      const id = mintId(object.type === "molecule" ? "mol_import" : `${object.type.replace(/[^a-z0-9]+/gi, "_")}_import`, taken);
+      taken.add(id);
+      ids.set(object.id, id);
+      ids.set(sourceChildren[index]!.id, id);
+    });
+    const placed = added.map(object =>
+      withAttachmentPointsMoved({ ...remapObjectReferences(object, id => ids.get(id)), id: ids.get(object.id)! } as DocumentObject, dx, dy));
+    next = applyPatches(before, placed.map(object => ({ op: "addObject" as const, pageId: page.id, object })));
+    // A file's preserved native data for a copied object goes with it, under its new id. Data on an id two
+    // objects share cannot say which it belongs to: refused like any other ambiguous reference.
+    const sourceExtensions = (sourceDocument.compatibility.nativeExtensions ?? []).filter(extension =>
+      nativeExtensionObject(extension.path)?.pageId === sourcePage.id);
+    if (sourceExtensions.length) {
+      const finalBySourceId = new Map<string, string>();
+      for (const [index, object] of kept.entries()) {
+        const finalId = ids.get(stagedIds[index]!);
+        if (finalId !== undefined && idCounts.get(object.id) === 1) finalBySourceId.set(object.id, finalId);
+      }
+      const shared = sourceExtensions.find(extension => {
+        const scoped = nativeExtensionObject(extension.path)!;
+        return (idCounts.get(scoped.objectId) ?? 0) > 1 && kept.some(object => object.id === scoped.objectId);
+      });
+      if (shared) {
+        return refuse(`Several objects in this drawing share the id "${nativeExtensionObject(shared.path)!.objectId}" and saved data names it, so which one it belongs to is unclear. Nothing was added.`);
+      }
+      next = copyNativeObjectExtensions({ ...sourceDocument, pages: [sourcePage],
+        compatibility: { ...sourceDocument.compatibility, nativeExtensions: sourceExtensions } }, next, finalBySourceId);
+    }
+    const blockIds = placed.map(object => object.id);
+    blocks.push({
+      molecules: sourceChildren.flatMap((object, index) =>
+        object.type === "molecule" ? [{ source: object, insertedId: ids.get(added[index]!.id)! }] : []),
+      objectIds: blockIds, ids, dx, dy
+    });
+    objectIds.push(...blockIds);
+    occupied.push({ x: corner.x, y: corner.y, width: extent.width, height: extent.height });
+  }
+  if (!blocks.length) return refuse("There is no molecule to add.");
+  const note = appendLeftOutNote(leftOut, false);
+  if (note) warnings.push(note);
+  next = applyPatches(next, [{ op: "setSelection", pageId: page.id, objectIds }]);
+  return { document: next, objectIds, blocks, previousIds, warnings };
+}
+
+/** `value` as JSON with its keys sorted, so two equal values compare equal whatever their key order. */
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) => item !== null && typeof item === "object" && !Array.isArray(item)
+    ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : item);
+}
+
+/**
+ * What the commit of an append must find on the page (`final`, after the commit's own normalization), or why it
+ * does not: every appended object, referring only to objects appended with it; every molecule unchanged
+ * (appendedMoleculeChange) with its abbreviations and R-groups attached to its own copy, at their moved positions;
+ * exactly as many molecules as went in; and nothing appended overlapping, by its ink (appendInkBounds), the ink of
+ * anything that was on the page or of another block of the same append.
+ */
+export function appendedDocumentProblem(final: ChemDraftDocument, prepared: PreparedAppend): string | undefined {
+  const page = final.pages[0];
+  if (!page) return "the page is missing";
+  const byId = new Map(page.objects.map(object => [object.id, object]));
+  const appended = new Set(prepared.objectIds);
+  for (const id of prepared.objectIds) {
+    const object = byId.get(id);
+    if (!object) return `${id} is missing`;
+    const stray = objectReferences(object).find(reference => !appended.has(reference));
+    if (stray !== undefined) return `${id} refers to "${stray}", which did not come with it`;
+  }
+  let molecules = 0;
+  for (const block of prepared.blocks) {
+    for (const { source, insertedId } of block.molecules) {
+      const inserted = byId.get(insertedId);
+      if (inserted?.type !== "molecule") return `${insertedId} is missing`;
+      molecules += 1;
+      const change = appendedMoleculeChange(source, inserted, block.dx, block.dy);
+      if (change) return change;
+      const expected = withAttachmentPointsMoved(remapObjectReferences(source, id => block.ids.get(id)), block.dx, block.dy) as MoleculeObject;
+      if (canonicalJson(expected.superatoms) !== canonicalJson(inserted.superatoms)) return `the abbreviations of ${insertedId} changed`;
+      if (canonicalJson(expected.rGroups) !== canonicalJson(inserted.rGroups)) return `the R-groups of ${insertedId} changed`;
+    }
+  }
+  const arrived = prepared.objectIds.filter(id => byId.get(id)?.type === "molecule").length;
+  if (arrived !== molecules) return `${molecules} molecules went in but ${arrived} arrived`;
+  const overlaps = (a: PageBox, b: PageBox) =>
+    a.x < b.x + b.width - 1e-6 && b.x < a.x + a.width - 1e-6 && a.y < b.y + b.height - 1e-6 && b.y < a.y + a.height - 1e-6;
+  const bondLength = documentDrawingDefaults(final).bondLengthPx;
+  const drawn = page.objects.filter(object => prepared.previousIds.has(object.id)).map(object => appendInkBounds(object, page, bondLength));
+  const placedBlocks: PageBox[][] = [];
+  for (const block of prepared.blocks) {
+    const boxes = block.objectIds.map(id => appendInkBounds(byId.get(id)!, page, bondLength));
+    if (boxes.some(box => drawn.some(other => overlaps(box, other)) || placedBlocks.some(other => other.some(entry => overlaps(box, entry))))) {
+      return "the added molecules would overlap the drawing";
+    }
+    placedBlocks.push(boxes);
+  }
+  return undefined;
+}
+
+function isMoleculeList(source: AppendDrawingSource): source is readonly MoleculeObject[] {
+  return Array.isArray(source);
 }
 
 // Preview-capable command factories encode their final value after ':' (molecule
@@ -2366,10 +2819,19 @@ export function MainWindow({
   tourMode,
   webStartupCommand = webStartupCommandId,
   nativePalette = shouldDefaultToNativePalettes(),
-  initialPageView
+  initialPageView,
+  windowPaste = true,
+  inputActive,
+  windowTitle = true
 }: MainWindowProps) {
   const gameMode = import.meta.env.MODE === "game";
   // The starting zoom and centring: the build's, or in the game build the host's (NMR Match's Draw mode).
+  const windowPasteRef = useRef(windowPaste);
+  windowPasteRef.current = windowPaste;
+  const inputActiveRef = useRef(inputActive);
+  inputActiveRef.current = inputActive;
+  // The problem-set builder's import ids: one minter per editor, so no id is issued twice (appendGamePage).
+  const appendIdMinterRef = useRef<AppendIdMinter | undefined>(undefined);
   const [startingPageView] = useState<InitialPageView | undefined>(() =>
     gameMode && initialPageView ? initialPageView : buildInitialPageView);
   const [gamePane, setGamePane] = useState<HTMLElement | null>(null);
@@ -2398,7 +2860,7 @@ export function MainWindow({
     // Escape stops the armed element and nothing else: the tool stays as it was. A dialog, menu or
     // text field that has the key keeps its own Escape as well.
     const disarmOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || !gameElementRef.current) return;
+      if (event.key !== "Escape" || !gameElementRef.current || editorInputOff(inputActiveRef)) return;
       disarmGameElement();
       const target = event.target instanceof Element ? event.target : null;
       if (isBlockedByModalDialog(event.target) || isEditableTarget(event.target) ||
@@ -5241,6 +5703,42 @@ export function MainWindow({
     }
     return replaced;
   }, [assignHoveredNativeDeleteTarget, commitDocumentChange, disarmGameElement, setSelectedNativeMoleculePart]);
+
+  /** The problem-set builder's imports: the molecules of `source` added beside the drawing, untouched, as one
+   *  undoable edit labelled `undoLabel` that leaves them selected (appendMoleculesToDocument), under ids this
+   *  editor never issues twice (appendIdMinterRef). The commit refuses a change to any molecule already on the
+   *  page (the paste's chemistry guard) and anything appendedDocumentProblem finds in the committed result (a
+   *  changed molecule or attachment, a stray reference, a lost molecule, an overlap): an append that cannot keep
+   *  the chemistry exactly is refused, never degraded. */
+  const appendGamePage = useCallback((source: AppendDrawingSource, undoLabel: string): AppendDrawingResult => {
+    if (quitInteractionRef.current) return { appended: false, reason: "The editor is closing.", warnings: [] };
+    let prepared: ReturnType<typeof appendMoleculesToDocument> | undefined;
+    const verify = (final: ChemDraftDocument) => {
+      if (!prepared || !("document" in prepared)) return;
+      const problem = appendedDocumentProblem(final, prepared);
+      if (problem) throw new Error(`Could not add the molecules unchanged: ${problem}.`);
+    };
+    const mintId = appendIdMinterRef.current ??= createAppendIdMinter();
+    let committed: boolean;
+    try {
+      committed = commitDocumentChange(current => {
+        prepared = appendMoleculesToDocument(current, source, mintId);
+        return "document" in prepared ? prepared.document : current;
+      }, undoLabel, false, verify, preserveChemistry("add"));
+    } catch (error) {
+      return { appended: false, reason: error instanceof Error ? error.message : String(error), warnings: prepared?.warnings ?? [] };
+    }
+    if (!prepared) return { appended: false, reason: "The editor did not add the molecules.", warnings: [] };
+    if (!("document" in prepared)) return { appended: false, reason: prepared.reason, warnings: prepared.warnings };
+    if (!committed) return { appended: false, reason: "The editor refused to add the molecules unchanged.", warnings: prepared.warnings };
+    setActiveEditorObjectId(undefined);
+    setActiveTextEditObjectId(undefined);
+    setSelectedNativeMoleculePart(undefined);
+    assignHoveredNativeDeleteTarget(undefined);
+    setHoveredNativeAtom(undefined);
+    setFreeformNativeBond(undefined);
+    return { appended: true, objectIds: prepared.objectIds, warnings: prepared.warnings };
+  }, [assignHoveredNativeDeleteTarget, commitDocumentChange, setSelectedNativeMoleculePart]);
 
   /** The element bar: arm the element a clicked atom becomes, or disarm it when it is already armed.
    *  A tool that cannot take a click on an atom (eraser, text, …) gives way to the bond tool so the
@@ -13672,7 +14170,8 @@ export function MainWindow({
         if (action.id === "document.saveAs") {
           await saveCurrentDocument(true);
         }
-        if (action.id === "clipboard.paste") {
+        // A host page that routes pastes itself (windowPaste false) owns Paste: the command inserts nothing.
+        if (action.id === "clipboard.paste" && windowPasteRef.current) {
           await pasteClipboard();
         }
         if (action.id === "view.zoomOut") {
@@ -15411,7 +15910,9 @@ export function MainWindow({
 
   useEffect(() => {
     if (!gameMode) return;
-    const onKey = (event: KeyboardEvent) => suppressHiddenGameShortcut(event, shortcutRegistry, shortcutPlatform);
+    const onKey = (event: KeyboardEvent) => {
+      if (!editorInputOff(inputActiveRef)) suppressHiddenGameShortcut(event, shortcutRegistry, shortcutPlatform);
+    };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [gameMode, shortcutPlatform, shortcutRegistry]);
@@ -15510,6 +16011,10 @@ export function MainWindow({
       commandId = stripForcedDocumentHistorySuffix(commandId);
     }
     if (commandId === "edit.selectAll" && !forcedDocumentHistory && performFocusedFieldSelectAll(globalThis.document)) return;
+    // A host page that routes pastes itself (windowPaste false: the problem-set builder) owns Paste everywhere, a
+    // focused field included: the command reads no clipboard and inserts nothing, here or in the field. The
+    // browser's own paste event still reaches the field, and the host page.
+    if (commandId === "clipboard.paste" && !windowPasteRef.current) return;
     const focusedField = globalThis.document.activeElement;
     if (shouldLetSystemClipboardHandleCommand(commandId) && isEditableTarget(focusedField)) {
       if (commandId === "clipboard.paste") {
@@ -16064,6 +16569,7 @@ export function MainWindow({
 
   useEffect(() => {
     const targetsCanvasClipboard = (event: Event, key: string) =>
+      !editorInputOff(inputActiveRef) &&
       !event.defaultPrevented &&
       !isBlockedByModalDialog(event.target) &&
       !shouldIgnoreShortcutTarget(event.target, key);
@@ -16076,7 +16582,7 @@ export function MainWindow({
       if (isDesktopRuntime() && targetsCanvasClipboard(event, key)) event.preventDefault();
     };
     const beforeClipboardEvents = (shortcutPlatform ?? detectDesktopShortcutPlatform()) === "linux"
-      ? ["beforecopy", "beforecut", "beforepaste"]
+      ? ["beforecopy", "beforecut", ...(windowPaste ? ["beforepaste"] : [])]
       : [];
 
     const writeSelectionClipboardEvent = (
@@ -16204,14 +16710,15 @@ export function MainWindow({
     for (const type of beforeClipboardEvents) window.addEventListener(type, beforeClipboard);
     window.addEventListener("copy", handleCopy);
     window.addEventListener("cut", handleCut);
-    window.addEventListener("paste", handlePaste);
+    // A host page that routes pastes itself (windowPaste false: the problem-set builder) gets no paste handler.
+    if (windowPaste) window.addEventListener("paste", handlePaste);
     return () => {
       for (const type of beforeClipboardEvents) window.removeEventListener(type, beforeClipboard);
       window.removeEventListener("copy", handleCopy);
       window.removeEventListener("cut", handleCut);
-      window.removeEventListener("paste", handlePaste);
+      if (windowPaste) window.removeEventListener("paste", handlePaste);
     };
-  }, [applyDetectedClipboardPayload, applySelectionClipboardPayload, applyTableClipboardResult, captureClipboardPasteAnchor, copySelectionToClipboard, deleteSelectionAfterClipboardCut, pasteClipboard, shortcutPlatform]);
+  }, [applyDetectedClipboardPayload, applySelectionClipboardPayload, applyTableClipboardResult, captureClipboardPasteAnchor, copySelectionToClipboard, deleteSelectionAfterClipboardCut, pasteClipboard, shortcutPlatform, windowPaste]);
 
   const clearFreehandArtPreview = useCallback(() => {
     if (freehandArtPreviewFrameRef.current !== undefined) {
@@ -16631,7 +17138,7 @@ export function MainWindow({
     // text formatting must reach their registered commands first. Resolve without the editable-target
     // filter, using the same platform-aware registry as the canvas, and keep the #273 flush path.
     const commandFromInlineEditor = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.key === "Process" || event.keyCode === 229 ||
+      if (editorInputOff(inputActiveRef) || event.defaultPrevented || event.isComposing || event.key === "Process" || event.keyCode === 229 ||
           isBlockedByModalDialog(event.target) || !(event.target instanceof Element) ||
           !event.target.matches(".text-object-editor, [data-table-cell-editor] textarea, [data-atom-label-editor], [data-bracket-label-editor]")) return;
       const commandId = shortcutRegistry.resolve({
@@ -16680,6 +17187,8 @@ export function MainWindow({
       }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
+      // The host switched the editor's keys off (inputActive): no shortcut reaches the drawing.
+      if (editorInputOff(inputActiveRef)) return;
       // WebKit reports the typed character during IME composition; WebView2 uses Process/229.
       // Neither is a canvas shortcut or hover-label continuation until composition commits.
       if (event.isComposing || event.key === "Process" || event.keyCode === 229) {
@@ -17125,6 +17634,7 @@ export function MainWindow({
   // before the overlay is up, abandons the in-flight conformer generation.
   useEffect(() => {
     const handleSpinEscape = (event: KeyboardEvent) => {
+      if (editorInputOff(inputActiveRef)) return;
       if (event.target instanceof Element && event.target.closest(".plugin-canvas-overlay")) return;
       if (isBlockedByModalDialog(event.target)) return;
       if (event.key !== "Escape") return;
@@ -17506,7 +18016,7 @@ export function MainWindow({
       return;
     }
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (isBlockedByModalDialog(event.target)) {
+      if (editorInputOff(inputActiveRef) || isBlockedByModalDialog(event.target)) {
         return;
       }
       if (event.key === "Escape") {
@@ -17529,7 +18039,7 @@ export function MainWindow({
       return undefined;
     }
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || isBlockedByModalDialog(event.target)) {
+      if (event.key !== "Escape" || event.defaultPrevented || editorInputOff(inputActiveRef) || isBlockedByModalDialog(event.target)) {
         return;
       }
       const target = event.target instanceof Element ? event.target : undefined;
@@ -17567,6 +18077,8 @@ export function MainWindow({
   const activeDocumentName = documentTabs.find((tab) => tab.id === activeDocumentTabId)?.title ?? document.title;
   const nativeTitleWriteRef = useRef(Promise.resolve());
   useEffect(() => {
+    // A host page that keeps its own title (windowTitle false) is left alone.
+    if (!windowTitle) return;
     // The Linux desktop build shows its version as "1.2.3β"; the browser build is not a Linux beta.
     const title = documentWindowTitle(activeDocumentName, fileState.dirty, __WORKTREE_LABEL__, packageInfo.version,
       isDesktopRuntime() ? shortcutPlatform ?? detectDesktopShortcutPlatform() : "web");
@@ -23324,7 +23836,7 @@ export function MainWindow({
 
   useEffect(() => {
     const cancelOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") cancelPendingCanvasContextMenu();
+      if (event.key === "Escape" && !editorInputOff(inputActiveRef)) cancelPendingCanvasContextMenu();
     };
     window.addEventListener("pointerdown", cancelPendingCanvasContextMenu, true);
     window.addEventListener("keydown", cancelOnEscape, true);
@@ -24605,7 +25117,7 @@ export function MainWindow({
 
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.defaultPrevented || isBlockedByModalDialog(event.target) || (event.target !== globalThis.document.body && event.target !== globalThis.document.documentElement)
+      if (event.defaultPrevented || editorInputOff(inputActiveRef) || isBlockedByModalDialog(event.target) || (event.target !== globalThis.document.body && event.target !== globalThis.document.documentElement)
         || (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10"))) return;
       event.preventDefault();
       event.stopPropagation();
@@ -24655,7 +25167,7 @@ export function MainWindow({
         <Suspense fallback={<LoadingCard stage="tools" />}>
           <GameLayout document={document} committedDocument={gameCommittedDocument} tabId={activeDocumentTabId}
             onDockReady={centreInitialPageView} clearDrawing={clearGameDrawing} newDrawing={startNewGameDrawing}
-            pane={gamePane} focusDrawing={focusDrawing} editorNotice={gameNotice} replaceDrawing={replaceGamePage}
+            pane={gamePane} focusDrawing={focusDrawing} editorNotice={gameNotice} replaceDrawing={replaceGamePage} appendDrawing={appendGamePage}
             drawingViewScale={() => viewportRef.current.scale} placeDrawingView={placeGameDrawingView}
             initialViewPending={initialViewPending} placeInitialDrawingView={centreInitialPageView} />
         </Suspense>

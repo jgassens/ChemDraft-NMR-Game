@@ -29,8 +29,9 @@
     "build:sdk": "node scripts/build-sdk.mjs plugin-api && node scripts/build-sdk.mjs plugin-host",
     "smoke:sdk-identity": "node tools/sdk-smoke/identity-two-write.mjs",
     "dev:game": "pnpm --filter @chemdraft/desktop dev:web:game",
-    "build:game": "pnpm --filter @chemdraft/desktop build:web:game",
-    "test:game": "vitest run --maxWorkers=4 games/nmr-game apps/desktop/src/game apps/desktop/src/initialPageView.test.ts apps/desktop/src/plugins/selectionSnapshot.test.ts apps/desktop/src/plugins/livePanelRerun.dom.test.ts scripts/vite-with-web-plugins.test.ts"
+    "check:builder-dist": "node scripts/check-builder-dist.mjs",
+    "build:game": "pnpm --filter @chemdraft/desktop build:web:game && node scripts/build-name-index.mjs --out apps/desktop/dist/builder/name-index.json",
+    "test:game": "vitest run --maxWorkers=4 games/nmr-game apps/desktop/src/game apps/desktop/src/initialPageView.test.ts apps/desktop/src/plugins/selectionSnapshot.test.ts apps/desktop/src/plugins/livePanelRerun.dom.test.ts scripts/vite-with-web-plugins.test.ts scripts/build-name-index.test.ts packages/clipboard-adapter/src/pngSelection.test.ts"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.30.1",

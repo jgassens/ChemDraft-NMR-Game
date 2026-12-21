@@ -8,6 +8,7 @@
  */
 import type { ChemDraftDocument, MoleculeObject } from "@chemdraft/chem-core";
 import { isBlockedByModalDialog, shouldIgnoreShortcutTarget } from "@chemdraft/shortcut-engine";
+import type { AppendDrawingResult, AppendDrawingSource } from "./editorBridge";
 import type { Point } from "./molecule";
 
 /** Mark's toolbar buttons (data-tool): bonds 1-3, the benzene ring, an element, the eraser. */
@@ -93,6 +94,123 @@ export function uncoveredBox(view: ClientBox, covers: readonly ClientBox[]): Cli
   return box;
 }
 
+/** A box in page units (an object's bounds on the drawing's page). */
+export interface PageBox {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** A page's margins: one width for every side, or each side's own (a ChemDraft page's `margin`). */
+export type PageMargin = number | { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number };
+
+/** The name of the error the editor surface throws for a draft it cannot restore unchanged (initialDocument). */
+export const DRAFT_RESTORE_REFUSED = "DraftRestoreRefused";
+
+/**
+ * Where a block of `size` goes on a page holding `occupied` (the bounds of what is already there, as drawn:
+ * rotation and labels included), for the problem-set builder's append: the top-left corner of a spot that
+ * keeps at least `gap` clear of every occupied box and stays inside the page's margins.
+ *
+ * First choice, in reading order (top to bottom, then left to right): a row beside the drawing, starting at
+ * its left edge and running no wider than `rowWidth` (a block wider than that starts a row of its own), so a
+ * long series of imports wraps instead of running off to the right. When no such spot is left, anywhere on
+ * the usable page, again in reading order. On an empty page the block is centred. Undefined only when no spot
+ * inside the margins is clear (the caller refuses rather than overlap).
+ *
+ * The search is complete and bounded: the topmost clear spot has its top at the usable top or `gap` below some
+ * box, and for a given top the leftmost clear spot is found from the boxes that reach that band, as sorted
+ * intervals. With n boxes that is O(n² log n) at worst, never the O(n³) of testing every candidate corner
+ * against every box.
+ */
+export function placeClearOf(
+  occupied: readonly PageBox[], size: { width: number; height: number },
+  page: { width: number; height: number; margin?: PageMargin }, gap: number, rowWidth: number
+): Point | undefined {
+  const margin = pageMargins(page.margin);
+  const minX = margin.left, minY = margin.top;
+  const maxX = page.width - margin.right - size.width, maxY = page.height - margin.bottom - size.height;
+  if (!(size.width >= 0 && size.height >= 0) || maxX < minX - EPSILON || maxY < minY - EPSILON) return undefined;
+  const boxes = occupied.filter(box => [box.x, box.y, box.width, box.height].every(Number.isFinite));
+  if (!boxes.length) {
+    const centred = { x: (page.width - size.width) / 2, y: (page.height - size.height) / 2 };
+    return centred.x >= minX - EPSILON && centred.x <= maxX + EPSILON && centred.y >= minY - EPSILON && centred.y <= maxY + EPSILON
+      ? centred : { x: minX, y: minY };
+  }
+  let drawingLeft = Infinity, drawingTop = Infinity;
+  for (const box of boxes) {
+    drawingLeft = Math.min(drawingLeft, box.x);
+    drawingTop = Math.min(drawingTop, box.y);
+  }
+  // Boxes by top edge, so each band reads only the boxes that start above its bottom.
+  const byTop = [...boxes].sort((a, b) => a.y - b.y);
+  // Every top a topmost spot can have: an edge of the search area, or `gap` below a box.
+  const belowBoxes = [...new Set(boxes.map(box => box.y + box.height + gap))].sort((a, b) => a - b);
+
+  const search = (left: number, right: number, top: number): Point | undefined => {
+    if (right < left - EPSILON || maxY < top - EPSILON) return undefined;
+    for (const y of [top, ...belowBoxes.filter(candidate => candidate > top + EPSILON && candidate <= maxY + EPSILON)]) {
+      // The x ranges a block with its top at y cannot start in: open intervals, from the boxes its band meets.
+      const blocked: [number, number][] = [];
+      for (const box of byTop) {
+        if (box.y - gap >= y + size.height - EPSILON) break;
+        if (box.y + box.height + gap > y + EPSILON) blocked.push([box.x - gap - size.width, box.x + box.width + gap]);
+      }
+      blocked.sort((a, b) => a[0] - b[0]);
+      let x = left;
+      for (const [start, end] of blocked) {
+        if (start >= x - EPSILON) break;
+        if (end > x) x = end;
+      }
+      if (x <= right + EPSILON) return { x: Math.min(x, right), y };
+    }
+    return undefined;
+  };
+
+  const rowLeft = Math.min(Math.max(minX, drawingLeft), maxX);
+  const rowRight = Math.min(maxX, Math.max(rowLeft, rowLeft + Math.max(rowWidth, size.width) - size.width));
+  return search(rowLeft, rowRight, Math.max(minY, Math.min(drawingTop, maxY))) ?? search(minX, maxX, minY);
+}
+
+const EPSILON = 1e-6;
+
+function pageMargins(margin: PageMargin | undefined): { top: number; right: number; bottom: number; left: number } {
+  if (typeof margin === "object") {
+    const side = (value: number) => Math.max(0, Number.isFinite(value) ? value : 0);
+    return { top: side(margin.top), right: side(margin.right), bottom: side(margin.bottom), left: side(margin.left) };
+  }
+  const all = Math.max(0, margin ?? 0);
+  return { top: all, right: all, bottom: all, left: all };
+}
+
+/**
+ * How an appended molecule differs from its source, or undefined when it arrived exactly: every atom and bond
+ * (kept by id) with the same element, isotope, charge, radicals, stated hydrogens, literal label, bond order,
+ * E/Z flag and wedge or hash, at the same place moved by (dx, dy), so geometry-defined stereo is kept too.
+ * The problem-set builder's append checks its copies with it (MainWindow), and the editor surface a restored
+ * draft (chemdraftSurface's initialDocumentChange, with no move).
+ */
+export function appendedMoleculeChange(source: MoleculeObject, inserted: MoleculeObject, dx: number, dy: number): string | undefined {
+  if (inserted.atoms.length !== source.atoms.length || inserted.bonds.length !== source.bonds.length) return "its atoms or bonds changed";
+  const atoms = new Map(inserted.atoms.map(atom => [atom.id, atom]));
+  for (const atom of source.atoms) {
+    const found = atoms.get(atom.id);
+    if (!found) return `atom ${atom.id} is missing`;
+    if (found.element !== atom.element || found.isotope !== atom.isotope || found.formalCharge !== atom.formalCharge ||
+      (found.markRadicals ?? 0) !== (atom.markRadicals ?? 0) || found.hydrogenCount !== atom.hydrogenCount ||
+      Boolean(found.labelLiteral) !== Boolean(atom.labelLiteral)) return `atom ${atom.id} (${atom.element}) changed`;
+    if (Math.abs(found.x - atom.x - dx) > 1e-6 || Math.abs(found.y - atom.y - dy) > 1e-6) return `atom ${atom.id} moved out of place`;
+  }
+  const bonds = new Map(inserted.bonds.map(bond => [bond.id, bond]));
+  for (const bond of source.bonds) {
+    const found = bonds.get(bond.id);
+    if (!found || found.fromAtomId !== bond.fromAtomId || found.toAtomId !== bond.toAtomId || found.order !== bond.order ||
+      found.stereo !== bond.stereo || found.display?.bondStyle !== bond.display?.bondStyle) return `bond ${bond.id} changed`;
+  }
+  return undefined;
+}
+
 export interface DrawSurface {
   /**
    * The editor has loaded and takes the toolbar's actions. Until then (its code is still loading) the page
@@ -130,7 +248,11 @@ export interface DrawSurface {
   viewCentre(): Point | undefined;
   /** A new problem: the drawing emptied on a fresh undo history, and the starting view restored. */
   newProblem(): void;
-  /** Draw mode shown (true) or Fragments mode (the surface hidden and inert). */
+  /**
+   * Draw mode shown (true) or Fragments mode (the surface hidden and inert). Inactive, the editor's keyboard
+   * shortcuts and clipboard handlers bound on the window or the document (undo, redo, delete, tool keys, select
+   * all, Escape, copy, cut, paste) do nothing, wherever focus is; active again, they act as before.
+   */
   setActive(active: boolean): void;
   /** Where a point of the drawing's page is on the surface's host (CSS pixels), if the canvas is laid out. */
   pageToHost(point: Point): Point | undefined;
@@ -142,3 +264,17 @@ export interface DrawSurface {
 }
 
 export type DrawSurfaceFactory = (host: HTMLElement) => DrawSurface;
+
+/**
+ * ChemDraft's editor canvas (chemdraftSurface.tsx) as a host page other than the game uses it: the problem-set
+ * builder adds imported molecules to the canvas without touching what is drawn there.
+ */
+export interface EditorSurface extends DrawSurface {
+  /**
+   * Add the molecules of `source` to the drawing, clear of everything already on the page, as one undoable
+   * edit labelled `undoLabel` that leaves them selected. Refused (nothing changes) while the editor loads, when
+   * there is no molecule to add, when no clear spot is left on the page, or when the editor would change
+   * the chemistry of a molecule on the way in.
+   */
+  appendDrawing(source: AppendDrawingSource, undoLabel: string): AppendDrawingResult;
+}

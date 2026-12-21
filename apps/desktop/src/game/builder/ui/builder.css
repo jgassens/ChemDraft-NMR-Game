@@ -1,0 +1,174 @@
+/*
+ * The Problem Setter page (/builder/). Plain CSS, no inline script. Every control is at least 24 px in
+ * each direction (bond tap targets 28 px across), nothing depends on hover, and nothing is wider than the
+ * viewport at 375 px or in a phone held sideways.
+ */
+:root { color-scheme: light; }
+/* The editor's App.css (loaded with the canvas) sizes html and body to the window and hides body overflow, as the
+   desktop app needs; this page scrolls, so these rules outrank it whichever loads last. */
+html:root { height: auto; min-height: 100%; }
+body.builder-body {
+  width: 100%;
+  height: auto;
+  min-height: 100vh;
+  overflow: visible;
+  overflow-x: hidden;
+}
+.builder-body {
+  margin: 0;
+  min-width: 0;
+  background: #f1f5f9;
+  color: #1e293b;
+  font: 15px/1.45 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.builder-body *, .builder-body *::before, .builder-body *::after { box-sizing: border-box; }
+#builder-root { max-width: 1180px; margin: 0 auto; padding: 12px 16px 48px; overflow-x: hidden; }
+.builder-loading { margin: 48px 0; text-align: center; color: #475569; }
+.b-visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.b-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 8px; }
+.b-header h1 { flex: 1 1 auto; margin: 0; font-size: 1.35rem; line-height: 1.25; min-width: 0; }
+.b-home { display: inline-flex; align-items: center; min-height: 32px; color: #3730a3; font-weight: 600; text-decoration: none; }
+.b-home:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+
+.b-notice { margin: 8px 0; padding: 8px 12px; border: 1px solid #fcd34d; border-radius: 10px; background: #fffbeb; color: #78350f; }
+.b-steps { display: flex; gap: 8px; margin: 4px 0 12px; padding: 0; list-style: none; font-weight: 600; color: #64748b; }
+.b-steps li { padding: 4px 10px; border-radius: 9999px; background: #e2e8f0; }
+.b-steps li[aria-current] { background: #3730a3; color: white; }
+
+.b-lead { margin: 4px 0; font-size: 1rem; }
+.b-small { margin: 4px 0; font-size: 0.85rem; color: #475569; }
+
+.b-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 36px; min-width: 36px; padding: 6px 14px;
+  border: 1px solid #94a3b8; border-radius: 10px; background: white; color: #1e293b;
+  font: inherit; font-weight: 600; cursor: pointer; text-align: center;
+}
+.b-button:focus-visible, .b-tool:focus-visible, .b-move:focus-visible, .b-grip:focus-visible, .b-level-select:focus-visible,
+.b-fields input:focus-visible, .b-level-title input:focus-visible, #b-paste-box:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+.b-button:disabled { opacity: .5; cursor: default; }
+.b-primary { background: #3730a3; border-color: #3730a3; color: white; }
+.b-quiet { border-color: transparent; background: transparent; color: #475569; }
+/* The file input sits just before its label (markup.ts), so the label shows the input's keyboard focus. */
+.b-upload input[type="file"]:focus-visible + label { outline: 3px solid #2563eb; outline-offset: 2px; }
+
+/* Step 1; out of sight (not display: none) while Step 2 shows, so the editor keeps its size. */
+.b-step.b-away { position: absolute; top: 0; left: -300vw; width: min(1148px, 100vw); visibility: hidden; pointer-events: none; }
+.b-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 8px 0; padding: 4px; border: 1px solid #cbd5e1; border-radius: 14px; background: white; }
+.b-tool {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; padding: 0; border: 1px solid transparent; border-radius: 10px;
+  background: transparent; color: #334155; font: inherit; font-weight: 700; cursor: pointer;
+}
+.b-tool svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.b-tool[aria-pressed="true"] { background: #e0e7ff; border-color: #6366f1; color: #3730a3; }
+.b-tool:disabled { opacity: .4; cursor: default; }
+.b-toolbar-gap { flex: 1 1 8px; min-width: 8px; }
+.b-editor {
+  position: relative; width: 100%; height: min(62vh, 560px); min-height: 280px; overflow: hidden;
+  border: 1px solid #cbd5e1; border-radius: 14px; background: white;
+}
+.b-editor-loading { margin: 0; padding: 24px; color: #64748b; }
+.b-import { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-top: 12px; }
+.b-paste { flex: 1 1 320px; min-width: 0; }
+.b-paste label { display: block; margin-bottom: 4px; font-weight: 600; font-size: .9rem; }
+.b-paste-row { display: flex; gap: 8px; align-items: stretch; }
+#b-paste-box {
+  flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 8px 10px; resize: vertical;
+  border: 1px solid #94a3b8; border-radius: 10px; font: 14px/1.4 "JetBrains Mono", ui-monospace, monospace;
+}
+.b-upload label { cursor: pointer; }
+.b-report { margin: 10px 0; }
+.b-report:empty { display: none; }
+.b-report-block, #b-done-report:not(:empty) { padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 10px; background: white; margin-bottom: 8px; overflow-wrap: anywhere; }
+.b-report-heading { margin: 0 0 4px; font-weight: 600; }
+.b-report ul { margin: 4px 0; padding-left: 20px; }
+.b-refused { color: #9f1239; }
+.b-ok { color: #166534; }
+.b-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; margin: 12px 0; }
+.b-nav-top { justify-content: space-between; }
+.b-read-refusal { margin: 10px 0; padding: 8px 12px; border: 1px solid #fda4af; border-radius: 10px; background: #fff1f2; color: #9f1239; overflow-wrap: anywhere; }
+.b-read-refusal[hidden] { display: none; }
+.b-over { color: #9f1239; font-weight: 600; }
+
+/* Step 2 */
+.b-levels { display: flex; flex-direction: column; gap: 16px; }
+.b-level { padding: 10px; border: 1px solid #cbd5e1; border-radius: 16px; background: #e2e8f0; }
+.b-level-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.b-level-title { display: flex; align-items: center; gap: 8px; flex: 1 1 220px; min-width: 0; font-weight: 700; }
+.b-level-label { white-space: nowrap; }
+.b-level-title input { flex: 1 1 auto; min-width: 0; min-height: 36px; padding: 4px 10px; border: 1px solid #94a3b8; border-radius: 10px; font: inherit; font-weight: 600; }
+.b-level-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 10px; min-height: 56px; border-radius: 12px; }
+.b-level-list.b-level-empty::before { content: attr(data-empty-text); align-self: center; padding: 12px; color: #64748b; font-size: .9rem; }
+.b-level-list.b-drop-into { outline: 3px dashed #6366f1; outline-offset: 2px; }
+.b-tile { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 8px 10px 10px; border: 1px solid #cbd5e1; border-radius: 14px; background: white; }
+.b-tile-refused { border-color: #fda4af; background: #fff1f2; }
+.b-tile.b-dragging { opacity: .45; }
+.b-tile.b-drop-before { box-shadow: -4px 0 0 #6366f1, 0 -4px 0 #6366f1; }
+.b-tile.b-drop-after { box-shadow: 4px 0 0 #6366f1, 0 4px 0 #6366f1; }
+.b-drag-active { user-select: none; -webkit-user-select: none; }
+.b-tile-head { display: flex; align-items: center; gap: 6px; min-height: 36px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.b-grip { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: #f1f5f9; color: #475569; cursor: grab; touch-action: none; }
+.b-grip svg { width: 20px; height: 20px; fill: currentColor; }
+.b-tile-number { flex: 1 1 auto; font-weight: 700; min-width: 0; }
+.b-tile-moves { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.b-move { width: 36px; height: 36px; padding: 0; border: 1px solid #cbd5e1; border-radius: 8px; background: white; font: inherit; font-weight: 700; cursor: pointer; }
+.b-move:disabled { opacity: .35; cursor: default; }
+.b-level-select { min-height: 36px; max-width: 9.5rem; padding: 4px 6px; border: 1px solid #cbd5e1; border-radius: 8px; background: white; font: inherit; font-size: .85rem; }
+.b-structure-host { display: flex; flex-direction: column; align-items: center; min-width: 0; overflow: hidden; }
+.b-structure { display: block; max-width: 100%; height: auto; overflow: visible; }
+.b-structure .b-bond { stroke: #1e293b; stroke-width: 1.8; stroke-linecap: round; }
+.b-structure .b-bond-cut { stroke: #be123c; }
+.b-structure .b-cut-mark { stroke: #be123c; stroke-width: 3; stroke-linecap: round; }
+.b-structure .b-atom-bg { fill: white; }
+.b-structure .b-atom-label { font: 600 13px Inter, system-ui, sans-serif; fill: #1e293b; }
+.b-structure .b-start-halo line { stroke: #a7f3d0; stroke-width: 14; stroke-linecap: round; }
+.b-structure .b-start-halo circle { fill: #a7f3d0; }
+.b-structure .b-start-label { font: 700 11px Inter, system-ui, sans-serif; fill: #047857; paint-order: stroke; stroke: white; stroke-width: 4px; stroke-linejoin: round; }
+.b-structure .b-bond-hit { stroke: transparent; stroke-linecap: round; vector-effect: non-scaling-stroke; cursor: pointer; pointer-events: stroke; outline: none; }
+.b-structure .b-bond-hit:focus-visible { stroke: rgba(37, 99, 235, .25); }
+.b-pieces, .b-smiles { margin: 0; font-size: .8rem; color: #475569; overflow-wrap: anywhere; text-align: center; }
+.b-smiles { font-family: "JetBrains Mono", ui-monospace, monospace; }
+.b-refusal, .b-not-drawn { margin: 4px 0; color: #9f1239; overflow-wrap: anywhere; }
+.b-stereo { margin: 4px 0; }
+.b-tile-status { margin: 0; min-height: 0; font-size: .85rem; color: #92400e; overflow-wrap: anywhere; }
+.b-tile-status:empty { display: none; }
+.b-tile-issues { margin: 0; padding-left: 18px; color: #9f1239; font-size: .85rem; }
+.b-tile-issues:empty { display: none; }
+.b-checking { margin: 12px 0; color: #475569; font-weight: 600; }
+.b-tile-checking .b-structure { opacity: .6; }
+.b-zoom-open { margin-top: 2px; }
+
+/* The enlarged cut view: the molecule at a scale where no two bonds' tap targets overlap, scrolling both ways. */
+.b-zoom { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 12px; background: rgba(15, 23, 42, .55); }
+.b-zoom[hidden] { display: none; }
+.b-zoom:focus-visible { outline: none; }
+.b-zoom-card { display: flex; flex-direction: column; gap: 6px; width: min(100%, 1100px); max-height: 100%; padding: 10px; border-radius: 14px; background: white; }
+.b-zoom-head { display: flex; align-items: center; gap: 8px; }
+.b-zoom-title { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.b-zoom-view { flex: 1 1 auto; min-height: 120px; overflow: auto; overscroll-behavior: contain; border: 1px solid #e2e8f0; border-radius: 10px; display: flex; flex-direction: column; }
+/* Auto margins centre the drawing in the view and never push it out of reach of the scroll. */
+.b-structure.b-zoom-structure { max-width: none; flex: 0 0 auto; margin: auto; }
+.b-fields { display: flex; flex-direction: column; gap: 6px; }
+.b-fields[hidden] { display: none; }
+.b-fields label { display: flex; flex-direction: column; gap: 2px; font-size: .8rem; font-weight: 600; color: #475569; }
+.b-fields input { width: 100%; min-width: 0; min-height: 36px; padding: 4px 10px; border: 1px solid #94a3b8; border-radius: 10px; font: inherit; font-size: .95rem; color: #1e293b; }
+.b-fields input[aria-invalid="true"] { border-color: #be123c; background: #fff1f2; }
+
+/* Phones: one column, the canvas shorter, the toolbar wrapping. */
+@media (max-width: 480px) {
+  #builder-root { padding: 8px 8px 40px; }
+  .b-header h1 { font-size: 1.1rem; }
+  .b-tool { width: 36px; height: 36px; }
+  .b-editor { height: 56vh; min-height: 240px; }
+  .b-level { padding: 6px; }
+  .b-zoom { padding: 0; }
+  .b-zoom-card { border-radius: 0; height: 100%; }
+}
+/* A phone held sideways: the canvas keeps most of the short screen. */
+@media (orientation: landscape) and (max-height: 500px) {
+  #builder-root { padding-top: 4px; }
+  .b-steps { margin: 2px 0 6px; }
+  .b-editor { height: calc(100dvh - 24px); min-height: 200px; }
+}

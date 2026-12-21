@@ -69,11 +69,18 @@ export function gameNotices(): Plugin {
   };
 }
 
-/** The game build's two pages: NMR Match (Mark Elliott's front end) at the root, the ChemDraft-editor game at /classic/. */
+/**
+ * The game build's three pages: NMR Match (Mark Elliott's front end) at the root, the ChemDraft-editor game at
+ * /classic/, and the tutors' Problem Setter (the problem-set builder) at /builder/ (src/game/builder/ui). The
+ * Problem Setter's chemistry checks run in a module Web Worker (src/game/builder/core/checksWorker.ts), which the
+ * game build bundles like every other worker: vite.config.ts sets `worker.format: "es"` for all modes, the game's
+ * included (core/checks.test.ts keeps it so).
+ */
 export function gameBuildInputs(): Record<string, string> {
   return {
     main: fileURLToPath(new URL("./index.html", import.meta.url)),
-    classic: fileURLToPath(new URL("./classic/index.html", import.meta.url))
+    classic: fileURLToPath(new URL("./classic/index.html", import.meta.url)),
+    builder: fileURLToPath(new URL("./builder/index.html", import.meta.url))
   };
 }
 
@@ -96,7 +103,7 @@ ${MARK_BODY_HTML}
 
 /**
  * In the game build the root index.html (the desktop app's page in every other mode) becomes the NMR Match
- * page. Pages other than the root one (classic/index.html) are left alone.
+ * page. Pages other than the root one (classic/index.html, builder/index.html) are left alone.
  */
 export function markGamePage(): Plugin {
   const rootIndex = resolve(fileURLToPath(new URL("./index.html", import.meta.url)));

@@ -1,0 +1,161 @@
+/**
+ * The Problem Setter's draft in localStorage: the canvas document (so restoring puts the real drawing back, through
+ * the editor's initialDocument) and the tutor's edits to problems and levels. Nothing derived is saved: a
+ * restored draft is read from its canvas again, and saved cuts are checked again before they are used.
+ *
+ * A draft that cannot be read is discarded, with a message. Storage that is denied or full is reported, so the
+ * tutor knows the draft will not survive a reload.
+ */
+import { deserializeDocument, serializeDocument, type ChemDraftDocument } from "@chemdraft/chem-core";
+import type { BuilderState, Level, ProblemEdits, StereoRemoval } from "./state";
+
+export const DRAFT_KEY = "chemdraft-builder-draft";
+export const DRAFT_FORMAT = "chemdraft-builder-draft.v1";
+/** The largest draft read back (a 60-problem canvas is far smaller). */
+export const MAX_DRAFT_CHARS = 4_000_000;
+
+export const CORRUPT_DRAFT_NOTICE = "The saved draft could not be read, so it was discarded. You are starting with an empty canvas.";
+export const STORAGE_DENIED_NOTICE = "This browser is not letting the Problem Setter save a draft, so your work will not survive a reload. Finish and download in one go.";
+export const STORAGE_FULL_NOTICE = "The browser's storage is full, so the latest changes are not saved and will not survive a reload.";
+
+export interface Draft {
+  step: 1 | 2;
+  /** The canvas document, when the editor had one. */
+  document?: ChemDraftDocument;
+  levels: Level[];
+  problems: ProblemEdits[];
+  nextId: number;
+}
+
+interface SavedDraft {
+  format: typeof DRAFT_FORMAT;
+  step: 1 | 2;
+  document?: string;
+  levels: Level[];
+  problems: ProblemEdits[];
+  nextId: number;
+}
+
+export function draftText(draft: Draft): string {
+  const saved: SavedDraft = {
+    format: DRAFT_FORMAT,
+    step: draft.step,
+    ...(draft.document ? { document: serializeDocument(draft.document) } : {}),
+    levels: draft.levels,
+    problems: draft.problems,
+    nextId: draft.nextId
+  };
+  return JSON.stringify(saved);
+}
+
+export function draftOfState(step: 1 | 2, document: ChemDraftDocument | undefined, state: BuilderState, problems: ProblemEdits[]): Draft {
+  return { step, ...(document ? { document } : {}), levels: state.levels, problems, nextId: state.nextId };
+}
+
+const isString = (value: unknown): value is string => typeof value === "string";
+const isId = (value: unknown): value is string => isString(value) && value.length > 0 && value.length <= 200;
+const isCut = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0 && (value as number) < 10_000;
+const STEREO: readonly StereoRemoval[] = ["E/Z", "stereo"];
+
+function readProblem(value: unknown): ProblemEdits {
+  if (typeof value !== "object" || value === null) throw new Error("a problem is not an object");
+  const entry = value as Record<string, unknown>;
+  if (!isId(entry.id) || !isId(entry.objectId) || !isString(entry.fingerprint)) throw new Error("a problem has no id");
+  if (!Array.isArray(entry.cuts) || !entry.cuts.every(isCut)) throw new Error("a problem's cuts are not bond numbers");
+  if (!isString(entry.name) || !isString(entry.hint) || !isString(entry.timeLimit) || typeof entry.nameEdited !== "boolean") {
+    throw new Error("a problem's fields are not text");
+  }
+  if (entry.stereoRemoved !== undefined && !STEREO.includes(entry.stereoRemoved as StereoRemoval)) throw new Error("a problem's stereo choice is unknown");
+  if (entry.cutsSmiles !== undefined && !isString(entry.cutsSmiles)) throw new Error("a problem's target is not text");
+  return {
+    id: entry.id, objectId: entry.objectId, fingerprint: entry.fingerprint,
+    ...(entry.stereoRemoved ? { stereoRemoved: entry.stereoRemoved as StereoRemoval } : {}),
+    ...(entry.cutsSmiles ? { cutsSmiles: entry.cutsSmiles as string } : {}),
+    cuts: entry.cuts as number[], name: entry.name, nameEdited: entry.nameEdited, hint: entry.hint, timeLimit: entry.timeLimit
+  };
+}
+
+/** A saved draft read back; throws when it is not a complete, consistent draft. */
+export function parseDraft(text: string): Draft {
+  if (text.length > MAX_DRAFT_CHARS) throw new Error("the draft is too large");
+  const data = JSON.parse(text) as Record<string, unknown>;
+  if (typeof data !== "object" || data === null || data.format !== DRAFT_FORMAT) throw new Error("the draft is not a builder draft");
+  if (data.step !== 1 && data.step !== 2) throw new Error("the draft's step is unknown");
+  if (!Number.isInteger(data.nextId) || (data.nextId as number) < 1) throw new Error("the draft's ids are unreadable");
+  if (!Array.isArray(data.levels) || data.levels.length === 0) throw new Error("the draft has no levels");
+  if (!Array.isArray(data.problems)) throw new Error("the draft has no problems");
+  const problems = data.problems.map(readProblem);
+  const problemIds = new Set(problems.map(problem => problem.id));
+  if (problemIds.size !== problems.length) throw new Error("two problems share an id");
+  const placed = new Set<string>();
+  const levelIds = new Set<string>();
+  const levels: Level[] = data.levels.map((value: unknown) => {
+    if (typeof value !== "object" || value === null) throw new Error("a level is not an object");
+    const level = value as Record<string, unknown>;
+    if (!isId(level.id) || levelIds.has(level.id) || !isString(level.title) || !Array.isArray(level.problemIds)) throw new Error("a level is unreadable");
+    levelIds.add(level.id);
+    for (const id of level.problemIds) {
+      if (!isString(id) || !problemIds.has(id) || placed.has(id)) throw new Error("a level lists an unknown problem");
+      placed.add(id);
+    }
+    return { id: level.id, title: level.title, problemIds: [...level.problemIds as string[]] };
+  });
+  if (placed.size !== problemIds.size) throw new Error("a problem is in no level");
+  let document: ChemDraftDocument | undefined;
+  if (data.document !== undefined) {
+    if (!isString(data.document)) throw new Error("the draft's drawing is unreadable");
+    document = deserializeDocument(data.document);
+  }
+  if (data.step === 2 && !document) throw new Error("the draft has problems but no drawing");
+  return { step: data.step, ...(document ? { document } : {}), levels, problems, nextId: data.nextId as number };
+}
+
+export type DraftLoad = { status: "none" } | { status: "loaded"; draft: Draft } | { status: "corrupt"; notice: string } | { status: "denied"; notice: string };
+
+/** The saved draft, if any. A corrupt one is removed. */
+export function loadDraft(storage: Storage | undefined): DraftLoad {
+  if (!storage) return { status: "denied", notice: STORAGE_DENIED_NOTICE };
+  let text: string | null;
+  try {
+    text = storage.getItem(DRAFT_KEY);
+  } catch {
+    return { status: "denied", notice: STORAGE_DENIED_NOTICE };
+  }
+  if (text === null) return { status: "none" };
+  try {
+    return { status: "loaded", draft: parseDraft(text) };
+  } catch {
+    try {
+      storage.removeItem(DRAFT_KEY);
+    } catch { /* Reported by the next save. */ }
+    return { status: "corrupt", notice: CORRUPT_DRAFT_NOTICE };
+  }
+}
+
+/** Save the draft; the notice to show when it could not be saved. */
+export function saveDraft(storage: Storage | undefined, draft: Draft): string | undefined {
+  if (!storage) return STORAGE_DENIED_NOTICE;
+  try {
+    storage.setItem(DRAFT_KEY, draftText(draft));
+    return undefined;
+  } catch (error) {
+    const name = (error as { name?: string }).name ?? "";
+    return /quota/i.test(name) || /quota/i.test((error as Error).message ?? "") ? STORAGE_FULL_NOTICE : STORAGE_DENIED_NOTICE;
+  }
+}
+
+export function clearDraft(storage: Storage | undefined): void {
+  try {
+    storage?.removeItem(DRAFT_KEY);
+  } catch { /* Nothing saved can be removed either. */ }
+}
+
+/** The page's localStorage, or undefined when the browser denies it (reading the property may throw). */
+export function pageStorage(win: Window): Storage | undefined {
+  try {
+    const storage = win.localStorage;
+    return storage ?? undefined;
+  } catch {
+    return undefined;
+  }
+}

@@ -1,0 +1,1059 @@
+// @vitest-environment jsdom
+/**
+ * The Problem Setter page on a stand-in canvas (testSurface.ts): Step 1's paste routing and imports, Next (a
+ * verified snapshot: imports and their editor commits first, the editor off, the count before anything is read,
+ * brackets refused), the problem tiles (checks in the worker client, cuts, the enlarged cut view, names, stereo,
+ * levels and moves), Back, the draft in storage (a refused restore, a rebuilt Step 2, saves flushed on pagehide),
+ * Start over, and Done, whose downloaded text must parse in the game with zero notices (plan decision 4).
+ */
+import {
+  applyPatch, createEmptyDocument, serializeDocument, type ChemDraftDocument, type DocumentObject, type ElectronMarkObject, type MoleculeAtom,
+  type MoleculeBond, type MoleculeObject
+} from "@chemdraft/chem-core";
+import { createSmilesMolecule, SMILES_PASTE_SOURCE } from "@chemdraft/document-workflow-core";
+import { depictSmiles2D } from "@chemdraft/ocl-adapter";
+import * as OCL from "openchemlib";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { parseStructuresFile } from "../../mark/structuresFile";
+import { BRACKETS_REFUSAL } from "../../mark/brackets";
+import { emptyGameDocument, nativeMolecule } from "../../mark/molecule";
+import { CHECKS_FAILED } from "../core/checks";
+import { createBuilderChecks, type BuilderChecks } from "../core/checksClient";
+import { CANNOT_JOIN, CHECK_TOO_LONG, cuttableBonds, defaultCuts, fragmentsForCuts, NOT_SINGLE, toggleCut } from "../core/cuts";
+import { FOREIGN_PASTE, type SmilesPasteDeps } from "../core/importStructures";
+import type { NameLookup } from "../core/nameLookup";
+import { STEREO_REFUSAL, TOO_MANY_MOLECULES } from "../core/readMolecule";
+import { checkBuilderSet } from "../core/writeStructuresFile";
+import { CORRUPT_DRAFT_NOTICE, DRAFT_KEY, STORAGE_DENIED_NOTICE, STORAGE_FULL_NOTICE } from "./draft";
+import { PASTE_HELP } from "./markup";
+import { DRAFT_RESTORE_REFUSED } from "../../mark/drawSurface";
+import { BOND_HIT_PX, MAX_ZOOM_BOND_PX, segmentDistance, type HitSegment } from "./depiction";
+import {
+  CHECKING, DONE_HOW_TO, DONE_NOT_CHECKED, DONE_RESTORING, DONE_WAITS, NOT_CHECKED, DRAFT_RESTORE_REFUSED_NOTICE, EDITOR_FAILED, mountBuilder, piecesText, READING, START_OVER_QUESTION,
+  type BuilderDeps, type BuilderPage
+} from "./page";
+import { builderSetOf, SAVED_CUTS_NOTE } from "./state";
+import { FakeBuilderSurface } from "./testSurface";
+
+const canonical = (smiles: string) => OCL.Molecule.fromSmiles(smiles).toIsomericSmiles();
+const ETHYL_ACETATE = canonical("CCOC(C)=O");
+const ACETONE = canonical("CC(C)=O");
+const CYCLOHEXANONE = canonical("O=C1CCCCC1");
+
+/** A molecule as SMILES paste makes it (a stated E/Z is drawn by its geometry). */
+const pasted = (smiles: string, id = "m"): MoleculeObject => ({
+  ...createSmilesMolecule(emptyGameDocument("paste"), { x: 120, y: 120 }, depictSmiles2D(smiles, { openUnspecifiedDoubleBonds: true }), smiles,
+    SMILES_PASTE_SOURCE, { openUnspecifiedDoubleBonds: true }),
+  id
+});
+
+/** SMILES paste through OpenChemLib's depiction (the app's own path is a Worker). */
+const oclDeps: SmilesPasteDeps = {
+  async depict(smiles) {
+    try {
+      OCL.Molecule.fromSmiles(smiles);
+    } catch {
+      return undefined;
+    }
+    return { depiction: depictSmiles2D(smiles, { openUnspecifiedDoubleBonds: true }) };
+  }
+};
+
+class MemoryStorage implements Storage {
+  data = new Map<string, string>();
+  failWith?: Error;
+  get length() { return this.data.size; }
+  clear() { this.data.clear(); }
+  getItem(key: string) { return this.data.get(key) ?? null; }
+  key(index: number) { return [...this.data.keys()][index] ?? null; }
+  removeItem(key: string) { this.data.delete(key); }
+  setItem(key: string, value: string) {
+    if (this.failWith) throw this.failWith;
+    this.data.set(key, value);
+  }
+}
+
+const NAMES: Record<string, string> = { [ETHYL_ACETATE]: "ethyl acetate", [ACETONE]: "acetone", [CYCLOHEXANONE]: "cyclohexanone" };
+
+interface Mounted {
+  page: BuilderPage;
+  surface: FakeBuilderSurface;
+  root: HTMLElement;
+  downloads: string[];
+  storage: MemoryStorage | undefined;
+}
+
+let mounted: Mounted[] = [];
+afterEach(() => {
+  for (const entry of mounted) entry.page.dispose();
+  mounted = [];
+  document.body.replaceChildren();
+});
+
+async function mount(options: Partial<BuilderDeps> & { storage?: MemoryStorage | undefined; keepStorage?: boolean } = {}): Promise<Mounted> {
+  const root = document.createElement("main");
+  document.body.append(root);
+  const downloads: string[] = [];
+  let surface: FakeBuilderSurface | undefined;
+  const storage = "storage" in options ? options.storage : new MemoryStorage();
+  const page = mountBuilder(root, {
+    async createSurface(_host, initialDocument) {
+      surface = new FakeBuilderSurface(initialDocument);
+      return surface;
+    },
+    nameLookup: { lookup: async smiles => NAMES[smiles] },
+    smilesPasteDeps: async () => oclDeps,
+    download: text => downloads.push(text),
+    confirm: () => true,
+    saveDelayMs: 0,
+    ...options,
+    storage
+  });
+  await page.ready;
+  await page.settle();
+  const entry = { page, surface: surface!, root, downloads, storage: storage as MemoryStorage | undefined };
+  mounted.push(entry);
+  return entry;
+}
+
+const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+/** A promise the test resolves when it chooses. */
+function gate<T = void>() {
+  let open!: (value: T) => void;
+  const promise = new Promise<T>(resolve => { open = resolve; });
+  return { promise, open };
+}
+const click = async (page: BuilderPage, target: Element) => {
+  (target as HTMLElement).click();
+  await page.settle();
+};
+const tiles = () => [...document.querySelectorAll<HTMLElement>(".b-tile")];
+const tileOf = (page: BuilderPage, objectId: string) => {
+  const problem = Object.values(page.state.problems).find(entry => entry.objectId === objectId)!;
+  return document.querySelector<HTMLElement>(`.b-tile[data-problem-id="${problem.id}"]`)!;
+};
+const type = (input: HTMLInputElement, value: string) => {
+  input.value = value;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+};
+
+/** Put molecules on the canvas as if drawn or imported. */
+function place(surface: FakeBuilderSurface, ...smiles: string[]): string[] {
+  const result = surface.appendDrawing(smiles.map(entry => pasted(entry)), "test");
+  if (!result.appended) throw new Error(result.reason);
+  return result.objectIds;
+}
+
+async function next(page: BuilderPage) {
+  await click(page, byId("b-next"));
+  expect(page.step).toBe(2);
+}
+
+function pasteEvent(target: EventTarget, data: { text?: string; png?: Uint8Array }) {
+  const event = new Event("paste", { bubbles: true, cancelable: true }) as ClipboardEvent;
+  const items = data.png ? [{ kind: "file", type: "image/png", getAsFile: () => new File([data.png! as Uint8Array<ArrayBuffer>], "clip.png", { type: "image/png" }) }] : [];
+  Object.defineProperty(event, "clipboardData", { value: { getData: (kind: string) => (kind === "text/plain" ? data.text ?? "" : ""), items } });
+  target.dispatchEvent(event);
+  return event;
+}
+
+describe("step 1: structures", () => {
+  it("says how to paste in one line that names no drawing program but ChemDraft, and what drawn alkenes state", async () => {
+    await mount();
+    expect(byId("b-paste-help").textContent).toBe(PASTE_HELP);
+    expect(PASTE_HELP).toContain("Edit > Copy As > SMILES");
+    expect(document.body.textContent).toMatch(/double bond drawn on the canvas states E or Z/);
+  });
+
+  it("keeps Next disabled with its reason until there is a molecule", async () => {
+    const { surface, page } = await mount();
+    expect(byId<HTMLButtonElement>("b-next").disabled).toBe(true);
+    expect(byId("b-next-reason").textContent).toBe("Add a molecule to the canvas first.");
+    place(surface, "CCO");
+    await page.settle();
+    expect(byId<HTMLButtonElement>("b-next").disabled).toBe(false);
+  });
+
+  it("adds pasted SMILES as one undo step per import, and undo removes it", async () => {
+    const { surface, page } = await mount();
+    byId<HTMLTextAreaElement>("b-paste-box").value = "CCOC(C)=O ethyl acetate\nCC(=O)c1ccccc1";
+    await click(page, byId("b-paste-add"));
+    expect(surface.appendLabels).toEqual(["Add SMILES"]);
+    // Each molecule on a page of its own, so the editor places each clear of the others.
+    expect(surface.appendSources).toEqual(["pages:2"]);
+    expect(byId("b-import-report").textContent).toContain("2 molecules added");
+    expect(byId<HTMLTextAreaElement>("b-paste-box").value).toBe("");
+    await click(page, byId("b-undo"));
+    expect(surface.canClear).toBe(false);
+    await click(page, byId("b-redo"));
+    expect(surface.canClear).toBe(true);
+  });
+
+  it("takes a paste in the paste box or on the canvas, and leaves every other text field's paste alone", async () => {
+    const { surface, page } = await mount();
+    const box = byId("b-paste-box");
+    box.focus();
+    const event = pasteEvent(box, { text: "CC(C)=O" });
+    await page.settle();
+    expect(event.defaultPrevented).toBe(true);
+    expect(surface.appendLabels).toEqual(["Paste structures"]);
+    // On the canvas: a press there, then a paste that reaches the page's body.
+    byId("b-editor").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    pasteEvent(document.body, { text: "CCO" });
+    await page.settle();
+    expect(surface.appendLabels).toHaveLength(2);
+    // Elsewhere (a press outside the canvas): not taken.
+    byId("b-paste-help").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    const outside = pasteEvent(document.body, { text: "CCO" });
+    await page.settle();
+    expect(outside.defaultPrevented).toBe(false);
+    expect(surface.appendLabels).toHaveLength(2);
+  });
+
+  it("refuses a paste from another drawing program with the one line", async () => {
+    const { surface, page } = await mount();
+    const foreign = '<?xml version="1.0"?><CDXML><page><fragment><n id="1" p="0 0"/></fragment></page></CDXML>';
+    pasteEvent(byId("b-paste-box"), { text: foreign });
+    await page.settle();
+    expect(surface.appendLabels).toEqual([]);
+    expect(byId("b-import-report").textContent).toContain(FOREIGN_PASTE);
+  });
+
+  it("says when a pasted picture has no ChemDraft drawing in it", async () => {
+    const { surface, page } = await mount();
+    const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]);
+    pasteEvent(byId("b-paste-box"), { png });
+    await page.settle();
+    expect(surface.appendLabels).toEqual([]);
+    expect(byId("b-import-report").textContent).toMatch(/Copy As > SMILES/);
+  });
+
+  it("uploads a file, one undo step per file", async () => {
+    const { surface, page } = await mount();
+    let document = emptyGameDocument("upload");
+    document = applyPatch(document, { op: "addObject", pageId: document.pages[0].id, object: pasted("CCOC(C)=O", "u1") });
+    document = applyPatch(document, { op: "addObject", pageId: document.pages[0].id, object: pasted("CC(C)=O", "u2") });
+    const input = byId<HTMLInputElement>("b-file");
+    const file = new File([JSON.stringify(document)], "set.chemdraft");
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    input.dispatchEvent(new Event("change"));
+    await page.settle();
+    expect(surface.appendLabels).toEqual(["Add set.chemdraft"]);
+    expect(byId("b-import-report").textContent).toContain("set.chemdraft: 2 molecules added");
+  });
+});
+
+describe("step 2: problems", () => {
+  it("shows one tile per molecule with its name filled in; duplicates stay two problems", async () => {
+    const { surface, page } = await mount();
+    place(surface, "CCOC(C)=O", "CCOC(C)=O", "CC(C)=O");
+    await next(page);
+    expect(tiles()).toHaveLength(3);
+    expect(tiles().map(tile => tile.querySelector<HTMLInputElement>(".b-name")!.value)).toEqual(["ethyl acetate", "ethyl acetate", "acetone"]);
+    expect(new Set(Object.values(page.state.problems).map(problem => problem.objectId)).size).toBe(3);
+    expect(surface.active).toBe(false);
+  });
+
+  it("refuses a tap on a pi bond and says why; a single-bond tap cuts and moves Start here", async () => {
+    const { surface, page } = await mount();
+    const [id] = place(surface, "CCOC(C)=O");
+    await next(page);
+    const tile = tileOf(page, id!);
+    const problem = () => Object.values(page.state.problems)[0]!;
+    const before = [...problem().cuts];
+    const target = OCL.Molecule.fromSmiles(ETHYL_ACETATE);
+    const double = Array.from({ length: target.getAllBonds() }, (_, bond) => bond).find(bond => target.getBondOrder(bond) === 2)!;
+    tile.querySelector<SVGElement>(`[data-bond="${double}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await page.settle();
+    expect(tile.querySelector(".b-tile-status")!.textContent).toContain(NOT_SINGLE);
+    expect(problem().cuts).toEqual(before);
+    const single = cuttableBonds(ETHYL_ACETATE).find(bond => before.includes(bond))!;
+    tileOf(page, id!).querySelector<SVGElement>(`[data-bond="${single}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await page.settle();
+    expect(problem().cuts).toEqual(before.filter(bond => bond !== single));
+    expect(tileOf(page, id!).querySelector(".b-tile-status")!.textContent).not.toContain(NOT_SINGLE);
+    expect(tileOf(page, id!).querySelector(`[data-bond="${single}"]`)!.getAttribute("aria-pressed")).toBe("false");
+    expect(tileOf(page, id!).querySelector(".b-start-label")?.textContent).toBe("Start here");
+  });
+
+  it("cuts a ring bond by keyboard, and refuses cuts the game could not join", async () => {
+    const { surface, page } = await mount();
+    const [id] = place(surface, "CC1CCCCC1");
+    await next(page);
+    const smiles = canonical("CC1CCCCC1");
+    const problem = () => Object.values(page.state.problems)[0]!;
+    const ring = OCL.Molecule.fromSmiles(smiles);
+    // The defaults cut every bond; join one ring bond, then cut it again (a single ring cut), by keyboard.
+    const ringBond = cuttableBonds(smiles).find(bond => ring.isRingBond(bond) && problem().cuts.includes(bond))!;
+    expect(ringBond).toBeDefined();
+    const press = async () => {
+      tileOf(page, id!).querySelector<SVGElement>(`[data-bond="${ringBond}"]`)!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await page.settle();
+    };
+    await press();
+    expect(problem().cuts).not.toContain(ringBond);
+    expect(tileOf(page, id!).querySelector(`[data-bond="${ringBond}"]`)!.getAttribute("aria-pressed")).toBe("false");
+    await press();
+    expect(problem().cuts).toContain(ringBond);
+    expect(tileOf(page, id!).querySelector(`[data-bond="${ringBond}"]`)!.getAttribute("aria-pressed")).toBe("true");
+    // A tap the faithful check refuses keeps the cuts and says why.
+    const refusedBond = cuttableBonds(smiles).find(bond => {
+      const result = toggleCut(smiles, problem().cuts, bond);
+      return !result.ok && result.reason === CANNOT_JOIN;
+    });
+    if (refusedBond !== undefined) {
+      const cuts = [...problem().cuts];
+      tileOf(page, id!).querySelector<SVGElement>(`[data-bond="${refusedBond}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await page.settle();
+      expect(problem().cuts).toEqual(cuts);
+      expect(tileOf(page, id!).querySelector(".b-tile-status")!.textContent).toContain(CANNOT_JOIN);
+    }
+  });
+
+  it("never lets a name lookup overwrite a typed name, and drops a late result", async () => {
+    let resolve!: (name: string | undefined) => void;
+    const lookup: NameLookup = { lookup: () => new Promise(done => { resolve = done; }) };
+    const { surface, page } = await mount({ nameLookup: lookup });
+    place(surface, "CCOC(C)=O");
+    byId("b-next").click();
+    for (let i = 0; i < 20 && page.step !== 2; i++) await new Promise(done => setTimeout(done, 5));
+    const input = tiles()[0]!.querySelector<HTMLInputElement>(".b-name")!;
+    type(input, "My ester");
+    resolve("ethyl acetate");
+    await page.settle();
+    expect(input.value).toBe("My ester");
+    expect(Object.values(page.state.problems)[0]!.name).toBe("My ester");
+    // Back and on again: an edited name is never looked up again.
+    await click(page, byId("b-back"));
+    await next(page);
+    expect(tiles()[0]!.querySelector<HTMLInputElement>(".b-name")!.value).toBe("My ester");
+  });
+
+  it("leaves the name empty when the lookup misses, with no error", async () => {
+    const { surface, page } = await mount({ nameLookup: { lookup: async () => undefined } });
+    place(surface, "CCCCOC(C)=O");
+    await next(page);
+    expect(tiles()[0]!.querySelector<HTMLInputElement>(".b-name")!.value).toBe("");
+    expect(byId("b-notice").hidden).toBe(true);
+  });
+
+  it("keeps every edit going Back and on again, and for a deleted molecule imported again", async () => {
+    const { surface, page } = await mount();
+    const [ester, ketone] = place(surface, "CCOC(C)=O", "CC(C)=O");
+    await next(page);
+    const tile = tileOf(page, ester!);
+    type(tile.querySelector<HTMLInputElement>(".b-hint")!, "An ester");
+    type(tile.querySelector<HTMLInputElement>(".b-time")!, "40");
+    const cut = Object.values(page.state.problems).find(problem => problem.objectId === ester)!.cuts[0]!;
+    tile.querySelector<SVGElement>(`[data-bond="${cut}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await page.settle();
+    const edited = structuredClone(Object.values(page.state.problems).find(problem => problem.objectId === ester)!);
+    await click(page, byId("b-back"));
+    expect(page.step).toBe(1);
+    expect(surface.active).toBe(true);
+    await next(page);
+    const again = Object.values(page.state.problems).find(problem => problem.objectId === ester)!;
+    expect([again.id, again.hint, again.timeLimit, again.cuts]).toEqual([edited.id, "An ester", "40", edited.cuts]);
+    expect(tileOf(page, ester!).querySelector<HTMLInputElement>(".b-hint")!.value).toBe("An ester");
+    // Delete the ester and paste it again: a new object with the same chemistry takes the edits.
+    await click(page, byId("b-back"));
+    surface.erase(ester!);
+    const [copy] = place(surface, "CCOC(C)=O");
+    await next(page);
+    const restored = Object.values(page.state.problems).find(problem => problem.objectId === copy)!;
+    expect([restored.id, restored.hint, restored.cuts]).toEqual([edited.id, "An ester", edited.cuts]);
+    expect(Object.values(page.state.problems).map(problem => problem.objectId).sort()).toEqual([copy, ketone].sort());
+  });
+
+  it("refuses a drawn E/Z alkene with its reason, and plays it without E/Z only on the tutor's click", async () => {
+    const { surface, page } = await mount();
+    const [alkene] = place(surface, "C/C=C/C");
+    await next(page);
+    const tile = tileOf(page, alkene!);
+    expect(tile.textContent).toContain(STEREO_REFUSAL);
+    expect(tile.querySelector<HTMLElement>(".b-fields")!.hidden).toBe(true);
+    const button = [...tile.querySelectorAll("button")].find(entry => entry.textContent === "Play without E/Z")!;
+    expect(button).toBeDefined();
+    // Done refuses the set while it is refused.
+    await click(page, byId("b-done"));
+    expect(byId("b-done-report").textContent).toContain("Not downloaded yet");
+    await click(page, button);
+    const problem = Object.values(page.state.problems)[0]!;
+    expect(problem.smiles).toBe("CC=CC");
+    expect(tileOf(page, alkene!).querySelector(".b-tile-status")!.textContent).toContain("E/Z removed by you");
+    // Back and on again keeps the choice.
+    await click(page, byId("b-back"));
+    await next(page);
+    expect(Object.values(page.state.problems)[0]!.smiles).toBe("CC=CC");
+    expect(tileOf(page, alkene!).querySelector(".b-tile-status")!.textContent).toContain("E/Z removed by you");
+  });
+
+  it("offers Play without stereo for a wedge", async () => {
+    const { surface, page } = await mount();
+    const [alcohol] = place(surface, "C[C@H](O)CC");
+    await next(page);
+    const tile = tileOf(page, alcohol!);
+    const button = [...tile.querySelectorAll("button")].find(entry => entry.textContent === "Play without stereo");
+    expect(button).toBeDefined();
+    await click(page, button!);
+    expect(Object.values(page.state.problems)[0]!.smiles).toBe(canonical("CC(O)CC"));
+    expect(tileOf(page, alcohol!).querySelector(".b-tile-status")!.textContent).toContain("Stereo removed by you");
+  });
+
+  it("moves problems with the buttons and the level select, across levels; an empty level can be removed", async () => {
+    const { surface, page } = await mount();
+    const [a, b] = place(surface, "CCOC(C)=O", "CC(C)=O");
+    await next(page);
+    await click(page, byId("b-add-level"));
+    expect(document.querySelectorAll(".b-level")).toHaveLength(2);
+    const order = () => page.state.levels.map(level => level.problemIds.map(id => page.state.problems[id]!.objectId));
+    expect(order()).toEqual([[a, b], []]);
+    await click(page, tileOf(page, a!).querySelector(".b-down")!);
+    expect(order()).toEqual([[b, a], []]);
+    await click(page, tileOf(page, a!).querySelector(".b-down")!);
+    expect(order()).toEqual([[b], [a]]);
+    expect(tileOf(page, a!).closest(".b-level")).toBe(document.querySelectorAll(".b-level")[1]);
+    expect(tileOf(page, a!).querySelector<HTMLButtonElement>(".b-down")!.disabled).toBe(true);
+    await click(page, tileOf(page, a!).querySelector(".b-up")!);
+    expect(order()).toEqual([[b, a], []]);
+    const select = tileOf(page, b!).querySelector<HTMLSelectElement>(".b-level-select")!;
+    select.value = "1";
+    select.dispatchEvent(new Event("change"));
+    expect(order()).toEqual([[a], [b]]);
+    await click(page, byId("b-add-level"));
+    const third = document.querySelectorAll<HTMLElement>(".b-level")[2]!;
+    expect(third.querySelector<HTMLButtonElement>(".b-remove-level")!.hidden).toBe(false);
+    expect(document.querySelectorAll<HTMLElement>(".b-level")[0]!.querySelector<HTMLButtonElement>(".b-remove-level")!.hidden).toBe(true);
+    await click(page, third.querySelector(".b-remove-level")!);
+    expect(page.state.levels).toHaveLength(2);
+    const title = document.querySelectorAll<HTMLElement>(".b-level")[1]!.querySelector<HTMLInputElement>(".b-level-title input")!;
+    type(title, "Ketones");
+    expect(page.state.levels[1]!.title).toBe("Ketones");
+  });
+});
+
+describe("done", () => {
+  it("downloads exactly the checked text, which the game reads with zero notices", async () => {
+    const { surface, page, downloads } = await mount();
+    place(surface, "CCOC(C)=O", "CC(C)=O", "O=C1CCCCC1", "C/C=C/C");
+    await next(page);
+    const alkene = tiles().find(tile => tile.textContent!.includes(STEREO_REFUSAL))!;
+    await click(page, [...alkene.querySelectorAll("button")].find(entry => entry.textContent === "Play without E/Z")!);
+    type(alkene.querySelector<HTMLInputElement>(".b-name")!, "but-2-ene");
+    await click(page, byId("b-add-level"));
+    await click(page, tiles()[3]!.querySelector(".b-down")!);
+    type(tiles()[0]!.querySelector<HTMLInputElement>(".b-hint")!, "  Fruity smell  ");
+    type(tiles()[1]!.querySelector<HTMLInputElement>(".b-time")!, "40");
+    await click(page, byId("b-done"));
+    expect(byId("b-done-report").textContent).toMatch(/^structures\.js is downloaded: 2 levels, 4 problems/);
+    expect(downloads).toHaveLength(1);
+    const text = downloads[0]!;
+    const bank = parseStructuresFile(text);
+    expect(bank.notices).toEqual([]);
+    expect(bank.levels.map(level => level.problems.length)).toEqual([3, 1]);
+    const check = checkBuilderSet(builderSetOf(page.state).set);
+    expect(check.ok && check.text).toBe(text);
+    expect(bank.levels[0]!.problems[0]!.hint).toBe("Fruity smell");
+    expect(bank.levels[0]!.problems[1]!.timeLimit).toBe(40);
+    for (const problem of bank.levels.flatMap(level => level.problems)) {
+      expect(problem.fragmentsError).toBeUndefined();
+      expect(problem.fragments?.length).toBeGreaterThan(0);
+    }
+    const report = byId("b-done-report").textContent!;
+    for (const line of DONE_HOW_TO) expect(report).toContain(line);
+    await click(page, [...byId("b-done-report").querySelectorAll("button")].find(entry => entry.textContent === "Download again")!);
+    expect(downloads).toEqual([text, text]);
+  });
+
+  it("refuses to download with a missing name or a bad time limit, and marks the tile", async () => {
+    const { surface, page, downloads } = await mount({ nameLookup: { lookup: async () => undefined } });
+    place(surface, "CCOC(C)=O", "CC(C)=O");
+    await next(page);
+    type(tiles()[1]!.querySelector<HTMLInputElement>(".b-name")!, "acetone");
+    type(tiles()[1]!.querySelector<HTMLInputElement>(".b-time")!, "-3");
+    await click(page, byId("b-done"));
+    expect(downloads).toEqual([]);
+    expect(byId("b-done-report").textContent).toMatch(/name/i);
+    expect(tiles()[1]!.querySelector(".b-tile-issues")!.textContent).toMatch(/time limit/);
+    expect(tiles()[0]!.querySelector(".b-tile-issues")!.textContent).toMatch(/name/i);
+  });
+
+});
+
+describe("the draft", () => {
+  it("comes back after a reload, with the drawing, the step and every edit", async () => {
+    const storage = new MemoryStorage();
+    const first = await mount({ storage });
+    const [ester] = place(first.surface, "CCOC(C)=O", "CC(C)=O");
+    await first.page.settle();
+    await next(first.page);
+    type(tileOf(first.page, ester!).querySelector<HTMLInputElement>(".b-hint")!, "Smells of pear drops");
+    type(tileOf(first.page, ester!).querySelector<HTMLInputElement>(".b-name")!, "Ethyl ethanoate");
+    const cut = first.page.state.problems[Object.keys(first.page.state.problems)[0]!]!.cuts[0]!;
+    tileOf(first.page, ester!).querySelector<SVGElement>(`[data-bond="${cut}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await click(first.page, byId("b-add-level"));
+    await first.page.settle();
+    const saved = structuredClone(first.page.state);
+    const savedDocument = first.surface.document as ChemDraftDocument;
+    first.page.dispose();
+    mounted = [];
+    document.body.replaceChildren();
+
+    const second = await mount({ storage });
+    expect(second.surface.document).toEqual(savedDocument);
+    expect(second.page.step).toBe(2);
+    expect(second.page.state.levels).toEqual(saved.levels);
+    for (const [id, problem] of Object.entries(saved.problems)) {
+      const back = second.page.state.problems[id]!;
+      expect([back.objectId, back.name, back.nameEdited, back.hint, back.cuts, back.timeLimit]).toEqual([problem.objectId, problem.name, problem.nameEdited, problem.hint, problem.cuts, problem.timeLimit]);
+    }
+    expect(tileOf(second.page, ester!).querySelector<HTMLInputElement>(".b-hint")!.value).toBe("Smells of pear drops");
+    expect(byId("b-notice").textContent).toContain("Your saved draft is back.");
+  });
+
+  it("keeps a Step 1 draft's edits until Next reads the canvas again", async () => {
+    const storage = new MemoryStorage();
+    const first = await mount({ storage });
+    const [ester] = place(first.surface, "CCOC(C)=O");
+    await next(first.page);
+    expect(byId("b-step1").classList.contains("b-away")).toBe(true);
+    expect(byId("b-step1").hasAttribute("inert")).toBe(true);
+    type(tileOf(first.page, ester!).querySelector<HTMLInputElement>(".b-hint")!, "Pear drops");
+    await click(first.page, byId("b-back"));
+    expect(byId("b-step1").classList.contains("b-away")).toBe(false);
+    await first.page.settle();
+    first.page.dispose();
+    mounted = [];
+    document.body.replaceChildren();
+
+    const second = await mount({ storage });
+    expect(second.page.step).toBe(1);
+    expect(tiles()).toHaveLength(0);
+    await next(second.page);
+    expect(tileOf(second.page, ester!).querySelector<HTMLInputElement>(".b-hint")!.value).toBe("Pear drops");
+  });
+
+  it("discards a corrupt draft with a message", async () => {
+    const storage = new MemoryStorage();
+    storage.data.set(DRAFT_KEY, '{"format":"chemdraft-builder-draft.v1","step":2');
+    const { page } = await mount({ storage });
+    expect(page.step).toBe(1);
+    expect(byId("b-notice").textContent).toContain(CORRUPT_DRAFT_NOTICE);
+    expect(storage.data.has(DRAFT_KEY)).toBe(false);
+  });
+
+  it("discards a draft whose levels list an unknown problem", async () => {
+    const storage = new MemoryStorage();
+    storage.data.set(DRAFT_KEY, JSON.stringify({ format: "chemdraft-builder-draft.v1", step: 1, levels: [{ id: "level-1", title: "L", problemIds: ["nope"] }], problems: [], nextId: 2 }));
+    await mount({ storage });
+    expect(byId("b-notice").textContent).toContain(CORRUPT_DRAFT_NOTICE);
+  });
+
+  it("says the draft will not survive a reload when storage is denied or full", async () => {
+    const { surface, page } = await mount({ storage: undefined });
+    expect(byId("b-notice").textContent).toContain(STORAGE_DENIED_NOTICE);
+    place(surface, "CCO");
+    await page.settle();
+    page.dispose();
+    mounted = [];
+    document.body.replaceChildren();
+    const storage = new MemoryStorage();
+    storage.failWith = Object.assign(new Error("exceeded the quota"), { name: "QuotaExceededError" });
+    const full = await mount({ storage });
+    place(full.surface, "CCO");
+    await full.page.settle();
+    expect(byId("b-notice").textContent).toContain(STORAGE_FULL_NOTICE);
+  });
+
+  it("starts over only after the tutor confirms", async () => {
+    const confirm = vi.fn(() => false);
+    const { surface, page, storage } = await mount({ confirm });
+    place(surface, "CCO");
+    await next(page);
+    await page.settle();
+    await click(page, byId("b-start-over"));
+    expect(confirm).toHaveBeenCalledWith(START_OVER_QUESTION);
+    expect(page.step).toBe(2);
+    confirm.mockReturnValue(true);
+    await click(page, byId("b-start-over"));
+    expect(page.step).toBe(1);
+    expect(surface.canClear).toBe(false);
+    expect(Object.keys(page.state.problems)).toEqual([]);
+    expect(tiles()).toHaveLength(0);
+    const draft = JSON.parse(storage!.data.get(DRAFT_KEY)!);
+    expect(draft.problems).toEqual([]);
+  });
+});
+
+it("keeps default cuts that pass the faithful check (the tiles' starting state)", () => {
+  expect(defaultCuts(ETHYL_ACETATE)?.cuts.length).toBeGreaterThan(0);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Round 4: the design changes A to K (K is in build.test.ts, G in mark/markup.dom.test.ts).
+
+const atom = (id: string, element: string, x: number, y: number, extra: Partial<MoleculeAtom> = {}): MoleculeAtom => ({ id, element, x, y, formalCharge: 0, ...extra });
+const bond = (id: string, from: string, to: string, extra: Partial<MoleculeBond> = {}): MoleculeBond => ({ id, fromAtomId: from, toAtomId: to, order: "single", ...extra });
+
+describe("A: Step 2 is built from a verified snapshot", () => {
+  it("Next waits for an import under way and for the editor to publish it, with the editor off while it reads", async () => {
+    const paste = gate();
+    const { surface, page } = await mount({ smilesPasteDeps: async () => { await paste.promise; return oclDeps; } });
+    place(surface, "CCOC(C)=O");
+    surface.publishLater = 30;
+    byId<HTMLTextAreaElement>("b-paste-box").value = "CC(C)=O";
+    byId("b-paste-add").click();
+    byId("b-next").click();
+    await new Promise(done => setTimeout(done, 20));
+    expect(page.step).toBe(1);
+    expect(byId("b-next-reason").textContent).toBe(READING);
+    paste.open();
+    await page.settle();
+    expect(page.step).toBe(2);
+    expect(Object.values(page.state.problems).map(problem => problem.smiles).sort()).toEqual([ACETONE, ETHYL_ACETATE].sort());
+    expect(surface.active).toBe(false);
+    // Switched off before the snapshot was read, and never on again while Step 2 shows.
+    expect(surface.activeLog).toEqual([false, false]);
+  });
+
+  it("Start over drops an import still under way", async () => {
+    const paste = gate();
+    const { surface, page } = await mount({ smilesPasteDeps: async () => { await paste.promise; return oclDeps; } });
+    byId<HTMLTextAreaElement>("b-paste-box").value = "CC(C)=O";
+    byId("b-paste-add").click();
+    byId("b-start-over").click();
+    paste.open();
+    await page.settle();
+    expect(surface.appendLabels).toEqual([]);
+    expect(surface.canClear).toBe(false);
+  });
+
+  it("says Checking… on each tile, and keeps Done unavailable, until every tile's checks have answered", async () => {
+    const checks = createBuilderChecks();
+    const hold = gate();
+    const held: BuilderChecks = { ...checks, defaultCuts: async (tile, smiles) => { await hold.promise; return checks.defaultCuts(tile, smiles); } };
+    const { surface, page } = await mount({ checks: held });
+    place(surface, "CCOC(C)=O", "CC(C)=O");
+    byId("b-next").click();
+    for (let i = 0; i < 50 && page.step !== 2; i++) await new Promise(done => setTimeout(done, 5));
+    expect(page.step).toBe(2);
+    for (const tile of tiles()) expect(tile.querySelector(".b-tile-status")!.textContent).toContain(CHECKING);
+    expect(byId<HTMLButtonElement>("b-done").disabled).toBe(true);
+    expect(byId("b-done-reason").textContent).toBe(DONE_WAITS);
+    hold.open();
+    await page.settle();
+    for (const tile of tiles()) expect(tile.querySelector(".b-tile-status")!.textContent).not.toContain(CHECKING);
+    expect(byId<HTMLButtonElement>("b-done").disabled).toBe(false);
+    expect(Object.values(page.state.problems).every(problem => problem.cuts.length > 0)).toBe(true);
+    checks.dispose();
+  });
+});
+
+describe("B: drafts", () => {
+  async function savedStep2(storage: MemoryStorage) {
+    const first = await mount({ storage });
+    const [ester, ketone] = place(first.surface, "CCOC(C)=O", "CC(C)=O");
+    await next(first.page);
+    type(tileOf(first.page, ester!).querySelector<HTMLInputElement>(".b-hint")!, "Pear drops");
+    await first.page.settle();
+    first.page.dispose();
+    mounted = [];
+    document.body.replaceChildren();
+    return { ester: ester!, ketone: ketone! };
+  }
+
+  it("clears a draft the editor cannot reopen unchanged, says so in one line, and opens an empty editor; the next reload is clean", async () => {
+    const storage = new MemoryStorage();
+    await savedStep2(storage);
+    const refusing = async (_host: HTMLElement, initial: ChemDraftDocument | undefined) => {
+      if (initial) throw Object.assign(new Error("changed on the way in"), { name: DRAFT_RESTORE_REFUSED });
+      return new FakeBuilderSurface();
+    };
+    const second = await mount({ storage, createSurface: refusing });
+    expect(byId("b-notice").textContent).toBe(DRAFT_RESTORE_REFUSED_NOTICE);
+    expect(second.page.step).toBe(1);
+    expect(tiles()).toHaveLength(0);
+    expect(Object.keys(second.page.state.problems)).toEqual([]);
+    expect(byId("b-next-reason").textContent).toBe("Add a molecule to the canvas first.");
+    const saved = storage.data.get(DRAFT_KEY);
+    expect(saved === undefined || JSON.parse(saved).problems.length === 0).toBe(true);
+    second.page.dispose();
+    mounted = [];
+    document.body.replaceChildren();
+    await mount({ storage, createSurface: refusing });
+    expect(byId("b-notice").textContent).not.toContain(EDITOR_FAILED);
+    expect(byId("b-notice").textContent).not.toContain(DRAFT_RESTORE_REFUSED_NOTICE);
+  });
+
+  it("rebuilds a saved Step 2 from the document the editor published, and keeps Done unavailable until then", async () => {
+    const storage = new MemoryStorage();
+    const { ester, ketone } = await savedStep2(storage);
+    const opened = gate();
+    const root = document.createElement("main");
+    document.body.append(root);
+    let surface: FakeBuilderSurface | undefined;
+    const page = mountBuilder(root, {
+      async createSurface(_host, initial) {
+        await opened.promise;
+        // The editor publishes its own reading of the saved drawing: here, without the ketone.
+        const published = { ...initial!, pages: initial!.pages.map(entry => ({ ...entry, objects: entry.objects.filter(object => object.id !== ketone) })) };
+        surface = new FakeBuilderSurface(published);
+        return surface;
+      },
+      nameLookup: { lookup: async smiles => NAMES[smiles] }, smilesPasteDeps: async () => oclDeps, download: () => undefined, confirm: () => true, saveDelayMs: 0, storage
+    });
+    mounted.push({ page, surface: undefined as unknown as FakeBuilderSurface, root, downloads: [], storage });
+    expect(byId<HTMLButtonElement>("b-done").disabled).toBe(true);
+    expect(byId("b-done-reason").textContent).toBe(DONE_RESTORING);
+    expect(byId<HTMLButtonElement>("b-next").disabled).toBe(true);
+    opened.open();
+    await page.ready;
+    await page.settle();
+    expect(page.step).toBe(2);
+    expect(Object.values(page.state.problems).map(problem => problem.objectId)).toEqual([ester]);
+    expect(tileOf(page, ester).querySelector<HTMLInputElement>(".b-hint")!.value).toBe("Pear drops");
+    expect(byId<HTMLButtonElement>("b-done").disabled).toBe(false);
+    expect(surface!.active).toBe(false);
+  });
+
+  it("flushes an edit made just before pagehide, or before the page is hidden", async () => {
+    const storage = new MemoryStorage();
+    const { surface, page } = await mount({ storage, saveDelayMs: 60_000 });
+    const [ester] = place(surface, "CCOC(C)=O");
+    await next(page);
+    await page.settle();
+    type(tileOf(page, ester!).querySelector<HTMLInputElement>(".b-hint")!, "Pear drops");
+    window.dispatchEvent(new Event("pagehide"));
+    expect(JSON.parse(storage.data.get(DRAFT_KEY)!).problems[0].hint).toBe("Pear drops");
+    type(tileOf(page, ester!).querySelector<HTMLInputElement>(".b-hint")!, "Nail varnish");
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    try {
+      document.dispatchEvent(new Event("visibilitychange"));
+    } finally {
+      delete (document as { visibilityState?: string }).visibilityState;
+    }
+    expect(JSON.parse(storage.data.get(DRAFT_KEY)!).problems[0].hint).toBe("Nail varnish");
+  });
+});
+
+describe("C: count first", () => {
+  it("refuses more than 60 molecules before reading or rendering anything", async () => {
+    const lookup = vi.fn(async () => "x");
+    const { surface, page } = await mount({ nameLookup: { lookup } });
+    place(surface, ...Array.from({ length: 61 }, () => "CCO"));
+    await click(page, byId("b-next"));
+    expect(page.step).toBe(1);
+    expect(byId("b-read-refusal").textContent).toBe(TOO_MANY_MOLECULES(61));
+    expect(byId("b-read-refusal").hidden).toBe(false);
+    expect(tiles()).toHaveLength(0);
+    expect(Object.keys(page.state.problems)).toEqual([]);
+    expect(lookup).not.toHaveBeenCalled();
+    expect(surface.active).toBe(true);
+  });
+});
+
+describe("D: brackets and append warnings", () => {
+  it("refuses a canvas with a bracket drawn by hand, with the core's one line, and turns the editor back on", async () => {
+    const { surface, page } = await mount();
+    place(surface, "CCOC(C)=O");
+    const drawn = surface.document!;
+    const bracket = { id: "b1", type: "bracket", x: 0, y: 0, width: 10, height: 40 } as unknown as DocumentObject;
+    surface.commit({ ...drawn, pages: drawn.pages.map((entry, index) => (index === 0 ? { ...entry, objects: [...entry.objects, bracket] } : entry)) });
+    await click(page, byId("b-next"));
+    expect(page.step).toBe(1);
+    expect(byId("b-read-refusal").textContent).toContain(BRACKETS_REFUSAL);
+    expect(tiles()).toHaveLength(0);
+    expect(surface.activeLog).toEqual([false, true]);
+    expect(surface.active).toBe(true);
+  });
+
+  it("shows the editor's warnings when it refuses an append, as when it accepts one", async () => {
+    const { surface, page } = await mount();
+    surface.refuseNext = { reason: "No clear spot is left on the page.", warnings: ["1 arrow was left out."] };
+    byId<HTMLTextAreaElement>("b-paste-box").value = "CC(C)=O";
+    await click(page, byId("b-paste-add"));
+    const report = byId("b-import-report").textContent!;
+    expect(report).toContain("not added. No clear spot is left on the page.");
+    expect(report).toContain("1 arrow was left out.");
+  });
+});
+
+describe("E: uploads keep the marks on their molecules", () => {
+  it("appends a native tetramethylammonium with its charge mark, intact", async () => {
+    const { surface, page } = await mount();
+    const empty = createEmptyDocument();
+    const drawn = nativeMolecule(empty, "quat",
+      [atom("n", "N", 300, 300, { formalCharge: 1 }), atom("c1", "C", 300, 278), atom("c2", "C", 322, 300), atom("c3", "C", 300, 322), atom("c4", "C", 278, 300)],
+      [bond("b1", "n", "c1"), bond("b2", "n", "c2"), bond("b3", "n", "c3"), bond("b4", "n", "c4")]);
+    const molecule: MoleculeObject = { ...drawn, atoms: drawn.atoms.map(entry => (entry.element === "N" ? { ...entry, markCharge: 1 } : entry)) };
+    const mark: ElectronMarkObject = {
+      id: "plus", type: "electron-mark", markKind: "charge", charge: 1, x: 304, y: 288, width: 8, height: 8, rotation: 0, style: {},
+      anchor: { kind: "atom", objectId: "quat", atomId: "n" }, atomAssociation: "explicit"
+    };
+    const file = new File([serializeDocument({ ...empty, pages: [{ ...empty.pages[0]!, objects: [molecule, mark] }] })], "quat.chemdraft");
+    const input = byId<HTMLInputElement>("b-file");
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    input.dispatchEvent(new Event("change"));
+    await page.settle();
+    const source = surface.appendedSources[0] as ChemDraftDocument;
+    expect(source.pages.map(entry => entry.objects.map(object => object.type))).toEqual([["molecule", "electron-mark"]]);
+    const objects = surface.document!.pages[0]!.objects;
+    const added = objects.find(object => object.type === "molecule")!;
+    const carried = objects.find(object => object.type === "electron-mark") as ElectronMarkObject;
+    expect(carried.anchor).toMatchObject({ kind: "atom", objectId: added.id, atomId: "n" });
+    expect(byId("b-import-report").textContent).not.toMatch(/not a molecule/);
+    expect(byId("b-import-report").textContent).toContain("1 charge or radical mark came with its molecule.");
+  });
+});
+
+describe("F: the enlarged cut view", () => {
+  it("gives every bond of a 40-carbon chain its own tap target at 375 px, scrolling, with a close button", async () => {
+    const width = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { value: 375, configurable: true });
+    try {
+      const chain = "C".repeat(40);
+      const { surface, page } = await mount({ nameLookup: { lookup: async () => "tetracontane" } });
+      const [id] = place(surface, chain);
+      await next(page);
+      await page.settle();
+      const tile = tileOf(page, id!);
+      // On the tile, fitted to a phone's width, the chain's tap targets run into each other.
+      const tileSvg = tile.querySelector<SVGSVGElement>("svg.b-structure")!;
+      const fitted = Math.min(1, (375 - 40) / Number(tileSvg.getAttribute("width")));
+      const tileSegments = [...tileSvg.querySelectorAll(".b-bond-hit")].map(line => segmentOf(line, fitted));
+      expect(minimumGap(tileSegments)).toBeLessThan(BOND_HIT_PX);
+      const open = tile.querySelector<HTMLButtonElement>(".b-zoom-open")!;
+      open.focus();
+      await click(page, open);
+      const dialog = byId("b-zoom");
+      expect(dialog.hidden).toBe(false);
+      expect(dialog.getAttribute("role")).toBe("dialog");
+      const svg = dialog.querySelector<SVGSVGElement>("svg.b-zoom-structure")!;
+      const scale = Number(svg.getAttribute("width")) / Number(svg.getAttribute("viewBox")!.split(" ")[2]);
+      const hits = [...svg.querySelectorAll(".b-bond-hit")];
+      expect(hits).toHaveLength(39);
+      const segments = hits.map(line => segmentOf(line, scale));
+      // No two bonds' targets (BOND_HIT_PX across) overlap, so each bond can be tapped on its own.
+      expect(minimumGap(segments)).toBeGreaterThanOrEqual(BOND_HIT_PX);
+      for (const hit of hits) expect(Number(hit.getAttribute("stroke-width"))).toBeGreaterThanOrEqual(24);
+      // Wider than a phone: the view scrolls (builder.css .b-zoom-view) and the drawing is not shrunk to fit.
+      expect(Number(svg.getAttribute("width"))).toBeGreaterThan(375);
+      // A tap in the enlarged view cuts that bond (or says why not) on the tile too.
+      const problem = () => page.state.problems[Object.keys(page.state.problems)[0]!]!;
+      const before = [...problem().cuts];
+      const bondIndex = Number(hits[19]!.getAttribute("data-bond"));
+      hits[19]!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await page.settle();
+      const changed = problem().cuts.includes(bondIndex) !== before.includes(bondIndex);
+      expect(changed || byId("b-zoom-status").textContent !== "").toBe(true);
+      expect(byId("b-zoom").querySelector(`[data-bond="${bondIndex}"]`)!.getAttribute("aria-pressed")).toBe(String(problem().cuts.includes(bondIndex)));
+      await click(page, byId("b-zoom-close"));
+      expect(dialog.hidden).toBe(true);
+      expect(document.activeElement).toBe(tileOf(page, id!).querySelector(".b-zoom-open"));
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: width, configurable: true });
+    }
+  }, 30_000);
+});
+
+function segmentOf(line: Element, scale: number): HitSegment {
+  const value = (name: string) => Number(line.getAttribute(name)) * scale;
+  return { bond: Number(line.getAttribute("data-bond")), x1: value("x1"), y1: value("y1"), x2: value("x2"), y2: value("y2") };
+}
+
+/** The smallest gap between two tap targets' centre lines, screen pixels. */
+function minimumGap(segments: readonly HitSegment[]): number {
+  let gap = Infinity;
+  for (let i = 0; i < segments.length; i++) for (let j = i + 1; j < segments.length; j++) gap = Math.min(gap, segmentDistance(segments[i]!, segments[j]!));
+  return gap;
+}
+
+describe("H and I: wedges and ring cuts", () => {
+  it("offers Play without stereo for a drawing refused only for a drawn wedge (wedged ethane)", async () => {
+    const { surface, page } = await mount();
+    const empty = createEmptyDocument();
+    const ethane = nativeMolecule(empty, "ethane", [atom("a1", "C", 300, 300), atom("a2", "C", 319, 289)], [bond("b1", "a1", "a2", { display: { bondStyle: "wedge" } })]);
+    const result = surface.appendDrawing([ethane], "test");
+    expect(result.appended).toBe(true);
+    await next(page);
+    const tile = tiles()[0]!;
+    expect(tile.textContent).toContain(STEREO_REFUSAL);
+    const button = [...tile.querySelectorAll("button")].find(entry => entry.textContent === "Play without stereo");
+    expect(button).toBeDefined();
+    await click(page, button!);
+    expect(Object.values(page.state.problems)[0]!.smiles).toBe("CC");
+    expect(tiles()[0]!.querySelector(".b-tile-status")!.textContent).toContain("Stereo removed by you");
+  });
+
+  it("calls one card from a single ring cut a ring opened at one bond, not the whole molecule", async () => {
+    const ring = canonical("C1CCCCC1");
+    expect(piecesText(fragmentsForCuts(ring, []))).toBe("1 card: the whole molecule (no Start here).");
+    expect(piecesText(fragmentsForCuts(ring, [0]))).toBe("1 card: the ring opened at one bond (no Start here).");
+    const { surface, page } = await mount();
+    const [id] = place(surface, "C1CCCCC1");
+    await next(page);
+    const problem = () => Object.values(page.state.problems)[0]!;
+    const bondIndex = cuttableBonds(ring)[0]!;
+    if (problem().cuts.includes(bondIndex)) {
+      tileOf(page, id!).querySelector<SVGElement>(`[data-bond="${bondIndex}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await page.settle();
+    }
+    for (const cut of problem().cuts) {
+      tileOf(page, id!).querySelector<SVGElement>(`[data-bond="${cut}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await page.settle();
+    }
+    expect(problem().cuts).toEqual([]);
+    tileOf(page, id!).querySelector<SVGElement>(`[data-bond="${bondIndex}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await page.settle();
+    expect(problem().cuts).toEqual([bondIndex]);
+    expect(tileOf(page, id!).querySelector(".b-pieces")!.textContent).toBe("1 card: the ring opened at one bond (no Start here).");
+  });
+});
+
+describe("J: the upload's focus style", () => {
+  it("puts the file input just before its label, so the label shows the input's keyboard focus", async () => {
+    await mount();
+    const input = byId<HTMLInputElement>("b-file");
+    const label = document.querySelector<HTMLLabelElement>('.b-upload input[type="file"] + label')!;
+    expect(label).not.toBeNull();
+    expect(label.htmlFor).toBe("b-file");
+    expect(input.nextElementSibling).toBe(label);
+  });
+});
+
+describe("K: saved cuts whose check does not finish", () => {
+  /** A saved Step 2 with ethyl acetate whose cuts the tutor moved (one default cut joined again). */
+  async function savedMovedCuts(storage: MemoryStorage) {
+    const first = await mount({ storage });
+    const [ester] = place(first.surface, "CCOC(C)=O");
+    await next(first.page);
+    const id = Object.keys(first.page.state.problems)[0]!;
+    const cut = first.page.state.problems[id]!.cuts[0]!;
+    tileOf(first.page, ester!).querySelector<SVGElement>(`[data-bond="${cut}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await first.page.settle();
+    const cuts = [...first.page.state.problems[id]!.cuts];
+    expect(cuts).not.toContain(cut);
+    first.page.dispose();
+    mounted = [];
+    document.body.replaceChildren();
+    return { id, ester: ester!, cuts };
+  }
+  const savedCuts = (storage: MemoryStorage, id: string) =>
+    (JSON.parse(storage.data.get(DRAFT_KEY)!) as { problems: { id: string; cuts: number[] }[] }).problems.find(problem => problem.id === id)!.cuts;
+
+  it.each([
+    ["ran out of time", { status: "refused", reason: CHECK_TOO_LONG, timedOut: true }],
+    ["could not run (the worker failed)", { status: "refused", reason: CHECKS_FAILED("the worker stopped"), failed: true }]
+  ] as const)("keeps the tutor's cuts when their check %s, says Not checked yet with Retry, and keeps Done unavailable", async (_label, failure) => {
+    const storage = new MemoryStorage();
+    const { id, ester, cuts } = await savedMovedCuts(storage);
+    const real = createBuilderChecks();
+    let fail = true;
+    const defaults = vi.fn(real.defaultCuts);
+    const checks: BuilderChecks = {
+      ...real,
+      defaultCuts: defaults,
+      checkCuts: async (tile, smiles, asked) => (fail ? { ...failure } : real.checkCuts(tile, smiles, asked))
+    };
+    const { page } = await mount({ storage, checks });
+    expect(page.step).toBe(2);
+    const problem = page.state.problems[id]!;
+    // Not replaced by the defaults, and no "no longer fit" note: the check said nothing about the cuts.
+    expect(problem.cuts).toEqual(cuts);
+    expect(problem.unchecked).toBe(true);
+    expect(problem.cutsNote).toBeUndefined();
+    expect(defaults).not.toHaveBeenCalled();
+    const tile = tileOf(page, ester);
+    expect(tile.querySelector(".b-tile-status")!.textContent).toContain(NOT_CHECKED);
+    expect(byId<HTMLButtonElement>("b-done").disabled).toBe(true);
+    expect(byId("b-done-reason").textContent).toBe(DONE_NOT_CHECKED);
+    // The draft keeps the tutor's cuts.
+    expect(savedCuts(storage, id)).toEqual(cuts);
+    // Retry, with the check working again: the same cuts pass, and Done is available.
+    fail = false;
+    await click(page, tile.querySelector<HTMLButtonElement>(".b-retry")!);
+    expect(page.state.problems[id]!.cuts).toEqual(cuts);
+    expect(page.state.problems[id]!.unchecked).toBeUndefined();
+    expect(tile.querySelector(".b-retry")).toBeNull();
+    expect(tile.querySelector(".b-tile-status")!.textContent).not.toContain(NOT_CHECKED);
+    expect(byId<HTMLButtonElement>("b-done").disabled).toBe(false);
+    real.dispose();
+  });
+
+  it("falls back to the default cuts, with its note, only when the check really refuses the saved cuts", async () => {
+    const storage = new MemoryStorage();
+    const { id, cuts } = await savedMovedCuts(storage);
+    const real = createBuilderChecks();
+    const checks: BuilderChecks = { ...real, checkCuts: async () => ({ status: "refused", reason: CANNOT_JOIN }) };
+    const { page } = await mount({ storage, checks });
+    const problem = page.state.problems[id]!;
+    expect(problem.cuts).not.toEqual(cuts);
+    expect(problem.cuts).toEqual(defaultCuts(ETHYL_ACETATE)!.fragments.cuts);
+    expect(problem.cutsNote).toBe(SAVED_CUTS_NOTE);
+    expect(problem.unchecked).toBeUndefined();
+    expect(byId<HTMLButtonElement>("b-done").disabled).toBe(false);
+    real.dispose();
+  });
+});
+
+describe("L: the hidden editor and the enlarged view's size", () => {
+  it("makes the whole hidden editor inert and aria-hidden through Step 1 while Step 2 shows, its own controls included, and back on Back", async () => {
+    const { surface, page } = await mount();
+    const host = byId("b-editor");
+    const step1 = byId("b-step1");
+    expect(host.closest("#b-step1")).toBe(step1);
+    // Controls the editor draws inside its host (its document zoom group, as ChemDraft's editor does).
+    const zoomGroup = document.createElement("div");
+    zoomGroup.setAttribute("role", "group");
+    zoomGroup.setAttribute("aria-label", "Document zoom");
+    for (const label of ["Zoom Out", "Zoom In"]) {
+      const button = document.createElement("button");
+      button.setAttribute("aria-label", label);
+      zoomGroup.append(button);
+    }
+    host.append(zoomGroup);
+    place(surface, "CCO");
+    await page.settle();
+    expect(zoomGroup.querySelector("button")!.closest("[inert], [aria-hidden=\"true\"]")).toBeNull();
+    await next(page);
+    expect(step1.hasAttribute("inert")).toBe(true);
+    expect(step1.getAttribute("aria-hidden")).toBe("true");
+    for (const button of zoomGroup.querySelectorAll("button")) {
+      expect(button.closest("[inert]")).toBe(step1);
+      expect(button.closest('[aria-hidden="true"]')).toBe(step1);
+    }
+    await click(page, byId("b-back"));
+    expect(step1.hasAttribute("inert")).toBe(false);
+    expect(step1.getAttribute("aria-hidden")).toBe("false");
+    expect(zoomGroup.querySelector("button")!.closest("[inert], [aria-hidden=\"true\"]")).toBeNull();
+  });
+
+  it("enlarges a small molecule in the cut view to fill the view's width, with bonds no longer than MAX_ZOOM_BOND_PX", async () => {
+    const { surface, page } = await mount();
+    const [id] = place(surface, "CCC(C)=O");
+    await page.settle();
+    await next(page);
+    Object.defineProperty(byId("b-zoom-view"), "clientWidth", { value: 724, configurable: true });
+    const tile = tileOf(page, id!);
+    const tileWidth = Number(tile.querySelector("svg.b-structure")!.getAttribute("width"));
+    await click(page, tile.querySelector<HTMLButtonElement>(".b-zoom-open")!);
+    const svg = byId("b-zoom").querySelector<SVGSVGElement>("svg.b-zoom-structure")!;
+    const scale = Number(svg.getAttribute("data-scale"));
+    expect(Number(svg.getAttribute("width"))).toBeGreaterThan(tileWidth * 2);
+    expect(Number(svg.getAttribute("width"))).toBeLessThanOrEqual(700 + 1);
+    expect(scale).toBeLessThanOrEqual(MAX_ZOOM_BOND_PX / 46 + 1e-9);
+    // The tap targets only part further.
+    const hits = [...svg.querySelectorAll(".b-bond-hit")].map(line => segmentOf(line, scale));
+    expect(minimumGap(hits)).toBeGreaterThanOrEqual(BOND_HIT_PX);
+  });
+});
+
+describe("M: one name per thing", () => {
+  it("exports no unused re-export, and tells the draft-restore error's name from the notice shown for it", async () => {
+    const exported = Object.keys(await import("./page"));
+    expect(exported).not.toContain("oneMoleculePerPage");
+    expect(exported).not.toContain("DRAFT_RESTORE_REFUSED");
+    expect(DRAFT_RESTORE_REFUSED).toBe("DraftRestoreRefused");
+    expect(DRAFT_RESTORE_REFUSED_NOTICE).toMatch(/could not be reopened unchanged/);
+  });
+});

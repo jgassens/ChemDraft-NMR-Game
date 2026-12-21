@@ -1583,6 +1583,93 @@ start (macOS and Windows).
   the view does not jump. Plain `dev:web:plugins` and the desktop app open at 100% with the page centred
   in the whole canvas, as before.
 
+## Problem Setter (browser, /builder/)
+
+Serve the game build with its real headers: `pnpm build:game`, then `npx wrangler dev` from the repo root,
+and open `/builder/` in a fresh browser profile at desktop width, at 375 px wide (device emulation, touch
+on), and with a phone held sideways (about 844x390). Keep the console and network panels open. The page is
+titled "Problem Setter — NMR Match", keeps that title once the drawing canvas has loaded and after every
+edit, and names no commercial drawing program anywhere.
+
+- Links from the game: on `/`, the splash says "Teaching? Try the Problem Setter". After the splash has
+  gone, at 375 px, sideways and at laptop width (1280 and 1440 px), the header shows the Problem Setter icon
+  beside the ? button (with the words from 1536 px); Tab reaches it and Enter opens `/builder/`. Nothing in
+  the header is clipped or pushed off at 375 px or sideways.
+
+- Structures: draw ethyl acetate with the Problem Setter's toolbar; paste `CC(=O)c1ccccc1` into the paste box;
+  upload a .cdx and a .chemdraft file. All four sets of molecules are on the canvas, clear of each other,
+  and Undo removes each import in one step (Redo puts it back). Upload a .chemdraft of tetramethylammonium
+  drawn with a + mark: it arrives with its +, and its tile reads C[N+](C)(C)C. Tab to "Upload a file": its
+  button shows a focus ring. Copy a structure from another drawing
+  program and paste it on the canvas: nothing is added and the one line about Copy As SMILES shows. In
+  ChemDraft use Edit > Copy As > SMILES (Alt+Cmd+C) and paste: it is added. Also try an ordinary Copy from
+  desktop ChemDraft into Chrome and Safari (macOS) and Chrome and Edge (Windows) and record whether the
+  drawing survives (it is not promised; when it does not, the page says to use Copy As SMILES).
+- SMILES paste on the served build (its real CSP): paste `CCOC(C)=O`, `CC(=O)c1ccccc1`, `CC(C)O` and a
+  40-carbon chain (`CCCC…`, 40 C) into the paste box, at desktop width and at 375 px: all four are added,
+  with no console error. Paste `[13CH3]C(=O)OC` and `C[N+](C)(C)C`: each is added with its label or charge
+  exactly, or refused with a plain line. Paste `C[N+](C)(C)C.[Cl-]`: refused as several parts.
+  Paste `FC(F)(F)(F)F` and `CN(C)(C)C`: each is refused, naming the atom and how many bonds it makes. Paste
+  `CN(=O)=O` and `CN=N#N`: each is refused with the line about writing the charges (`C[N+](=O)[O-]`); paste
+  `C[N+](=O)[O-]`, `CN=[N+]=[N-]`, `CS(C)=O` and `COP(=O)(OC)OC`: each is added. Paste `F/C=C/F` and
+  `C[C@H](O)CC`: each is refused at once with the line about drawing stereo on the canvas. Paste
+  `C[P+](C)(C)C` and `CC[Se]C`: refused (a charge, an element problem sets do not take). Paste `C[S+](C)[O-]`
+  (a sulfoxide written with charges): added, and on Next its tile is offered with cuts. Paste `[2H]C(C)=O`:
+  added with its D label. Paste `c1ccnc1` and `[H]c1ccnc1`: each refused with the [nH] hint. Paste benzene,
+  pyridine and pyrrole each written two ways, `c1ccccc1` and `C1=CC=CC=C1`, `c1ccncc1` and `C1=CC=NC=C1`,
+  `c1cc[nH]c1` and `C1=CNC=C1`: all six are added, and on Next each pair has the same tile. Paste
+  `c1-c-c-c-c-c-1`: refused with the line about alternating bonds (it is not added as benzene). Paste
+  `O=c1cccc[nH]1` and `O=C1C=CC=CN1` (2-pyridone), `Cn1c(=O)c2c(ncn2C)n(C)c1=O` (caffeine),
+  `O=c1cc[nH]c(=O)[nH]1` (uracil), and naphthalene as `c1ccc2ccccc2c1`, `C1=CC2=CC=CC=C2C=C1` and
+  `C1=CC=C2C=CC=CC2=C1`: all are added, and on Next each molecule's spellings give the same tile. Paste
+  `C(C)1CC1`: added as methylcyclopropane. Paste `c:c`, `c#n` and `c1ccccc1:c:c`: each refused with the line
+  about aromatic atoms outside a ring (never added as ethene, hydrogen cyanide or styrene); `C=Cc1ccccc1` is
+  added. Paste `C()C`, `C((C))`, `C(C` and `C(1)CC1`: each refused as a SMILES
+  the builder cannot read. Paste one line of 2,001 characters: refused for its length at once. Paste one line of
+  999 carbons, one of 499 `[2H]`, and then 100 lines of 999 carbons: each is refused for its size at once, and
+  the page stays responsive (no frozen tab). Paste 50 lines of `C[C[C[C…` (about 100,000 characters): refused
+  at once, with no pause before the page answers.
+- Paste routing: with the cursor in a name, hint or level-title box, paste text: it goes into the box,
+  never onto the canvas.
+- Next: with an atom label still being typed on the canvas, press Next: the label is committed and read.
+  Paste a SMILES and press Next at once: the pasted molecule is in the tiles. While the tiles show, the
+  canvas's keyboard shortcuts and paste do nothing. Draw a bracket (Shift+T) round part of a molecule and
+  press Next: the page refuses with the one line about brackets and stays on the canvas. Paste 61 SMILES and
+  press Next: refused, with the count, before any tile appears.
+  The tiles are cleaned-up drawings with names filled in, in common English: pyrrole, naphthalene, pyridine,
+  quinoline, thiophene, styrene and methanol pasted as SMILES are named Pyrrole, Naphthalene, Pyridine,
+  Quinoline, Thiophene, Styrene and Methanol (never Azole, Naphthalin, Pyridin, Chinolin, Thiofuran, Styrol or
+  Carbinol). `CC(C)O` is named 2-Propanol: the game's own problem name comes before the name index (whose entry
+  for it is Isopropanol, never i-propanol; the index is checked by `scripts/build-name-index.test.ts`, not on
+  this page). `CC(O)C(C)=O` is named Acetoin (never Gamma-hydroxy-beta-oxobutane), `CS(C)=O` Dimethyl
+  sulfoxide (never Dimethylsulfoxid) and `O=NN1CCCCC1` Nitrosopiperidine (never N-nitroso-piperidin). A double
+  bond drawn with the bond tool is
+  refused with its reason and a "Play without E/Z" button; a wedge gets "Play without stereo", including a
+  wedge on ethane, which states nothing. Nothing is removed until you click it, and then the tile says
+  "E/Z removed by you". Each tile says "Checking…" until its cuts are checked, and Done waits for all of them.
+- Cuts: tap a double bond: refused, "Only single bonds can be cut". Tap a single ring bond: accepted, and
+  the Start here label moves when the heaviest piece changes. Cut a single bond of cyclohexane: the tile says
+  "1 card: the ring opened at one bond". Draw a 40-carbon chain; at 375 px press its Zoom button: the
+  enlarged view scrolls, and every bond can be tapped on its own with a finger; Close (or Escape) returns to
+  the tile. Zoom on ethane or acetone: the drawing is enlarged to fill the view's width (bonds no longer
+  than about 110 px), centred. Nothing needs hover. While the tiles show, a screen reader (or the browser's
+  accessibility tree) finds none of the hidden canvas's controls (no Document zoom, Zoom In or Zoom Out).
+- Levels: add a level, drag a tile into it by its handle (mouse), and at 375 px with touch emulation press
+  and hold a tile's head, then drag it into the other level; a quick swipe on a tile scrolls the page and
+  drags nothing. Drag near the bottom edge: the page scrolls. Move a tile with the up, down and to-level
+  controls. Retitle a level; remove an empty one.
+- Done: set a hint and a time limit, press Done: structures.js downloads. Load it in the game with the
+  folder button (Load structures.js): no notices. Play a problem in Fragments mode: Start here is the first
+  card and it assembles, including a ring-cut problem.
+- Draft: reload the Problem Setter: the drawing, the step, the cuts and every field are back. If a tile's
+  saved cuts could not be checked in time, it says "Not checked yet" with Retry and keeps your cuts; Done
+  waits until Retry checks them. Type a hint
+  and reload at once: the hint is back. Start over asks first. In a private window with storage blocked, the
+  page says the draft will not survive a reload.
+- Layout: at 375 px and sideways nothing is clipped or scrolls sideways; every control is at least 24 px.
+- Console and network: no Content-Security-Policy errors; the checks worker loads from the site;
+  `/builder/name-index.json` is fetched by the Problem Setter only (the game at `/` never asks for it).
+
 ## NMR panel (macOS and Windows)
 
 - Click in the panel and press Cmd+W on macOS or Alt+F4 on Windows: only the panel closes.
