@@ -15,22 +15,25 @@ Every molecule on the canvas becomes one problem. There are three ways to get th
 
 - **Draw them.** The toolbar has single, double and triple bonds, a benzene ring, C, N, O, S, F, Cl and Br, an
   eraser, and Undo and Redo.
-- **Paste SMILES**, one per line, into the paste box and press **Add**. A name can follow each SMILES on the same
-  line (`CCOC(C)=O ethyl acetate`), but only the SMILES is read; names are set in Step 2. A paste takes up to 100
-  lines.
+- **Paste them.** Type or paste SMILES, one per line, into the paste box and press **Add**. A name can follow each
+  SMILES on the same line (`CCOC(C)=O ethyl acetate`), but only the SMILES is read; names are set in Step 2. A
+  paste takes up to 100 lines. Pasting straight into the canvas or the paste box brings the molecules in at once,
+  no Add needed, and that paste can also be a selection copied in ChemDraft, a ChemDraft CDXML, or a picture that
+  still carries its ChemDraft drawing.
 - **Upload a file** (.cdx, .cdxml or .chemdraft, up to 5 MB each). Every page of the file is read.
 
-Pastes from other drawing programs don't work. Copy the structure as SMILES there and paste that instead.
+Drawings pasted from other programs are refused. Copy the structure as SMILES there and paste that instead.
 
 Some molecules are turned away, each with its reason on screen. The ones you are most likely to meet:
 
 - **Stated stereo** (a wedge, a hash, an `@`, or an E/Z double bond). The pieces students join carry no stereo,
-  so the game could only play that molecule in Draw mode. A drawn molecule still comes through to Step 2, where
-  its tile offers **Play without stereo** (or **Play without E/Z**). That is your OK to play it without the
-  configuration, and the tile says so afterwards. A pasted SMILES with `/`, `\` or `@` is refused outright; draw
-  it instead, or paste it without the marks. Be aware that a double bond drawn on the canvas states E or Z just by
-  its shape, so a drawn alkene (outside a small ring) needs that OK too. A pasted SMILES with no `/` or `\` gets an
-  open double bond and goes straight through.
+  so the game could only play that molecule in Draw mode. A drawn molecule still comes through to Step 2, and if
+  it would be playable without the stereo, its tile offers **Play without stereo** (or **Play without E/Z**). That
+  is your OK to play it without the configuration, and the tile says so afterwards. A pasted SMILES with `/`, `\`
+  or `@` is refused outright; draw it instead, or paste it without the marks. Be aware that a double bond drawn on
+  the canvas states E or Z just by its shape, so a drawn alkene that could be E or Z (outside a small ring) needs
+  that OK too. A terminal alkene can't be either, so it goes straight through, and so does a pasted SMILES with no
+  `/` or `\`.
 - **Salts and several pieces drawn as one molecule.** The game can play those only in Draw mode, so draw one
   connected molecule. Counterions are never split off for you.
 - **More than 40 heavy atoms** in one molecule.
@@ -48,9 +51,10 @@ Each molecule now has a tile, grouped by level.
 
 - **Name.** The Setter fills in a name when it recognizes the molecule. Otherwise the box is empty and you type
   one. Every problem needs a name, and a name you type is never replaced.
-- **Hint.** Shown in the game instead of the name. Leave it empty and the name is shown.
-- **Time limit**, in seconds. It starts at 25.
-- **Levels.** **Add a level** adds one, and you can retitle any level. **Remove level** works only on an empty
+- **Hint.** Shown in the game's header in place of the name. Leave it empty and the name is shown.
+- **Time limit**, a positive number of seconds. It starts at 25.
+- **Levels.** **Add a level** adds one, and you can retitle any level. Each level needs a title and at least one
+  problem. **Remove level** works only on an empty
   level, and the last one always stays.
 - **Order.** Drag a problem by its handle (on a phone, press and hold it), use its arrow buttons, or pick a level
   from its menu.
@@ -58,8 +62,8 @@ Each molecule now has a tile, grouped by level.
   set of cuts. Tap a single bond to cut it, and tap it again to join it. Only single bonds between two heavy
   atoms can be cut (not aromatic bonds, and not the N–O of a nitro group). **Zoom** makes the molecule big enough
   to tap each bond. The Setter checks every cut, so it refuses one that would leave a piece the game can't join.
-- **Start here.** The heaviest piece is marked Start here and is the first card the game deals. You change
-  which piece that is by changing the cuts. A molecule left as one card has no Start here.
+- **Start here.** The heaviest piece is marked Start here. It's the card the game suggests a student start
+  from, not where it puts the cards. You change which piece that is by changing the cuts. A molecule left as one card has no Start here.
 
 A tile says "Checking…" while its cuts are checked. If a check doesn't finish, the tile says "Not checked yet"
 and keeps your cuts; press **Retry**. A molecule with too many ways to cut starts uncut, and you mark the cuts
@@ -79,12 +83,14 @@ each problem marked on its own tile.
 ## 2. Try it in the game
 
 1. Open https://game.chemdraft.ai.
-2. Press the folder button in the small toolbar at the top left of the board, beside Break a Bond, Undo and
-   Reset. Its label is **Load structures.js**. It takes `.js`, `.json` and `.txt` files.
-3. Pick your file. The game starts on its first problem, and the button now shows the file's name.
+2. In Fragments mode, press the folder button in the Fragments toolbar at the top left of the board, beside
+   Break a Bond, Undo and Reset. Its label is **Load structures.js**. It takes `.js`, `.json` and `.txt` files.
+3. Pick your file. The game starts on its first problem, and the button now shows the file's name. If the game
+   can't use the file, an alert says why and the problems you had stay where they were.
 
 The file is read in your own browser tab and isn't uploaded. It also lasts only as long as that tab: reload the
-page and the built-in problems are back, so load the file again. I'd do this with every set before handing it out.
+page and you're back to the `structures.js` the site hosts, if it has one, or else the built-in problems, so load
+the file again. I'd do this with every set before handing it out.
 
 If a hand-edited file has problems the game had to leave out or change, a notice lists them (see section 4).
 
@@ -123,8 +129,10 @@ You do this once, and again when the game's code changes. Swapping in a new `str
 
 4. The game is the folder `apps/desktop/dist`. Put your file in it, next to `index.html`, named exactly
    `structures.js`.
-5. Upload the whole folder to any host that serves plain files (university web space, GitHub Pages, Cloudflare
-   Pages). There is no database and no server program.
+5. Upload what's inside `dist` to the root of a site on any host that serves plain files (university web space,
+   GitHub Pages, Cloudflare Pages). There is no database and no server program. It has to be the root, because
+   the game looks for its files at `/assets/` and `/builder/`. A GitHub Pages project site lives under a subpath
+   (`you.github.io/project/`), so it won't work as is.
 
 It has to be served. Double-clicking `index.html` opens it as a `file://` address, and the browser then won't let
 the page read its own models or your `structures.js`. For a classroom or a quick test, open a terminal in
@@ -134,8 +142,8 @@ the same network can reach it only if you give them your computer's address and 
 Once the page has loaded, it needs nothing from the internet. The models and fonts are part of the build, and the
 students' browsers only need to reach your server.
 
-The `_headers` file in `dist` sets security headers and caching, but only Cloudflare reads it. Elsewhere it does
-nothing and the game still works. If your host keeps serving an old copy after you replace `structures.js`, clear
+The `_headers` file in `dist` sets security headers and caching. Cloudflare applies it; other hosts handle
+headers their own way, and the game works without it. If your host keeps serving an old copy after you replace `structures.js`, clear
 its cache.
 
 ### A caution about answers
@@ -147,7 +155,7 @@ So I wouldn't use this for anything marked. It's a practice tool.
 
 You don't need this if you use the Problem Setter. It's here for people who want to edit a file directly. The
 game reads more than the Setter writes (up to 300 problems and 100 heavy atoms, for example), but it checks a
-hand-made file only as it loads. The Setter checks its file against the game's reader before you ever get it.
+hand-made file when it loads and again as it deals each problem. The Setter checks its file against the game's reader before you ever get it.
 
 ```js
 window.NMR_STRUCTURES = {
@@ -181,7 +189,7 @@ window.NMR_STRUCTURES = {
 | `gracePeriod` | Extra seconds after the timer runs out (0 allowed). 10 if left out. |
 | `levels` | At least one level, each with a `title` and a list of `problems`. |
 | `name`, `smiles` | Required for every problem. The game works out the spectrum from the SMILES; you never type shifts. |
-| `hint` | Shown instead of the name. |
+| `hint` | Shown in the header instead of the name. |
 | `timeLimit` | Seconds for this problem, a positive number. |
 | `fragments` | Optional pieces for Fragments mode, each a `smiles` with `*` where it joins (and an optional `name`). |
 
@@ -193,7 +201,9 @@ The file can also be plain JSON (start with `{`), or the older `const LEVELS = [
 earlier page. The game reads it as data and never runs it, so it may hold only plain values: no function calls,
 template strings, `+` or variables used as values. A file over 2 million characters is refused.
 
-A bad problem doesn't sink the file. The game leaves it out (or plays it in Draw mode only, if its fragments are
+A bad problem doesn't sink the file, but a file with no problem the game can play is refused as a whole. Some
+mistakes just fall back to the default: a `timeLimit` that isn't a positive number gets the default time. Otherwise
+the game leaves the bad problem out (or plays it in Draw mode only, if its fragments are
 the trouble) and lists it in a notice under the header, naming the level and problem and the reason. If you
 dismissed the notice, load the file again to see it.
 
@@ -206,4 +216,5 @@ dismissed the notice, load the file again to see it.
   only if no puzzle has started; otherwise a notice says it was found but not loaded, and you can load it with
   the button.
 - A file chosen with the button takes the place of a `structures.js` on the server.
-- If the game won't start at all, you probably opened `index.html` from a folder. Serve it as in section 3.
+- If the game won't start at all, you probably opened `index.html` from a folder, or put it below the root of the
+  site. Serve it as in section 3.
