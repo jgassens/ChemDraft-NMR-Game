@@ -284,4 +284,9 @@ export interface EditorSurface extends DrawSurface {
   captureDrawing?(): DocumentHistory | undefined;
   /** Back to a captured drawing and history exactly: no undo entry is made, and the redo entries are as captured. */
   restoreDrawing?(snapshot: DocumentHistory): void;
+  /**
+   * Run `listener` before every write to the drawing and every step through its history (undo and redo included)
+   * until the returned function is called; undefined while the editor loads or when it offers no watch.
+   */
+  watchDrawingWrites?(listener: () => void): (() => void) | undefined;
 }

@@ -441,6 +441,9 @@ export function createChemDraftSurface(host: HTMLElement, options: ChemDraftSurf
     restoreDrawing(snapshot: DocumentHistory) {
       if (ready()) markEditorBridge.editor?.restoreDrawing?.(snapshot);
     },
+    watchDrawingWrites(listener: () => void) {
+      return ready() ? markEditorBridge.editor?.watchDrawingWrites?.(listener) : undefined;
+    },
     appendDrawing(source: AppendDrawingSource, undoLabel: string): AppendDrawingResult {
       const append = ready() ? markEditorBridge.editor?.appendDrawing : undefined;
       if (!append) return { appended: false, reason: "The editor has not loaded yet.", warnings: [] };

@@ -7,8 +7,10 @@ import { describe, expect, it } from "vitest";
 import { STEREO_REFUSAL, type BuilderMolecule } from "../core/readMolecule";
 import {
   addLevel, builderSetOf, canStep, CHECKING_ISSUE, emptyState, moveProblem, parseTimeLimit, reconcile, removeLevel, removeStereo, SAVED_CUTS_NOTE,
-  statedStereoKind, stepProblem, stereoFreeTarget, updateProblem
+  problemEdits, statedStereoKind, stepProblem, stereoFreeTarget, updateProblem
 } from "./state";
+import { emptyGameDocument } from "../../mark/molecule";
+import { draftText, parseDraft } from "./draft";
 
 const canonical = (smiles: string) => OCL.Molecule.fromSmiles(smiles).toIsomericSmiles();
 const target = (objectId: string, smiles: string): BuilderMolecule => {
@@ -93,6 +95,20 @@ describe("reconcile", () => {
     const moved = reconcile(edited, [target("b", "CCOC(C)=O")], typed);
     expect(moved.state.problems[id]).toMatchObject({ objectId: "b", name: "EtOAc", nameEdited: true });
     expect(moved.needsName).toEqual([]);
+  });
+
+  it("keeps a typed name's provenance through a saved draft: a fingerprint match after a reload does not inherit it", () => {
+    const first = reconcile(emptyState(), [target("a", "CCOC(C)=O")], new Map([["a", "ethyl acetate"]]));
+    const id = first.state.levels[0]!.problemIds[0]!;
+    // Saved and read back while its molecule is still on the canvas: the name comes back marked as typed.
+    const restored = parseDraft(draftText({ step: 2, document: emptyGameDocument("d"), levels: first.state.levels,
+      problems: Object.values(first.state.problems).map(problemEdits), nextId: first.state.nextId }));
+    expect(restored.problems[0]).toMatchObject({ name: "ethyl acetate", nameTyped: true });
+    const placeholders = Object.fromEntries(restored.problems.map(edits => [edits.id, { ...edits, read: target(edits.objectId, "CCOC(C)=O") }]));
+    // The paste undone and the molecule drawn again: a new object, found only by fingerprint, gets the lookup.
+    const again = reconcile({ levels: restored.levels, problems: placeholders, nextId: restored.nextId }, [target("b", "CCOC(C)=O")]);
+    expect(again.state.problems[id]).toMatchObject({ objectId: "b", name: "", nameEdited: false });
+    expect(again.needsName).toEqual([id]);
   });
 });
 

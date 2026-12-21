@@ -1981,7 +1981,7 @@ function guardedClipboardPasteDecision(read: ClipboardReadPayload): GuardedClipb
   return { kind: "decided", payload, decision: tableClipboardDecisionBeforePicture(payload) };
 }
 
-const CURRENT_BUILD_STAMP = "12.17.09.00-kimi";
+const CURRENT_BUILD_STAMP = "12.21.07.56-opus";
 /** The game build's starting zoom and centring (initialPageView.ts); undefined in every other build. */
 const buildInitialPageView = initialPageViewForProfile(desktopToolbarProfile);
 
@@ -4585,11 +4585,16 @@ export function MainWindow({
   const assistantHistoryMountedRef = useRef(true);
   const assistantRecordedAfterRef = useRef(new WeakMap<ChemDraftDocument, ChemDraftDocument>());
   const assistantUserEditListenersRef = useRef(new Set<(tabId: string) => void>());
+  // The Problem Setter's multi-touch guard (game/builder/ui/multiTouchGuard.ts) hears of every document write and
+  // history step before it is made, so a held touch snapshot is never restored over a write that was not the
+  // touch's own. Only the game registers here; on the desktop the set stays empty.
+  const gameDrawingWriteListenersRef = useRef(new Set<() => void>());
   const installDocumentHistory = useCallback((
     update: DocumentHistory | ((current: DocumentHistory) => DocumentHistory),
     switchingTabs = false,
     palettePreview = false
   ) => {
+    for (const listener of [...gameDrawingWriteListenersRef.current]) listener();
     // A typed rotate/stretch entry previews outside history and its Cancel restores the document it
     // opened on. Keep it as its own undo entry before any other write (a drawn bond, a hover key, a
     // menu command), so Cancel can never discard a later edit and undo still reaches the state
@@ -5752,6 +5757,13 @@ export function MainWindow({
     setHoveredNativeAtom(undefined);
     setFreeformNativeBond(undefined);
   }, [assignHoveredNativeDeleteTarget, installDocumentHistory, setSelectedNativeMoleculePart]);
+  /** The multi-touch guard's watch: `listener` runs before every document write and history step (undo, redo
+   *  included) until the returned function is called. */
+  const watchGameDrawingWrites = useCallback((listener: () => void) => {
+    const listeners = gameDrawingWriteListenersRef.current;
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  }, []);
 
   /** The element bar: arm the element a clicked atom becomes, or disarm it when it is already armed.
    *  A tool that cannot take a click on an atom (eraser, text, …) gives way to the bond tool so the
@@ -25181,7 +25193,7 @@ export function MainWindow({
           <GameLayout document={document} committedDocument={gameCommittedDocument} tabId={activeDocumentTabId}
             onDockReady={centreInitialPageView} clearDrawing={clearGameDrawing} newDrawing={startNewGameDrawing}
             pane={gamePane} focusDrawing={focusDrawing} editorNotice={gameNotice} replaceDrawing={replaceGamePage} appendDrawing={appendGamePage}
-            captureDrawing={captureGameDrawing} restoreDrawing={restoreGameDrawing}
+            captureDrawing={captureGameDrawing} restoreDrawing={restoreGameDrawing} watchDrawingWrites={watchGameDrawingWrites}
             drawingViewScale={() => viewportRef.current.scale} placeDrawingView={placeGameDrawingView}
             initialViewPending={initialViewPending} placeInitialDrawingView={centreInitialPageView} />
         </Suspense>

@@ -3,7 +3,8 @@
  * the editor's initialDocument) and the tutor's edits to problems and levels. Nothing derived is saved: a
  * restored draft is read from its canvas again, and saved cuts are checked again before they are used. The names
  * typed after pasted SMILES are kept by canvas object id, for the molecules still on the saved canvas only, so a
- * pasted molecule not yet read into a problem (a Step 1 draft) still gets its typed name at Next.
+ * pasted molecule not yet read into a problem (a Step 1 draft) still gets its typed name at Next. A problem named
+ * that way is saved marked so (nameTyped), and without the name once its molecule has left the canvas.
  *
  * A draft that cannot be read is discarded, with a message. Storage that is denied or full is reported, so the
  * tutor knows the draft will not survive a reload.
@@ -64,12 +65,23 @@ export function draftText(draft: Draft): string {
 /**
  * The draft of the page now. Of the typed names, only those whose molecule is on `document` are kept (one whose
  * paste was undone or erased names nothing a restored draft can show), each cut to the Name field's length.
+ *
+ * A problem's typed name is saved with its provenance (`nameTyped`), so a molecule matched to it later by
+ * fingerprint alone never inherits it (reconcile). A problem whose typed-name molecule is no longer on `document`
+ * is saved without that name (an empty, unedited name, looked up again when it is matched); its other fields stay.
  */
 export function draftOfState(step: 1 | 2, document: ChemDraftDocument | undefined, state: BuilderState, problems: ProblemEdits[],
   typedNames: ReadonlyMap<string, string> = new Map()): Draft {
   const onCanvas = new Set(document?.pages.flatMap(page => page.objects.filter(object => object.type === "molecule").map(object => object.id)) ?? []);
   const typed = [...typedNames].filter(([objectId]) => onCanvas.has(objectId)).map(([objectId, name]) => ({ objectId, name: limitName(name) }));
-  return { step, ...(document ? { document } : {}), levels: state.levels, problems, nextId: state.nextId, ...(typed.length ? { typedNames: typed } : {}) };
+  const saved = document ? problems.map(problem => problem.nameTyped && !onCanvas.has(problem.objectId) ? withoutTypedName(problem) : problem) : problems;
+  return { step, ...(document ? { document } : {}), levels: state.levels, problems: saved, nextId: state.nextId, ...(typed.length ? { typedNames: typed } : {}) };
+}
+
+/** A problem without the name typed for its molecule: every other field as it was. */
+function withoutTypedName(problem: ProblemEdits): ProblemEdits {
+  const { nameTyped: _typed, ...rest } = problem;
+  return { ...rest, name: "", nameEdited: false };
 }
 
 const isString = (value: unknown): value is string => typeof value === "string";

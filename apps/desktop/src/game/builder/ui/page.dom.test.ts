@@ -1266,4 +1266,25 @@ describe("O: a name typed after a pasted SMILES", () => {
     await page.settle();
     expect(saved()).toBeUndefined();
   });
+
+  it("is saved on its problem marked as typed, and dropped from the saved problem once its molecule leaves the canvas", async () => {
+    const storage = new MemoryStorage();
+    const { page, surface } = await mount({ storage });
+    await addPaste(page, "CC(C)=O Dimethyl ketone");
+    await next(page);
+    const id = Object.keys(page.state.problems)[0]!;
+    const hint = tiles()[0]!.querySelector<HTMLInputElement>(".b-hint")!;
+    hint.value = "a ketone";
+    hint.dispatchEvent(new Event("input", { bubbles: true }));
+    await page.settle();
+    const savedProblem = () => (JSON.parse(storage.getItem(DRAFT_KEY)!).problems as Record<string, unknown>[]).find(problem => problem.id === id);
+    expect(savedProblem()).toMatchObject({ name: "Dimethyl ketone", nameEdited: true, nameTyped: true, hint: "a ketone" });
+    await click(page, byId("b-back"));
+    await click(page, byId("b-undo"));
+    expect(surface.document!.pages[0]!.objects).toHaveLength(0);
+    await page.settle();
+    const cleared = savedProblem()!;
+    expect(cleared).toMatchObject({ name: "", nameEdited: false, hint: "a ketone" });
+    expect(cleared.nameTyped).toBeUndefined();
+  });
 });

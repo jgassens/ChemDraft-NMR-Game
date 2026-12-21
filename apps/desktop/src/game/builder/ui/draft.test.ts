@@ -37,6 +37,25 @@ describe("the draft", () => {
     expect(parseDraft(draftText(saved))).toEqual(saved);
   });
 
+  it("saves a problem's typed name only while its molecule is on the canvas, keeping the problem's other fields", () => {
+    const state = { levels: draft().levels, problems: {}, nextId: 5 };
+    const base = draft().problems[0]!;
+    const typedHere = { ...base, id: "problem-2", objectId: "m1", name: "methanol (typed)", nameEdited: true, nameTyped: true as const };
+    const typedGone = { ...base, id: "problem-4", objectId: "m9", name: "ethanol (typed)", nameEdited: true, nameTyped: true as const, hint: "kept" };
+    const editedGone = { ...base, id: "problem-6", objectId: "m8", name: "EtOAc", nameEdited: true };
+    const saved = draftOfState(2, document(), state, [typedHere, typedGone, editedGone]);
+    expect(saved.problems).toEqual([
+      typedHere,
+      { id: "problem-4", objectId: "m9", fingerprint: "x", cuts: [0], cutsSmiles: "CO", name: "", nameEdited: false, hint: "kept", timeLimit: "25", stereoRemoved: "E/Z" },
+      editedGone
+    ]);
+    // The provenance is saved and read back with the name it marks.
+    expect(parseDraft(draftText({ ...saved, levels: [{ id: "level-1", title: "", problemIds: ["problem-2", "problem-4", "problem-6"] }] })).problems[0])
+      .toEqual(typedHere);
+    // With no drawing to check against, nothing is cleared.
+    expect(draftOfState(1, undefined, state, [typedGone]).problems).toEqual([typedGone]);
+  });
+
   it("saves only the typed names whose molecule is on the saved canvas, each cut to the Name field's length", () => {
     const long = "x".repeat(MAX_PROBLEM_NAME_LENGTH + 30);
     const state = { levels: draft().levels, problems: {}, nextId: 5 };

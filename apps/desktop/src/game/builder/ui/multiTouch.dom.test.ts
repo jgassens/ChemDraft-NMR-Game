@@ -48,15 +48,15 @@ async function mountBuilderCanvas(): Promise<BuilderSurface> {
 
 const page = () => host!.querySelector<HTMLElement>(".page")!;
 
-type PointerType = "pointerdown" | "pointermove" | "pointerup";
+type PointerType = "pointerdown" | "pointermove" | "pointerup" | "pointercancel";
 
 /** A real PointerEvent of `pointerType` at a page point, sent to `target` (the editor's page by default). */
 async function pointer(type: PointerType, pointerType: "touch" | "mouse" | "pen", pointerId: number, point: Point, isPrimary: boolean,
   target: EventTarget = page()) {
   const event = new PointerEvent(type, {
     bubbles: true, cancelable: true, composed: true, pointerId, pointerType, isPrimary,
-    button: type === "pointermove" ? -1 : 0, buttons: type === "pointerup" ? 0 : 1,
-    clientX: point.x * scale, clientY: point.y * scale, width: 20, height: 20, pressure: type === "pointerup" ? 0 : 0.5
+    button: type === "pointermove" || type === "pointercancel" ? -1 : 0, buttons: type === "pointerup" || type === "pointercancel" ? 0 : 1,
+    clientX: point.x * scale, clientY: point.y * scale, width: 20, height: 20, pressure: type === "pointerup" || type === "pointercancel" ? 0 : 0.5
   });
   expect(event).toBeInstanceOf(PointerEvent);
   let delivered = true;
@@ -299,5 +299,136 @@ describe("the Problem Setter's canvas under touch", () => {
     await pointer("pointermove", "mouse", 1, { x: 260, y: 450 }, true);
     await pointer("pointerup", "mouse", 1, { x: 260, y: 450 }, true);
     expect(bondCount()).toBe(2);
+  });
+  it("rolls back on the browser's own pointercancel, and the editor gets exactly one cancel", async () => {
+    await mountBuilderCanvas();
+    const { before, bondA, moleculeId } = await drawingWithUndoAndRedo();
+    const cancels: boolean[] = [];
+    const listener = (event: Event) => cancels.push(event.isTrusted);
+    page().addEventListener("pointercancel", listener);
+    try {
+      await act(async () => surface!.selectTool("bond-2"));
+      await touch("pointerdown", 101, bondA, true, moleculeId);
+      expect(bondOrders()).toEqual(["double"]);
+      // iOS takes the touch over for a pinch: a real pointercancel on the canvas touch.
+      await touch("pointercancel", 101, bondA, true, moleculeId);
+      expect(cancels, "one cancel reaches the editor").toHaveLength(1);
+      expect(bondOrders(), "the press is undone").toEqual(["single"]);
+      expect(surface!.document).toBe(before);
+      await expectHistoryUntouched();
+    } finally {
+      page().removeEventListener("pointercancel", listener);
+    }
+  });
+
+  it("on the browser's pointercancel, ends a touch bond preview; one finger then draws again", async () => {
+    await mountBuilderCanvas();
+    await touch("pointerdown", 105, { x: 200, y: 300 }, true);
+    await touch("pointermove", 105, { x: 230, y: 300 }, true);
+    await touch("pointermove", 105, { x: 260, y: 300 }, true);
+    await touch("pointercancel", 105, { x: 260, y: 300 }, true);
+    expect(pageMolecules(surface!.document!), "no preview bond is left").toHaveLength(0);
+    await oneFingerDrag(106, { x: 200, y: 500 }, { x: 260, y: 500 });
+    expect(bondCount()).toBe(1);
+  });
+
+  it("keeps an import committed during a one-finger touch, and its undo entry, when a second finger lands", async () => {
+    await mountBuilderCanvas();
+    const { before, bondA, moleculeId } = await drawingWithUndoAndRedo();
+    await act(async () => surface!.selectTool("bond-2"));
+    await touch("pointerdown", 111, bondA, true, moleculeId);
+    expect(bondOrders()).toEqual(["double"]);
+    // An import finishes while the finger is down: its molecules are appended as one undoable edit.
+    let appended = false;
+    await act(async () => { appended = surface!.appendDrawing(before, "Import structures").appended; });
+    expect(appended).toBe(true);
+    expect(pageMolecules(surface!.document!)).toHaveLength(2);
+    const imported = surface!.document;
+    // The second finger lands: nothing is put back, the import is not erased.
+    await touch("pointerdown", 112, { x: 400, y: 320 }, false);
+    expect(surface!.document, "the import and the press both stay").toBe(imported);
+    await touch("pointermove", 111, { x: 300, y: 600 }, true);
+    await touch("pointerup", 112, { x: 400, y: 320 }, false);
+    await touch("pointerup", 111, { x: 300, y: 600 }, true);
+    expect(surface!.document).toBe(imported);
+    expect(bondOrders().sort()).toEqual(["double", "single"]);
+    // Undo takes the import away as its own entry, then the press, an ordinary undoable edit.
+    await act(async () => surface!.undo());
+    expect(pageMolecules(surface!.document!)).toHaveLength(1);
+    expect(bondOrders()).toEqual(["double"]);
+    await act(async () => surface!.undo());
+    expect(bondOrders()).toEqual(["single"]);
+    await act(async () => surface!.redo());
+    await act(async () => surface!.redo());
+    expect(pageMolecules(surface!.document!)).toEqual(pageMolecules(imported!));
+  });
+
+  it("ends a one-finger bond drag when an import commits: the import stays and the finger draws nothing", async () => {
+    await mountBuilderCanvas();
+    const { before } = await drawingWithUndoAndRedo();
+    await touch("pointerdown", 115, { x: 200, y: 600 }, true);
+    await touch("pointermove", 115, { x: 230, y: 600 }, true);
+    await act(async () => { surface!.appendDrawing(before, "Import structures"); });
+    const imported = surface!.document;
+    expect(pageMolecules(imported!)).toHaveLength(2);
+    await touch("pointermove", 115, { x: 260, y: 600 }, true);
+    await touch("pointerup", 115, { x: 260, y: 600 }, true);
+    expect(surface!.document, "the finger's bond was cancelled; the import is untouched").toBe(imported);
+    // Every finger lifted: one finger draws again.
+    await oneFingerDrag(116, { x: 200, y: 700 }, { x: 260, y: 700 });
+    expect(bondCount()).toBe(3);
+  });
+
+  it("keeps a mouse edit made after a missed touch release, through blur and the next touch gesture", async () => {
+    await mountBuilderCanvas();
+    await drawingWithUndoAndRedo();
+    const [molecule] = pageMolecules(surface!.document!);
+    const bond = molecule!.bonds[0]!;
+    const a = molecule!.atoms.find(atom => atom.id === bond.fromAtomId)!;
+    const b = molecule!.atoms.find(atom => atom.id === bond.toAtomId)!;
+    const bondA = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    await act(async () => surface!.selectTool("bond-2"));
+    await touch("pointerdown", 121, bondA, true, molecule!.id);
+    expect(bondOrders()).toEqual(["double"]);
+    // The finger's release is never seen. The mouse draws a bond.
+    await act(async () => surface!.selectTool("bond-1"));
+    await pointer("pointerdown", "mouse", 1, { x: 200, y: 600 }, true);
+    await pointer("pointermove", "mouse", 1, { x: 230, y: 600 }, true);
+    await pointer("pointermove", "mouse", 1, { x: 260, y: 600 }, true);
+    await pointer("pointerup", "mouse", 1, { x: 260, y: 600 }, true);
+    const afterMouse = surface!.document;
+    expect(bondCount()).toBe(2);
+    // Neither a blur nor the next touch gesture puts the drawing back to before the stale touch.
+    await act(async () => { window.dispatchEvent(new FocusEvent("blur")); });
+    expect(surface!.document).toBe(afterMouse);
+    await oneFingerDrag(122, { x: 200, y: 700 }, { x: 260, y: 700 });
+    expect(bondCount()).toBe(3);
+    expect(bondOrders().filter(order => order === "double"), "the touch press stays an ordinary edit").toHaveLength(1);
+    // Undo steps back through the touch bond, the mouse bond, then the press.
+    await act(async () => surface!.undo());
+    expect(pageMolecules(surface!.document!)).toEqual(pageMolecules(afterMouse!));
+    await act(async () => surface!.undo());
+    expect(bondOrders()).toEqual(["double"]);
+    await act(async () => surface!.undo());
+    expect(bondOrders()).toEqual(["single"]);
+  });
+
+  it("an undo during a touch drops its capture: a second finger then puts nothing back", async () => {
+    await mountBuilderCanvas();
+    const { bondA, moleculeId } = await drawingWithUndoAndRedo();
+    await act(async () => surface!.selectTool("bond-2"));
+    await touch("pointerdown", 131, bondA, true, moleculeId);
+    expect(bondOrders()).toEqual(["double"]);
+    await act(async () => surface!.undo());
+    expect(bondOrders(), "the undo takes the press back").toEqual(["single"]);
+    const undone = surface!.document;
+    await touch("pointerdown", 132, { x: 400, y: 320 }, false);
+    await touch("pointerup", 132, { x: 400, y: 320 }, false);
+    await touch("pointerup", 131, bondA, true, moleculeId);
+    expect(surface!.document, "the undo's result stays").toBe(undone);
+    // The undo's redo entry is the press, not the bond B entry the capture held.
+    await act(async () => surface!.redo());
+    expect(bondCount()).toBe(1);
+    expect(bondOrders()).toEqual(["double"]);
   });
 });

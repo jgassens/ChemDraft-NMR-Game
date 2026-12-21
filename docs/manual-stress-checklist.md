@@ -1680,9 +1680,15 @@ edit, and names no commercial drawing program anywhere.
   bond comes back. Press one finger on the canvas and the second on the page beside it (the paste box or a
   heading), then pinch: the canvas draws nothing, and the page beside it still scrolls and zooms as usual.
   Start a bond with one finger and switch apps (or lock the phone) before lifting: back in Safari, no half
-  drawn bond is left, and the next stroke draws only its own bond.
+  drawn bond is left, and the next stroke draws only its own bond. Choose Double Bond, press one finger on a
+  bond and hold it while an import of several SMILES finishes (Add, then press quickly), then put a second
+  finger down: the imported molecules stay, the bond stays double, and Undo takes away the import first,
+  then the double bond. Choose Double Bond, press one finger on a bond, then pinch quickly enough that Safari
+  takes the gesture over (no second-finger drawing at all): the bond is single again and Undo removes the
+  bond itself.
 - Typed names: paste `CC(C)=O Dimethyl ketone`, Next (the tile is named Dimethyl ketone), Back, Undo, paste
-  `CC(C)=O` alone, Next: the tile is named by the lookup (acetone), not Dimethyl ketone. Paste a SMILES
+  `CC(C)=O` alone, Next: the tile is named by the lookup (acetone), not Dimethyl ketone. Again with a reload
+  between the Undo and the second paste: still acetone. Paste a SMILES
   followed by a name over 120 characters: the tile's Name holds the first 120, as typing it there would.
 - Console and network: no Content-Security-Policy errors; the checks worker loads from the site;
   `/builder/name-index.json` is fetched by the Problem Setter only (the game at `/` never asks for it).

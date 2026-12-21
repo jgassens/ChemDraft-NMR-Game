@@ -18,7 +18,9 @@ export function createBuilderSurface(host: HTMLElement, initialDocument: ChemDra
   // A pinch puts the drawing and its history back as they were before its first finger's press.
   const removeGuard = installMultiTouchGuard(host, {
     capture: () => surface.captureDrawing?.(),
-    restore: snapshot => surface.restoreDrawing?.(snapshot)
+    restore: snapshot => surface.restoreDrawing?.(snapshot),
+    // Any write the pinch did not make (an import, a paste, an undo) keeps it from putting anything back.
+    watch: listener => surface.watchDrawingWrites?.(listener)
   });
   const dispose = surface.dispose.bind(surface);
   return Object.assign(surface, {
