@@ -219,6 +219,11 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
   if (loaded.status === "loaded") restored = loaded.draft;
   else if (loaded.status === "corrupt") setNotice("draft-read", loaded.notice);
   else if (loaded.status === "denied") setNotice("storage", loaded.notice);
+  /**
+   * The name typed after each pasted SMILES, by the canvas molecule object it became (the editor never reissues an
+   * object id): Next makes it the problem's name (reconcile). Saved in the draft; emptied by Start over.
+   */
+  const typedNames = new Map<string, string>((restored?.typedNames ?? []).map(entry => [entry.objectId, entry.name]));
   /** A saved Step 2 waits for the editor's published document before its tiles are built; Done waits too. */
   let restorePending = restored?.step === 2 && !!restored.document;
 
@@ -229,7 +234,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     saveTimer = undefined;
     if (disposed) return;
     const problems = Object.values(state.problems).map(problemEdits);
-    const failure = saveDraft(deps.storage, draftOfState(restorePending ? 2 : step, surface?.document ?? lastDocument, state, problems));
+    const failure = saveDraft(deps.storage, draftOfState(restorePending ? 2 : step, surface?.document ?? lastDocument, state, problems, typedNames));
     setNotice("storage", failure);
   };
   const scheduleSave = () => {
@@ -355,6 +360,15 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     // The editor's warnings are shown whether it added the molecules or refused them.
     for (const warning of outcome.warnings) result.notes.push(warning);
     if (!outcome.appended) return outcome.reason;
+    // A SMILES paste carries no marks: its new objects are its molecules, in order, each with the name typed after it.
+    const names = result.names;
+    if (names && names.some(name => name !== undefined) && outcome.objectIds.length === result.molecules.length) {
+      outcome.objectIds.forEach((id, index) => {
+        const name = names[index];
+        if (name !== undefined) typedNames.set(id, name);
+      });
+      scheduleSave();
+    }
     result.notes = notesWithCarriedMarks(result.notes, prepared.marks);
     waitForCommit(live, outcome.objectIds);
     return undefined;
@@ -1007,7 +1021,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
 
   /** Turn a verified reading into problems (Next, or a restored Step 2), and start their checks. */
   const applyReading = (molecules: readonly BuilderMolecule[]) => {
-    const result = reconcile(state, molecules);
+    const result = reconcile(state, molecules, typedNames);
     state = result.state;
     doneReport.replaceChildren();
     for (const view of tiles.values()) view.issues.replaceChildren();
@@ -1214,6 +1228,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     checks.cancel(SET_TILE);
     clearDraft(deps.storage);
     clearProblems();
+    typedNames.clear();
     restorePending = false;
     doneRunning = false;
     importReport.replaceChildren();
@@ -1247,6 +1262,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     restorePending = false;
     lastDocument = undefined;
     clearProblems();
+    typedNames.clear();
     setNotice("draft-read", DRAFT_RESTORE_REFUSED_NOTICE);
   };
 

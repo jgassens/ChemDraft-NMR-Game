@@ -16,6 +16,8 @@
  *   warning names, is refused as a whole with BRACKETS_REFUSAL; such a warning that names no page, or a bracket
  *   in the document's preserved fields, refuses every page of the file;
  * - every page of a file is read, and the page count is stated;
+ * - a name typed after a pasted SMILES (the rest of its line, trimmed) is returned beside the molecule it names
+ *   (ImportResult.names); it never decides whether the line is SMILES;
  * - a pasted SMILES followed by a CXSMILES extension block (" |...|") is refused before it is read: the
  *   block is chemistry (radicals, stereo groups) the plain SMILES does not carry;
  * - a pasted SMILES is drawn by the chemistry the game itself runs under the site's script policy: OpenChemLib
@@ -99,6 +101,12 @@ export interface ImportResult {
   refused: ImportRefusal[];
   /** Plain notes: page count, cosmetic warnings, objects that are not molecules, a visible-layer conflict. */
   notes: string[];
+  /**
+   * SMILES paste only, and only when an accepted line carried a name: the name typed after each accepted SMILES
+   * on its line (the rest of the line, trimmed), index for index with `molecules`; undefined for a line with no
+   * name. The page makes it the problem's name.
+   */
+  names?: (string | undefined)[];
 }
 
 const refusedImport = (item: string, reason: string): ImportResult => ({ molecules: [], refused: [{ item, reason }], notes: [] });
@@ -338,6 +346,8 @@ interface PastedLine {
   smiles: string;
   /** The line goes on with a CXSMILES extension block ("SMILES |...|"), which is chemistry, not a name. */
   extended: boolean;
+  /** The rest of the line after the SMILES and whitespace, trimmed, as typed; undefined when nothing follows. */
+  name?: string;
 }
 
 /** The characters a SMILES may hold (the clipboard adapter's looksLikeSmiles set), by character code. */
@@ -392,8 +402,9 @@ export function smilesShaped(smiles: string): boolean {
 }
 
 /**
- * The lines of a paste: each line's first field and whether a CXSMILES block follows it; undefined when it is not a
- * SMILES list. Linear in the paste's length (smilesShaped), so it runs before the first yield.
+ * The lines of a paste: each line's first field, whether a CXSMILES block follows it, and otherwise the name typed
+ * after it (the rest of the line; it never decides whether the line is SMILES); undefined when it is not a SMILES
+ * list. Linear in the paste's length (smilesShaped), so it runs before the first yield.
  */
 function pastedLines(text: string): PastedLine[] | undefined {
   const lines = text.split(/\r?\n/).map(line => line.trim()).filter(line => line !== "");
@@ -405,7 +416,8 @@ function pastedLines(text: string): PastedLine[] | undefined {
     const rest = space < 0 ? "" : line.slice(space).trimStart();
     const smiles = first.replace(/^["']/, "").replace(/["']$/, "");
     if (!smilesShaped(smiles)) return undefined;
-    parsed.push({ smiles, extended: rest.startsWith("|") });
+    const extended = rest.startsWith("|");
+    parsed.push({ smiles, extended, ...(!extended && rest !== "" ? { name: rest.trimEnd() } : {}) });
   }
   return parsed;
 }
@@ -590,10 +602,11 @@ export async function importPastedText(text: string, deps: SmilesPasteDeps, sign
   if (!lines) return refusedImport("The paste", FOREIGN_PASTE);
   if (lines.length > MAX_PASTE_LINES) return refusedImport("The paste", `The paste has ${lines.length} lines; the builder reads at most ${MAX_PASTE_LINES} at once.`);
   const result: ImportResult = { molecules: [], refused: [], notes: [] };
+  const names: (string | undefined)[] = [];
   let notSmiles = 0;
   const holder = createEmptyDocument();
   const reserved = new Set<string>();
-  for (const { smiles, extended } of lines) {
+  for (const { smiles, extended, name } of lines) {
     // Each line is read on the page's own thread: the page gets a turn before each, the first included, so only the
     // linear checks above (size, shape) run before the first turn.
     signal?.throwIfAborted();
@@ -691,6 +704,7 @@ export async function importPastedText(text: string, deps: SmilesPasteDeps, sign
         continue;
       }
       result.molecules.push(molecule);
+      names.push(name);
       for (const warning of parsed.warnings ?? []) result.notes.push(`${smiles}: ${warning}`);
     } catch (error) {
       if (signal?.aborted) throw error;
@@ -699,5 +713,6 @@ export async function importPastedText(text: string, deps: SmilesPasteDeps, sign
   }
   // Nothing in it was SMILES after all: it is another program's text.
   if (notSmiles === lines.length) return refusedImport("The paste", FOREIGN_PASTE);
+  if (names.some(name => name !== undefined)) result.names = names;
   return result;
 }

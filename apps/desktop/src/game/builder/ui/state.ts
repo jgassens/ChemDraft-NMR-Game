@@ -160,8 +160,12 @@ export interface Reconciled {
  * The canvas read again (Next): every molecule object becomes a problem, in page order for new ones. A problem
  * is matched by its object id first, then by fingerprint (a deleted and re-imported copy); its edits are kept.
  * New problems go to the last level. Problems whose molecule is gone are dropped; empty levels stay.
+ *
+ * `typedNames` holds the name typed after a pasted SMILES, by the canvas object the paste became. It is the name of
+ * a new problem for that object (and of a problem found again by fingerprint for it: the paste is the newer word),
+ * kept as an edited name, so the lookup never replaces it; a problem found by its object id keeps its own name.
  */
-export function reconcile(state: BuilderState, reads: readonly BuilderMolecule[]): Reconciled {
+export function reconcile(state: BuilderState, reads: readonly BuilderMolecule[], typedNames: ReadonlyMap<string, string> = new Map()): Reconciled {
   const old = Object.values(state.problems);
   const used = new Set<string>();
   const matches = new Map<number, Problem>();
@@ -195,6 +199,11 @@ export function reconcile(state: BuilderState, reads: readonly BuilderMolecule[]
       : { id: `problem-${nextId++}`, objectId: read.objectId, fingerprint, cuts: [], name: "", nameEdited: false, hint: "", timeLimit: String(BUILDER_DEFAULT_TIME_LIMIT) };
     // A changed drawing keeps its name and fields, but not its stereo choice.
     if (previous && previous.fingerprint !== fingerprint) edits.stereoRemoved = undefined;
+    const typed = typedNames.get(read.objectId);
+    if (typed !== undefined && previous?.objectId !== read.objectId) {
+      edits.name = typed;
+      edits.nameEdited = true;
+    }
     const problem = deriveProblem(edits, read);
     problems[problem.id] = problem;
     if (!previous) added.push(problem.id);

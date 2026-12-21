@@ -1153,3 +1153,78 @@ describe("N: text fields never make iOS zoom the page", () => {
     expect(viewport).not.toMatch(/user-scalable\s*=\s*(no|0)|maximum-scale/);
   });
 });
+
+describe("O: a name typed after a pasted SMILES", () => {
+  const PASTE = "CCOC(C)=O ethyl acetate\nCC(C)=O\nCC(=O)C(C)C 3-methyl-2-butanone (MIPK)\nCCOC(C)=O Ester two";
+  const TYPED = ["ethyl acetate", "acetone", "3-methyl-2-butanone (MIPK)", "Ester two"];
+  const names = () => tiles().map(tile => tile.querySelector<HTMLInputElement>(".b-name")!.value);
+  /** The name lookup, recording what it was asked. */
+  const recordingLookup = () => {
+    const asked: string[] = [];
+    const lookup: NameLookup = { lookup: async smiles => { asked.push(smiles); return NAMES[smiles]; } };
+    return { asked, lookup };
+  };
+  const addPaste = async (page: BuilderPage, text: string) => {
+    byId<HTMLTextAreaElement>("b-paste-box").value = text;
+    await click(page, byId("b-paste-add"));
+  };
+
+  it("becomes the problem's name as typed; the lookup names only the lines without one; each copy keeps its own", async () => {
+    const { asked, lookup } = recordingLookup();
+    const { page } = await mount({ nameLookup: lookup });
+    await addPaste(page, PASTE);
+    await next(page);
+    expect(names()).toEqual(TYPED);
+    expect(asked).toEqual([ACETONE]);
+    expect(Object.values(page.state.problems).map(problem => problem.nameEdited)).toEqual([true, false, true, true]);
+  });
+
+  it("takes the name from a clipboard paste too", async () => {
+    const { page } = await mount();
+    pasteEvent(byId("b-paste-box"), { text: "CC(C)=O Dimethyl ketone" });
+    await page.settle();
+    await next(page);
+    expect(names()).toEqual(["Dimethyl ketone"]);
+  });
+
+  it("stays editable, and survives going Back and on again", async () => {
+    const { page } = await mount();
+    await addPaste(page, PASTE);
+    await next(page);
+    type(tiles()[2]!.querySelector<HTMLInputElement>(".b-name")!, "MIPK");
+    await click(page, byId("b-back"));
+    await next(page);
+    expect(names()).toEqual(["ethyl acetate", "acetone", "MIPK", "Ester two"]);
+  });
+
+  it("survives a draft restore before Next (Step 1) and after it (Step 2)", async () => {
+    const storage = new MemoryStorage();
+    const first = await mount({ storage });
+    await addPaste(first.page, PASTE);
+    await first.page.settle();
+    first.page.dispose();
+    mounted = [];
+    document.body.replaceChildren();
+
+    const { asked, lookup } = recordingLookup();
+    const second = await mount({ storage, nameLookup: lookup });
+    expect(second.page.step).toBe(1);
+    await next(second.page);
+    expect(names()).toEqual(TYPED);
+    expect(asked).toEqual([ACETONE]);
+    // A paste after the restore names its own molecule, never one restored.
+    await click(second.page, byId("b-back"));
+    await addPaste(second.page, "O=C1CCCCC1 Cyclohexanone (ring)");
+    await next(second.page);
+    expect(names()).toEqual([...TYPED, "Cyclohexanone (ring)"]);
+    type(tiles()[0]!.querySelector<HTMLInputElement>(".b-name")!, "EtOAc");
+    await second.page.settle();
+    second.page.dispose();
+    mounted = [];
+    document.body.replaceChildren();
+
+    const third = await mount({ storage });
+    expect(third.page.step).toBe(2);
+    expect(names()).toEqual(["EtOAc", ...TYPED.slice(1), "Cyclohexanone (ring)"]);
+  });
+});

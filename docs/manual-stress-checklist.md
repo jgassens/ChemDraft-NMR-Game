@@ -1598,7 +1598,10 @@ edit, and names no commercial drawing program anywhere.
 
 - Structures: draw ethyl acetate with the Problem Setter's toolbar; paste `CC(=O)c1ccccc1` into the paste box;
   upload a .cdx and a .chemdraft file. All four sets of molecules are on the canvas, clear of each other,
-  and Undo removes each import in one step (Redo puts it back). Upload a .chemdraft of tetramethylammonium
+  and Undo removes each import in one step (Redo puts it back). Paste `CCOC(C)=O ethyl acetate`, `CC(C)=O`
+  and `CC(=O)C(C)C 3-methyl-2-butanone (MIPK)` on three lines and press Next: the tiles are named "ethyl
+  acetate", the looked-up name for acetone, and "3-methyl-2-butanone (MIPK)" whole; edit one, go Back and Next,
+  and reload: every name is as left. Upload a .chemdraft of tetramethylammonium
   drawn with a + mark: it arrives with its +, and its tile reads C[N+](C)(C)C. Tab to "Upload a file": its
   button shows a focus ring. Copy a structure from another drawing
   program and paste it on the canvas: nothing is added and the one line about Copy As SMILES shows. In

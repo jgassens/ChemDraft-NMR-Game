@@ -23,6 +23,13 @@ describe("the draft", () => {
     expect(parseDraft(draftText(saved))).toEqual(saved);
   });
 
+  it("round-trips the names typed after pasted SMILES, and reads a draft saved without them", () => {
+    const saved: Draft = { ...draft(), typedNames: [{ objectId: "m1", name: "3-methyl-2-butanone (MIPK)" }, { objectId: "m2", name: "ethyl acetate" }] };
+    expect(parseDraft(draftText(saved))).toEqual(saved);
+    expect(JSON.parse(draftText(draft())).typedNames).toBeUndefined();
+    expect(parseDraft(draftText(draft())).typedNames).toBeUndefined();
+  });
+
   it.each([
     ["not JSON", "{"],
     ["another format", JSON.stringify({ ...JSON.parse(draftText(draft())), format: "other" })],
@@ -31,7 +38,10 @@ describe("the draft", () => {
     ["cuts that are not bond numbers", JSON.stringify({ ...JSON.parse(draftText(draft())), problems: [{ ...draft().problems[0], cuts: [-1] }] })],
     ["an unknown stereo choice", JSON.stringify({ ...JSON.parse(draftText(draft())), problems: [{ ...draft().problems[0], stereoRemoved: "all" }] })],
     ["a drawing that is not a document", JSON.stringify({ ...JSON.parse(draftText(draft())), document: "{\"pages\":3}" })],
-    ["step 2 with no drawing", JSON.stringify({ ...JSON.parse(draftText(draft())), document: undefined })]
+    ["step 2 with no drawing", JSON.stringify({ ...JSON.parse(draftText(draft())), document: undefined })],
+    ["typed names that are not a list", JSON.stringify({ ...JSON.parse(draftText(draft())), typedNames: { m1: "ethanol" } })],
+    ["a typed name with no object", JSON.stringify({ ...JSON.parse(draftText(draft())), typedNames: [{ objectId: "", name: "ethanol" }] })],
+    ["a typed name that is not text", JSON.stringify({ ...JSON.parse(draftText(draft())), typedNames: [{ objectId: "m1", name: 3 }] })]
   ])("refuses %s", (_what, text) => {
     expect(() => parseDraft(text)).toThrow();
   });

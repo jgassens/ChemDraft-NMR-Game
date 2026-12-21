@@ -55,6 +55,26 @@ describe("reconcile", () => {
     expect(state.problems[id!]).toMatchObject({ checking: true, cuts: [999], cutsSmiles: canonical("CCOC(C)=O") });
     expect(state.problems[id!]!.cutsNote).toBeUndefined();
   });
+
+  it("names a new problem by the name typed after its pasted SMILES, as an edited name; the lookup is asked only for the rest", () => {
+    const typed = new Map([["a", "ethyl acetate"], ["c", "Ester two"], ["d", "3-methyl-2-butanone (MIPK)"]]);
+    const reads = [target("a", "CCOC(C)=O"), target("b", "CC(C)=O"), target("c", "CCOC(C)=O"), target("d", "CC(=O)C(C)C")];
+    const { state, needsName } = reconcile(emptyState(), reads, typed);
+    const [a, b, c, d] = state.levels[0]!.problemIds.map(id => state.problems[id]!);
+    expect([a, b, c, d].map(problem => [problem.name, problem.nameEdited])).toEqual([
+      ["ethyl acetate", true], ["", false], ["Ester two", true], ["3-methyl-2-butanone (MIPK)", true]
+    ]);
+    expect(needsName).toEqual([b!.id]);
+    // Read again (Back, Next): a problem found by its object id keeps its own name, the tutor's edit included.
+    const edited = updateProblem(state, a!.id, { name: "My ester" });
+    const again = reconcile(edited, reads, typed);
+    expect(again.state.problems[a!.id]!.name).toBe("My ester");
+    expect(again.state.problems[c!.id]!.name).toBe("Ester two");
+    expect(again.needsName).toEqual([b!.id]);
+    // Deleted and pasted again under a new name: the problem found by fingerprint takes the newer typed name.
+    const repasted = reconcile(edited, [target("e", "CCOC(C)=O"), ...reads.slice(1)], new Map([...typed, ["e", "Ethyl ethanoate"]]));
+    expect(repasted.state.problems[a!.id]).toMatchObject({ objectId: "e", name: "Ethyl ethanoate", nameEdited: true });
+  });
 });
 
 describe("stereo", () => {

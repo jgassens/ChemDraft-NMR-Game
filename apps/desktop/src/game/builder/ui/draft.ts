@@ -1,7 +1,9 @@
 /**
  * The Problem Setter's draft in localStorage: the canvas document (so restoring puts the real drawing back, through
  * the editor's initialDocument) and the tutor's edits to problems and levels. Nothing derived is saved: a
- * restored draft is read from its canvas again, and saved cuts are checked again before they are used.
+ * restored draft is read from its canvas again, and saved cuts are checked again before they are used. The names
+ * typed after pasted SMILES are kept by canvas object id, so a pasted molecule not yet read into a problem (a Step 1
+ * draft) still gets its typed name at Next.
  *
  * A draft that cannot be read is discarded, with a message. Storage that is denied or full is reported, so the
  * tutor knows the draft will not survive a reload.
@@ -25,6 +27,14 @@ export interface Draft {
   levels: Level[];
   problems: ProblemEdits[];
   nextId: number;
+  /** The name typed after each pasted SMILES, by the canvas object id it became (absent in older drafts). */
+  typedNames?: TypedName[];
+}
+
+/** A name typed after a pasted SMILES, and the canvas molecule object the paste became. */
+export interface TypedName {
+  objectId: string;
+  name: string;
 }
 
 interface SavedDraft {
@@ -34,6 +44,7 @@ interface SavedDraft {
   levels: Level[];
   problems: ProblemEdits[];
   nextId: number;
+  typedNames?: TypedName[];
 }
 
 export function draftText(draft: Draft): string {
@@ -43,13 +54,16 @@ export function draftText(draft: Draft): string {
     ...(draft.document ? { document: serializeDocument(draft.document) } : {}),
     levels: draft.levels,
     problems: draft.problems,
-    nextId: draft.nextId
+    nextId: draft.nextId,
+    ...(draft.typedNames?.length ? { typedNames: draft.typedNames } : {})
   };
   return JSON.stringify(saved);
 }
 
-export function draftOfState(step: 1 | 2, document: ChemDraftDocument | undefined, state: BuilderState, problems: ProblemEdits[]): Draft {
-  return { step, ...(document ? { document } : {}), levels: state.levels, problems, nextId: state.nextId };
+export function draftOfState(step: 1 | 2, document: ChemDraftDocument | undefined, state: BuilderState, problems: ProblemEdits[],
+  typedNames: ReadonlyMap<string, string> = new Map()): Draft {
+  const typed = [...typedNames].map(([objectId, name]) => ({ objectId, name }));
+  return { step, ...(document ? { document } : {}), levels: state.levels, problems, nextId: state.nextId, ...(typed.length ? { typedNames: typed } : {}) };
 }
 
 const isString = (value: unknown): value is string => typeof value === "string";
@@ -73,6 +87,13 @@ function readProblem(value: unknown): ProblemEdits {
     ...(entry.cutsSmiles ? { cutsSmiles: entry.cutsSmiles as string } : {}),
     cuts: entry.cuts as number[], name: entry.name, nameEdited: entry.nameEdited, hint: entry.hint, timeLimit: entry.timeLimit
   };
+}
+
+function readTypedName(value: unknown): TypedName {
+  if (typeof value !== "object" || value === null) throw new Error("a typed name is not an object");
+  const entry = value as Record<string, unknown>;
+  if (!isId(entry.objectId) || !isString(entry.name) || entry.name === "") throw new Error("a typed name is unreadable");
+  return { objectId: entry.objectId, name: entry.name };
 }
 
 /** A saved draft read back; throws when it is not a complete, consistent draft. */
@@ -107,7 +128,9 @@ export function parseDraft(text: string): Draft {
     document = deserializeDocument(data.document);
   }
   if (data.step === 2 && !document) throw new Error("the draft has problems but no drawing");
-  return { step: data.step, ...(document ? { document } : {}), levels, problems, nextId: data.nextId as number };
+  if (data.typedNames !== undefined && !Array.isArray(data.typedNames)) throw new Error("the draft's typed names are unreadable");
+  const typedNames = (data.typedNames as unknown[] | undefined)?.map(readTypedName) ?? [];
+  return { step: data.step, ...(document ? { document } : {}), levels, problems, nextId: data.nextId as number, ...(typedNames.length ? { typedNames } : {}) };
 }
 
 export type DraftLoad = { status: "none" } | { status: "loaded"; draft: Draft } | { status: "corrupt"; notice: string } | { status: "denied"; notice: string };

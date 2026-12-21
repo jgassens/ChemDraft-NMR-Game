@@ -29,7 +29,9 @@ Tests: `pnpm test:game` (the suites beside each module, `mark/brackets.test.ts`,
      `{ status: "refused", reason, timedOut? }`.
    - A restored draft's cuts: `await checks.checkCuts(tile, smiles, cuts)`, with the same answers.
    - Any of them may resolve `{ status: "cancelled" }`: a newer request for the same tile replaced it. Ignore it.
-   - The name comes from `createNameLookup().lookup(smiles)` and is undefined on a miss.
+   - The name comes from `createNameLookup().lookup(smiles)` and is undefined on a miss. A name typed after a
+     pasted SMILES (`ImportResult.names`) comes first: it is the problem's name, and the lookup is asked only
+     for problems without one.
 4. **Done.** `await checks.checkSet(set)` gives `{ status: "ok", text, parseMs }` (download exactly `text` as
    `structures.js`) or `{ status: "refused", issues, text? }` (show every issue, and do not download).
 
@@ -250,7 +252,8 @@ Imports never throw, apart from an aborted paste.
   - Informational warnings are listed (the `INFORMATIONAL_WARNING` allowlist).
   - Objects that are not molecules are counted in a note.
 - `importPastedText(text, deps)` accepts:
-  - SMILES, one per line, with an optional name after each;
+  - SMILES, one per line, with an optional name after each (the rest of the line, trimmed, as typed: returned
+    in `names`, index for index with `molecules`; it never decides whether a line is SMILES);
   - ChemDraft's own CDXML (with its embedded document);
   - ChemDraft's selection JSON.
 
