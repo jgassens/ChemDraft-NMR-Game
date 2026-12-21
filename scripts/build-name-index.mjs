@@ -44,6 +44,20 @@
  *      "water"; CAS-style "...acetic acid methyl ester" names outnumber "...methyl acetate" ones);
  *   5. a name in both columns, then the shortest (spaces and hyphens not counted), then fewer digits, then fewer
  *      words, then alphabetical order;
+ * - after ranking, a small reviewed override table (NAME_OVERRIDES) replaces the ranked name for a few rows where
+ *   the ranking picks a worse name than the common one ("Homoproline" for pipecolic acid). An override is keyed by
+ *   the row's own InChIKey (column 4, the dictionary's canonical ID), never by display text. It must be one of the
+ *   row's own names (either column, racemate descriptor read off, exactly as written), pass eligibleName and not be
+ *   marked `!` in the row; and, like a ranked name, it must have column 5's provenance and must not be a
+ *   non-English spelling of another candidate of the row (foreignSpelling, the ranking's own check). So an
+ *   unmarked lowercase brand from column 2 ("xanax") or a flagged spelling ("pyrrol" beside "pyrrole") is refused.
+ *   Only those last two checks can be waived, one per entry, by a recorded exception that states its reason and
+ *   the names the dictionary's own name->structure lookup must resolve to the row's structure (the test checks
+ *   that); an exception whose check passes anyway is refused as stale. An override that fails stops the build
+ *   (applyOverride throws). Once the index is final, every override whose row was read must name that row's ID
+ *   code: an unreadable row, a row the index skips, or an ID code left ambiguous by another row stops the build
+ *   with the override named. On the committed dictionary an override that matches no row stops the build too, so
+ *   a stale entry is seen rather than silently ignored;
  * - the chosen name gets a capital first letter when it starts with two lowercase letters ("acetone" →
  *   "Acetone"; "p-bromoanisole" stays).
  * Rows of several parts (a '.' in the SMILES) and rows with no candidate are skipped, and so are rows whose
@@ -170,8 +184,90 @@ export function chooseName(nameColumn = "", opsinColumn = "", usage = new Map())
     (abbreviatedPrefix(a) ? 1 : 0) - (abbreviatedPrefix(b) ? 1 : 0) || rare(a) - rare(b) ||
     both(a) - both(b) || letters(a) - letters(b) || digits(a) - digits(b) || words(a) - words(b) ||
     (a < b ? -1 : a > b ? 1 : 0));
-  const [best] = candidates;
-  return /^[a-z]{2}/.test(best) ? best[0].toUpperCase() + best.slice(1) : best;
+  return capitalised(candidates[0]);
+}
+
+/** A name with a capital first letter when it starts with two lowercase letters ("acetone" → "Acetone"; "p-bromoanisole" stays). */
+const capitalised = name => (/^[a-z]{2}/.test(name) ? name[0].toUpperCase() + name.slice(1) : name);
+
+/**
+ * Reviewed overrides, applied after ranking (see the module comment). Each is keyed by the row's InChIKey
+ * (dictionary column 4); `name` is written as the row writes it and capitalised as the index capitalises every
+ * name; `ranked` is what the ranking chose on the 2026-11-09 snapshot, kept for review. An `exception` waives one
+ * check (`waives`: "provenance", the name is not in column 5, or "spelling", foreignSpelling flags it) for a
+ * recorded `reason`; `resolvedBy` lists names that the dictionary's name->structure lookup
+ * (document-workflow-core createNameDictionary) must resolve to this row's structure, checked by the test.
+ */
+export const NAME_OVERRIDES = Object.freeze([
+  {
+    inchiKey: "HXEACLLIILLPRG-UHFFFAOYSA-N", name: "pipecolic acid", ranked: "Homoproline",
+    exception: {
+      waives: "provenance",
+      reason: "column 2 only, written \"DL-pipecolic acid\" and \"(+/-)-pipecolic acid\" (racemate descriptor read off): the common trivial name of piperidine-2-carboxylic acid; the dictionary's name lookup resolves both written forms to this structure",
+      resolvedBy: ["DL-pipecolic acid", "(+/-)-pipecolic acid"]
+    }
+  },
+  { inchiKey: "MLYMSIKVLAPCAK-UHFFFAOYSA-N", name: "3-amino-5-methylhexanoic acid", ranked: "Beta-homoleucine" },
+  { inchiKey: "UWSDONTXWQOZFN-UHFFFAOYSA-N", name: "N-nitrosopiperidine", ranked: "Nitrosopiperidine" },
+  {
+    inchiKey: "HIMXGTXNXJYFGB-UHFFFAOYSA-N", name: "alloxan", ranked: "Alloxane",
+    exception: {
+      waives: "spelling",
+      reason: "the spelling check reads \"alloxan\" as a German form of the row's \"alloxane\", but alloxan is the English name and alloxane the variant; the dictionary's name lookup resolves \"alloxan\" to this structure",
+      resolvedBy: ["alloxan"]
+    }
+  },
+  {
+    inchiKey: "PYZSVQVRHDXQSL-UHFFFAOYSA-N", name: "dithianon", ranked: "Dithianone",
+    exception: {
+      waives: "spelling",
+      reason: "the spelling check reads \"dithianon\" as a German form of the row's \"dithianone\", but dithianon is the fungicide's English common name and dithianone the variant; the dictionary's name lookup resolves \"dithianon\" to this structure",
+      resolvedBy: ["dithianon"]
+    }
+  },
+  { inchiKey: "RTZKZFJDLAIYFH-UHFFFAOYSA-N", name: "diethyl ether", ranked: "Ethoxyethane" },
+  { inchiKey: "WVDDGKGOMKODPV-UHFFFAOYSA-N", name: "benzyl alcohol", ranked: "Benzenemethanol" }
+].map(entry => Object.freeze(entry.exception
+  ? { ...entry, exception: Object.freeze({ ...entry.exception, resolvedBy: Object.freeze([...entry.exception.resolvedBy]) }) }
+  : entry)));
+
+/**
+ * The name a row gets once overrides apply: `ranked` (chooseName's result, possibly undefined) unless an override
+ * is keyed by the row's InChIKey. Throws when that override is not one of the row's own names, fails
+ * eligibleName, is marked `!` in the row (a brand or lookup preference), lacks column 5's provenance or is a
+ * non-English spelling of another candidate (unless a recorded exception waives that one check), or carries an
+ * exception whose check passes anyway.
+ */
+export function applyOverride(inchiKey, nameColumn = "", opsinColumn = "", ranked, overrides = NAME_OVERRIDES) {
+  const override = inchiKey ? overrides.find(entry => entry.inchiKey === inchiKey) : undefined;
+  if (!override) return ranked;
+  const strip = raw => withoutRacemate(raw.replace(/^!/, "").trim());
+  const raw = `${nameColumn}|${opsinColumn}`.split("|").map(name => name.trim()).filter(Boolean);
+  const own = new Set(raw.map(strip));
+  const marked = new Set(raw.filter(name => name.startsWith("!")).map(name => strip(name).toLowerCase()));
+  const fifth = new Set(opsinColumn.split("|").map(strip).filter(Boolean));
+  const refuse = why => {
+    throw new Error(`build-name-index: override "${override.name}" for ${inchiKey} refused: ${why}`);
+  };
+  if (!own.has(override.name)) refuse("not one of the row's own names");
+  if (!eligibleName(override.name)) refuse("not an English-looking chemical name (eligibleName)");
+  if (marked.has(override.name.toLowerCase())) refuse("marked `!` in the row (a brand or lookup preference)");
+  const waives = override.exception?.waives;
+  if (override.exception) {
+    if (waives !== "provenance" && waives !== "spelling") refuse(`unknown exception "${waives}"`);
+    if (typeof override.exception.reason !== "string" || override.exception.reason.trim() === "") refuse("exception without a reason");
+    if (!Array.isArray(override.exception.resolvedBy) || override.exception.resolvedBy.length === 0) refuse("exception without names to resolve");
+  }
+  const provenance = fifth.has(override.name);
+  if (!provenance && waives !== "provenance") refuse("not in column 5, so no English chemical-name provenance (OPSIN's)");
+  if (provenance && waives === "provenance") refuse("stale exception: the name is in column 5");
+  // The ranking's own spelling check, against the row's candidates and the override itself.
+  const candidates = [...fifth].filter(name => eligibleName(name) && !marked.has(name.toLowerCase()));
+  const others = new Set([...candidates, override.name].map(name => name.toLowerCase()));
+  const foreign = foreignSpelling(override.name, others);
+  if (foreign && waives !== "spelling") refuse("a non-English spelling of another of the row's names (foreignSpelling)");
+  if (!foreign && waives === "spelling") refuse("stale exception: the spelling check passes");
+  return capitalised(override.name);
 }
 
 /** A row's names, both columns, `!` markers stripped, lowercased. */
@@ -212,30 +308,44 @@ export function nameUsage(rows) {
  * The index of a dictionary's text: { format, entries } with entries an object from ID code to name, keys in
  * sorted order; and counts of what was read, skipped and found ambiguous.
  */
-export function buildNameIndex(tsvText, OCL) {
+export function buildNameIndex(tsvText, OCL, overrides = NAME_OVERRIDES) {
   const names = new Map();
   const ambiguous = new Set();
-  const stats = { rows: 0, named: 0, skippedParts: 0, skippedStereo: 0, skippedNoName: 0, unreadable: 0, ambiguous: 0 };
+  const used = new Set();
+  // Rows an override is keyed to: the override, and the row's ID code once read (or why it has none).
+  const claimed = [];
+  const stats = { rows: 0, named: 0, skippedParts: 0, skippedStereo: 0, skippedNoName: 0, unreadable: 0, ambiguous: 0, overridden: 0 };
   const rows = tsvText.split("\n").filter(Boolean).map(line => {
-    const [smiles, nameColumn, , , opsinColumn] = line.split("\t");
-    return { smiles, nameColumn, opsinColumn };
+    const [smiles, nameColumn, , inchiKey, opsinColumn] = line.split("\t");
+    return { smiles, nameColumn, inchiKey: inchiKey?.trim(), opsinColumn };
   });
   const usage = nameUsage(rows);
-  for (const { smiles, nameColumn, opsinColumn } of rows) {
+  for (const { smiles, nameColumn, inchiKey, opsinColumn } of rows) {
     stats.rows++;
+    const override = inchiKey ? overrides.find(entry => entry.inchiKey === inchiKey) : undefined;
+    const claim = override ? { override, idcode: undefined, why: undefined } : undefined;
+    if (claim) {
+      used.add(inchiKey);
+      claimed.push(claim);
+    }
     if (!smiles || smiles.length > 400) {
       stats.unreadable++;
+      if (claim) claim.why = "its row's SMILES is missing or too long";
       continue;
     }
     if (smiles.includes(".")) {
       stats.skippedParts++;
+      if (claim) claim.why = "its row is of several parts";
       continue;
     }
     if (/[@/\\]/.test(smiles)) {
       stats.skippedStereo++;
+      if (claim) claim.why = "its row states a configuration";
       continue;
     }
-    const name = chooseName(nameColumn, opsinColumn, usage);
+    const ranked = chooseName(nameColumn, opsinColumn, usage);
+    const name = applyOverride(inchiKey, nameColumn, opsinColumn, ranked, overrides);
+    if (override && name !== ranked) stats.overridden++;
     if (name === undefined) {
       stats.skippedNoName++;
       continue;
@@ -244,13 +354,14 @@ export function buildNameIndex(tsvText, OCL) {
     try {
       idcode = OCL.Molecule.fromSmiles(smiles).getIDCode();
     } catch {
-      stats.unreadable++;
-      continue;
+      idcode = undefined;
     }
     if (!idcode) {
       stats.unreadable++;
+      if (claim) claim.why = `its row's SMILES "${smiles}" is unreadable`;
       continue;
     }
+    if (claim) claim.idcode = idcode;
     if (ambiguous.has(idcode)) continue;
     if (names.has(idcode)) {
       if (names.get(idcode) !== name) {
@@ -261,13 +372,22 @@ export function buildNameIndex(tsvText, OCL) {
     }
     names.set(idcode, name);
   }
+  // Every override whose row was read must name that row's ID code in the final index.
+  const missing = claimed.filter(({ override, idcode }) => idcode === undefined || names.get(idcode) !== capitalised(override.name))
+    .map(({ override, idcode, why }) => `"${override.name}" (${override.inchiKey}): ${why ?? (ambiguous.has(idcode)
+      ? "its ID code is ambiguous, another row of the same structure gives another name"
+      : `its ID code is named "${names.get(idcode)}"`)}`);
+  if (missing.length > 0) {
+    throw new Error(`build-name-index: ${missing.length} override(s) missing from the final index: ${missing.join("; ")}; review NAME_OVERRIDES against the dictionary`);
+  }
   const entries = {};
   for (const idcode of [...names.keys()].sort()) {
     entries[idcode] = names.get(idcode);
     stats.named++;
   }
   stats.ambiguous = ambiguous.size;
-  return { index: { format: NAME_INDEX_FORMAT, entries }, stats };
+  const unusedOverrides = overrides.filter(entry => !used.has(entry.inchiKey)).map(entry => entry.inchiKey);
+  return { index: { format: NAME_INDEX_FORMAT, entries }, stats, unusedOverrides };
 }
 
 function argument(args, flag) {
@@ -278,14 +398,21 @@ function argument(args, flag) {
 export function main(args = process.argv.slice(2)) {
   const out = argument(args, "--out");
   if (!out) throw new Error("usage: node scripts/build-name-index.mjs --out <path> [--dictionary <path>]");
-  const dictionary = argument(args, "--dictionary") ?? resolve(repoRoot, "data/names/dictionary.tsv.gz");
+  const given = argument(args, "--dictionary");
+  const dictionary = given ?? resolve(repoRoot, "data/names/dictionary.tsv.gz");
   const started = Date.now();
   const text = gunzipSync(readFileSync(dictionary)).toString("utf8");
-  const { index, stats } = buildNameIndex(text, loadOpenChemLib());
+  const { index, stats, unusedOverrides } = buildNameIndex(text, loadOpenChemLib());
+  if (unusedOverrides.length > 0) {
+    const message = `build-name-index: ${unusedOverrides.length} override(s) matched no row: ${unusedOverrides.join(", ")}`;
+    // The committed dictionary must use every reviewed override; a dictionary given for a test or trial only warns.
+    if (given === undefined) throw new Error(`${message}; review NAME_OVERRIDES against the dictionary`);
+    process.stderr.write(`${message}\n`);
+  }
   const json = `${JSON.stringify(index)}\n`;
   mkdirSync(dirname(resolve(out)), { recursive: true });
   writeFileSync(out, json);
-  process.stderr.write(`build-name-index: ${stats.named} names from ${stats.rows} rows (${stats.ambiguous} ambiguous ID codes, ${stats.skippedParts} rows of several parts, ${stats.skippedStereo} stating stereo, ${stats.skippedNoName} without an English chemical name, ${stats.unreadable} unreadable); ${json.length} bytes in ${((Date.now() - started) / 1000).toFixed(1)} s -> ${out}\n`);
+  process.stderr.write(`build-name-index: ${stats.named} names from ${stats.rows} rows (${stats.overridden} by override, ${stats.ambiguous} ambiguous ID codes, ${stats.skippedParts} rows of several parts, ${stats.skippedStereo} stating stereo, ${stats.skippedNoName} without an English chemical name, ${stats.unreadable} unreadable); ${json.length} bytes in ${((Date.now() - started) / 1000).toFixed(1)} s -> ${out}\n`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main();
