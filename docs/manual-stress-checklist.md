@@ -1667,6 +1667,11 @@ edit, and names no commercial drawing program anywhere.
   and reload at once: the hint is back. Start over asks first. In a private window with storage blocked, the
   page says the draft will not survive a reload.
 - Layout: at 375 px and sideways nothing is clipped or scrolls sideways; every control is at least 24 px.
+- On a real iPhone (Safari): tap the paste box, a tile's Name, Hint and Time limit, a level title and the
+  level select. The page does not zoom in, and the Add button stays on screen while the keyboard is up.
+  Pinch-to-zoom of the page still works. On the canvas, with the bond tool, press one finger, drag a little,
+  then put a second finger down and pinch: no bond is drawn, during or after, and Step 2 gets no extra
+  problem. Lift both fingers, then draw a bond with one finger: it draws.
 - Console and network: no Content-Security-Policy errors; the checks worker loads from the site;
   `/builder/name-index.json` is fetched by the Problem Setter only (the game at `/` never asks for it).
 

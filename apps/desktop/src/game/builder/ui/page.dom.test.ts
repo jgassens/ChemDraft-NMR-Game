@@ -12,6 +12,9 @@ import {
 } from "@chemdraft/chem-core";
 import { createSmilesMolecule, SMILES_PASTE_SOURCE } from "@chemdraft/document-workflow-core";
 import { depictSmiles2D } from "@chemdraft/ocl-adapter";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import * as OCL from "openchemlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseStructuresFile } from "../../mark/structuresFile";
@@ -1055,5 +1058,98 @@ describe("M: one name per thing", () => {
     expect(exported).not.toContain("DRAFT_RESTORE_REFUSED");
     expect(DRAFT_RESTORE_REFUSED).toBe("DraftRestoreRefused");
     expect(DRAFT_RESTORE_REFUSED_NOTICE).toMatch(/could not be reopened unchanged/);
+  });
+});
+
+describe("N: text fields never make iOS zoom the page", () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  // iOS Safari zooms into a focused field whose text is under 16 px and stays zoomed after the keyboard closes.
+  // jsdom's getComputedStyle ignores specificity, so the stylesheet is read here: every rule of builder.css
+  // (in any media block, so phones and touch screens included) that sets the font size of one of the page's
+  // fields must set at least 16 px, and at least one rule outside any media block must set it, so no field is
+  // left with the body's 15 px on any device.
+  const css = readFileSync(join(here, "builder.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  interface Rule { selectors: string[]; declarations: string; media: string }
+  /** Selector lists split at their top-level commas (not those inside :is(...)). */
+  const splitSelectors = (prelude: string) => {
+    const parts: string[] = [];
+    let depth = 0, start = 0;
+    for (let index = 0; index < prelude.length; index++) {
+      const char = prelude[index];
+      if (char === "(") depth++;
+      else if (char === ")") depth--;
+      else if (char === "," && depth === 0) { parts.push(prelude.slice(start, index).trim()); start = index + 1; }
+    }
+    parts.push(prelude.slice(start).trim());
+    return parts.filter(Boolean);
+  };
+  const rulesOf = (text: string, media: string): Rule[] => {
+    const rules: Rule[] = [];
+    let at = 0;
+    while (at < text.length) {
+      const open = text.indexOf("{", at);
+      if (open < 0) break;
+      const prelude = text.slice(at, open).trim();
+      if (prelude.startsWith("@")) {
+        let depth = 1, end = open + 1;
+        for (; depth > 0; end++) depth += text[end] === "{" ? 1 : text[end] === "}" ? -1 : 0;
+        rules.push(...rulesOf(text.slice(open + 1, end - 1), prelude));
+        at = end;
+      } else {
+        const close = text.indexOf("}", open);
+        rules.push({ selectors: splitSelectors(prelude), declarations: text.slice(open + 1, close), media });
+        at = close + 1;
+      }
+    }
+    return rules;
+  };
+  /** The font size a rule's declarations leave in px (the last of font-size and the font shorthand), "inherit", or undefined. */
+  const fontSizeOf = (declarations: string): number | "inherit" | "unknown" | undefined => {
+    let size: number | "inherit" | "unknown" | undefined;
+    for (const declaration of declarations.split(";")) {
+      const colon = declaration.indexOf(":");
+      if (colon < 0) continue;
+      const property = declaration.slice(0, colon).trim();
+      const value = declaration.slice(colon + 1).trim();
+      if (property !== "font" && property !== "font-size") continue;
+      if (/^(inherit|initial|unset|revert)$/.test(value)) { size = "inherit"; continue; }
+      const length = /(?:^|\s)(\d*\.?\d+)(px|rem)\b/.exec(value);
+      size = length ? Number(length[1]) * (length[2] === "rem" ? 16 : 1) : "unknown";
+    }
+    return size;
+  };
+  const rules = rulesOf(css, "");
+
+  it("sets 16 px or more for the paste box, names, hints, time limits, level titles and the level select", async () => {
+    const { surface, page, root } = await mount();
+    root.id = "builder-root";
+    place(surface, ETHYL_ACETATE);
+    await page.settle();
+    await next(page);
+    await click(page, byId("b-add-level"));
+    const fields = [...root.querySelectorAll<HTMLElement>("input, textarea, select")]
+      .filter(field => (field as HTMLInputElement).type !== "file" && !field.closest(".b-editor"));
+    const described = fields.map(field => field.id || field.className || field.closest("label")?.className || field.tagName);
+    expect(described).toEqual(expect.arrayContaining(["b-paste-box", "b-name", "b-hint", "b-time", "b-level-select", "b-level-title"]));
+    expect(fields.filter(field => field.matches(".b-level-title input"))).toHaveLength(2);
+    for (const [index, field] of fields.entries()) {
+      const sizes = rules.flatMap(rule => {
+        const size = fontSizeOf(rule.declarations);
+        return size !== undefined && rule.selectors.some(selector => field.matches(selector))
+          ? [{ selector: rule.selectors.join(", "), media: rule.media, size }] : [];
+      });
+      expect(sizes.length, `${described[index]} has a font size of its own`).toBeGreaterThan(0);
+      expect(sizes.some(entry => entry.media === ""), `${described[index]} is sized on every device`).toBe(true);
+      for (const entry of sizes) {
+        expect(typeof entry.size === "number" && entry.size >= 16, `${described[index]}: ${entry.selector} ${entry.media} gives ${entry.size}`).toBe(true);
+      }
+    }
+  });
+
+  it("leaves page zoom enabled", () => {
+    const html = readFileSync(join(here, "..", "..", "..", "..", "builder", "index.html"), "utf8");
+    const viewport = /<meta name="viewport" content="([^"]*)"/.exec(html)?.[1];
+    expect(viewport).toBeDefined();
+    expect(viewport).not.toMatch(/user-scalable\s*=\s*(no|0)|maximum-scale/);
   });
 });

@@ -76,7 +76,7 @@ body.builder-body {
 .b-paste-row { display: flex; gap: 8px; align-items: stretch; }
 #b-paste-box {
   flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 8px 10px; resize: vertical;
-  border: 1px solid #94a3b8; border-radius: 10px; font: 14px/1.4 "JetBrains Mono", ui-monospace, monospace;
+  border: 1px solid #94a3b8; border-radius: 10px; font: 16px/1.4 "JetBrains Mono", ui-monospace, monospace;
 }
 .b-upload label { cursor: pointer; }
 .b-report { margin: 10px 0; }
@@ -98,7 +98,7 @@ body.builder-body {
 .b-level-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 .b-level-title { display: flex; align-items: center; gap: 8px; flex: 1 1 220px; min-width: 0; font-weight: 700; }
 .b-level-label { white-space: nowrap; }
-.b-level-title input { flex: 1 1 auto; min-width: 0; min-height: 36px; padding: 4px 10px; border: 1px solid #94a3b8; border-radius: 10px; font: inherit; font-weight: 600; }
+.b-level-title input { flex: 1 1 auto; min-width: 0; min-height: 36px; padding: 4px 10px; border: 1px solid #94a3b8; border-radius: 10px; font: inherit; font-size: 16px; font-weight: 600; }
 .b-level-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 10px; min-height: 56px; border-radius: 12px; }
 .b-level-list.b-level-empty::before { content: attr(data-empty-text); align-self: center; padding: 12px; color: #64748b; font-size: .9rem; }
 .b-level-list.b-drop-into { outline: 3px dashed #6366f1; outline-offset: 2px; }
@@ -115,7 +115,7 @@ body.builder-body {
 .b-tile-moves { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .b-move { width: 36px; height: 36px; padding: 0; border: 1px solid #cbd5e1; border-radius: 8px; background: white; font: inherit; font-weight: 700; cursor: pointer; }
 .b-move:disabled { opacity: .35; cursor: default; }
-.b-level-select { min-height: 36px; max-width: 9.5rem; padding: 4px 6px; border: 1px solid #cbd5e1; border-radius: 8px; background: white; font: inherit; font-size: .85rem; }
+.b-level-select { min-height: 36px; max-width: 9.5rem; padding: 4px 6px; border: 1px solid #cbd5e1; border-radius: 8px; background: white; font: inherit; font-size: 16px; }
 .b-structure-host { display: flex; flex-direction: column; align-items: center; min-width: 0; overflow: hidden; }
 .b-structure { display: block; max-width: 100%; height: auto; overflow: visible; }
 .b-structure .b-bond { stroke: #1e293b; stroke-width: 1.8; stroke-linecap: round; }
@@ -153,8 +153,14 @@ body.builder-body {
 .b-fields { display: flex; flex-direction: column; gap: 6px; }
 .b-fields[hidden] { display: none; }
 .b-fields label { display: flex; flex-direction: column; gap: 2px; font-size: .8rem; font-weight: 600; color: #475569; }
-.b-fields input { width: 100%; min-width: 0; min-height: 36px; padding: 4px 10px; border: 1px solid #94a3b8; border-radius: 10px; font: inherit; font-size: .95rem; color: #1e293b; }
+.b-fields input { width: 100%; min-width: 0; min-height: 36px; padding: 4px 10px; border: 1px solid #94a3b8; border-radius: 10px; font: inherit; font-size: 16px; color: #1e293b; }
 .b-fields input[aria-invalid="true"] { border-color: #be123c; background: #fff1f2; }
+
+/* Text fields: iOS Safari zooms the page into any focused field whose text is under 16 px, and leaves it zoomed
+   once the keyboard closes (the paste box's Add button was pushed off-screen). Every field of the page's own is
+   16 px on every device (the rules above say so too); this rule catches any field added without one. The
+   editor's own fields inside the canvas keep the editor's sizes. Page zoom stays enabled (builder/index.html). */
+#builder-root :is(input, textarea, select):not(.b-editor *) { font-size: 16px; }
 
 /* Phones: one column, the canvas shorter, the toolbar wrapping. */
 @media (max-width: 480px) {
