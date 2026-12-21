@@ -30,6 +30,7 @@ import { STEREO_REFUSAL, TOO_MANY_MOLECULES } from "../core/readMolecule";
 import { checkBuilderSet } from "../core/writeStructuresFile";
 import { CORRUPT_DRAFT_NOTICE, DRAFT_KEY, STORAGE_DENIED_NOTICE, STORAGE_FULL_NOTICE } from "./draft";
 import { PASTE_HELP, STEP1_LEAD } from "./markup";
+import { SCROLL_INDICATOR_CLASS } from "./scrollIndicator";
 import { MAX_BUILDER_PROBLEMS } from "../core/limits";
 import { DRAFT_RESTORE_REFUSED } from "../../mark/drawSurface";
 import { BOND_HIT_PX, MAX_ZOOM_BOND_PX, segmentDistance, type HitSegment } from "./depiction";
@@ -191,6 +192,23 @@ describe("step 1: structures", () => {
     expect(links[0]!.getAttribute("href")).toBe("/");
     expect(links[0]!.textContent).toBe("game.chemdraft.ai");
     expect(byId("b-step2").textContent).toContain("Tap a single bond to cut it or join it again");
+  });
+
+  it("puts up its own scroll indicators for the cut view and the page, outside the editor, and takes them down on dispose", async () => {
+    const { page } = await mount();
+    const indicators = () => [...document.querySelectorAll<HTMLElement>(`.${SCROLL_INDICATOR_CLASS}`)];
+    expect(indicators().length).toBeGreaterThanOrEqual(2);
+    expect(indicators().some(element => element.parentElement === byId("b-zoom-view").parentElement)).toBe(true);
+    for (const element of indicators()) {
+      expect(element.getAttribute("aria-hidden")).toBe("true");
+      expect(element.style.pointerEvents).toBe("none");
+      expect(byId("b-editor").contains(element)).toBe(false);
+      // Nothing to show: jsdom lays nothing out, so nothing overflows.
+      expect(element.hidden).toBe(true);
+    }
+    page.dispose();
+    mounted = mounted.filter(entry => entry.page !== page);
+    expect(indicators()).toHaveLength(0);
   });
 
   it("keeps Next disabled with its reason until there is a molecule", async () => {
