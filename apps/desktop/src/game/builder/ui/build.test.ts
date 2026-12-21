@@ -132,6 +132,33 @@ describe("the Problem Setter page's CSS", () => {
     expect(rule(".b-zoom")).toContain("position: fixed");
   });
 
+  it("shows always-visible scrollbars on the page, the Step 1 canvas and the cut view, scoped to this page", () => {
+    const scrollers = ["html:root", ".builder-body .b-editor .canvas-region", ".builder-body .b-zoom-view"];
+    const ruleFor = (pseudo: string) => {
+      const prelude = scrollers.map(selector => `${selector}${pseudo}`).join(", ");
+      return rule(prelude);
+    };
+    // Classic (non-overlay) scrollbars in WebKit, iOS Safari included, and Chromium.
+    const bar = ruleFor("::-webkit-scrollbar");
+    expect(px(bar, "width")).toBeGreaterThanOrEqual(8);
+    expect(px(bar, "height")).toBeGreaterThanOrEqual(8);
+    expect(ruleFor("::-webkit-scrollbar-track")).toMatch(/background: #[0-9a-f]+/);
+    expect(ruleFor("::-webkit-scrollbar-thumb")).toMatch(/background: #[0-9a-f]+/);
+    // Firefox: the standard properties, only where the pseudo-elements do not exist (a set scrollbar-color makes
+    // WebKit and Chromium ignore them).
+    const firefox = css.slice(css.indexOf("@supports not selector(::-webkit-scrollbar) {"));
+    expect(firefox.startsWith("@supports not selector(::-webkit-scrollbar) {")).toBe(true);
+    const standard = new RegExp(`\\{\\s*${scrollers.join(", ").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{([^}]*)\\}`).exec(firefox)?.[1] ?? "";
+    expect(standard).toContain("scrollbar-width: auto");
+    expect(standard).toMatch(/scrollbar-color: #[0-9a-f]+ #[0-9a-f]+/);
+    expect(css).not.toContain("scrollbar-width: none");
+    // Every scrollbar rule is this page's: no bare ::-webkit-scrollbar that would reach elsewhere.
+    expect(css.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/(?:^|[,}\s])::-webkit-scrollbar/);
+    // The canvas really scrolls: the editor's .canvas-region is its scroll container, and the zoom view scrolls.
+    expect(read("src/App.css")).toMatch(/\.canvas-region \{[^}]*overflow: auto;/);
+    expect(rule(".b-zoom-view")).toContain("overflow: auto");
+  });
+
   it("puts nothing behind hover and lets nothing overflow sideways", () => {
     expect(css).not.toContain(":hover");
     expect(rule("#builder-root")).toContain("overflow-x: hidden");

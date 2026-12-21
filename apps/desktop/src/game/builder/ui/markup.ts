@@ -3,6 +3,8 @@
  * with its toolbar, paste box and upload; Step 2 is the problems, by level, with the enlarged cut view. Public
  * text names no commercial drawing program.
  */
+import { MAX_BUILDER_PROBLEMS } from "../core/limits";
+
 export const BUILDER_PAGE_TITLE = "Problem Setter — NMR Match";
 /** The page's heading. */
 export const BUILDER_HEADING = "Problem Setter";
@@ -12,6 +14,14 @@ export const PASTE_HELP =
   "Pastes from other drawing programs are not supported. In ChemDraft use Edit > Copy As > SMILES, paste a SMILES, or upload a .cdx, .cdxml or .chemdraft file.";
 
 /** Step 1's one line on drawn alkenes. */
+/** Step 1's lead: what to put on the canvas, and what the next page sets (the owner's words). */
+export const STEP1_LEAD =
+  `Draw, paste or upload all the molecules you'd like (up to ${MAX_BUILDER_PROBLEMS}). They don't need to be neatly arranged; just draw them as you want them to be. On the next page you can set, for each molecule, where its fragments form, its name and its time limit.`;
+
+/** Step 2's line on where the downloaded file goes. The link is root-relative, so it opens the game on any host. */
+export const STEP2_UPLOAD_HTML =
+  `Done downloads a file, structures.js. To play your problem set, open <a href="/">game.chemdraft.ai</a>, press the folder button (Load structures.js) and pick that file.`;
+
 export const ALKENE_NOTE =
   "A double bond drawn on the canvas states E or Z by its shape. The game's fragments carry no stereo, so such a molecule needs your OK to be played without it.";
 
@@ -34,7 +44,7 @@ export const BUILDER_BODY_HTML = `
 
 <section id="b-step1" class="b-step" aria-labelledby="b-step1-title">
   <h2 id="b-step1-title" class="b-visually-hidden">Step 1: structures</h2>
-  <p class="b-lead">Draw the molecules, paste SMILES, or upload a file. Each molecule on the canvas becomes one problem.</p>
+  <p class="b-lead" id="b-step1-lead">${STEP1_LEAD}</p>
   <p class="b-small">${ALKENE_NOTE}</p>
   <div id="b-toolbar" class="b-toolbar" role="toolbar" aria-label="Drawing tools">
     ${tool("bond-1", "Single bond (1)", `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L19 5"/></svg>`)}
@@ -78,6 +88,7 @@ export const BUILDER_BODY_HTML = `
   </div>
   <p class="b-small">Tap a single bond to cut it or join it again; Zoom shows a molecule large enough to tap each bond. The game deals one card per piece; the piece marked Start here comes first. Drag a problem by its handle (on a phone, press and hold it), or use its arrow buttons.</p>
   <div id="b-levels" class="b-levels"></div>
+  <p class="b-small" id="b-step2-upload">${STEP2_UPLOAD_HTML}</p>
   <div class="b-nav">
     <button type="button" id="b-add-level" class="b-button">Add a level</button>
     <span id="b-done-reason" class="b-small"></span>
