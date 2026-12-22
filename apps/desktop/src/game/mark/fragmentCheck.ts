@@ -415,6 +415,26 @@ function search(targetSmiles: string, target: Target, pieces: readonly Piece[], 
   return place();
 }
 
+/**
+ * Whether the answer to a deal leaves a card unused, knowable the moment it is dealt. Every target atom is
+ * covered by exactly one whole card (see `search`), and a hydrogen card only stands for a hydrogen an open
+ * valence already gives. Hydrogen cards are left out of the count: a deal has a spare card when its other
+ * cards hold more atoms than the target, or one of them has no atom. Equal counts mean every such card is
+ * needed. Reads the target and the cards only; never the player's moves. False when the target cannot be read.
+ */
+export function dealHasSpareCard(targetSmiles: string, templates: readonly FragmentTemplate[]): boolean {
+  if (templates.length === 0) return false;
+  let target: Target;
+  try {
+    target = readTarget(targetSmiles);
+  } catch {
+    return false;
+  }
+  const pieces = templates.map(pieceOf).filter((_, index) => !isHydrogenTemplate(templates[index]));
+  if (pieces.some(piece => piece.atoms.length === 0)) return true;
+  return pieces.reduce((sum, piece) => sum + piece.atoms.length, 0) > target.atoms.length;
+}
+
 const dealChecks = new Map<string, FragmentCheck>();
 
 /**
