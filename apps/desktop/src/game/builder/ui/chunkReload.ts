@@ -1,104 +1,98 @@
 /**
- * Recovery from a code file that would not load (/builder/): a tab left open across a deploy asks for chunks the
- * new build replaced, or asks while the deploy is still spreading. The load is retried a little, then the page is
- * reloaded once to pick up the new build. The guard is a time stamp in sessionStorage: without it (or offline)
- * nothing is reloaded, and a page that is itself the reload reloads again only after its canvas has come up.
+ * A code file of the drawing canvas that would not load (/builder/): the load is tried again, twice. Nothing here
+ * reloads the page; a canvas still missing says so, with the tutor's own Reload button (page.ts).
  *
- * A browser may remember a failed import() for the life of the document (the same URL fails again at once), so a
- * retry does not replace the reload.
+ * A failed stylesheet needs more than a retry: Vite's preload never asks for that file again, so the next import()
+ * would succeed without it. Each one reported (vite:preloadError) is loaded here by hand, and the canvas does not
+ * come up until it is in.
  */
-export const CHUNK_RELOAD_KEY = "chemdraft-builder-chunk-reload";
-export const CHUNK_RELOAD_WINDOW_MS = 60_000;
 export const CHUNK_RETRY_DELAYS_MS: readonly number[] = [1000, 3000];
 
-/** Chrome and Edge, Firefox, Safari, then either browser given a page in place of a script. */
-const SCRIPT_FAILED = /dynamically imported module|Importing a module script failed|is not a valid JavaScript MIME type|disallowed MIME type/i;
-/** Vite's preload of a chunk's stylesheet. It never asks for that file again, so a retry would load without it. */
-const STYLESHEET_FAILED = /Unable to preload CSS/i;
+/** A rejected import() of a script, as Chrome and Edge, Firefox and Safari word it (Safari, also for a page served as one). */
+const SCRIPT_FAILED = [
+  /^Failed to fetch dynamically imported module: \S+$/,
+  /^error loading dynamically imported module(: \S+)?$/,
+  /^Importing a module script failed\.$/,
+  /^'[^']*' is not a valid JavaScript MIME type\.?$/
+];
+/** Vite's preload of a chunk's stylesheet. */
+const STYLESHEET_FAILED = /^Unable to preload CSS for (\S+)$/;
 
-const messageOf = (error: unknown) => String((error as { message?: unknown } | null | undefined)?.message ?? "");
+const stylesheetOf = (error: unknown) => (error instanceof Error ? STYLESHEET_FAILED.exec(error.message)?.[1] : undefined);
 
-/** Whether `error` is a code or style file that could not be fetched (not a fault in code that did load). */
+/** Whether `error` is a script or style file that could not be fetched (not a fault in code that did load). */
 export function isChunkLoadError(error: unknown): boolean {
-  return SCRIPT_FAILED.test(messageOf(error)) || STYLESHEET_FAILED.test(messageOf(error));
+  if (stylesheetOf(error) !== undefined) return true;
+  return error instanceof TypeError && SCRIPT_FAILED.some(pattern => pattern.test(error.message));
 }
 
-export interface ChunkRecoveryOptions {
-  reload(): void;
-  /** sessionStorage, or undefined when the browser denies it. */
-  storage: Storage | undefined;
-  now?(): number;
+/**
+ * Ask for a stylesheet again, in the failed link's place (so the rules keep their order). A link that fails stays
+ * there to mark it.
+ */
+export function loadStylesheet(doc: Document, href: string): Promise<void> {
+  const failed = [...doc.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].find(link => link.getAttribute("href") === href);
+  return new Promise((resolve, reject) => {
+    const link = doc.createElement("link");
+    link.rel = "stylesheet";
+    link.crossOrigin = "";
+    link.href = href;
+    link.addEventListener("load", () => resolve());
+    link.addEventListener("error", () => reject(new Error(`Unable to preload CSS for ${href}`)));
+    if (failed) failed.replaceWith(link);
+    else doc.head.append(link);
+  });
+}
+
+export interface ChunkRetryOptions {
+  /** Where Vite reports a failed preload: the page's window. */
+  target: EventTarget;
+  loadStylesheet(href: string): Promise<void>;
+  /** True once the load is no longer wanted: nothing more is tried. */
+  cancelled(): boolean;
   delay?(ms: number): Promise<void>;
-  online?(): boolean;
 }
 
-export interface ChunkRecovery {
-  /** `load`, tried again after each delay while it fails to fetch a script; then its last error. */
-  retry<T>(load: () => Promise<T>, cancelled?: () => boolean): Promise<T>;
-  /**
-   * Reload the page, unless one was made within the window. `beforeReload` saves the work; false from it (the work
-   * could not be saved) leaves the page as it is. Returns whether the page is reloading.
-   */
-  reloadOnce(beforeReload: () => boolean): boolean;
-  /** The canvas is up: a later failure is a new one. */
-  loaded(): void;
-  /** The tutor's own Reload button: no guard. */
-  reload(): void;
-}
-
-export function createChunkRecovery(options: ChunkRecoveryOptions): ChunkRecovery {
-  const { storage } = options;
-  const now = options.now ?? Date.now;
+/**
+ * Run `load`, again after each delay while a file of it fails to load; then throw the last failure. An attempt also
+ * fails when any preload was reported failed while it ran, whatever `load` answered. Any other error is thrown at
+ * once. `load` should settle only when all of its imports have, so no failure of one attempt arrives after the next.
+ */
+export async function loadWithRetry(load: () => Promise<unknown>, options: ChunkRetryOptions): Promise<void> {
   const delay = options.delay ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
-  const recent = () => {
-    try {
-      const saved = storage?.getItem(CHUNK_RELOAD_KEY);
-      return saved != null && Math.abs(now() - Number(saved)) < CHUNK_RELOAD_WINDOW_MS;
-    } catch {
-      return true; // A guard that cannot be read allows nothing.
-    }
+  /** Stylesheets reported failed and not loaded since. */
+  const missing = new Set<string>();
+  let reported: unknown;
+  const onPreloadError = (event: Event & { payload?: unknown }) => {
+    if (!isChunkLoadError(event.payload)) return;
+    reported = event.payload;
+    const href = stylesheetOf(event.payload);
+    if (href === undefined) return; // A script's failure also rejects its import(): Vite is left to throw it.
+    missing.add(href);
+    // Handled here. Vite goes on to report the preload's other failed stylesheets instead of stopping at this one.
+    event.preventDefault();
   };
-  let arrivedByReload = recent();
-
-  return {
-    async retry(load, cancelled = () => false) {
-      for (let attempt = 0; ; attempt++) {
-        try {
-          return await load();
-        } catch (error) {
-          const wait = CHUNK_RETRY_DELAYS_MS[attempt];
-          if (wait === undefined || !SCRIPT_FAILED.test(messageOf(error)) || cancelled()) throw error;
-          await delay(wait);
-          if (cancelled()) throw error;
-        }
-      }
-    },
-    reloadOnce(beforeReload) {
-      if (!storage || arrivedByReload || recent() || options.online?.() === false || !beforeReload()) return false;
-      try {
-        storage.setItem(CHUNK_RELOAD_KEY, String(now()));
-      } catch {
-        return false;
-      }
-      options.reload();
-      return true;
-    },
-    loaded() {
-      arrivedByReload = false;
-    },
-    reload() {
-      options.reload();
-    }
-  };
-}
-
-/** The page's own reload, sessionStorage (reading the property may throw) and connection state. */
-export function pageChunkRecoveryOptions(win: Window): ChunkRecoveryOptions {
-  let storage: Storage | undefined;
+  options.target.addEventListener("vite:preloadError", onPreloadError);
   try {
-    storage = win.sessionStorage ?? undefined;
-  } catch {
-    storage = undefined;
+    for (let attempt = 0; ; attempt++) {
+      reported = undefined;
+      try {
+        const again = await Promise.allSettled([...missing].map(async href => {
+          await options.loadStylesheet(href);
+          missing.delete(href);
+        }));
+        for (const result of again) if (result.status === "rejected") throw result.reason;
+        await load();
+        if (reported !== undefined) throw reported;
+        return;
+      } catch (error) {
+        const wait = CHUNK_RETRY_DELAYS_MS[attempt];
+        if (wait === undefined || !isChunkLoadError(error) || options.cancelled()) throw error;
+        await delay(wait);
+        if (options.cancelled()) throw error;
+      }
+    }
+  } finally {
+    options.target.removeEventListener("vite:preloadError", onPreloadError);
   }
-  return { reload: () => win.location.reload(), storage, online: () => win.navigator.onLine !== false };
 }
