@@ -26,11 +26,19 @@ function downloadText(text: string, fileName: string): void {
 const root = document.getElementById("builder-root") ?? document.body.appendChild(document.createElement("main"));
 root.id = "builder-root";
 document.body.classList.add("builder-body");
+let canvas: typeof import("./surface") | undefined;
 mountBuilder(root, {
-  async createSurface(host, initialDocument) {
+  async loadSurface() {
     await new Promise<void>(resolve => afterFirstPaint(resolve));
-    const [{ createBuilderSurface }] = await Promise.all([import("./surface"), import("../../../MainWindow")]);
-    return createBuilderSurface(host, initialDocument);
+    const surface = import("./surface");
+    // The editor and the game layout it loads for itself (chemdraftSurface.tsx), so their files are retried too.
+    // Every import is waited for, also after one has failed: each failure belongs to this attempt (chunkReload.ts).
+    const results = await Promise.allSettled([surface, import("../../../MainWindow"), import("../../ui/GameLayout")]);
+    for (const result of results) if (result.status === "rejected") throw result.reason;
+    canvas = await surface;
+  },
+  async createSurface(host, initialDocument) {
+    return canvas!.createBuilderSurface(host, initialDocument);
   },
   nameLookup: createNameLookup(),
   storage: pageStorage(window),

@@ -1452,3 +1452,180 @@ describe("O: a name typed after a pasted SMILES", () => {
     expect(cleared.nameTyped).toBeUndefined();
   });
 });
+
+describe("O: a canvas code file that will not load (a tab open across a deploy)", () => {
+  const chunkError = () => new TypeError("Importing a module script failed.");
+  const cssError = () => new Error("Unable to preload CSS for /assets/surface-abc.css");
+  const noWait = { delay: async (_ms: number) => undefined, loadStylesheet: async (_href: string) => undefined };
+  const preloadError = (payload: Error) => {
+    const event = Object.assign(new Event("vite:preloadError", { cancelable: true }), { payload });
+    window.dispatchEvent(event);
+    return event;
+  };
+  const reloadButton = () => byId("b-editor").querySelector<HTMLButtonElement>(".b-reload");
+  const fakeCanvas = () => vi.fn(async (_host: HTMLElement, initial: ChemDraftDocument | undefined) => new FakeBuilderSurface(initial));
+  /** A saved Step 2 draft with one problem and a hint. */
+  async function step2Draft(): Promise<MemoryStorage> {
+    const storage = new MemoryStorage();
+    const { page, surface } = await mount({ storage });
+    place(surface, ACETONE);
+    await next(page);
+    type(tiles()[0]!.querySelector<HTMLInputElement>(".b-hint")!, "a ketone");
+    await page.settle();
+    page.dispose();
+    document.body.replaceChildren();
+    return storage;
+  }
+  /** A page whose canvas is not awaited, for what happens while it loads. */
+  function start(deps: Partial<BuilderDeps> & { storage: MemoryStorage }): BuilderPage {
+    const root = document.createElement("main");
+    document.body.append(root);
+    const page = mountBuilder(root, {
+      createSurface: fakeCanvas(), nameLookup: { lookup: async () => undefined }, smilesPasteDeps: async () => oclDeps,
+      download: () => undefined, confirm: () => true, saveDelayMs: 0, ...deps
+    });
+    mounted.push({ page, surface: undefined as unknown as FakeBuilderSurface, root, downloads: [], storage: deps.storage });
+    return page;
+  }
+
+  it("retries the canvas, which comes up on the second try with no reload", async () => {
+    const loadSurface = vi.fn().mockRejectedValueOnce(chunkError()).mockResolvedValue(undefined);
+    const delay = vi.fn(noWait.delay);
+    const reload = vi.fn();
+    const createSurface = fakeCanvas();
+    await mount({ loadSurface, createSurface, reload, loadRetry: { ...noWait, delay } });
+    expect(loadSurface).toHaveBeenCalledTimes(2);
+    expect(createSurface).toHaveBeenCalledTimes(1);
+    expect(delay.mock.calls).toEqual([[1000]]);
+    expect(reload).not.toHaveBeenCalled();
+    expect(reloadButton()).toBeNull();
+    expect(byId("b-editor").textContent).not.toContain(EDITOR_FAILED);
+  });
+
+  it("shows the failure after two retries, with a Reload button that only reloads, and the Step 2 draft keeps", async () => {
+    const storage = await step2Draft();
+    const loadSurface = vi.fn(async () => { throw chunkError(); });
+    const createSurface = fakeCanvas();
+    const reload = vi.fn();
+    await mount({ storage, loadSurface, createSurface, reload, saveDelayMs: 60_000, loadRetry: noWait });
+    expect(loadSurface).toHaveBeenCalledTimes(3);
+    expect(createSurface).not.toHaveBeenCalled();
+    expect(byId("b-editor").textContent).toContain(EDITOR_FAILED);
+    expect(byId("b-next-reason").textContent).toBe(EDITOR_FAILED);
+    expect(reload).not.toHaveBeenCalled();
+    const writes = vi.spyOn(storage, "setItem");
+    reloadButton()!.click();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(writes).not.toHaveBeenCalled();
+    // The browser's own pagehide, as the page goes.
+    window.dispatchEvent(new Event("pagehide"));
+    const saved = JSON.parse(storage.getItem(DRAFT_KEY)!);
+    expect(saved.step).toBe(2);
+    expect(saved.problems).toMatchObject([{ hint: "a ketone" }]);
+  });
+
+  it("does not retry any other failure, of the code or of the canvas itself", async () => {
+    const fault = new ReferenceError("dynamically imported module is not defined");
+    const loadSurface = vi.fn(async () => { throw fault; });
+    await mount({ loadSurface, loadRetry: noWait });
+    expect(loadSurface).toHaveBeenCalledTimes(1);
+    expect(reloadButton()).not.toBeNull();
+    mounted.pop()!.page.dispose();
+    document.body.replaceChildren();
+
+    const createSurface = vi.fn(async () => { throw chunkError(); });
+    const loaded = vi.fn(async () => undefined);
+    await mount({ loadSurface: loaded, createSurface, loadRetry: noWait });
+    expect(loaded).toHaveBeenCalledTimes(1);
+    expect(createSurface).toHaveBeenCalledTimes(1);
+    expect(reloadButton()).not.toBeNull();
+  });
+
+  it("opens no canvas until a stylesheet reported late, after the first failure, has loaded", async () => {
+    const order: string[] = [];
+    const loadSurface = vi.fn().mockRejectedValueOnce(chunkError()).mockImplementation(async () => { order.push("code"); });
+    const createSurface = vi.fn(async () => { order.push("canvas"); return new FakeBuilderSurface(); });
+    await mount({
+      loadSurface, createSurface,
+      loadRetry: {
+        delay: async () => { expect(preloadError(cssError()).defaultPrevented).toBe(true); },
+        loadStylesheet: async href => { order.push(href); }
+      }
+    });
+    expect(order).toEqual(["/assets/surface-abc.css", "code", "canvas"]);
+  });
+
+  it("opens no canvas at all when a stylesheet never loads", async () => {
+    const loadSurface = vi.fn(async () => { preloadError(cssError()); });
+    const createSurface = fakeCanvas();
+    await mount({ loadSurface, createSurface, loadRetry: { ...noWait, loadStylesheet: async () => { throw cssError(); } } });
+    expect(createSurface).not.toHaveBeenCalled();
+    expect(byId("b-editor").textContent).toContain(EDITOR_FAILED);
+  });
+
+  it("drops the retry at Start over, and never reopens the discarded drawing", async () => {
+    const storage = await step2Draft();
+    const waiting = gate();
+    const backingOff = gate();
+    const loadSurface = vi.fn().mockRejectedValueOnce(chunkError()).mockResolvedValue(undefined);
+    const createSurface = fakeCanvas();
+    const page = start({
+      storage, loadSurface, createSurface,
+      loadRetry: { ...noWait, delay: () => { backingOff.open(); return waiting.promise; } }
+    });
+    await backingOff.promise;
+    byId("b-start-over").click();
+    waiting.open();
+    await page.ready;
+    await page.settle();
+    expect(loadSurface).toHaveBeenCalledTimes(1);
+    expect(createSurface).not.toHaveBeenCalled();
+    expect(reloadButton()).not.toBeNull();
+    expect(page.state.problems).toEqual({});
+    window.dispatchEvent(new Event("pagehide"));
+    const saved = JSON.parse(storage.getItem(DRAFT_KEY)!);
+    expect(saved.step).toBe(1);
+    expect(saved.problems).toEqual([]);
+  });
+
+  it("opens an empty canvas when Start over comes while the code is still loading", async () => {
+    const storage = await step2Draft();
+    const code = gate();
+    const createSurface = fakeCanvas();
+    const page = start({ storage, loadSurface: () => code.promise, createSurface });
+    byId("b-start-over").click();
+    code.open();
+    await page.ready;
+    await page.settle();
+    expect(createSurface.mock.calls.map(call => call[1])).toEqual([undefined]);
+    expect(page.step).toBe(1);
+    expect(byId("b-notice").textContent).toBe("");
+  });
+
+  it("drops the retry when the page is disposed", async () => {
+    const waiting = gate();
+    const backingOff = gate();
+    const loadSurface = vi.fn().mockRejectedValueOnce(chunkError()).mockResolvedValue(undefined);
+    const createSurface = fakeCanvas();
+    const page = start({
+      storage: new MemoryStorage(), loadSurface, createSurface,
+      loadRetry: { ...noWait, delay: () => { backingOff.open(); return waiting.promise; } }
+    });
+    await backingOff.promise;
+    page.dispose();
+    waiting.open();
+    await page.ready;
+    expect(loadSurface).toHaveBeenCalledTimes(1);
+    expect(createSurface).not.toHaveBeenCalled();
+  });
+
+  it("leaves a lazy load that fails under a working canvas to the browser", async () => {
+    const reload = vi.fn();
+    const { surface } = await mount({ reload });
+    expect(preloadError(chunkError()).defaultPrevented).toBe(false);
+    expect(preloadError(cssError()).defaultPrevented).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+    expect(surface.disposed).toBe(false);
+    expect(reloadButton()).toBeNull();
+  });
+});
