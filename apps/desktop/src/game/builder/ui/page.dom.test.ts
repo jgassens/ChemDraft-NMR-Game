@@ -30,6 +30,7 @@ import { FOREIGN_PASTE, type SmilesPasteDeps } from "../core/importStructures";
 import type { NameLookup } from "../core/nameLookup";
 import { STEREO_REFUSAL, TOO_MANY_MOLECULES } from "../core/readMolecule";
 import { checkBuilderSet } from "../core/writeStructuresFile";
+import { CHUNK_RELOAD_KEY } from "./chunkReload";
 import { CORRUPT_DRAFT_NOTICE, DRAFT_KEY, STORAGE_DENIED_NOTICE, STORAGE_FULL_NOTICE } from "./draft";
 import { PASTE_HELP, STEP1_LEAD } from "./markup";
 import { SCROLL_INDICATOR_CLASS } from "./scrollIndicator";
@@ -1450,5 +1451,158 @@ describe("O: a name typed after a pasted SMILES", () => {
     const cleared = savedProblem()!;
     expect(cleared).toMatchObject({ name: "", nameEdited: false, hint: "a ketone" });
     expect(cleared.nameTyped).toBeUndefined();
+  });
+});
+
+describe("O: a code file that will not load (a tab open across a deploy)", () => {
+  const chunkError = () => new TypeError("Importing a module script failed.");
+  const failing = async () => { throw chunkError(); };
+  function recovery(session = new MemoryStorage(), at = 1_000_000) {
+    return { reload: vi.fn(), storage: session, now: () => at, online: () => true, delay: vi.fn(async (_ms: number) => undefined) };
+  }
+  const preloadError = (payload: Error = chunkError()) => {
+    const event = Object.assign(new Event("vite:preloadError", { cancelable: true }), { payload });
+    window.dispatchEvent(event);
+    return event;
+  };
+  const reloadButton = () => byId("b-editor").querySelector<HTMLButtonElement>(".b-reload");
+  /** A saved Step 2 draft with one problem and a hint. */
+  async function step2Draft(): Promise<MemoryStorage> {
+    const storage = new MemoryStorage();
+    const { page, surface } = await mount({ storage });
+    place(surface, ACETONE);
+    await next(page);
+    type(tiles()[0]!.querySelector<HTMLInputElement>(".b-hint")!, "a ketone");
+    await page.settle();
+    page.dispose();
+    document.body.replaceChildren();
+    return storage;
+  }
+
+  it("retries the canvas, which comes up on the second try with no reload", async () => {
+    const fake = new FakeBuilderSurface();
+    const createSurface = vi.fn().mockRejectedValueOnce(chunkError()).mockResolvedValue(fake);
+    const options = recovery();
+    await mount({ createSurface, recovery: options });
+    expect(createSurface).toHaveBeenCalledTimes(2);
+    expect(options.delay.mock.calls).toEqual([[1000]]);
+    expect(options.reload).not.toHaveBeenCalled();
+    expect(reloadButton()).toBeNull();
+    expect(byId("b-editor").textContent).not.toContain(EDITOR_FAILED);
+  });
+
+  it("reloads once after the retries, then shows the failure with a Reload button, keeping the Step 2 draft", async () => {
+    const storage = await step2Draft();
+    const session = new MemoryStorage();
+    const createSurface = vi.fn(failing);
+
+    const first = recovery(session);
+    const before = await mount({ storage, createSurface, recovery: first });
+    expect(createSurface).toHaveBeenCalledTimes(3);
+    expect(first.reload).toHaveBeenCalledTimes(1);
+    expect(reloadButton()).toBeNull();
+    before.page.dispose();
+    document.body.replaceChildren();
+
+    // The reloaded page fails too.
+    const second = recovery(session, 1_005_000);
+    const after = await mount({ storage, createSurface, recovery: second });
+    expect(second.reload).not.toHaveBeenCalled();
+    expect(byId("b-editor").textContent).toContain(EDITOR_FAILED);
+    expect(byId("b-next-reason").textContent).toBe(EDITOR_FAILED);
+    window.dispatchEvent(new Event("pagehide"));
+    reloadButton()!.click();
+    expect(second.reload).toHaveBeenCalledTimes(1);
+    const saved = JSON.parse(storage.getItem(DRAFT_KEY)!);
+    expect(saved.step).toBe(2);
+    expect(saved.problems).toMatchObject([{ hint: "a ketone" }]);
+    after.page.dispose();
+    document.body.replaceChildren();
+
+    // Once the guard has expired, a later visit may reload again.
+    const later = recovery(session, 1_100_000);
+    await mount({ storage, createSurface, recovery: later });
+    expect(later.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows any other failure of the canvas at once, without retrying or reloading", async () => {
+    const createSurface = vi.fn(async () => { throw new Error("boom"); });
+    const options = recovery();
+    await mount({ createSurface, recovery: options });
+    expect(createSurface).toHaveBeenCalledTimes(1);
+    expect(options.reload).not.toHaveBeenCalled();
+    expect(reloadButton()).not.toBeNull();
+  });
+
+  it("saves the pending draft, then reloads once on a later preload error", async () => {
+    const options = recovery();
+    const saved: (string | null)[] = [];
+    const storage = new MemoryStorage();
+    options.reload.mockImplementation(() => saved.push(storage.getItem(DRAFT_KEY)));
+    const root = document.createElement("main");
+    document.body.append(root);
+    const surface = new FakeBuilderSurface();
+    const page = mountBuilder(root, {
+      createSurface: async () => surface, nameLookup: { lookup: async () => undefined }, smilesPasteDeps: async () => oclDeps,
+      download: () => undefined, confirm: () => true, storage, saveDelayMs: 60_000, recovery: options
+    });
+    mounted.push({ page, surface, root, downloads: [], storage });
+    await page.ready;
+    place(surface, ACETONE);
+    expect(storage.getItem(DRAFT_KEY)).toBeNull();
+
+    expect(preloadError().defaultPrevented).toBe(true);
+    expect(options.reload).toHaveBeenCalledTimes(1);
+    expect(saved[0]).toContain(surface.document!.pages[0]!.objects[0]!.id);
+    // A second failure while the page is on its way out reloads nothing more.
+    expect(preloadError().defaultPrevented).toBe(true);
+    expect(options.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a working canvas alone when the reload is guarded, and ignores a fault that is not a load", async () => {
+    const session = new MemoryStorage();
+    recovery(session).storage.setItem(CHUNK_RELOAD_KEY, "999000");
+    const options = recovery(session);
+    const { surface } = await mount({ recovery: options });
+    expect(preloadError().defaultPrevented).toBe(false);
+    expect(preloadError(new EvalError("refused")).defaultPrevented).toBe(false);
+    expect(options.reload).not.toHaveBeenCalled();
+    expect(surface.disposed).toBe(false);
+    expect(reloadButton()).toBeNull();
+  });
+
+  it("shows the failure when a piece the editor loads for itself fails after the one reload", async () => {
+    const session = new MemoryStorage();
+    session.setItem(CHUNK_RELOAD_KEY, "999000");
+    const surface = new FakeBuilderSurface();
+    surface.ready = false;
+    await mount({ createSurface: async () => surface, recovery: recovery(session) });
+    preloadError();
+    expect(surface.disposed).toBe(true);
+    expect(byId("b-editor").textContent).toContain(EDITOR_FAILED);
+    expect(reloadButton()).not.toBeNull();
+  });
+
+  it("reloads once when the checks' worker file does not load", async () => {
+    const workers: EventTarget[] = [];
+    vi.stubGlobal("Worker", class extends EventTarget {
+      constructor() {
+        super();
+        workers.push(this);
+        setTimeout(() => this.dispatchEvent(new Event("error")), 0);
+      }
+      postMessage() {}
+      terminate() {}
+    });
+    try {
+      const options = recovery();
+      const { page, surface } = await mount({ recovery: options });
+      place(surface, ACETONE);
+      await click(page, byId("b-next"));
+      expect(workers.length).toBeGreaterThan(0);
+      expect(options.reload).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

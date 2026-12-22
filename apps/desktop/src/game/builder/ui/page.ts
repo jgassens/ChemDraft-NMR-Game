@@ -20,10 +20,12 @@
  * - Drafts: a saved drawing the editor refuses to reopen unchanged (DraftRestoreRefused) is cleared with one
  *   line; a saved Step 2 is rebuilt from the document the editor published. Saves are flushed on pagehide and
  *   when the page is hidden.
+ * - A code file that will not load (chunkReload.ts: a tab open across a deploy) is retried, then the draft is saved
+ *   and the page reloads once. A canvas still missing after that says so, with a Reload button.
  */
 import type { ChemDraftDocument } from "@chemdraft/chem-core";
 import { DRAFT_RESTORE_REFUSED, markToolForKey, type DrawTool, type EditorSurface } from "../../mark/drawSurface";
-import { createBuilderChecks, SET_TILE, type BuilderChecks } from "../core/checksClient";
+import { createBuilderChecks, createChecksWorker, SET_TILE, type BuilderChecks } from "../core/checksClient";
 import { fragmentsForCuts, fragmentsStartingAtAtom, TOO_MANY_WAYS, type BuilderFragments } from "../core/cuts";
 import {
   FOREIGN_PASTE, importPastedPng, importPastedText, importStructureFile, MAX_IMPORT_BYTES, TOO_LARGE, type ImportResult, type SmilesPasteDeps
@@ -33,6 +35,7 @@ import { countCanvasMolecules, readCanvas, TOO_MANY_MOLECULES, type BuilderMolec
 import { limitName, MAX_PROBLEM_NAME_LENGTH } from "../core/limits";
 import { MAX_BUILDER_PROBLEMS, type BuilderSetIssue } from "../core/writeStructuresFile";
 import { appendSourceWithMarks, importSourceDocument, notesWithCarriedMarks } from "./appendSource";
+import { createChunkRecovery, isChunkLoadError, pageChunkRecoveryOptions, type ChunkRecoveryOptions } from "./chunkReload";
 import { DraggableLevels } from "./drag";
 import { depictTargetSmiles, drawTile, zoomScale, ZOOM_HIT_INSET } from "./depiction";
 import { clearDraft, draftOfState, loadDraft, saveDraft, type Draft } from "./draft";
@@ -69,6 +72,8 @@ export interface BuilderDeps {
   saveDelayMs?: number;
   /** How long Next waits for the editor to publish an append, ms. */
   commitWaitMs?: number;
+  /** Recovery from a code file that will not load, where it differs from the page's own (tests). */
+  recovery?: Partial<ChunkRecoveryOptions>;
 }
 
 export const DONE_HOW_TO = [
@@ -169,13 +174,25 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
   const zoomTitle = $("b-zoom-title");
   const zoomCard = element<HTMLElement>(zoom, ".b-zoom-card");
 
+  const recovery = createChunkRecovery({ ...pageChunkRecoveryOptions(win), ...deps.recovery });
+  // The checks' worker is a code file too: one that fails before it has said anything did not load.
+  const watchedChecksWorker = () => {
+    const worker = createChecksWorker();
+    let started = false;
+    worker.addEventListener("message", () => { started = true; });
+    worker.addEventListener("error", () => { if (!started && !disposed) reloadForStaleDeploy(); });
+    return worker;
+  };
+
   const ownChecks = !deps.checks;
-  const checks = deps.checks ?? createBuilderChecks();
+  const checks = deps.checks ?? createBuilderChecks(typeof Worker === "undefined" ? {} : { workerFactory: watchedChecksWorker });
 
   let state: BuilderState = emptyState();
   let step: 1 | 2 = 1;
   let surface: BuilderSurface | undefined;
   let surfaceFailed = false;
+  let canvasLoading = false;
+  let reloading = false;
   let disposed = false;
   /** Bumped by Start over: imports and reads begun before it are dropped. */
   let generation = 0;
@@ -241,8 +258,11 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     saveTimer = undefined;
     if (disposed) return;
     const problems = Object.values(state.problems).map(problemEdits);
-    const failure = saveDraft(deps.storage, draftOfState(restorePending ? 2 : step, surface?.document ?? lastDocument, state, problems, typedNames));
+    // A saved Step 2 whose canvas never came up to rebuild it is still a Step 2 draft: a reload rebuilds it.
+    const unbuilt = restored?.step === 2 && !!lastDocument && !surface?.ready;
+    const failure = saveDraft(deps.storage, draftOfState(restorePending || unbuilt ? 2 : step, surface?.document ?? lastDocument, state, problems, typedNames));
     setNotice("storage", failure);
+    return failure;
   };
   const scheduleSave = () => {
     if (disposed) return;
@@ -256,6 +276,49 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
   listen(doc, "visibilitychange", () => { if (doc.visibilityState === "hidden") saveNow(); });
 
   // ---------------------------------------------------------------------------------------------------------
+  // A code file that will not load
+
+  const nothingToLose = () => {
+    const document = surface?.document ?? lastDocument;
+    return Object.keys(state.problems).length === 0 && (!document || countCanvasMolecules(document) === 0);
+  };
+  /** Save the draft (pending edits too) and reload, at most once; a draft that cannot be saved is not thrown away. */
+  const reloadForStaleDeploy = () => {
+    reloading ||= recovery.reloadOnce(() => !saveNow() || nothingToLose());
+    return reloading;
+  };
+  const failCanvas = () => {
+    if (surfaceFailed || disposed) return;
+    surfaceFailed = true;
+    restorePending = false;
+    surface?.dispose();
+    surface = undefined;
+    const failed = doc.createElement("div");
+    failed.className = "b-editor-loading";
+    const text = doc.createElement("p");
+    text.textContent = EDITOR_FAILED;
+    const reload = doc.createElement("button");
+    reload.type = "button";
+    reload.className = "b-button b-primary b-reload";
+    reload.textContent = "Reload";
+    reload.addEventListener("click", () => {
+      saveNow();
+      recovery.reload();
+    });
+    failed.append(text, reload);
+    editorHost.replaceChildren(failed);
+    updateStep1();
+    updateDone();
+  };
+  // Vite's report of a lazy import that failed, here for the ones made after the canvas's own load (which is
+  // retried first). preventDefault only while reloading: it makes the failed import resolve to nothing.
+  listen(win, "vite:preloadError", (event: Event & { payload?: unknown }) => {
+    if (canvasLoading || !isChunkLoadError(event.payload)) return;
+    if (reloadForStaleDeploy()) event.preventDefault();
+    else if (!surface?.ready) failCanvas();
+  });
+
+  // ---------------------------------------------------------------------------------------------------------
   // Step 1: the canvas
 
   const toolButtons = [...toolbar.querySelectorAll<HTMLButtonElement>("[data-builder-tool]")];
@@ -266,6 +329,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
   let frozen = false;
   const updateStep1 = () => {
     const ready = !!surface?.ready;
+    if (ready) recovery.loaded();
     for (const button of [...toolButtons, undoButton, redoButton]) button.disabled = !ready || reading;
     const tool = surface?.tool;
     for (const button of toolButtons) button.setAttribute("aria-pressed", String(ready && button.dataset.builderTool === tool));
@@ -1353,24 +1417,25 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     updateStep1();
   };
 
+  const createSurface = (initialDocument: ChemDraftDocument | undefined) =>
+    recovery.retry(() => deps.createSurface(editorHost, initialDocument), () => disposed);
+
   const ready = (async () => {
     let created: BuilderSurface;
+    canvasLoading = true;
     try {
       try {
-        created = await deps.createSurface(editorHost, restored?.document);
+        created = await createSurface(restored?.document);
       } catch (error) {
         if (!isDraftRestoreRefused(error) || !restored?.document || disposed) throw error;
         discardRestoredDraft();
-        created = await deps.createSurface(editorHost, undefined);
+        created = await createSurface(undefined);
       }
-    } catch {
-      surfaceFailed = true;
-      restorePending = false;
-      const loading = editorHost.querySelector(".b-editor-loading");
-      if (loading) loading.textContent = EDITOR_FAILED;
-      updateStep1();
-      updateDone();
+    } catch (error) {
+      if (!disposed && !(isChunkLoadError(error) && reloadForStaleDeploy())) failCanvas();
       return;
+    } finally {
+      canvasLoading = false;
     }
     if (disposed) {
       created.dispose();
