@@ -1,6 +1,8 @@
 /**
  * A code file of the drawing canvas that would not load (/builder/): the load is tried again, twice. Nothing here
  * reloads the page; a canvas still missing says so, with the tutor's own Reload button (page.ts).
+ * Some browsers cache a failed module fetch (Firefox before 155; WebKit for a module whose static dependency
+ * failed): there the retries only delay the Reload button.
  *
  * A failed stylesheet needs more than a retry: Vite's preload never asks for that file again, so the next import()
  * would succeed without it. Each one reported (vite:preloadError) is loaded here by hand, and the canvas does not

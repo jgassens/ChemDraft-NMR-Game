@@ -251,7 +251,8 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
   const saveNow = () => {
     if (saveTimer !== undefined) clearTimeout(saveTimer);
     saveTimer = undefined;
-    if (disposed) return;
+    // No canvas, nothing to edit: a write could only put this tab's old draft over another tab's newer one.
+    if (disposed || surfaceFailed) return;
     const problems = Object.values(state.problems).map(problemEdits);
     // A saved Step 2 whose canvas never came up to rebuild it is still a Step 2 draft: a reload rebuilds it.
     const unbuilt = restored?.step === 2 && !!lastDocument && !surface?.ready;

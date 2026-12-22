@@ -1524,6 +1524,25 @@ describe("O: a canvas code file that will not load (a tab open across a deploy)"
     expect(saved.problems).toMatchObject([{ hint: "a ketone" }]);
   });
 
+  it("writes no draft once the canvas has failed, so another tab's newer draft stays", async () => {
+    const storage = await step2Draft();
+    await mount({ storage, loadSurface: async () => { throw chunkError(); }, loadRetry: noWait });
+    expect(reloadButton()).not.toBeNull();
+    // Another tab saves after this one failed.
+    const newer = storage.getItem(DRAFT_KEY)!.replace("a ketone", "newer hint");
+    storage.setItem(DRAFT_KEY, newer);
+    const writes = vi.spyOn(storage, "setItem");
+    window.dispatchEvent(new Event("pagehide"));
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    try {
+      document.dispatchEvent(new Event("visibilitychange"));
+    } finally {
+      delete (document as { visibilityState?: string }).visibilityState;
+    }
+    expect(writes).not.toHaveBeenCalled();
+    expect(storage.getItem(DRAFT_KEY)).toBe(newer);
+  });
+
   it("does not retry any other failure, of the code or of the canvas itself", async () => {
     const fault = new ReferenceError("dynamically imported module is not defined");
     const loadSurface = vi.fn(async () => { throw fault; });
@@ -1583,9 +1602,8 @@ describe("O: a canvas code file that will not load (a tab open across a deploy)"
     expect(reloadButton()).not.toBeNull();
     expect(page.state.problems).toEqual({});
     window.dispatchEvent(new Event("pagehide"));
-    const saved = JSON.parse(storage.getItem(DRAFT_KEY)!);
-    expect(saved.step).toBe(1);
-    expect(saved.problems).toEqual([]);
+    // The draft stays deleted: a failed canvas writes nothing.
+    expect(storage.getItem(DRAFT_KEY)).toBeNull();
   });
 
   it("opens an empty canvas when Start over comes while the code is still loading", async () => {
