@@ -121,6 +121,13 @@ describe("the Problem Setter page's CSS", () => {
     expect(rule("html:root")).toContain("height: auto");
   });
 
+  it("gives atom targets a solid, clearly visible keyboard focus ring", () => {
+    const focus = rule(".b-structure .b-atom-hit:focus-visible");
+    expect(focus).toContain("stroke: #2563eb");
+    expect(px(focus, "stroke-width")).toBeGreaterThanOrEqual(2);
+    expect(focus).not.toContain("rgba");
+  });
+
   it("shows the upload's keyboard focus on its label, which follows the file input", () => {
     expect(rule('.b-upload input[type="file"]:focus-visible + label')).toContain("outline: 3px solid");
     const markup = read("src/game/builder/ui/markup.ts");

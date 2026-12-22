@@ -195,18 +195,28 @@ export const MAX_ZOOM_BOND_PX = 110;
 /**
  * The enlarged cut view's scale for a drawing, at most MAX_ZOOM:
  * - at least the smallest scale (at least 1) at which no two bonds' tap targets (BOND_HIT_PX across,
- *   ZOOM_HIT_INSET from the bond ends, kept that wide at any scale) overlap, with ZOOM_CLEARANCE_PX between them;
+ *   ZOOM_HIT_INSET or the scale-dependent atom radius from each bond end, kept that wide at any scale) overlap,
+ *   with ZOOM_CLEARANCE_PX between them;
  * - and, given the view's size (CSS pixels; 0 when unknown), as large as fills the view's width (and its height),
  *   with no bond drawn longer than MAX_ZOOM_BOND_PX: a small molecule is enlarged, not left tile-sized. A larger
- *   scale only moves the tap targets further apart.
+ *   scale only moves the tap targets further apart once the atom-radius inset reaches its fixed minimum.
  */
 export function zoomScale(depiction: Extract<Depiction, { status: "drawn" }>, view: { width: number; height: number } = { width: 0, height: 0 }): number {
-  const segments = hitSegments(depiction, ZOOM_HIT_INSET);
-  let closest = Infinity;
-  for (let i = 0; i < segments.length; i++) {
-    for (let j = i + 1; j < segments.length; j++) closest = Math.min(closest, segmentDistance(segments[i]!, segments[j]!));
+  let parting = 1;
+  for (let pass = 0; pass < 24; pass++) {
+    const segments = hitSegments(depiction, ZOOM_HIT_INSET, parting);
+    let closest = Infinity;
+    for (let i = 0; i < segments.length; i++) {
+      for (let j = i + 1; j < segments.length; j++) closest = Math.min(closest, segmentDistance(segments[i]!, segments[j]!));
+    }
+    const needed = !Number.isFinite(closest) ? 1 : closest <= 0 ? MAX_ZOOM : Math.max(1, (BOND_HIT_PX + ZOOM_CLEARANCE_PX) / closest);
+    const next = Math.max(parting, needed);
+    if (Math.abs(next - parting) < 1e-9 || next >= MAX_ZOOM) {
+      parting = next;
+      break;
+    }
+    parting = next;
   }
-  const parting = !Number.isFinite(closest) ? 1 : closest <= 0 ? MAX_ZOOM : Math.max(1, (BOND_HIT_PX + ZOOM_CLEARANCE_PX) / closest);
   let fill = 1;
   if (view.width > 0 && depiction.width > 0) {
     fill = view.width / depiction.width;
@@ -214,6 +224,149 @@ export function zoomScale(depiction: Extract<Depiction, { status: "drawn" }>, vi
     fill = Math.min(fill, MAX_ZOOM_BOND_PX / BOND_PX);
   }
   return Math.min(MAX_ZOOM, Math.max(parting, fill));
+}
+
+/** The Start here text's conservative box, including its white outline, in drawing units. */
+export const START_LABEL_BOX_WIDTH = 64;
+export const START_LABEL_BOX_HEIGHT = 18;
+const START_LABEL_OBSTACLE_CLEARANCE = 4;
+
+interface LabelBox {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+type PlainSegment = Omit<HitSegment, "bond">;
+
+function expanded(box: LabelBox, amount: number): LabelBox {
+  return { left: box.left - amount, right: box.right + amount, top: box.top - amount, bottom: box.bottom + amount };
+}
+
+function segmentIntersectsBox(segment: PlainSegment, box: LabelBox): boolean {
+  let enter = 0;
+  let leave = 1;
+  const dx = segment.x2 - segment.x1;
+  const dy = segment.y2 - segment.y1;
+  for (const [origin, delta, minimum, maximum] of [
+    [segment.x1, dx, box.left, box.right],
+    [segment.y1, dy, box.top, box.bottom]
+  ] as const) {
+    if (delta === 0) {
+      if (origin < minimum || origin > maximum) return false;
+      continue;
+    }
+    const a = (minimum - origin) / delta;
+    const b = (maximum - origin) / delta;
+    enter = Math.max(enter, Math.min(a, b));
+    leave = Math.min(leave, Math.max(a, b));
+    if (enter > leave) return false;
+  }
+  return true;
+}
+
+function boxesIntersect(a: LabelBox, b: LabelBox): boolean {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+function distanceToBox(x: number, y: number, box: LabelBox): number {
+  const nearestX = Math.min(Math.max(x, box.left), box.right);
+  const nearestY = Math.min(Math.max(y, box.top), box.bottom);
+  return Math.hypot(x - nearestX, y - nearestY);
+}
+
+function circleIntersectsBox(cx: number, cy: number, radius: number, box: LabelBox): boolean {
+  return distanceToBox(cx, cy, box) < radius;
+}
+
+function atomLabelBox(atom: DepictedAtom): LabelBox | undefined {
+  if (!atom.label) return undefined;
+  const halfWidth = Math.max(18, [...atom.label].length * 7) / 2;
+  return { left: atom.x - halfWidth, right: atom.x + halfWidth, top: atom.y - 8, bottom: atom.y + 8 };
+}
+
+function rayBoxDistance(box: LabelBox, cx: number, cy: number, dx: number, dy: number): number {
+  const horizontal = dx === 0 ? Infinity : (dx > 0 ? box.right - cx : cx - box.left) / Math.abs(dx);
+  const vertical = dy === 0 ? Infinity : (dy > 0 ? box.bottom - cy : cy - box.top) / Math.abs(dy);
+  return Math.min(horizontal, vertical);
+}
+
+function cutMarkSegment(a: DepictedAtom, b: DepictedAtom): PlainSegment {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const length = Math.hypot(dx, dy) || 1;
+  const mx = (a.x + b.x) / 2;
+  const my = (a.y + b.y) / 2;
+  const nx = -dy / length;
+  const ny = dx / length;
+  return { x1: mx + nx * 9 - dx / length * 3, y1: my + ny * 9 - dy / length * 3, x2: mx - nx * 9 + dx / length * 3, y2: my - ny * 9 + dy / length * 3 };
+}
+
+function startLabelPosition(depiction: Extract<Depiction, { status: "drawn" }>, startAtoms: ReadonlySet<number>, cuts: ReadonlySet<number>): { x: number; y: number } | undefined {
+  const { width, height, atoms, bonds } = depiction;
+  if (width < START_LABEL_BOX_WIDTH || height < START_LABEL_BOX_HEIGHT) return undefined;
+  const members = [...startAtoms].map(atom => atoms[atom]!);
+  const memberBoxes = members.map(atom => atomLabelBox(atom) ?? { left: atom.x - 10, right: atom.x + 10, top: atom.y - 10, bottom: atom.y + 10 });
+  const pieceBox = {
+    left: Math.min(...memberBoxes.map(box => box.left)),
+    right: Math.max(...memberBoxes.map(box => box.right)),
+    top: Math.min(...memberBoxes.map(box => box.top)),
+    bottom: Math.max(...memberBoxes.map(box => box.bottom))
+  };
+  const cx = (pieceBox.left + pieceBox.right) / 2;
+  const cy = (pieceBox.top + pieceBox.bottom) / 2;
+  const startLabelBox = { left: -START_LABEL_BOX_WIDTH / 2, right: START_LABEL_BOX_WIDTH / 2, top: -START_LABEL_BOX_HEIGHT / 2, bottom: START_LABEL_BOX_HEIGHT / 2 };
+  const nearby: [number, number][] = [];
+  const directions: [number, number][] = Array.from({ length: 32 }, (_, direction) => {
+    const angle = direction * Math.PI / 16;
+    return [Math.sin(angle), -Math.cos(angle)];
+  });
+  for (const ring of [0.75, 1, 1.25, 1.5, 1.75, 2]) {
+    for (const [dx, dy] of directions) {
+      const distance = rayBoxDistance(pieceBox, cx, cy, dx, dy) + rayBoxDistance(startLabelBox, 0, 0, dx, dy) + ring * START_LABEL_BOX_HEIGHT;
+      nearby.push([cx + dx * distance, cy + dy * distance]);
+    }
+  }
+  const candidates: [number, number][] = [
+    ...nearby,
+    [cx, START_LABEL_BOX_HEIGHT / 2], [cx, height - START_LABEL_BOX_HEIGHT / 2],
+    [START_LABEL_BOX_WIDTH / 2, cy], [width - START_LABEL_BOX_WIDTH / 2, cy]
+  ];
+  const obstacles: PlainSegment[] = bonds.map(bond => {
+    const a = atoms[bond.from]!;
+    const b = atoms[bond.to]!;
+    return { x1: a.x, y1: a.y, x2: b.x, y2: b.y };
+  });
+  for (const bond of bonds) if (cuts.has(bond.index)) obstacles.push(cutMarkSegment(atoms[bond.from]!, atoms[bond.to]!));
+  const atomBoxes = atoms.flatMap(atom => {
+    const box = atomLabelBox(atom);
+    return box ? [box] : [];
+  });
+  let fallback: { x: number; y: number } | undefined;
+  let markerFallback: { x: number; y: number } | undefined;
+  for (const [candidateX, candidateY] of candidates) {
+    const x = Math.min(Math.max(candidateX, START_LABEL_BOX_WIDTH / 2), width - START_LABEL_BOX_WIDTH / 2);
+    const y = Math.min(Math.max(candidateY, START_LABEL_BOX_HEIGHT / 2), height - START_LABEL_BOX_HEIGHT / 2);
+    const box = { left: x - START_LABEL_BOX_WIDTH / 2, right: x + START_LABEL_BOX_WIDTH / 2, top: y - START_LABEL_BOX_HEIGHT / 2, bottom: y + START_LABEL_BOX_HEIGHT / 2 };
+    const padded = expanded(box, START_LABEL_OBSTACLE_CLEARANCE);
+    if (obstacles.some(segment => segmentIntersectsBox(segment, padded))) continue;
+    if (atomBoxes.some(atomBox => boxesIntersect(atomBox, box))) continue;
+    if (atoms.some(atom => circleIntersectsBox(atom.x, atom.y, 10, box))) {
+      markerFallback ??= { x, y };
+      continue;
+    }
+    const nearest = atoms.reduce((best, atom, index) => {
+      const distance = distanceToBox(atom.x, atom.y, box);
+      return distance < best.distance ? { index, distance } : best;
+    }, { index: -1, distance: Infinity });
+    if (!startAtoms.has(nearest.index)) {
+      fallback ??= { x, y };
+      continue;
+    }
+    return { x, y };
+  }
+  return fallback ?? markerFallback;
 }
 
 export interface TileDrawingOptions {
@@ -293,9 +446,7 @@ export function drawTile(doc: Document, smiles: string, fragments: BuilderFragme
     }
     if (cuts.has(bond.index)) {
       // The cut mark: a short stroke across the middle of the bond.
-      const mx = (a.x + b.x) / 2;
-      const my = (a.y + b.y) / 2;
-      lines.append(svgElement(doc, "line", { x1: mx + nx * 9 - dx / length * 3, y1: my + ny * 9 - dy / length * 3, x2: mx - nx * 9 + dx / length * 3, y2: my - ny * 9 + dy / length * 3, class: "b-cut-mark" }));
+      lines.append(svgElement(doc, "line", { ...cutMarkSegment(a, b), class: "b-cut-mark" }));
     }
   }
   svg.append(lines);
@@ -321,12 +472,12 @@ export function drawTile(doc: Document, smiles: string, fragments: BuilderFragme
   });
   svg.append(labels);
   if (fragments.startHere !== null && startAtoms.size > 0) {
-    const members = [...startAtoms].map(atom => atoms[atom]!);
-    const cx = members.reduce((sum, atom) => sum + atom.x, 0) / members.length;
-    const top = Math.min(...members.map(atom => atom.y));
-    const tag = svgElement(doc, "text", { x: Math.min(Math.max(cx, 34), width - 34), y: Math.max(top - 14, 10), "text-anchor": "middle", class: "b-start-label" });
-    tag.textContent = "Start here";
-    svg.append(tag);
+    const position = startLabelPosition(depiction, startAtoms, cuts);
+    if (position) {
+      const tag = svgElement(doc, "text", { x: position.x, y: position.y, "text-anchor": "middle", "dominant-baseline": "central", class: "b-start-label" });
+      tag.textContent = "Start here";
+      svg.append(tag);
+    }
   }
   // Bond targets come last, so they win wherever a wide bond stroke meets an atom target.
   const hits = svgElement(doc, "g", { class: "b-hits" });
