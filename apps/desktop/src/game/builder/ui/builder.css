@@ -133,7 +133,7 @@ body.builder-body {
 .b-structure .b-bond-hit { stroke: transparent; stroke-linecap: butt; vector-effect: non-scaling-stroke; cursor: pointer; pointer-events: stroke; outline: none; }
 .b-structure .b-bond-hit:focus-visible { stroke: rgba(37, 99, 235, .25); }
 .b-structure .b-atom-hit { fill: transparent; stroke: transparent; vector-effect: non-scaling-stroke; cursor: pointer; pointer-events: all; outline: none; }
-.b-structure .b-atom-hit:focus-visible { stroke: rgba(37, 99, 235, .25); }
+.b-structure .b-atom-hit:focus-visible { stroke: #2563eb; stroke-width: 3px; }
 .b-pieces, .b-smiles { margin: 0; font-size: .8rem; color: #475569; overflow-wrap: anywhere; text-align: center; }
 .b-smiles { font-family: "JetBrains Mono", ui-monospace, monospace; }
 .b-refusal, .b-not-drawn { margin: 4px 0; color: #9f1239; overflow-wrap: anywhere; }

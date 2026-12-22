@@ -1680,7 +1680,9 @@ edit, and names no commercial drawing program anywhere.
   than about 110 px), centred. Nothing needs hover. While the tiles show, a screen reader (or the browser's
   accessibility tree) finds none of the hidden canvas's controls (no Document zoom, Zoom In or Zoom Out).
 - Start here by atom: draw or paste diethylamine (`CCNCC`), tap N on its card, and confirm the NH piece is
-  Start here; its selection marker stays beneath the readable NH label in both views. Join and cut an N–C bond and
+  Start here; its selection marker stays beneath the readable NH label in both views. With ethyl acetate, choose
+  the ester O and then the carbonyl C, and with diethylamine choose N: in both views at 375 px, the Start here
+  label stays inside the drawing and clear of every bond, cut mark and atom label. Join and cut an N–C bond and
   confirm Start here stays on the piece holding N. At 375 px, tap every bond midpoint of a 12-carbon chain: each
   cuts or joins that bond rather than choosing an atom. Choose atoms in Zoom on the phone, and with Tab plus Enter
   or Space in both views. A one-card molecule has no atom buttons. Export and load the file in the game: the NH

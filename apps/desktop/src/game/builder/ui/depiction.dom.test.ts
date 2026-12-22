@@ -7,7 +7,7 @@
 import * as OCL from "openchemlib";
 import { describe, expect, it } from "vitest";
 import { cutTarget, defaultCuts, fragmentsForCuts, fragmentsStartingAtAtom } from "../core/cuts";
-import { ATOM_HIT_BOND_SHARE, ATOM_HIT_RADIUS_PX, BOND_HIT_PX, depictTargetSmiles, drawTile, MAX_ZOOM, MAX_ZOOM_BOND_PX, NOT_DRAWN, zoomScale } from "./depiction";
+import { ATOM_HIT_BOND_SHARE, ATOM_HIT_RADIUS_PX, BOND_HIT_PX, depictTargetSmiles, drawTile, MAX_ZOOM, MAX_ZOOM_BOND_PX, NOT_DRAWN, segmentDistance, START_LABEL_BOX_HEIGHT, START_LABEL_BOX_WIDTH, ZOOM_CLEARANCE_PX, ZOOM_HIT_INSET, zoomScale } from "./depiction";
 
 const canonical = (smiles: string) => OCL.Molecule.fromSmiles(smiles).toIsomericSmiles();
 
@@ -31,6 +31,34 @@ function targetAt(svg: Element, x: number, y: number, scale: number): { kind: "a
     if (across <= BOND_HIT_PX / (2 * scale) + 1e-9) return { kind: "bond", index: Number(hit.getAttribute("data-bond")) };
   }
   return undefined;
+}
+
+interface TestBox {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+function segmentIntersectsBox(line: Element, box: TestBox): boolean {
+  const x1 = Number(line.getAttribute("x1"));
+  const y1 = Number(line.getAttribute("y1"));
+  const dx = Number(line.getAttribute("x2")) - x1;
+  const dy = Number(line.getAttribute("y2")) - y1;
+  let enter = 0;
+  let leave = 1;
+  for (const [origin, delta, minimum, maximum] of [[x1, dx, box.left, box.right], [y1, dy, box.top, box.bottom]] as const) {
+    if (delta === 0) {
+      if (origin < minimum || origin > maximum) return false;
+      continue;
+    }
+    const a = (minimum - origin) / delta;
+    const b = (maximum - origin) / delta;
+    enter = Math.max(enter, Math.min(a, b));
+    leave = Math.min(leave, Math.max(a, b));
+    if (enter > leave) return false;
+  }
+  return true;
 }
 
 describe("the tile drawing", () => {
@@ -142,6 +170,81 @@ describe("the tile drawing", () => {
     const { element, editable } = drawTile(document, "C(", { cuts: [1, 3], templates: [], readBack: [], startHere: null }, "x");
     expect(editable).toBe(false);
     expect(element.textContent).toBe(`${NOT_DRAWN} Cut bonds (by number): 1, 3.`);
+  });
+
+  it.each([
+    ["cyclopropane", "C1CC1"],
+    ["cyclobutane", "C1CCC1"],
+    ["fused cyclopropane and cyclobutane", "C1CC2CC12"]
+  ])("keeps adjacent Zoom bond targets apart in %s", (_name, raw) => {
+    const smiles = canonical(raw);
+    const depiction = depictTargetSmiles(smiles);
+    if (depiction.status !== "drawn") throw new Error("not drawn");
+    const scale = zoomScale(depiction);
+    const { element } = drawTile(document, smiles, defaultCuts(smiles)!.fragments, "small ring", { scale, hitInset: ZOOM_HIT_INSET });
+    const segments = depiction.bonds.map(bond => {
+      const hit = element.querySelector(`[data-bond="${bond.index}"]`)!;
+      return { bond: bond.index, x1: Number(hit.getAttribute("x1")), y1: Number(hit.getAttribute("y1")), x2: Number(hit.getAttribute("x2")), y2: Number(hit.getAttribute("y2")) };
+    });
+    for (let i = 0; i < segments.length; i++) {
+      for (let j = i + 1; j < segments.length; j++) {
+        const a = depiction.bonds[i]!;
+        const b = depiction.bonds[j]!;
+        if (a.from !== b.from && a.from !== b.to && a.to !== b.from && a.to !== b.to) continue;
+        expect(segmentDistance(segments[i]!, segments[j]!) * scale).toBeGreaterThanOrEqual(BOND_HIT_PX + ZOOM_CLEARANCE_PX - 1e-7);
+      }
+    }
+  });
+
+  it.each([
+    {
+      name: "ethyl acetate's ester oxygen",
+      smiles: "CCOC(C)=O",
+      start: (molecule: OCL.Molecule) => Array.from({ length: molecule.getAllAtoms() }, (_, atom) => atom).find(atom => molecule.getAtomLabel(atom) === "O" && molecule.getConnAtoms(atom) === 2)
+    },
+    {
+      name: "ethyl acetate's carbonyl carbon",
+      smiles: "CCOC(C)=O",
+      start: (molecule: OCL.Molecule) => Array.from({ length: molecule.getAllAtoms() }, (_, atom) => atom).find(atom => molecule.getAtomLabel(atom) === "C" && Array.from({ length: molecule.getAllBonds() }, (_, bond) => bond).some(bond => {
+        if (molecule.getBondOrder(bond) !== 2) return false;
+        const other = molecule.getBondAtom(0, bond) === atom ? molecule.getBondAtom(1, bond) : molecule.getBondAtom(1, bond) === atom ? molecule.getBondAtom(0, bond) : -1;
+        return other >= 0 && molecule.getAtomLabel(other) === "O";
+      }))
+    },
+    {
+      name: "diethylamine's nitrogen",
+      smiles: "CCNCC",
+      start: (molecule: OCL.Molecule) => Array.from({ length: molecule.getAllAtoms() }, (_, atom) => atom).find(atom => molecule.getAtomLabel(atom) === "N")
+    }
+  ])("places Start here clear of bonds, cut marks and atom labels in Zoom: $name", ({ smiles: raw, start }) => {
+    const smiles = canonical(raw);
+    const molecule = cutTarget(smiles).molecule;
+    const startAtom = start(molecule);
+    expect(startAtom).not.toBeUndefined();
+    if (startAtom === undefined) throw new Error("atom not found");
+    const depiction = depictTargetSmiles(smiles);
+    if (depiction.status !== "drawn") throw new Error("not drawn");
+    const fragments = fragmentsStartingAtAtom(defaultCuts(smiles)!.fragments, startAtom);
+    const scale = zoomScale(depiction, { width: 335, height: 600 });
+    const { element } = drawTile(document, smiles, fragments, "label clearance", { scale, hitInset: ZOOM_HIT_INSET, startAtom });
+    const label = element.querySelector(".b-start-label");
+    expect(label).not.toBeNull();
+    expect(element.querySelectorAll(".b-cut-mark").length).toBeGreaterThan(0);
+    const x = Number(label!.getAttribute("x"));
+    const y = Number(label!.getAttribute("y"));
+    const box = { left: x - START_LABEL_BOX_WIDTH / 2, right: x + START_LABEL_BOX_WIDTH / 2, top: y - START_LABEL_BOX_HEIGHT / 2, bottom: y + START_LABEL_BOX_HEIGHT / 2 };
+    expect(box.left).toBeGreaterThanOrEqual(0);
+    expect(box.top).toBeGreaterThanOrEqual(0);
+    expect(box.right).toBeLessThanOrEqual(depiction.width);
+    expect(box.bottom).toBeLessThanOrEqual(depiction.height);
+    for (const line of element.querySelectorAll(".b-bond, .b-cut-mark")) expect(segmentIntersectsBox(line, box), line.outerHTML).toBe(false);
+    for (const circle of element.querySelectorAll(".b-atom-bg")) {
+      const cx = Number(circle.getAttribute("cx"));
+      const cy = Number(circle.getAttribute("cy"));
+      const nearestX = Math.min(Math.max(cx, box.left), box.right);
+      const nearestY = Math.min(Math.max(cy, box.top), box.bottom);
+      expect(Math.hypot(cx - nearestX, cy - nearestY)).toBeGreaterThanOrEqual(Number(circle.getAttribute("r")));
+    }
   });
 
   it("enlarges a small molecule in the cut view to fill it, bonds capped at MAX_ZOOM_BOND_PX; a long chain keeps its parting scale", () => {
