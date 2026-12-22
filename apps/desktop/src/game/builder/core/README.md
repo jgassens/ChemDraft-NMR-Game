@@ -127,6 +127,7 @@ them in the worker (`checksClient.ts`); the synchronous forms are what the worke
     - `TOO_MANY_WAYS` ("Too many ways to cut this one automatically: mark the cuts yourself.") when the budget
       ran out;
     - `NOT_CUTTABLE_REFUSAL` when not even the uncut target passes;
+    - `HYDROGEN_ONLY_REFUSAL` when every atom is hydrogen (including H2), because the game rejects hydrogen-only fragments;
     - the target's own refusal.
   - `defaultCuts(smiles)` is the same, giving `DefaultCuts | undefined`.
 - `checkCuts(smiles, cuts, budgetMs)` and `toggleCut(smiles, cuts, bond, budgetMs)` give

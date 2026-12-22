@@ -25,7 +25,7 @@ import { emptyGameDocument, nativeMolecule } from "../../mark/molecule";
 import { CHECKS_FAILED } from "../core/checks";
 import { MAX_PROBLEM_NAME_LENGTH } from "../core/limits";
 import { createBuilderChecks, type BuilderChecks } from "../core/checksClient";
-import { CANNOT_JOIN, CHECK_TOO_LONG, cuttableBonds, cutTarget, defaultCuts, fragmentsForCuts, fragmentsStartingAtAtom, NOT_SINGLE, toggleCut } from "../core/cuts";
+import { CANNOT_JOIN, CHECK_TOO_LONG, cuttableBonds, cutTarget, defaultCuts, fragmentsForCuts, fragmentsStartingAtAtom, HYDROGEN_ONLY_REFUSAL, NOT_SINGLE, toggleCut } from "../core/cuts";
 import { FOREIGN_PASTE, type SmilesPasteDeps } from "../core/importStructures";
 import type { NameLookup } from "../core/nameLookup";
 import { STEREO_REFUSAL, TOO_MANY_MOLECULES } from "../core/readMolecule";
@@ -323,6 +323,19 @@ describe("step 1: structures", () => {
     const problem = bank.levels[0]!.problems[0]!;
     expect(problem.smiles).toBe(canonical("CCO"));
     expect(fragmentsForProblem(problem).some(fragment => fragment.atoms.some(atom => atom.element === "O" && atom.hCount === 1))).toBe(true);
+  });
+
+  it("refuses H2 drawn with the H tool with the hydrogen-only reason", async () => {
+    const { surface, page } = await mount();
+    const empty = createEmptyDocument();
+    const drawn = nativeMolecule(empty, "drawn-h2", [
+      { id: "h1", element: "H", x: 250, y: 250, formalCharge: 0 },
+      { id: "h2", element: "H", x: 272, y: 250, formalCharge: 0 }
+    ], [{ id: "b1", fromAtomId: "h1", toAtomId: "h2", order: "single" }]);
+    expect(surface.appendDrawing([drawn], "test").appended).toBe(true);
+    await next(page);
+    expect(Object.values(page.state.problems)[0]!.refusal).toBe(HYDROGEN_ONLY_REFUSAL);
+    expect(tiles()[0]!.querySelector(".b-refusal")!.textContent).toBe(HYDROGEN_ONLY_REFUSAL);
   });
 });
 

@@ -130,9 +130,9 @@ body.builder-body {
 .b-structure .b-start-halo line { stroke: #a7f3d0; stroke-width: 14; stroke-linecap: round; }
 .b-structure .b-start-halo circle { fill: #a7f3d0; }
 .b-structure .b-start-label { font: 700 11px Inter, system-ui, sans-serif; fill: #047857; paint-order: stroke; stroke: white; stroke-width: 4px; stroke-linejoin: round; }
-.b-structure .b-bond-hit { stroke: transparent; stroke-linecap: round; vector-effect: non-scaling-stroke; cursor: pointer; pointer-events: stroke; outline: none; }
+.b-structure .b-bond-hit { stroke: transparent; stroke-linecap: butt; vector-effect: non-scaling-stroke; cursor: pointer; pointer-events: stroke; outline: none; }
 .b-structure .b-bond-hit:focus-visible { stroke: rgba(37, 99, 235, .25); }
-.b-structure .b-atom-hit { stroke: transparent; stroke-linecap: round; vector-effect: non-scaling-stroke; cursor: pointer; pointer-events: stroke; outline: none; }
+.b-structure .b-atom-hit { fill: transparent; stroke: transparent; vector-effect: non-scaling-stroke; cursor: pointer; pointer-events: all; outline: none; }
 .b-structure .b-atom-hit:focus-visible { stroke: rgba(37, 99, 235, .25); }
 .b-pieces, .b-smiles { margin: 0; font-size: .8rem; color: #475569; overflow-wrap: anywhere; text-align: center; }
 .b-smiles { font-family: "JetBrains Mono", ui-monospace, monospace; }

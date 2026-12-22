@@ -210,8 +210,11 @@ export function reconcile(state: BuilderState, reads: readonly BuilderMolecule[]
     const edits: ProblemEdits = previous
       ? { ...problemEdits(previous), objectId: read.objectId, fingerprint }
       : { id: `problem-${nextId++}`, objectId: read.objectId, fingerprint, cuts: [], name: "", nameEdited: false, hint: "", timeLimit: String(BUILDER_DEFAULT_TIME_LIMIT) };
-    // A changed drawing keeps its name and fields, but not its stereo choice.
-    if (previous && previous.fingerprint !== fingerprint) edits.stereoRemoved = undefined;
+    // A changed drawing keeps its name and fields, but not choices whose atom or stereo indices no longer apply.
+    if (previous && previous.fingerprint !== fingerprint) {
+      edits.stereoRemoved = undefined;
+      edits.startAtom = undefined;
+    }
     const typed = typedNames.get(read.objectId);
     if (typed !== undefined && previous?.objectId !== read.objectId) {
       edits.name = typed;

@@ -86,7 +86,7 @@ export const BUILDER_BODY_HTML = `
     <button type="button" id="b-back" class="b-button">← Back to structures</button>
     <span id="b-count" class="b-small"></span>
   </div>
-  <p class="b-small">Tap a single bond to cut it or join it again; Zoom shows a molecule large enough to tap each bond. Tap an atom to make the piece containing it Start here. The game deals one card per piece; the piece marked Start here comes first. Drag a problem by its handle (on a phone, press and hold it), or use its arrow buttons.</p>
+  <p class="b-small">Tap a single bond to cut it or join it again; Zoom shows a molecule large enough to tap each bond. Tap an atom to make its piece Start here; on a phone, tap it in Zoom. The game deals one card per piece; the piece marked Start here comes first. Drag a problem by its handle (on a phone, press and hold it), or use its arrow buttons.</p>
   <p class="b-small" id="b-step2-upload">${STEP2_UPLOAD_HTML}</p>
   <div id="b-levels" class="b-levels"></div>
   <div class="b-nav">

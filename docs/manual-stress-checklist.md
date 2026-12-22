@@ -1680,9 +1680,13 @@ edit, and names no commercial drawing program anywhere.
   than about 110 px), centred. Nothing needs hover. While the tiles show, a screen reader (or the browser's
   accessibility tree) finds none of the hidden canvas's controls (no Document zoom, Zoom In or Zoom Out).
 - Start here by atom: draw or paste diethylamine (`CCNCC`), tap N on its card, and confirm the NH piece is
-  Start here; join and cut an N–C bond and confirm Start here stays on the piece holding N. Repeat by tapping
-  atoms in Zoom at 375 px (44 px targets), and with Tab plus Enter or Space in both views. Export and load the
-  file in the game: the NH piece is still the suggested Start here card.
+  Start here; its selection marker stays beneath the readable NH label in both views. Join and cut an N–C bond and
+  confirm Start here stays on the piece holding N. At 375 px, tap every bond midpoint of a 12-carbon chain: each
+  cuts or joins that bond rather than choosing an atom. Choose atoms in Zoom on the phone, and with Tab plus Enter
+  or Space in both views. A one-card molecule has no atom buttons. Export and load the file in the game: the NH
+  piece is still the suggested Start here card. Go Back, choose ethanol's terminal carbon, delete that carbon, and
+  continue: methanol uses its default oxygen Start here piece. Draw H2 with the H tool: its refusal says the game
+  cannot offer a molecule made only of hydrogen.
 - Levels: add a level, drag a tile into it by its handle (mouse), and at 375 px with touch emulation press
   and hold a tile's head, then drag it into the other level; a quick swipe on a tile scrolls the page and
   drags nothing. Drag near the bottom edge: the page scrolls. Move a tile with the up, down and to-level

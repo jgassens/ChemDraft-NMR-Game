@@ -10,7 +10,7 @@ import { OPEN_VALENCE, templateFromSmiles, type FragmentTemplate } from "../../m
 import { isSolved } from "../../mark/solved";
 import { assembledStructure, cutBondPairs } from "../../mark/testMolecules";
 import {
-  CANNOT_JOIN, clearCutCaches, cutTarget, cuttableBonds, defaultCuts, faithfulCheck, fragmentWeight, fragmentsForCuts, fragmentsStartingAtAtom, HYDROGEN_BOND, isCuttableBond,
+  CANNOT_JOIN, clearCutCaches, cutTarget, cuttableBonds, defaultCuts, defaultCutsWithin, faithfulCheck, fragmentWeight, fragmentsForCuts, fragmentsStartingAtAtom, HYDROGEN_BOND, HYDROGEN_ONLY_REFUSAL, isCuttableBond,
   MAX_BUILDER_HEAVY_ATOMS, NITRO_BOND, NO_SUCH_BOND, NOT_SINGLE, startHereIndex, toggleCut, TOO_LARGE_FOR_SET, CutError
 } from "./cuts";
 import { CHECK_BUDGET_MS } from "./limits";
@@ -68,6 +68,13 @@ describe("the molecule set", () => {
     expect(labelled.some(template => template.atoms.some(atom => atom.mass === 13 && atom.hCount === 3))).toBe(true);
     const cation = defaultCuts(canonical("CC[N+](C)(C)C"))!.fragments.readBack;
     expect(cation.some(template => template.atoms.some(atom => atom.element === "N" && atom.charge === 1))).toBe(true);
+  });
+});
+
+describe("hydrogen-only targets", () => {
+  it("names the game's hydrogen-only limitation for H2", () => {
+    expect(defaultCutsWithin(canonical("[H][H]"))).toEqual({ status: "none", reason: HYDROGEN_ONLY_REFUSAL, timedOut: false });
+    expect(HYDROGEN_ONLY_REFUSAL).toContain("molecule made only of hydrogen");
   });
 });
 

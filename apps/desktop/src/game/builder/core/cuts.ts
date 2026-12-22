@@ -36,6 +36,8 @@ export const TOO_MANY_WAYS = "Too many ways to cut this one automatically: mark 
 export const CHECK_TOO_LONG = "Checking these cuts took too long. Cut fewer bonds, or cut them elsewhere.";
 /** Not even the uncut target passes the faithful check (shown on the tile; readMolecule.ts re-exports it). */
 export const NOT_CUTTABLE_REFUSAL = "The game cannot check this molecule from fragments, even uncut.";
+/** Hydrogen-only fragments cannot be offered by the game. */
+export const HYDROGEN_ONLY_REFUSAL = "The game cannot offer a molecule made only of hydrogen: hydrogen-only fragments are rejected by the game.";
 /** The failure the faithful check gives when its deadline passes (the result is not cached). */
 export const CHECK_TIMED_OUT = "the check did not finish within its time budget";
 /** The most heavy atoms a Problem Setter target may have (owner's cap), so one faithful check stays well inside its budget. */
@@ -566,6 +568,7 @@ export function defaultCutsWithin(smiles: string, budgetMs = CHECK_BUDGET_MS): D
   } catch (error) {
     return { status: "none", reason: (error as Error).message, timedOut: false };
   }
+  if (heavyAtomCount(target.molecule) === 0) return { status: "none", reason: HYDROGEN_ONLY_REFUSAL, timedOut: false };
   const cuts = [...generatedCuts(target.molecule)].filter(bond => isCuttableBond(target, bond).cuttable).sort((a, b) => a - b);
   let check = faithfulCheck(smiles, cuts, NODE_BUDGET, deadline);
   let adjusted = false;

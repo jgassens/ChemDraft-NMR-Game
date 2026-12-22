@@ -1,7 +1,7 @@
 /**
  * A tile's structure: a cleaned 2D depiction of the played target (OpenChemLib's own coordinates) with cut
  * marks on the cut bonds, the Start here piece highlighted and labelled, a cut/join target on every bond,
- * and a Start here target on every atom.
+ * and, unless the molecule is one card, a Start here target on every atom.
  *
  * Bond indices are the cut indices of cuts.ts (OpenChemLib's, after explicit hydrogens are removed). The
  * coordinates come from a copy of that same molecule, and each bond is drawn between the copy's atoms only
@@ -18,8 +18,10 @@ const BOND_PX = 46;
 const PADDING = 26;
 /** The tap target across a bond, CSS pixels (at least 24 px: the plan's minimum hit area). */
 export const BOND_HIT_PX = 28;
-/** The diameter of an atom's Start here tap target, CSS pixels at every drawing scale. */
-export const ATOM_HIT_PX = 44;
+/** The largest radius of an atom's Start here tap target on screen, CSS pixels. */
+export const ATOM_HIT_RADIUS_PX = 22;
+/** The largest atom-target radius as a share of the shortest bond touching that atom. */
+export const ATOM_HIT_BOND_SHARE = 0.3;
 /** How far from each end of a bond its tap target starts, as a share of the bond (the tile's drawing). */
 export const TILE_HIT_INSET = 0.16;
 /** The same in the enlarged cut view: shorter targets, so neighbouring bonds part at a smaller scale. */
@@ -139,12 +141,33 @@ export interface HitSegment {
   y2: number;
 }
 
-/** Each bond's tap target as a segment in the drawing's own units (before any scale), `inset` from each end. */
-export function hitSegments(depiction: Extract<Depiction, { status: "drawn" }>, inset = TILE_HIT_INSET): HitSegment[] {
+/**
+ * An atom target's radius in drawing units. At `scale`, and when a tile shrinks further to fit its card, its
+ * on-screen radius is at most 22 px and 30% of the shortest bond touching the atom.
+ */
+export function atomHitRadius(depiction: Extract<Depiction, { status: "drawn" }>, atom: number, scale = 1): number {
+  const centre = depiction.atoms[atom]!;
+  let shortest = Infinity;
+  for (const bond of depiction.bonds) {
+    if (bond.from !== atom && bond.to !== atom) continue;
+    const other = depiction.atoms[bond.from === atom ? bond.to : bond.from]!;
+    shortest = Math.min(shortest, Math.hypot(other.x - centre.x, other.y - centre.y));
+  }
+  return Math.min(ATOM_HIT_RADIUS_PX / scale, shortest * ATOM_HIT_BOND_SHARE);
+}
+
+/**
+ * Each bond's tap target as a segment in the drawing's own units (before any scale), clear of the atom targets.
+ * Each end moves in by `inset` or by that atom's radius, whichever is greater, leaving at least the middle 40%.
+ */
+export function hitSegments(depiction: Extract<Depiction, { status: "drawn" }>, inset = TILE_HIT_INSET, scale = 1): HitSegment[] {
   return depiction.bonds.map(bond => {
     const a = depiction.atoms[bond.from]!;
     const b = depiction.atoms[bond.to]!;
-    return { bond: bond.index, x1: a.x + (b.x - a.x) * inset, y1: a.y + (b.y - a.y) * inset, x2: b.x - (b.x - a.x) * inset, y2: b.y - (b.y - a.y) * inset };
+    const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const fromInset = Math.max(inset, atomHitRadius(depiction, bond.from, scale) / length);
+    const toInset = Math.max(inset, atomHitRadius(depiction, bond.to, scale) / length);
+    return { bond: bond.index, x1: a.x + (b.x - a.x) * fromInset, y1: a.y + (b.y - a.y) * fromInset, x2: b.x - (b.x - a.x) * toInset, y2: b.y - (b.y - a.y) * toInset };
   });
 }
 
@@ -211,8 +234,8 @@ export interface TileDrawing {
 
 /**
  * Draw a target's tile structure. `fragments` gives the cuts and the Start here piece (null for one card).
- * Every bond gets a focusable cut/join target (`data-bond`), and every atom a focusable Start here target
- * (`data-atom`), each labelled with its current state.
+ * Every bond gets a focusable cut/join target (`data-bond`). A molecule with several cards also gives every atom
+ * a focusable Start here target (`data-atom`), each labelled with its current state.
  */
 export function drawTile(doc: Document, smiles: string, fragments: BuilderFragments, name: string, options: TileDrawingOptions = {}): TileDrawing {
   const scale = options.scale ?? 1;
@@ -230,9 +253,10 @@ export function drawTile(doc: Document, smiles: string, fragments: BuilderFragme
     for (const atom of fragments.templates[0]!.atoms) if (atom.source !== undefined) startAtoms.add(atom.source);
   }
   const { width, height, atoms, bonds } = depiction;
+  const atomChoice = fragments.startHere !== null;
   const svg = svgElement(doc, "svg", {
     viewBox: `0 0 ${width.toFixed(1)} ${height.toFixed(1)}`, width: (width * scale).toFixed(1), height: (height * scale).toFixed(1),
-    role: "group", "aria-label": `Structure of ${name || "this problem"}; tap a single bond to cut or join it, or an atom to start there`, class: "b-structure"
+    role: "group", "aria-label": `Structure of ${name || "this problem"}; tap a single bond to cut or join it${atomChoice ? ", or an atom to start there" : ""}`, class: "b-structure"
   });
   // Start here: a soft halo under its atoms and bonds.
   const halo = svgElement(doc, "g", { class: "b-start-halo", "aria-hidden": "true" });
@@ -275,6 +299,17 @@ export function drawTile(doc: Document, smiles: string, fragments: BuilderFragme
     }
   }
   svg.append(lines);
+  // Selection markers sit beneath the labels, so NH, O and other atom labels stay readable.
+  if (atomChoice) {
+    const atomTargets = svgElement(doc, "g", { class: "b-atom-targets", "aria-hidden": "true" });
+    atoms.forEach((atom, index) => {
+      atomTargets.append(svgElement(doc, "circle", {
+        cx: atom.x, cy: atom.y, r: 10,
+        class: options.startAtom === index ? "b-atom-target b-atom-target-chosen" : "b-atom-target"
+      }));
+    });
+    svg.append(atomTargets);
+  }
   // Atom labels.
   const labels = svgElement(doc, "g", { class: "b-atoms", "aria-hidden": "true" });
   atoms.forEach(atom => {
@@ -285,14 +320,6 @@ export function drawTile(doc: Document, smiles: string, fragments: BuilderFragme
     labels.append(text);
   });
   svg.append(labels);
-  const atomTargets = svgElement(doc, "g", { class: "b-atom-targets", "aria-hidden": "true" });
-  atoms.forEach((atom, index) => {
-    atomTargets.append(svgElement(doc, "circle", {
-      cx: atom.x, cy: atom.y, r: 10,
-      class: options.startAtom === index ? "b-atom-target b-atom-target-chosen" : "b-atom-target"
-    }));
-  });
-  svg.append(atomTargets);
   if (fragments.startHere !== null && startAtoms.size > 0) {
     const members = [...startAtoms].map(atom => atoms[atom]!);
     const cx = members.reduce((sum, atom) => sum + atom.x, 0) / members.length;
@@ -301,9 +328,20 @@ export function drawTile(doc: Document, smiles: string, fragments: BuilderFragme
     tag.textContent = "Start here";
     svg.append(tag);
   }
-  // Tap targets, over everything: the middle of each bond, at least BOND_HIT_PX across on screen.
+  // Bond targets come last, so they win wherever a wide bond stroke meets an atom target.
   const hits = svgElement(doc, "g", { class: "b-hits" });
-  const segments = hitSegments(depiction, inset);
+  if (atomChoice) {
+    atoms.forEach((atom, index) => {
+      const chosen = options.startAtom === index;
+      hits.append(svgElement(doc, "circle", {
+        cx: atom.x, cy: atom.y, r: atomHitRadius(depiction, index, scale),
+        class: "b-atom-hit", "data-atom": index, tabindex: 0, role: "button",
+        "aria-pressed": String(chosen),
+        "aria-label": `${depiction.atomLabels[index]} atom (atom ${index}), ${chosen ? "chosen Start here atom" : "make its piece Start here"}`
+      }));
+    });
+  }
+  const segments = hitSegments(depiction, inset, scale);
   bonds.forEach((bond, at) => {
     const segment = segments[at]!;
     const cut = cuts.has(bond.index);
@@ -315,15 +353,6 @@ export function drawTile(doc: Document, smiles: string, fragments: BuilderFragme
       "aria-label": `${kind} bond ${depiction.atomLabels[bond.from]}–${depiction.atomLabels[bond.to]} (bond ${bond.index}), ${cut ? "cut" : "not cut"}`
     });
     hits.append(hit);
-  });
-  atoms.forEach((atom, index) => {
-    const chosen = options.startAtom === index;
-    hits.append(svgElement(doc, "line", {
-      x1: atom.x, y1: atom.y, x2: atom.x + 0.01, y2: atom.y,
-      class: "b-atom-hit", "data-atom": index, tabindex: 0, role: "button", "stroke-width": ATOM_HIT_PX,
-      "aria-pressed": String(chosen),
-      "aria-label": `${depiction.atomLabels[index]} atom (atom ${index}), ${chosen ? "chosen Start here atom" : "make its piece Start here"}`
-    }));
   });
   svg.append(hits);
   return { element: svg, editable: true };

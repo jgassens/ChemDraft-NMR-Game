@@ -37,6 +37,8 @@ Some molecules are turned away, each with its reason on screen. The ones you are
 - **Salts and several pieces drawn as one molecule.** The game can play those only in Draw mode, so draw one
   connected molecule. Counterions are never split off for you.
 - **More than 40 heavy atoms** in one molecule.
+- **Only hydrogen.** The game rejects hydrogen-only fragments, so it cannot offer H2 or another molecule made only
+  of hydrogen.
 - **More than 60 molecules** on the canvas. A set holds at most 60 problems.
 
 It also refuses brackets and repeat units, radicals, elements other than C, H, N, O, S, P, B, F, Cl, Br and I, and
@@ -62,10 +64,11 @@ Each molecule now has a tile, grouped by level.
   set of cuts. Tap a single bond to cut it, and tap it again to join it. Only single bonds between two heavy
   atoms can be cut (not aromatic bonds, and not the N–O of a nitro group). **Zoom** makes the molecule big enough
   to tap each bond. The Setter checks every cut, so it refuses one that would leave a piece the game can't join.
-- **Start here.** The heaviest piece is marked Start here at first. Tap an atom to make the piece containing it
-  Start here instead, in the tile or in **Zoom**. Cutting or joining bonds keeps Start here on the piece holding
-  that atom. It's the card the game suggests a student start from, not where it puts the cards. A molecule left
-  as one card has no Start here.
+- **Start here.** The heaviest piece is marked Start here at first. Tap an atom to make its piece Start here
+  instead; on a phone, tap the atom in **Zoom**, where the drawing is larger. Bond midpoints always remain bond
+  taps. Cutting or joining bonds keeps Start here on the piece holding that atom. Going Back and changing the
+  molecule clears your atom choice, so the heaviest piece becomes Start here again. It's the card the game suggests
+  a student start from, not where it puts the cards. A molecule left as one card has no Start here or atom buttons.
 
 A tile says "Checking…" while its cuts are checked. If a check doesn't finish, the tile says "Not checked yet"
 and keeps your cuts; press **Retry**. A molecule with too many ways to cut starts uncut, and you mark the cuts
