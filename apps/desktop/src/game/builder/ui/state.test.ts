@@ -5,6 +5,7 @@
 import * as OCL from "openchemlib";
 import { describe, expect, it } from "vitest";
 import { STEREO_REFUSAL, type BuilderMolecule } from "../core/readMolecule";
+import { defaultCuts } from "../core/cuts";
 import {
   addLevel, builderSetOf, canStep, CHECKING_ISSUE, emptyState, moveProblem, parseTimeLimit, reconcile, removeLevel, removeStereo, SAVED_CUTS_NOTE,
   problemEdits, statedStereoKind, stepProblem, stereoFreeTarget, updateProblem
@@ -43,6 +44,18 @@ describe("reconcile", () => {
     const { state, needsName } = reconcile(named, [target("a", "CCCO")]);
     expect(state.problems[id]).toMatchObject({ hint: "kept", name: "", smiles: "CCCO" });
     expect(needsName).toEqual([id]);
+  });
+
+  it("clears a Start here atom when ethanol becomes methanol, restoring the default oxygen start", () => {
+    const first = reconcile(emptyState(), [target("a", "CCO")]).state;
+    const id = first.levels[0]!.problemIds[0]!;
+    const terminalCarbon = 0;
+    const chosen = updateProblem(first, id, { startAtom: terminalCarbon, checking: false });
+    const { state } = reconcile(chosen, [target("a", "CO")]);
+    expect(state.problems[id]!.startAtom).toBeUndefined();
+    const { set } = builderSetOf(updateProblem(state, id, { checking: false }));
+    expect(set.levels[0]!.problems[0]!.startAtom).toBeUndefined();
+    expect(defaultCuts(canonical("CO"))!.fragments.templates[0]!.atoms.some(atom => atom.element === "O")).toBe(true);
   });
 
   it("checks nothing itself: every problem with a target waits for the page's checks, its saved cuts kept until then", () => {

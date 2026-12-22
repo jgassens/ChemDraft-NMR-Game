@@ -127,6 +127,7 @@ them in the worker (`checksClient.ts`); the synchronous forms are what the worke
     - `TOO_MANY_WAYS` ("Too many ways to cut this one automatically: mark the cuts yourself.") when the budget
       ran out;
     - `NOT_CUTTABLE_REFUSAL` when not even the uncut target passes;
+    - `HYDROGEN_ONLY_REFUSAL` when every atom is hydrogen (including H2), because the game rejects hydrogen-only fragments;
     - the target's own refusal.
   - `defaultCuts(smiles)` is the same, giving `DefaultCuts | undefined`.
 - `checkCuts(smiles, cuts, budgetMs)` and `toggleCut(smiles, cuts, bond, budgetMs)` give
@@ -143,8 +144,12 @@ them in the worker (`checksClient.ts`); the synchronous forms are what the worke
   - `startHere`: 0, or null for one card.
 
   The Start here piece is first and the rest follow in the generator's deterministic order.
-  `startHereIndex` and `fragmentWeight` are the rule: the heaviest piece (isotope masses, implicit and
+  `startHereIndex` and `fragmentWeight` are the default rule: the heaviest piece (isotope masses, implicit and
   explicit H, open valences weigh nothing), ties to more open valences, then to the generator's order.
+  `fragmentsStartingAtAtom(fragments, atom)` instead puts the piece holding the tutor's chosen target atom first,
+  preserving the parallel `templates` and `readBack` order; after a cut or join it follows that atom to its new
+  piece, and an absent atom leaves the default choice unchanged. The atom is builder-only state: the exported
+  format still carries Start here solely by putting that fragment first.
 - `faithfulCheck(smiles, cuts, nodeBudget?, deadline?)` returns `{ ok: true, fragments }` or
   `{ ok: false, failures, timedOut? }`. It checks (a) to (f) from the plan:
   - (a) every atom is in exactly one piece;
@@ -209,7 +214,7 @@ It only boots: `installChecksWorker(self)` installs the handler from `checks.ts`
 - `BuilderSet`, the input:
 
   ```ts
-  { defaultTimeLimit?: number; levels: { title: string; problems: { name: string; smiles: string; hint?: string; timeLimit?: number; cuts: number[] }[] }[] }
+  { defaultTimeLimit?: number; levels: { title: string; problems: { name: string; smiles: string; hint?: string; timeLimit?: number; cuts: number[]; startAtom?: number }[] }[] }
   ```
 
   `defaultTimeLimit` is 25 when absent.

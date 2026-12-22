@@ -6,10 +6,32 @@
  */
 import * as OCL from "openchemlib";
 import { describe, expect, it } from "vitest";
-import { cutTarget, defaultCuts, fragmentsForCuts } from "../core/cuts";
-import { BOND_HIT_PX, depictTargetSmiles, drawTile, MAX_ZOOM, MAX_ZOOM_BOND_PX, NOT_DRAWN, zoomScale } from "./depiction";
+import { cutTarget, defaultCuts, fragmentsForCuts, fragmentsStartingAtAtom } from "../core/cuts";
+import { ATOM_HIT_BOND_SHARE, ATOM_HIT_RADIUS_PX, BOND_HIT_PX, depictTargetSmiles, drawTile, MAX_ZOOM, MAX_ZOOM_BOND_PX, NOT_DRAWN, zoomScale } from "./depiction";
 
 const canonical = (smiles: string) => OCL.Molecule.fromSmiles(smiles).toIsomericSmiles();
+
+/** The topmost target at a drawing coordinate, using the SVG's circle and butt-capped line geometry. */
+function targetAt(svg: Element, x: number, y: number, scale: number): { kind: "atom" | "bond"; index: number } | undefined {
+  const hits = [...svg.querySelectorAll<SVGElement>(".b-atom-hit, .b-bond-hit")];
+  for (const hit of hits.reverse()) {
+    if (hit.hasAttribute("data-atom")) {
+      const inside = Math.hypot(x - Number(hit.getAttribute("cx")), y - Number(hit.getAttribute("cy"))) <= Number(hit.getAttribute("r")) + 1e-9;
+      if (inside) return { kind: "atom", index: Number(hit.getAttribute("data-atom")) };
+      continue;
+    }
+    const x1 = Number(hit.getAttribute("x1"));
+    const y1 = Number(hit.getAttribute("y1"));
+    const dx = Number(hit.getAttribute("x2")) - x1;
+    const dy = Number(hit.getAttribute("y2")) - y1;
+    const lengthSquared = dx * dx + dy * dy;
+    const along = ((x - x1) * dx + (y - y1) * dy) / lengthSquared;
+    if (along < 0 || along > 1) continue;
+    const across = Math.abs((x - x1) * dy - (y - y1) * dx) / Math.sqrt(lengthSquared);
+    if (across <= BOND_HIT_PX / (2 * scale) + 1e-9) return { kind: "bond", index: Number(hit.getAttribute("data-bond")) };
+  }
+  return undefined;
+}
 
 describe("the tile drawing", () => {
   it.each(["CCOC(C)=O", "COc1ccc(Br)cc1", "[O-][N+](=O)c1ccccc1", "[13CH3]C(=O)OC", "CC1CCCCC1", "C=CC#N"].map(canonical))("draws %s bond for bond", smiles => {
@@ -31,6 +53,65 @@ describe("the tile drawing", () => {
     }
     expect(element.querySelectorAll(".b-cut-mark")).toHaveLength(fragments.cuts.length);
     expect(element.querySelectorAll(".b-start-label")).toHaveLength(fragments.startHere === null ? 0 : 1);
+    const atomHits = [...element.querySelectorAll(".b-atom-hit")];
+    expect(atomHits.map(hit => Number(hit.getAttribute("data-atom")))).toEqual(depiction.atoms.map((_, atom) => atom));
+    expect(element.querySelectorAll(".b-atom-target")).toHaveLength(depiction.atoms.length);
+    expect(ATOM_HIT_RADIUS_PX).toBe(22);
+    for (const hit of atomHits) {
+      expect(hit.tagName).toBe("circle");
+      expect(Number(hit.getAttribute("r"))).toBeGreaterThan(0);
+      expect(Number(hit.getAttribute("r"))).toBeLessThanOrEqual(ATOM_HIT_RADIUS_PX);
+      expect(hit.getAttribute("tabindex")).toBe("0");
+      expect(hit.getAttribute("role")).toBe("button");
+      expect(hit.getAttribute("aria-label")).toContain("Start here");
+    }
+  });
+
+  it("marks the atom chosen for Start here", () => {
+    const smiles = canonical("CCNCC");
+    const molecule = cutTarget(smiles).molecule;
+    const nitrogen = Array.from({ length: molecule.getAllAtoms() }, (_, atom) => atom).find(atom => molecule.getAtomLabel(atom) === "N")!;
+    const fragments = fragmentsStartingAtAtom(defaultCuts(smiles)!.fragments, nitrogen);
+    const { element } = drawTile(document, smiles, fragments, "diethylamine", { startAtom: nitrogen });
+    expect(element.querySelector(`[data-atom="${nitrogen}"]`)!.getAttribute("aria-pressed")).toBe("true");
+    expect(element.querySelector(".b-atom-target-chosen")).not.toBeNull();
+    expect(element.querySelectorAll("[data-atom][aria-pressed=\"true\"]")).toHaveLength(1);
+    const markers = element.querySelector(".b-atom-targets")!;
+    const labels = element.querySelector(".b-atoms")!;
+    expect(markers.compareDocumentPosition(labels) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(labels.textContent).toContain("NH");
+  });
+
+  it.each([
+    ["a 12-carbon chain on a 375 px phone", "C".repeat(12)],
+    ["diethylamine", "CCNCC"]
+  ])("keeps every bond midpoint on its bond and every atom centre on its atom: %s", (_name, raw) => {
+    const smiles = canonical(raw);
+    const depiction = depictTargetSmiles(smiles);
+    if (depiction.status !== "drawn") throw new Error("not drawn");
+    const { element } = drawTile(document, smiles, defaultCuts(smiles)!.fragments, "hit test");
+    // The phone's 375 px page leaves the tile drawing about 335 px (the page test uses the same fit).
+    const scale = Math.min(1, 335 / depiction.width);
+    depiction.atoms.forEach((atom, index) => {
+      const radius = Number(element.querySelector(`[data-atom="${index}"]`)!.getAttribute("r"));
+      const shortest = Math.min(...depiction.bonds.filter(bond => bond.from === index || bond.to === index).map(bond => {
+        const a = depiction.atoms[bond.from]!;
+        const b = depiction.atoms[bond.to]!;
+        return Math.hypot(b.x - a.x, b.y - a.y);
+      }));
+      expect(radius * scale).toBeLessThanOrEqual(ATOM_HIT_RADIUS_PX + 1e-9);
+      expect(radius).toBeLessThanOrEqual(shortest * ATOM_HIT_BOND_SHARE + 1e-9);
+      expect(targetAt(element, atom.x, atom.y, scale)).toEqual({ kind: "atom", index });
+    });
+    for (const bond of depiction.bonds) {
+      const a = depiction.atoms[bond.from]!;
+      const b = depiction.atoms[bond.to]!;
+      const hit = element.querySelector(`[data-bond="${bond.index}"]`)!;
+      const drawnLength = Math.hypot(b.x - a.x, b.y - a.y);
+      const targetLength = Math.hypot(Number(hit.getAttribute("x2")) - Number(hit.getAttribute("x1")), Number(hit.getAttribute("y2")) - Number(hit.getAttribute("y1")));
+      expect(targetLength / drawnLength).toBeGreaterThanOrEqual(0.4 - 1e-9);
+      expect(targetAt(element, (a.x + b.x) / 2, (a.y + b.y) / 2, scale)).toEqual({ kind: "bond", index: bond.index });
+    }
   });
 
   it("labels hetero atoms, isotopes and charges", () => {
@@ -45,7 +126,11 @@ describe("the tile drawing", () => {
     const smiles = canonical("c1ccccc1");
     const fragments = fragmentsForCuts(smiles, []);
     expect(fragments.startHere).toBeNull();
-    expect(drawTile(document, smiles, fragments, "benzene").element.querySelector(".b-start-label")).toBeNull();
+    const { element } = drawTile(document, smiles, fragments, "benzene");
+    expect(element.querySelector(".b-start-label")).toBeNull();
+    expect(element.querySelector("[data-atom]")).toBeNull();
+    expect(element.querySelector(".b-atom-target")).toBeNull();
+    expect(element.getAttribute("aria-label")).not.toContain("atom to start");
   });
 
   it("keeps tap targets wide on screen when the drawing is scaled down", () => {

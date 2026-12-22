@@ -99,12 +99,14 @@ function readProblem(value: unknown): ProblemEdits {
   }
   if (entry.stereoRemoved !== undefined && !STEREO.includes(entry.stereoRemoved as StereoRemoval)) throw new Error("a problem's stereo choice is unknown");
   if (entry.cutsSmiles !== undefined && !isString(entry.cutsSmiles)) throw new Error("a problem's target is not text");
+  if (entry.startAtom !== undefined && !isCut(entry.startAtom)) throw new Error("a problem's Start here atom is not an atom number");
   if (entry.nameTyped !== undefined && entry.nameTyped !== true) throw new Error("a problem's typed-name mark is unreadable");
   return {
     id: entry.id, objectId: entry.objectId, fingerprint: entry.fingerprint,
     ...(entry.stereoRemoved ? { stereoRemoved: entry.stereoRemoved as StereoRemoval } : {}),
     ...(entry.cutsSmiles ? { cutsSmiles: entry.cutsSmiles as string } : {}),
-    cuts: entry.cuts as number[], name: entry.name, nameEdited: entry.nameEdited, ...(entry.nameTyped ? { nameTyped: true as const } : {}),
+    cuts: entry.cuts as number[], ...(entry.startAtom !== undefined ? { startAtom: entry.startAtom as number } : {}),
+    name: entry.name, nameEdited: entry.nameEdited, ...(entry.nameTyped ? { nameTyped: true as const } : {}),
     hint: entry.hint, timeLimit: entry.timeLimit
   };
 }

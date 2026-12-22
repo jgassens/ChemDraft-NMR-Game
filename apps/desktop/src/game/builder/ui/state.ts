@@ -33,6 +33,8 @@ export interface ProblemEdits {
   /** The target the cuts belong to. */
   cutsSmiles?: string;
   cuts: number[];
+  /** The target atom whose containing piece is Start here; absent uses the heaviest piece. */
+  startAtom?: number;
   name: string;
   /** The tutor has typed in the name box: the name is never filled in again. */
   nameEdited: boolean;
@@ -149,9 +151,10 @@ export function deriveProblem(edits: ProblemEdits, read: BuilderMolecule): Probl
 
 /** The part of a problem the draft keeps. */
 export function problemEdits(problem: ProblemEdits): ProblemEdits {
-  const { id, objectId, fingerprint, stereoRemoved, cutsSmiles, cuts, name, nameEdited, nameTyped, hint, timeLimit } = problem;
+  const { id, objectId, fingerprint, stereoRemoved, cutsSmiles, cuts, startAtom, name, nameEdited, nameTyped, hint, timeLimit } = problem;
   return {
-    id, objectId, fingerprint, ...(stereoRemoved ? { stereoRemoved } : {}), ...(cutsSmiles ? { cutsSmiles } : {}), cuts: [...cuts], name, nameEdited,
+    id, objectId, fingerprint, ...(stereoRemoved ? { stereoRemoved } : {}), ...(cutsSmiles ? { cutsSmiles } : {}), cuts: [...cuts],
+    ...(startAtom !== undefined ? { startAtom } : {}), name, nameEdited,
     ...(nameTyped ? { nameTyped } : {}), hint, timeLimit
   };
 }
@@ -207,8 +210,11 @@ export function reconcile(state: BuilderState, reads: readonly BuilderMolecule[]
     const edits: ProblemEdits = previous
       ? { ...problemEdits(previous), objectId: read.objectId, fingerprint }
       : { id: `problem-${nextId++}`, objectId: read.objectId, fingerprint, cuts: [], name: "", nameEdited: false, hint: "", timeLimit: String(BUILDER_DEFAULT_TIME_LIMIT) };
-    // A changed drawing keeps its name and fields, but not its stereo choice.
-    if (previous && previous.fingerprint !== fingerprint) edits.stereoRemoved = undefined;
+    // A changed drawing keeps its name and fields, but not choices whose atom or stereo indices no longer apply.
+    if (previous && previous.fingerprint !== fingerprint) {
+      edits.stereoRemoved = undefined;
+      edits.startAtom = undefined;
+    }
     const typed = typedNames.get(read.objectId);
     if (typed !== undefined && previous?.objectId !== read.objectId) {
       edits.name = typed;
@@ -349,7 +355,8 @@ export function builderSetOf(state: BuilderState): { set: BuilderSet; issues: Bu
         smiles: problem.checking || problem.unchecked ? "" : problem.smiles ?? "",
         hint: problem.hint,
         ...(timeLimit !== undefined ? { timeLimit } : {}),
-        cuts: problem.cuts
+        cuts: problem.cuts,
+        ...(problem.startAtom !== undefined ? { startAtom: problem.startAtom } : {})
       };
     })
   }));

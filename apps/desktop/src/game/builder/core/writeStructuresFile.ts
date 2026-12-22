@@ -16,13 +16,13 @@
  *
  * as indented JSON. Text fields are trimmed and escaped by JSON.stringify, Unicode kept. A fragment's
  * `formula` and `openValencies` come from its read-back template (templateFromSmiles), so the reader's
- * declared-versus-actual check always agrees. The Start here fragment is written first: the game suggests a
- * loaded list's first fragment.
+ * declared-versus-actual check always agrees. The Start here fragment (the chosen atom's piece, or the heaviest
+ * by default) is written first: the game suggests a loaded list's first fragment.
  */
 import { NODE_BUDGET } from "../../mark/fragmentCheck";
 import { OPEN_VALENCE } from "../../mark/fragments";
 import { parseStructuresFile, type ReadLimits, type StructuresBank } from "../../mark/structuresFile";
-import { faithfulCheck, type BuilderFragments } from "./cuts";
+import { faithfulCheck, fragmentsStartingAtAtom, type BuilderFragments } from "./cuts";
 import { CHECK_BUDGET_MS, MAX_BUILDER_PROBLEMS, now } from "./limits";
 import { builderTargetRefusal } from "./readMolecule";
 
@@ -39,6 +39,8 @@ export interface BuilderProblem {
   timeLimit?: number;
   /** Cut bond indices (cuts.ts). */
   cuts: readonly number[];
+  /** The target atom whose containing piece is written first; absent uses the heaviest piece. */
+  startAtom?: number;
 }
 
 export interface BuilderLevel {
@@ -112,12 +114,13 @@ export function builderSetIssues(set: BuilderSet, budgetMs = CHECK_BUDGET_MS): B
 }
 
 /** One fragment as written: its generator-style name, SMILES, and the read-back formula and open valences. */
-function fragmentEntries(fragments: BuilderFragments) {
-  return fragments.readBack.map((back, index) => {
+function fragmentEntries(fragments: BuilderFragments, startAtom?: number) {
+  const ordered = fragmentsStartingAtAtom(fragments, startAtom);
+  return ordered.readBack.map((back, index) => {
     const openValencies = back.atoms.filter(atom => atom.element === OPEN_VALENCE).length;
     return {
       name: `${back.formula} (${openValencies} open valenc${openValencies === 1 ? "y" : "ies"})`,
-      smiles: fragments.templates[index].smiles,
+      smiles: ordered.templates[index]!.smiles,
       formula: back.formula,
       openValencies
     };
@@ -142,7 +145,7 @@ export function writeStructuresFile(set: BuilderSet, budgetMs = CHECK_BUDGET_MS)
           smiles: problem.smiles,
           hint: (problem.hint ?? "").trim(),
           timeLimit: problem.timeLimit ?? defaultTimeLimit,
-          fragments: fragmentEntries(check.fragments)
+          fragments: fragmentEntries(check.fragments, problem.startAtom)
         };
       })
     }))

@@ -111,6 +111,7 @@ describe("the Problem Setter page's CSS", () => {
     const phone = css.slice(css.indexOf("@media (max-width: 480px)"));
     expect(Number(/\.b-tool \{ width: (\d+)px; height: (\d+)px; \}/.exec(phone)?.[1])).toBeGreaterThanOrEqual(24);
     expect(rule(".b-structure .b-bond-hit")).toContain("vector-effect: non-scaling-stroke");
+    expect(rule(".b-structure .b-atom-hit")).toContain("vector-effect: non-scaling-stroke");
   });
 
   it("lets the page scroll although the editor's App.css hides the body's overflow", () => {
