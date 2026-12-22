@@ -11,6 +11,16 @@ import { ATOM_HIT_BOND_SHARE, ATOM_HIT_RADIUS_PX, BOND_HIT_PX, depictTargetSmile
 
 const canonical = (smiles: string) => OCL.Molecule.fromSmiles(smiles).toIsomericSmiles();
 
+function ringAttachmentCut(molecule: OCL.Molecule): number[] {
+  const bond = Array.from({ length: molecule.getAllBonds() }, (_, index) => index).find(index => {
+    const from = molecule.getBondAtom(0, index);
+    const to = molecule.getBondAtom(1, index);
+    return molecule.getBondOrder(index) === 1 && molecule.isAromaticAtom(from) !== molecule.isAromaticAtom(to);
+  });
+  if (bond === undefined) throw new Error("ring attachment bond not found");
+  return [bond];
+}
+
 /** The topmost target at a drawing coordinate, using the SVG's circle and butt-capped line geometry. */
 function targetAt(svg: Element, x: number, y: number, scale: number): { kind: "atom" | "bond"; index: number } | undefined {
   const hits = [...svg.querySelectorAll<SVGElement>(".b-atom-hit, .b-bond-hit")];
@@ -239,8 +249,27 @@ describe("the tile drawing", () => {
       name: "diethylamine's nitrogen",
       smiles: "CCNCC",
       start: (molecule: OCL.Molecule) => Array.from({ length: molecule.getAllAtoms() }, (_, atom) => atom).find(atom => molecule.getAtomLabel(atom) === "N")
+    },
+    {
+      name: "acetophenone's phenyl ring",
+      smiles: "CC(=O)c1ccccc1",
+      start: (molecule: OCL.Molecule) => Array.from({ length: molecule.getAllAtoms() }, (_, atom) => atom).find(atom => molecule.isAromaticAtom(atom)),
+      cut: ringAttachmentCut
+    },
+    {
+      name: "acetophenone's non-ring piece",
+      smiles: "CC(=O)c1ccccc1",
+      start: (molecule: OCL.Molecule) => Array.from({ length: molecule.getAllAtoms() }, (_, atom) => atom).find(atom => molecule.getAtomLabel(atom) === "C" && molecule.getConnAtoms(atom) === 3),
+      cut: ringAttachmentCut
+    },
+    {
+      name: "ethylbenzene's phenyl ring",
+      smiles: "CCc1ccccc1",
+      start: (molecule: OCL.Molecule) => Array.from({ length: molecule.getAllAtoms() }, (_, atom) => atom).find(atom => molecule.isAromaticAtom(atom)),
+      cut: ringAttachmentCut
     }
-  ])("places Start here beside its own piece and clear of every drawn obstacle: $name", ({ smiles: raw, start }) => {
+  ])("places Start here beside its own piece and clear of every drawn obstacle: $name", testCase => {
+    const { smiles: raw, start } = testCase;
     const smiles = canonical(raw);
     const molecule = cutTarget(smiles).molecule;
     const startAtom = start(molecule);
@@ -248,7 +277,8 @@ describe("the tile drawing", () => {
     if (startAtom === undefined) throw new Error("atom not found");
     const depiction = depictTargetSmiles(smiles);
     if (depiction.status !== "drawn") throw new Error("not drawn");
-    const fragments = fragmentsStartingAtAtom(defaultCuts(smiles)!.fragments, startAtom);
+    const cutFragments = "cut" in testCase && testCase.cut ? fragmentsForCuts(smiles, testCase.cut(molecule)) : defaultCuts(smiles)!.fragments;
+    const fragments = fragmentsStartingAtAtom(cutFragments, startAtom);
     const startAtoms = new Set(fragments.templates[0]!.atoms.flatMap(atom => atom.source === undefined ? [] : [atom.source]));
     for (const view of ["desktop tile", "375 px Zoom"] as const) {
       const { element } = view === "desktop tile"

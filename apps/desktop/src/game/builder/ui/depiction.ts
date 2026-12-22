@@ -322,10 +322,14 @@ function startLabelPosition(depiction: Extract<Depiction, { status: "drawn" }>, 
     const angle = direction * Math.PI / 16;
     return [Math.sin(angle), -Math.cos(angle)];
   });
-  for (const ring of [0.75, 1, 1.25, 1.5, 1.75, 2]) {
-    for (const [dx, dy] of directions) {
-      const distance = rayBoxDistance(pieceBox, cx, cy, dx, dy) + rayBoxDistance(startLabelBox, 0, 0, dx, dy) + ring * START_LABEL_BOX_HEIGHT;
-      nearby.push([cx + dx * distance, cy + dy * distance]);
+  for (const box of [pieceBox, ...memberBoxes]) {
+    const boxCx = (box.left + box.right) / 2;
+    const boxCy = (box.top + box.bottom) / 2;
+    for (const ring of [0.75, 1, 1.25, 1.5, 1.75, 2]) {
+      for (const [dx, dy] of directions) {
+        const distance = rayBoxDistance(box, boxCx, boxCy, dx, dy) + rayBoxDistance(startLabelBox, 0, 0, dx, dy) + ring * START_LABEL_BOX_HEIGHT;
+        nearby.push([boxCx + dx * distance, boxCy + dy * distance]);
+      }
     }
   }
   const candidates: [number, number][] = [
@@ -343,6 +347,7 @@ function startLabelPosition(depiction: Extract<Depiction, { status: "drawn" }>, 
     const box = atomLabelBox(atom);
     return box ? [box] : [];
   });
+  let best: { x: number; y: number; distance: number } | undefined;
   let fallback: { x: number; y: number } | undefined;
   let markerFallback: { x: number; y: number } | undefined;
   for (const [candidateX, candidateY] of candidates) {
@@ -364,9 +369,10 @@ function startLabelPosition(depiction: Extract<Depiction, { status: "drawn" }>, 
       fallback ??= { x, y };
       continue;
     }
-    return { x, y };
+    if (startAtoms.size === 1) return { x, y };
+    if (!best || nearest.distance < best.distance) best = { x, y, distance: nearest.distance };
   }
-  return fallback ?? markerFallback;
+  return best ?? fallback ?? markerFallback;
 }
 
 export interface TileDrawingOptions {
