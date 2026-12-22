@@ -229,7 +229,6 @@ export function zoomScale(depiction: Extract<Depiction, { status: "drawn" }>, vi
 /** The Start here text's conservative box, including its white outline, in drawing units. */
 export const START_LABEL_BOX_WIDTH = 64;
 export const START_LABEL_BOX_HEIGHT = 18;
-const START_LABEL_GAP = 6;
 const START_LABEL_OBSTACLE_CLEARANCE = 4;
 
 interface LabelBox {
@@ -271,6 +270,28 @@ function boxesIntersect(a: LabelBox, b: LabelBox): boolean {
   return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 }
 
+function distanceToBox(x: number, y: number, box: LabelBox): number {
+  const nearestX = Math.min(Math.max(x, box.left), box.right);
+  const nearestY = Math.min(Math.max(y, box.top), box.bottom);
+  return Math.hypot(x - nearestX, y - nearestY);
+}
+
+function circleIntersectsBox(cx: number, cy: number, radius: number, box: LabelBox): boolean {
+  return distanceToBox(cx, cy, box) < radius;
+}
+
+function atomLabelBox(atom: DepictedAtom): LabelBox | undefined {
+  if (!atom.label) return undefined;
+  const halfWidth = Math.max(18, [...atom.label].length * 7) / 2;
+  return { left: atom.x - halfWidth, right: atom.x + halfWidth, top: atom.y - 8, bottom: atom.y + 8 };
+}
+
+function rayBoxDistance(box: LabelBox, cx: number, cy: number, dx: number, dy: number): number {
+  const horizontal = dx === 0 ? Infinity : (dx > 0 ? box.right - cx : cx - box.left) / Math.abs(dx);
+  const vertical = dy === 0 ? Infinity : (dy > 0 ? box.bottom - cy : cy - box.top) / Math.abs(dy);
+  return Math.min(horizontal, vertical);
+}
+
 function cutMarkSegment(a: DepictedAtom, b: DepictedAtom): PlainSegment {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
@@ -286,24 +307,32 @@ function startLabelPosition(depiction: Extract<Depiction, { status: "drawn" }>, 
   const { width, height, atoms, bonds } = depiction;
   if (width < START_LABEL_BOX_WIDTH || height < START_LABEL_BOX_HEIGHT) return undefined;
   const members = [...startAtoms].map(atom => atoms[atom]!);
-  const left = Math.min(...members.map(atom => atom.x));
-  const right = Math.max(...members.map(atom => atom.x));
-  const top = Math.min(...members.map(atom => atom.y));
-  const bottom = Math.max(...members.map(atom => atom.y));
-  const cx = (left + right) / 2;
-  const cy = (top + bottom) / 2;
-  const horizontal = START_LABEL_BOX_WIDTH / 2 + START_LABEL_GAP;
-  const vertical = START_LABEL_BOX_HEIGHT / 2 + START_LABEL_GAP;
-  const candidates: [number, number][] = [
-    [cx, top - vertical], [cx, bottom + vertical], [left - horizontal, cy], [right + horizontal, cy],
-    [cx, START_LABEL_BOX_HEIGHT / 2], [cx, height - START_LABEL_BOX_HEIGHT / 2],
-    [START_LABEL_BOX_WIDTH / 2, cy], [width - START_LABEL_BOX_WIDTH / 2, cy],
-    [left - horizontal, top - vertical], [right + horizontal, top - vertical],
-    [left - horizontal, bottom + vertical], [right + horizontal, bottom + vertical]
-  ];
-  for (const atom of members) {
-    candidates.push([atom.x, atom.y - vertical], [atom.x, atom.y + vertical], [atom.x - horizontal, atom.y], [atom.x + horizontal, atom.y]);
+  const memberBoxes = members.map(atom => atomLabelBox(atom) ?? { left: atom.x - 10, right: atom.x + 10, top: atom.y - 10, bottom: atom.y + 10 });
+  const pieceBox = {
+    left: Math.min(...memberBoxes.map(box => box.left)),
+    right: Math.max(...memberBoxes.map(box => box.right)),
+    top: Math.min(...memberBoxes.map(box => box.top)),
+    bottom: Math.max(...memberBoxes.map(box => box.bottom))
+  };
+  const cx = (pieceBox.left + pieceBox.right) / 2;
+  const cy = (pieceBox.top + pieceBox.bottom) / 2;
+  const startLabelBox = { left: -START_LABEL_BOX_WIDTH / 2, right: START_LABEL_BOX_WIDTH / 2, top: -START_LABEL_BOX_HEIGHT / 2, bottom: START_LABEL_BOX_HEIGHT / 2 };
+  const nearby: [number, number][] = [];
+  const directions: [number, number][] = Array.from({ length: 32 }, (_, direction) => {
+    const angle = direction * Math.PI / 16;
+    return [Math.sin(angle), -Math.cos(angle)];
+  });
+  for (const ring of [0.75, 1, 1.25, 1.5, 1.75, 2]) {
+    for (const [dx, dy] of directions) {
+      const distance = rayBoxDistance(pieceBox, cx, cy, dx, dy) + rayBoxDistance(startLabelBox, 0, 0, dx, dy) + ring * START_LABEL_BOX_HEIGHT;
+      nearby.push([cx + dx * distance, cy + dy * distance]);
+    }
   }
+  const candidates: [number, number][] = [
+    ...nearby,
+    [cx, START_LABEL_BOX_HEIGHT / 2], [cx, height - START_LABEL_BOX_HEIGHT / 2],
+    [START_LABEL_BOX_WIDTH / 2, cy], [width - START_LABEL_BOX_WIDTH / 2, cy]
+  ];
   const obstacles: PlainSegment[] = bonds.map(bond => {
     const a = atoms[bond.from]!;
     const b = atoms[bond.to]!;
@@ -311,10 +340,11 @@ function startLabelPosition(depiction: Extract<Depiction, { status: "drawn" }>, 
   });
   for (const bond of bonds) if (cuts.has(bond.index)) obstacles.push(cutMarkSegment(atoms[bond.from]!, atoms[bond.to]!));
   const atomBoxes = atoms.flatMap(atom => {
-    if (!atom.label) return [];
-    const halfWidth = Math.max(18, [...atom.label].length * 7) / 2;
-    return [{ left: atom.x - halfWidth, right: atom.x + halfWidth, top: atom.y - 8, bottom: atom.y + 8 }];
+    const box = atomLabelBox(atom);
+    return box ? [box] : [];
   });
+  let fallback: { x: number; y: number } | undefined;
+  let markerFallback: { x: number; y: number } | undefined;
   for (const [candidateX, candidateY] of candidates) {
     const x = Math.min(Math.max(candidateX, START_LABEL_BOX_WIDTH / 2), width - START_LABEL_BOX_WIDTH / 2);
     const y = Math.min(Math.max(candidateY, START_LABEL_BOX_HEIGHT / 2), height - START_LABEL_BOX_HEIGHT / 2);
@@ -322,9 +352,21 @@ function startLabelPosition(depiction: Extract<Depiction, { status: "drawn" }>, 
     const padded = expanded(box, START_LABEL_OBSTACLE_CLEARANCE);
     if (obstacles.some(segment => segmentIntersectsBox(segment, padded))) continue;
     if (atomBoxes.some(atomBox => boxesIntersect(atomBox, box))) continue;
+    if (atoms.some(atom => circleIntersectsBox(atom.x, atom.y, 10, box))) {
+      markerFallback ??= { x, y };
+      continue;
+    }
+    const nearest = atoms.reduce((best, atom, index) => {
+      const distance = distanceToBox(atom.x, atom.y, box);
+      return distance < best.distance ? { index, distance } : best;
+    }, { index: -1, distance: Infinity });
+    if (!startAtoms.has(nearest.index)) {
+      fallback ??= { x, y };
+      continue;
+    }
     return { x, y };
   }
-  return undefined;
+  return fallback ?? markerFallback;
 }
 
 export interface TileDrawingOptions {

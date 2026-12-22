@@ -61,6 +61,20 @@ function segmentIntersectsBox(line: Element, box: TestBox): boolean {
   return true;
 }
 
+function boxesIntersect(a: TestBox, b: TestBox): boolean {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+function distanceToBox(x: number, y: number, box: TestBox): number {
+  const nearestX = Math.min(Math.max(x, box.left), box.right);
+  const nearestY = Math.min(Math.max(y, box.top), box.bottom);
+  return Math.hypot(x - nearestX, y - nearestY);
+}
+
+function circleIntersectsBox(circle: Element, box: TestBox): boolean {
+  return distanceToBox(Number(circle.getAttribute("cx")), Number(circle.getAttribute("cy")), box) < Number(circle.getAttribute("r"));
+}
+
 describe("the tile drawing", () => {
   it.each(["CCOC(C)=O", "COc1ccc(Br)cc1", "[O-][N+](=O)c1ccccc1", "[13CH3]C(=O)OC", "CC1CCCCC1", "C=CC#N"].map(canonical))("draws %s bond for bond", smiles => {
     const depiction = depictTargetSmiles(smiles);
@@ -198,6 +212,16 @@ describe("the tile drawing", () => {
 
   it.each([
     {
+      name: "phthalic acid's hydroxyl oxygen",
+      smiles: "O=C(O)c1ccccc1C(=O)O",
+      start: (molecule: OCL.Molecule) => Array.from({ length: molecule.getAllAtoms() }, (_, atom) => atom).find(atom => molecule.getAtomLabel(atom) === "O" && molecule.getAllHydrogens(atom) > 0)
+    },
+    {
+      name: "caffeine's non-ring nitrogen",
+      smiles: "Cn1c(=O)c2c(ncn2C)n(C)c1=O",
+      start: (molecule: OCL.Molecule) => Array.from({ length: molecule.getAllAtoms() }, (_, atom) => atom).find(atom => molecule.getAtomLabel(atom) === "N" && !molecule.isAromaticAtom(atom))
+    },
+    {
       name: "ethyl acetate's ester oxygen",
       smiles: "CCOC(C)=O",
       start: (molecule: OCL.Molecule) => Array.from({ length: molecule.getAllAtoms() }, (_, atom) => atom).find(atom => molecule.getAtomLabel(atom) === "O" && molecule.getConnAtoms(atom) === 2)
@@ -216,7 +240,7 @@ describe("the tile drawing", () => {
       smiles: "CCNCC",
       start: (molecule: OCL.Molecule) => Array.from({ length: molecule.getAllAtoms() }, (_, atom) => atom).find(atom => molecule.getAtomLabel(atom) === "N")
     }
-  ])("places Start here clear of bonds, cut marks and atom labels in Zoom: $name", ({ smiles: raw, start }) => {
+  ])("places Start here beside its own piece and clear of every drawn obstacle: $name", ({ smiles: raw, start }) => {
     const smiles = canonical(raw);
     const molecule = cutTarget(smiles).molecule;
     const startAtom = start(molecule);
@@ -225,25 +249,35 @@ describe("the tile drawing", () => {
     const depiction = depictTargetSmiles(smiles);
     if (depiction.status !== "drawn") throw new Error("not drawn");
     const fragments = fragmentsStartingAtAtom(defaultCuts(smiles)!.fragments, startAtom);
-    const scale = zoomScale(depiction, { width: 335, height: 600 });
-    const { element } = drawTile(document, smiles, fragments, "label clearance", { scale, hitInset: ZOOM_HIT_INSET, startAtom });
-    const label = element.querySelector(".b-start-label");
-    expect(label).not.toBeNull();
-    expect(element.querySelectorAll(".b-cut-mark").length).toBeGreaterThan(0);
-    const x = Number(label!.getAttribute("x"));
-    const y = Number(label!.getAttribute("y"));
-    const box = { left: x - START_LABEL_BOX_WIDTH / 2, right: x + START_LABEL_BOX_WIDTH / 2, top: y - START_LABEL_BOX_HEIGHT / 2, bottom: y + START_LABEL_BOX_HEIGHT / 2 };
-    expect(box.left).toBeGreaterThanOrEqual(0);
-    expect(box.top).toBeGreaterThanOrEqual(0);
-    expect(box.right).toBeLessThanOrEqual(depiction.width);
-    expect(box.bottom).toBeLessThanOrEqual(depiction.height);
-    for (const line of element.querySelectorAll(".b-bond, .b-cut-mark")) expect(segmentIntersectsBox(line, box), line.outerHTML).toBe(false);
-    for (const circle of element.querySelectorAll(".b-atom-bg")) {
-      const cx = Number(circle.getAttribute("cx"));
-      const cy = Number(circle.getAttribute("cy"));
-      const nearestX = Math.min(Math.max(cx, box.left), box.right);
-      const nearestY = Math.min(Math.max(cy, box.top), box.bottom);
-      expect(Math.hypot(cx - nearestX, cy - nearestY)).toBeGreaterThanOrEqual(Number(circle.getAttribute("r")));
+    const startAtoms = new Set(fragments.templates[0]!.atoms.flatMap(atom => atom.source === undefined ? [] : [atom.source]));
+    for (const view of ["desktop tile", "375 px Zoom"] as const) {
+      const { element } = view === "desktop tile"
+        ? drawTile(document, smiles, fragments, "label clearance", { startAtom })
+        : drawTile(document, smiles, fragments, "label clearance", { scale: zoomScale(depiction, { width: 335, height: 600 }), hitInset: ZOOM_HIT_INSET, startAtom });
+      const label = element.querySelector(".b-start-label");
+      expect(label, view).not.toBeNull();
+      expect(element.querySelectorAll(".b-cut-mark").length).toBeGreaterThan(0);
+      const x = Number(label!.getAttribute("x"));
+      const y = Number(label!.getAttribute("y"));
+      const box = { left: x - START_LABEL_BOX_WIDTH / 2, right: x + START_LABEL_BOX_WIDTH / 2, top: y - START_LABEL_BOX_HEIGHT / 2, bottom: y + START_LABEL_BOX_HEIGHT / 2 };
+      const nearest = depiction.atoms.reduce((best, atom, index) => {
+        const distance = distanceToBox(atom.x, atom.y, box);
+        return distance < best.distance ? { index, distance } : best;
+      }, { index: -1, distance: Infinity });
+      expect(startAtoms.has(nearest.index), `${view}: nearest atom ${nearest.index}`).toBe(true);
+      expect(box.left, view).toBeGreaterThanOrEqual(0);
+      expect(box.top, view).toBeGreaterThanOrEqual(0);
+      expect(box.right, view).toBeLessThanOrEqual(depiction.width);
+      expect(box.bottom, view).toBeLessThanOrEqual(depiction.height);
+      for (const line of element.querySelectorAll(".b-bond, .b-cut-mark")) expect(segmentIntersectsBox(line, box), `${view}: ${line.outerHTML}`).toBe(false);
+      for (const atomLabel of element.querySelectorAll(".b-atom-label")) {
+        const atomX = Number(atomLabel.getAttribute("x"));
+        const atomY = Number(atomLabel.getAttribute("y"));
+        const halfWidth = Math.max(18, [...(atomLabel.textContent ?? "")].length * 7) / 2;
+        const atomBox = { left: atomX - halfWidth, right: atomX + halfWidth, top: atomY - 8, bottom: atomY + 8 };
+        expect(boxesIntersect(box, atomBox), `${view}: ${atomLabel.outerHTML}`).toBe(false);
+      }
+      for (const circle of element.querySelectorAll(".b-atom-bg, .b-atom-target")) expect(circleIntersectsBox(circle, box), `${view}: ${circle.outerHTML}`).toBe(false);
     }
   });
 
