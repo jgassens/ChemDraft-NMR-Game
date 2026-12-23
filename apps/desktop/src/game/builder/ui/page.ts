@@ -1054,7 +1054,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     }
     // As large as fills the view's width and the window's height left for it (the card's head and the pieces
     // line take the rest); nothing is known when the view is not laid out (tests), and the parting scale holds.
-    const scale = zoomScale(depiction, { width: Math.max(0, viewWidth - 24), height: Math.max(0, win.innerHeight - 200) });
+    const scale = zoomScale(depiction, { width: Math.max(0, viewWidth - 24), height: Math.max(0, win.innerHeight - 200) }, fragments.startHere !== null);
     const drawing = drawTile(doc, problem.smiles, fragments, problem.name, { scale, hitInset: ZOOM_HIT_INSET, startAtom: problem.startAtom });
     drawing.element.classList.add("b-zoom-structure");
     drawing.element.setAttribute("data-scale", scale.toFixed(3));
