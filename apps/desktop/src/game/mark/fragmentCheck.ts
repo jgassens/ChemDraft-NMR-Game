@@ -16,6 +16,10 @@
  * Hydrogen fragments ([H]*) only stand for a hydrogen an open valence already gives, so they are not
  * needed for any target. The search is bounded (a node budget); a list it cannot settle within it is
  * "undecided", never "unbuildable".
+ *
+ * The pieces are tried in an order of the search's own (searchOrder), never the order they are listed in, so
+ * the nodes used and the verdict are the same however a list is ordered (a file puts its Start here piece
+ * first, and any piece may be Start here).
  */
 import * as OCL from "openchemlib";
 import type { AssembledGraph } from "./assembledStructure";
@@ -172,7 +176,7 @@ export function checkFragmentsWithin(
   if (target.atoms.length === 0) return { check: { status: "unbuildable", reason: "the target has no atoms" }, nodes: 0 };
   if (target.components !== 1) return { check: { status: "unbuildable", reason: "the target is not one connected molecule" }, nodes: 0 };
   // Hydrogen fragments only stand for hydrogens.
-  const pieces = templates.map(pieceOf).filter((_, index) => !isHydrogenTemplate(templates[index]));
+  const pieces = templates.map(pieceOf).filter((_, index) => !isHydrogenTemplate(templates[index])).sort(searchOrder);
 
   const counts = (atoms: readonly { element: string }[]) => {
     const map = new Map<string, number>();
@@ -192,6 +196,18 @@ export function checkFragmentsWithin(
     ? { status: "buildable" }
     : budget.exhausted ? { status: "undecided" } : { status: "unbuildable", reason: "no way of joining them gives the target" };
   return { check, nodes: budget.nodes, ...(budget.timedOut ? { timedOut: true } : {}) };
+}
+
+const openValences = (piece: Piece) => piece.atoms.reduce((sum, atom) => sum + atom.ports.length, 0);
+
+/**
+ * The order the search tries pieces in: fewest open valences first, then fewest atoms, then by SMILES (code
+ * unit order, not the locale's). Pieces with one SMILES are one piece read twice, so a list's order is never
+ * left to decide. Chosen by measurement: cholesterol's default pieces settle in about 700 nodes this way, and
+ * took 154,000 in their default order and up to 595,000 with another piece first.
+ */
+function searchOrder(a: Piece, b: Piece): number {
+  return openValences(a) - openValences(b) || a.atoms.length - b.atoms.length || (a.smiles < b.smiles ? -1 : a.smiles > b.smiles ? 1 : 0);
 }
 
 interface Budget {
