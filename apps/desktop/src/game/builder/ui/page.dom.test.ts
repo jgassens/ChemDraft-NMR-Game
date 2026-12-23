@@ -1740,10 +1740,7 @@ describe("P: a Start here atom read as another SMILES of the same molecule", () 
     expect(problem(again.page)).toMatchObject({ objectId: id, smiles: SECOND });
     expect(problem(again.page).startAtom).toBeUndefined();
     expect(status(again.page, id)).toContain(START_DROPPED_NOTE);
-    // Nothing was edited, so nothing is written; the next edit writes the draft as it reads now.
-    expect(storage.getItem(DRAFT_KEY)).toBe(JSON.stringify(saved));
-    type(tileOf(again.page, id).querySelector<HTMLInputElement>(".b-hint")!, "xylene");
-    await again.page.settle();
+    // No other tab has saved since, so the draft is written as it reads now.
     const rewritten = JSON.parse(storage.getItem(DRAFT_KEY)!).problems[0];
     expect(rewritten.startAtom).toBeUndefined();
     expect(rewritten.cutsSmiles).toBe(SECOND);
@@ -2446,6 +2443,104 @@ describe("U: a tab writes or removes only its own draft", () => {
     unmount();
     const again = await mount({ storage });
     expect(countCanvasMolecules(again.surface.document!)).toBe(1);
+  });
+
+  /** A saved Step 2 draft with one problem whose name was never found, so a restore looks it up again. */
+  async function unnamed() {
+    const storage = new MemoryStorage();
+    const { page, surface } = await mount({ storage, nameLookup: { lookup: async () => undefined } });
+    place(surface, ACETONE);
+    await next(page);
+    unmount();
+    expect(JSON.parse(storage.getItem(DRAFT_KEY)!).problems[0].name).toBe("");
+    return storage;
+  }
+  const names = (storage: MemoryStorage) => (JSON.parse(storage.getItem(DRAFT_KEY)!).problems as { name: string }[]).map(problem => problem.name);
+
+  it("a name looked up after this tab's edit was flushed leaves the newer draft another tab saved meanwhile", async () => {
+    const storage = await unnamed();
+    const lookup = gate<string | undefined>();
+    const a = start({ storage, nameLookup: { lookup: () => lookup.promise } });
+    await a.ready;
+    type(tiles()[0]!.querySelector<HTMLInputElement>(".b-hint")!, "A hint");
+    hideAndLeave();
+    expect(hints(storage)).toEqual(["A hint"]);
+    const aRoot = mounted.find(entry => entry.page === a)!.root;
+    aRoot.remove();
+    const b = start({ storage, nameLookup: { lookup: async () => undefined } });
+    await b.ready;
+    type(tiles()[0]!.querySelector<HTMLInputElement>(".b-hint")!, "B hint");
+    await b.settle();
+    expect(hints(storage)).toEqual(["B hint"]);
+    lookup.open("acetone");
+    await a.settle();
+    expect(Object.values(a.state.problems).map(problem => problem.name)).toEqual(["acetone"]);
+    expect(hints(storage)).toEqual(["B hint"]);
+    expect(names(storage)).toEqual([""]);
+  });
+
+  it("a name looked up for a restored draft is saved when no other tab has saved, and survives a reload", async () => {
+    const storage = await unnamed();
+    await mount({ storage });
+    expect(names(storage)).toEqual(["acetone"]);
+    unmount();
+    const again = await mount({ storage, nameLookup: { lookup: async () => undefined } });
+    expect(Object.values(again.page.state.problems).map(problem => problem.name)).toEqual(["acetone"]);
+  });
+
+  it("an edit undone back to the state it loaded, after another tab saved, is written: the last edit wins", async () => {
+    const { storage, newer } = await drafts();
+    const { page } = await mount({ storage });
+    const hint = tiles()[0]!.querySelector<HTMLInputElement>(".b-hint")!;
+    type(hint, "changed");
+    await page.settle();
+    expect(hints(storage)).toEqual(["changed"]);
+    storage.setItem(DRAFT_KEY, newer);
+    type(hint, "a ketone");
+    await page.settle();
+    expect(hints(storage)).toEqual(["a ketone"]);
+  });
+
+  it("an edit whose save failed is still waiting: a later change the page made by itself writes it over another tab's draft", async () => {
+    const storage = await unnamed();
+    const lookup = gate<string | undefined>();
+    const page = start({ storage, nameLookup: { lookup: () => lookup.promise } });
+    await page.ready;
+    storage.failWith = Object.assign(new Error("exceeded the quota"), { name: "QuotaExceededError" });
+    type(tiles()[0]!.querySelector<HTMLInputElement>(".b-hint")!, "kept");
+    hideAndLeave();
+    expect(byId("b-notice").textContent).toContain(STORAGE_FULL_NOTICE);
+    expect(hints(storage)).toEqual([""]);
+    storage.failWith = undefined;
+    const newer = storage.getItem(DRAFT_KEY)!.replace('"hint":""', '"hint":"newer hint"');
+    storage.setItem(DRAFT_KEY, newer);
+    lookup.open("acetone");
+    await page.settle();
+    expect(hints(storage)).toEqual(["kept"]);
+    expect(names(storage)).toEqual(["acetone"]);
+    expect(byId("b-notice").textContent).not.toContain(STORAGE_FULL_NOTICE);
+  });
+
+  it("a canvas that does not serialize is not saved, with the denied notice, and the save never throws", async () => {
+    const storage = new MemoryStorage();
+    const { page, surface } = await mount({ storage });
+    place(surface, ACETONE);
+    await page.settle();
+    const before = storage.getItem(DRAFT_KEY);
+    expect(before).not.toBeNull();
+    const drawn = surface.document!;
+    const bracket = { id: "b1", type: "bracket", x: 0, y: 0, width: 10, height: 40 } as unknown as DocumentObject;
+    surface.commit({ ...drawn, pages: drawn.pages.map((entry, index) => (index === 0 ? { ...entry, objects: [...entry.objects, bracket] } : entry)) });
+    await page.settle();
+    hideAndLeave();
+    expect(storage.getItem(DRAFT_KEY)).toBe(before);
+    expect(byId("b-notice").textContent).toContain(STORAGE_DENIED_NOTICE);
+    // The bracket undone: the edit is saved, and the notice goes.
+    surface.undo();
+    place(surface, ACETONE);
+    await page.settle();
+    expect(countCanvasMolecules(deserializeDocument(JSON.parse(storage.getItem(DRAFT_KEY)!).document))).toBe(2);
+    expect(byId("b-notice").textContent).not.toContain(STORAGE_DENIED_NOTICE);
   });
 
   it("with real edits in two tabs, the last edit wins", async () => {

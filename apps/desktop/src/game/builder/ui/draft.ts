@@ -9,8 +9,9 @@
  * A draft that cannot be read is discarded, with a message. Storage that is denied or full is reported, so the
  * tutor knows the draft will not survive a reload.
  *
- * Several tabs share the one draft. A tab writes or removes it only as its own (draftStore): it writes only text
- * that differs from what it last read or wrote, and removes the stored draft only while that is still its text.
+ * Several tabs share the one draft (draftStore). At each save a tab looks at what is stored: an edit is written
+ * (the last edit wins), a change the page made by itself only over the text this tab last read or wrote, and a
+ * page with nothing in it removes the stored draft only while that is still this tab's text.
  */
 import { deserializeDocument, serializeDocument, type ChemDraftDocument } from "@chemdraft/chem-core";
 import { limitName } from "../core/limits";
@@ -189,11 +190,16 @@ export function loadDraft(storage: Storage | undefined): DraftLoad {
 
 /** Save the draft; the notice to show when it could not be saved. */
 export function saveDraft(storage: Storage | undefined, draft: Draft): string | undefined {
-  return writeDraftText(storage, draftText(draft));
+  if (!storage) return STORAGE_DENIED_NOTICE;
+  try {
+    return writeDraftText(storage, draftText(draft));
+  } catch {
+    // A drawing that does not serialize cannot be saved either.
+    return STORAGE_DENIED_NOTICE;
+  }
 }
 
-function writeDraftText(storage: Storage | undefined, text: string): string | undefined {
-  if (!storage) return STORAGE_DENIED_NOTICE;
+function writeDraftText(storage: Storage, text: string): string | undefined {
   try {
     storage.setItem(DRAFT_KEY, text);
     return undefined;
@@ -206,57 +212,57 @@ function writeDraftText(storage: Storage | undefined, text: string): string | un
 /** The draft in storage as one tab may change it. */
 export interface DraftStore {
   /**
-   * Save the page's draft, unless its text is this tab's own already; a draft with nothing in it is saved as no
-   * draft (remove). The notice to show when it could not be saved.
+   * Save the page's draft: `edit`, the tutor has edited since this tab last saved. Undefined when storage now holds
+   * what it should; else the notice to show (and the edit is still to save). Never throws.
    */
-  save(draft: Draft): string | undefined;
+  save(draft: Draft, edit: boolean): string | undefined;
   /** Remove the stored draft, only while it is still the text this tab last read or wrote. */
   remove(): void;
-  /**
-   * A restored draft rebuilt and checked again, with no edit: its text can differ from the stored text (the editor's
-   * own copy of the drawing, a cut the checks dropped). Taken as this tab's own, and not written.
-   */
-  settle(draft: Draft): void;
 }
 
 /**
- * The tab's own draft text: what it last read from storage or wrote there (`loaded`; null when there was none, or
- * this tab removed it), and the text a restore settled to. Another tab's newer draft is neither, so an idle tab
- * never writes over it or removes it; with real edits in two tabs, the last edit still wins.
+ * The draft as this tab saves it, by what is stored at that moment. `own` is the text this tab last read (`loaded`)
+ * or wrote, null when there was none or this tab removed it. With an edit waiting, storage must end up holding the
+ * page's text; with none, the text is written only over `own`, so a tab never puts a change it made by itself over
+ * another tab's newer draft. A page with nothing in it is saved as no draft: only `own` is removed.
  */
 export function draftStore(storage: Storage | undefined, loaded: string | null): DraftStore {
   let own = loaded;
-  let settled: string | null | undefined;
-  const textOf = (draft: Draft) => (isEmptyDraft(draft) ? null : draftText(draft));
   const remove = () => {
     try {
       if (!storage || storage.getItem(DRAFT_KEY) !== own) return;
       storage.removeItem(DRAFT_KEY);
       own = null;
-      settled = undefined;
     } catch { /* Nothing saved can be removed either. */ }
   };
   return {
-    save(draft) {
+    save(draft, edit) {
       if (!storage) return STORAGE_DENIED_NOTICE;
-      const text = textOf(draft);
-      if (text === own || text === settled) return undefined;
-      if (text === null) {
-        remove();
+      let text: string | null;
+      let stored: string | null;
+      try {
+        text = isEmptyDraft(draft) ? null : draftText(draft);
+        stored = storage.getItem(DRAFT_KEY);
+      } catch {
+        // A drawing that does not serialize, or storage that cannot be read: nothing is saved.
+        return STORAGE_DENIED_NOTICE;
+      }
+      if (stored === text) {
+        own = text;
         return undefined;
       }
-      // Only a write that succeeded is this tab's own: a failed one is tried again, with the same text too.
-      const failure = writeDraftText(storage, text);
-      if (failure === undefined) {
-        own = text;
-        settled = undefined;
+      if (text === null) {
+        if (stored === own) remove();
+        return undefined;
       }
+      // Another tab has saved or cleared since: only an edit is written over it.
+      if (!edit && stored !== own) return undefined;
+      // Only a write that succeeded is this tab's own.
+      const failure = writeDraftText(storage, text);
+      if (failure === undefined) own = text;
       return failure;
     },
-    remove,
-    settle(draft) {
-      settled = textOf(draft);
-    }
+    remove
   };
 }
 

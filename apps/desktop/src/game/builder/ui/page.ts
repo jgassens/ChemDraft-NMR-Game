@@ -20,8 +20,8 @@
  * - Drafts: a saved drawing the editor refuses to reopen unchanged (DraftRestoreRefused) is cleared with one
  *   line; a saved Step 2 is rebuilt from the document the editor published. A save still waiting is flushed on
  *   pagehide and when the page is hidden. A tab with no canvas (loading, retrying or failed) writes no draft. A
- *   tab writes or removes only its own draft (draft.ts, draftStore), and until the page has settled only an edit
- *   is written, so an idle tab never puts its draft over another tab's newer one.
+ *   save looks at what is stored (draft.ts, draftStore): an edit is written, the last edit winning, but a change
+ *   the page made by itself never goes over another tab's newer draft.
  * - A canvas code file that will not load (chunkReload.ts) is tried twice more, unless Start over or dispose comes
  *   first. A canvas still missing says so, with a Reload button; the page never reloads itself. Only a file that
  *   would not load is blamed on the connection; any other failure says the canvas did not start.
@@ -272,13 +272,10 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
   let lastDocument: ChemDraftDocument | undefined = restored?.document;
   /** Start over came before the canvas was ready: it is cleared as soon as it is, and saved as empty until then. */
   let clearOnReady = false;
-  /** The tutor has edited since the page opened. */
-  let edited = false;
-  /**
-   * The canvas is up with a document, a restored Step 2 is rebuilt, and every check and name lookup has answered.
-   * Until then only an edit is written: what the page changes by itself is no reason to write.
-   */
-  let settled = false;
+  /** The tutor has edited since the last save that succeeded. */
+  let editPending = false;
+  /** The editor has published a document the page took: the next one is an edit. */
+  let editorPublished = false;
   const pageDraft = (): Draft => {
     const problems = Object.values(state.problems).map(problemEdits);
     // A saved Step 2 whose canvas never came up to rebuild it is still a Step 2 draft: a reload rebuilds it.
@@ -291,32 +288,26 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     saveTimer = undefined;
     // No canvas (loading, retrying or failed), nothing to edit: a write could only put this tab's old draft over
     // another tab's newer one.
-    if (disposed || !surface || (!settled && !edited)) return;
-    setNotice("storage", store.save(pageDraft()));
-  };
-  /** Settle the page once it can be: with no edit yet, the draft it settled to is this tab's own, and not written. */
-  const settle = () => {
-    if (settled || disposed || !surface?.ready || !surface.document || clearOnReady || restorePending) return;
-    if (nameRequests.size > 0 || Object.values(state.problems).some(problem => problem.checking)) return;
-    settled = true;
-    if (!edited) store.settle(pageDraft());
+    if (disposed || !surface) return;
+    const failure = store.save(pageDraft(), editPending);
+    if (failure === undefined) editPending = false;
+    setNotice("storage", failure);
   };
   /**
    * Save soon. `edit` false: a change the page made by itself (a check's answer, a name looked up, the editor's
-   * first document), which is written only once the page has settled.
+   * first document), written only while no other tab has saved since (draftStore).
    */
   const scheduleSave = (edit = true) => {
     if (disposed) return;
-    if (edit) edited = true;
+    if (edit) editPending = true;
     editVersion++;
     staleDone();
     if (saveTimer !== undefined) clearTimeout(saveTimer);
     saveTimer = setTimeout(saveNow, deps.saveDelayMs ?? 400);
-    settle();
   };
   cleanup.push(() => { if (saveTimer !== undefined) clearTimeout(saveTimer); });
-  // A reload, a closed tab or a phone switching apps must not lose the last edit. Only an edit still waiting is
-  // written: an idle tab has nothing to flush, and must not put its draft over another tab's newer one.
+  // A reload, a closed tab or a phone switching apps must not lose the last edit. Only a save still waiting is
+  // flushed: an idle tab has nothing to write.
   listen(win, "pagehide", () => { if (saveTimer !== undefined) saveNow(); });
   listen(doc, "visibilitychange", () => { if (doc.visibilityState === "hidden" && saveTimer !== undefined) saveNow(); });
 
@@ -572,10 +563,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
       nameRequests.delete(problemId);
       const now = state.problems[problemId];
       // A late result is dropped: the tutor typed first, or the target changed.
-      if (!name || !now || now.nameEdited || now.name !== "" || now.smiles !== smiles) {
-        settle();
-        return;
-      }
+      if (!name || !now || now.nameEdited || now.name !== "" || now.smiles !== smiles) return;
       state = updateProblem(state, problemId, { name });
       const input = tiles.get(problemId)?.name;
       if (input && input.value === "") input.value = name;
@@ -1457,6 +1445,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
       return;
     }
     lastDocument = document;
+    editorPublished = true;
     const outcome = readSnapshot(document);
     if (outcome.status === "refused") {
       // The edits stay as placeholders for Next; the tutor sees why the canvas cannot be read.
@@ -1536,21 +1525,25 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
       created.newProblem();
     };
     clearIfStartedOver();
+    /** Take and save the editor's document: the first one (the one it opened with too) is the editor's, not an edit. */
+    const takeDocument = () => {
+      const document = created.document;
+      if (!document || !created.ready || restorePending) return;
+      if (document !== lastDocument) {
+        lastDocument = document;
+        scheduleSave(editorPublished);
+      }
+      editorPublished = true;
+    };
     cleanup.push(created.subscribe(() => {
       clearIfStartedOver();
       updateStep1();
-      const document = created.document;
-      if (document && document !== lastDocument && created.ready && !restorePending) {
-        lastDocument = document;
-        // Until the page has settled, a new document is the editor's own first one, not an edit.
-        scheduleSave(settled);
-      }
-      settle();
+      takeDocument();
     }));
+    takeDocument();
     if ((step as 1 | 2) === 2) created.setActive(false);
     updateStep1();
     if (restorePending) await rebuildRestoredStep2(created);
-    settle();
   })();
   void track(ready);
 
