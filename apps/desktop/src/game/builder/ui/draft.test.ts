@@ -1,9 +1,12 @@
 /** The Problem Setter's draft: written and read back whole, and every malformed draft refused. */
-import { describe, expect, it } from "vitest";
-import { applyPatch } from "@chemdraft/chem-core";
+import { describe, expect, it, vi } from "vitest";
+import { applyPatch, type DocumentObject } from "@chemdraft/chem-core";
 import { emptyGameDocument, nativeMolecule } from "../../mark/molecule";
 import { MAX_PROBLEM_NAME_LENGTH } from "../core/limits";
-import { draftOfState, draftText, loadDraft, parseDraft, saveDraft, STORAGE_DENIED_NOTICE, DRAFT_KEY, type Draft } from "./draft";
+import {
+  draftOfState, draftStore, draftText, isEmptyDraft, loadDraft, parseDraft, saveDraft, STORAGE_DENIED_NOTICE, STORAGE_FULL_NOTICE, DRAFT_KEY, type Draft
+} from "./draft";
+import { emptyState } from "./state";
 
 const document = () => {
   const doc = emptyGameDocument("draft");
@@ -97,5 +100,157 @@ describe("the draft", () => {
     expect(loadDraft(throwing).status).toBe("denied");
     expect(saveDraft(throwing, draft())).toBe(STORAGE_DENIED_NOTICE);
     expect(DRAFT_KEY).toBe("chemdraft-builder-draft");
+  });
+});
+
+/** One localStorage shared by two tabs. */
+class MemoryStorage implements Storage {
+  data = new Map<string, string>();
+  failWith?: Error;
+  get length() { return this.data.size; }
+  clear() { this.data.clear(); }
+  getItem(key: string) { return this.data.get(key) ?? null; }
+  key(index: number) { return [...this.data.keys()][index] ?? null; }
+  removeItem(key: string) { this.data.delete(key); }
+  setItem(key: string, value: string) {
+    if (this.failWith) throw this.failWith;
+    this.data.set(key, value);
+  }
+}
+
+describe("this tab's own draft", () => {
+  const empty = (): Draft => ({ step: 1, document: emptyGameDocument("blank"), levels: emptyState().levels, problems: [], nextId: 2 });
+  // One drawing throughout: a new document is stamped with the time it was made.
+  const base = draft();
+  const edited = (hint: string): Draft => ({ ...base, problems: [{ ...base.problems[0]!, hint }] });
+  /** Storage holding `saved`, and a tab that has loaded it. */
+  const loadedTab = (saved: Draft) => {
+    const storage = new MemoryStorage();
+    storage.setItem(DRAFT_KEY, draftText(saved));
+    const load = loadDraft(storage);
+    if (load.status !== "loaded") throw new Error("not loaded");
+    expect(load.text).toBe(draftText(saved));
+    return { storage, store: draftStore(storage, load.text) };
+  };
+
+  it("calls a page with no object, no problem, no typed name and the levels as they start empty", () => {
+    expect(isEmptyDraft(empty())).toBe(true);
+    expect(isEmptyDraft({ ...empty(), document: undefined })).toBe(true);
+    expect(isEmptyDraft({ ...empty(), document: document() })).toBe(false);
+    expect(isEmptyDraft({ ...empty(), levels: [{ id: "level-1", title: "Alcohols", problemIds: [] }] })).toBe(false);
+    expect(isEmptyDraft({ ...empty(), levels: [...emptyState().levels, { id: "level-2", title: "", problemIds: [] }] })).toBe(false);
+    expect(isEmptyDraft({ ...empty(), document: undefined, problems: base.problems })).toBe(false);
+    expect(isEmptyDraft({ ...empty(), typedNames: [{ objectId: "m1", name: "methanol" }] })).toBe(false);
+  });
+
+  it("writes a change the page made by itself only over the text it last read or wrote, so another tab's newer draft stays", () => {
+    const { storage, store } = loadedTab(base);
+    // Nobody else has saved: written, and the tab's own from then on.
+    expect(store.save(edited("looked up"), false)).toBeUndefined();
+    expect(storage.getItem(DRAFT_KEY)).toBe(draftText(edited("looked up")));
+    expect(store.save(edited("checked"), false)).toBeUndefined();
+    expect(storage.getItem(DRAFT_KEY)).toBe(draftText(edited("checked")));
+    const newer = draftText(edited("newer"));
+    storage.setItem(DRAFT_KEY, newer);
+    expect(store.save(edited("looked up later"), false)).toBeUndefined();
+    expect(storage.getItem(DRAFT_KEY)).toBe(newer);
+  });
+
+  it("writes an edit whatever is stored, unless storage holds that text already: the last edit wins", () => {
+    const { storage, store } = loadedTab(base);
+    const newer = draftText(edited("newer"));
+    storage.setItem(DRAFT_KEY, newer);
+    expect(store.save(edited("mine"), true)).toBeUndefined();
+    expect(storage.getItem(DRAFT_KEY)).toBe(draftText(edited("mine")));
+    // Undone back to the text it loaded, after another tab saved: written too, as the last edit.
+    storage.setItem(DRAFT_KEY, newer);
+    store.save(base, true);
+    expect(storage.getItem(DRAFT_KEY)).toBe(draftText(base));
+    // Another tab saved this very text: nothing to write, and it is this tab's own.
+    const same = draftText(edited("same"));
+    storage.setItem(DRAFT_KEY, same);
+    const write = vi.spyOn(storage, "setItem");
+    expect(store.save(edited("same"), true)).toBeUndefined();
+    expect(write).not.toHaveBeenCalled();
+    store.save(edited("after"), false);
+    expect(storage.getItem(DRAFT_KEY)).toBe(draftText(edited("after")));
+  });
+
+  it("saves a page with nothing in it as no draft: its own is removed, another tab's left, edit or not", () => {
+    for (const edit of [true, false]) {
+      const { storage, store } = loadedTab(base);
+      const newer = draftText(edited("newer"));
+      storage.setItem(DRAFT_KEY, newer);
+      expect(store.save(empty(), edit)).toBeUndefined();
+      expect(storage.getItem(DRAFT_KEY)).toBe(newer);
+      store.save(edited("mine"), true);
+      store.save(empty(), edit);
+      expect(storage.getItem(DRAFT_KEY)).toBeNull();
+      // Still empty, after another tab saves: left alone.
+      storage.setItem(DRAFT_KEY, newer);
+      store.save(empty(), edit);
+      expect(storage.getItem(DRAFT_KEY)).toBe(newer);
+      // A tab that found no draft writes none for an empty page.
+      const fresh = new MemoryStorage();
+      draftStore(fresh, null).save(empty(), edit);
+      expect(fresh.getItem(DRAFT_KEY)).toBeNull();
+    }
+  });
+
+  it("removes the stored draft only while it is this tab's own (Start over, a refused drawing)", () => {
+    const { storage, store } = loadedTab(base);
+    const newer = draftText(edited("newer"));
+    storage.setItem(DRAFT_KEY, newer);
+    store.remove();
+    expect(storage.getItem(DRAFT_KEY)).toBe(newer);
+    const mine = loadedTab(base);
+    mine.store.remove();
+    expect(mine.storage.getItem(DRAFT_KEY)).toBeNull();
+    // After its own write too.
+    mine.store.save(edited("mine"), true);
+    mine.store.remove();
+    expect(mine.storage.getItem(DRAFT_KEY)).toBeNull();
+  });
+
+  it("tries a save that failed on full storage again, with the same text", () => {
+    const { storage, store } = loadedTab(base);
+    storage.failWith = Object.assign(new Error("exceeded the quota"), { name: "QuotaExceededError" });
+    expect(store.save(edited("mine"), true)).toBe(STORAGE_FULL_NOTICE);
+    storage.failWith = undefined;
+    expect(store.save(edited("mine"), true)).toBeUndefined();
+    expect(storage.getItem(DRAFT_KEY)).toBe(draftText(edited("mine")));
+  });
+
+  it("starts with no draft of its own after a corrupt one is discarded, and saves the next edit", () => {
+    const storage = new MemoryStorage();
+    storage.setItem(DRAFT_KEY, "{");
+    expect(loadDraft(storage).status).toBe("corrupt");
+    expect(storage.getItem(DRAFT_KEY)).toBeNull();
+    const store = draftStore(storage, null);
+    store.save(base, true);
+    expect(storage.getItem(DRAFT_KEY)).toBe(draftText(base));
+  });
+
+  it("says storage is denied on every save, however little changed, and when storage cannot be read", () => {
+    expect(draftStore(undefined, null).save(empty(), false)).toBe(STORAGE_DENIED_NOTICE);
+    const { storage, store } = loadedTab(base);
+    storage.getItem = () => { throw new Error("SecurityError"); };
+    for (const edit of [true, false]) {
+      expect(store.save(edited("mine"), edit)).toBe(STORAGE_DENIED_NOTICE);
+      expect(store.save(empty(), edit)).toBe(STORAGE_DENIED_NOTICE);
+    }
+    expect(() => store.remove()).not.toThrow();
+    expect(storage.data.get(DRAFT_KEY)).toBe(draftText(base));
+  });
+
+  it("never throws for a drawing that does not serialize: storage is left, and the notice is as for denied storage", () => {
+    const drawn = document();
+    const bracket = { id: "b1", type: "bracket", x: 0, y: 0, width: 10, height: 40 } as unknown as DocumentObject;
+    const unserializable: Draft = { ...base, document: { ...drawn, pages: drawn.pages.map(page => ({ ...page, objects: [...page.objects, bracket] })) } };
+    expect(() => draftText(unserializable)).toThrow();
+    const { storage, store } = loadedTab(base);
+    for (const edit of [true, false]) expect(store.save(unserializable, edit)).toBe(STORAGE_DENIED_NOTICE);
+    expect(storage.getItem(DRAFT_KEY)).toBe(draftText(base));
+    expect(saveDraft(storage, unserializable)).toBe(STORAGE_DENIED_NOTICE);
   });
 });

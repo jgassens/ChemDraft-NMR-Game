@@ -19,7 +19,9 @@
  *   canvas or the paste box has focus, so the name, hint and other text boxes keep their native paste.
  * - Drafts: a saved drawing the editor refuses to reopen unchanged (DraftRestoreRefused) is cleared with one
  *   line; a saved Step 2 is rebuilt from the document the editor published. A save still waiting is flushed on
- *   pagehide and when the page is hidden. A tab with no canvas (loading, retrying or failed) writes no draft.
+ *   pagehide and when the page is hidden. A tab with no canvas (loading, retrying or failed) writes no draft. A
+ *   save looks at what is stored (draft.ts, draftStore): an edit is written, the last edit winning, but a change
+ *   the page made by itself never goes over another tab's newer draft.
  * - A canvas code file that will not load (chunkReload.ts) is tried twice more, unless Start over or dispose comes
  *   first. A canvas still missing says so, with a Reload button; the page never reloads itself. Only a file that
  *   would not load is blamed on the connection; any other failure says the canvas did not start.
@@ -39,7 +41,7 @@ import { appendSourceWithMarks, importSourceDocument, notesWithCarriedMarks } fr
 import { isChunkLoadError, loadStylesheet, loadWithRetry, type ChunkRetryOptions } from "./chunkReload";
 import { DraggableLevels } from "./drag";
 import { depictTargetSmiles, drawTile, zoomScale, ZOOM_HIT_INSET } from "./depiction";
-import { clearDraft, draftOfState, loadDraft, saveDraft, type Draft } from "./draft";
+import { draftOfState, draftStore, loadDraft, type Draft } from "./draft";
 import { BUILDER_BODY_HTML, BUILDER_PAGE_TITLE } from "./markup";
 import { installBuilderScrollIndicators } from "./scrollIndicator";
 import {
@@ -245,6 +247,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
   if (loaded.status === "loaded") restored = loaded.draft;
   else if (loaded.status === "corrupt") setNotice("draft-read", loaded.notice);
   else if (loaded.status === "denied") setNotice("storage", loaded.notice);
+  const store = draftStore(deps.storage, loaded.status === "loaded" ? loaded.text : null);
   /**
    * The name typed after each pasted SMILES, by the canvas molecule object it became (the editor never reissues an
    * object id): Next makes it the problem's name (reconcile). Saved in the draft; emptied by Start over.
@@ -267,28 +270,44 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
 
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let lastDocument: ChemDraftDocument | undefined = restored?.document;
+  /** Start over came before the canvas was ready: it is cleared as soon as it is, and saved as empty until then. */
+  let clearOnReady = false;
+  /** The tutor has edited since the last save that succeeded. */
+  let editPending = false;
+  /** The editor has published a document the page took: the next one is an edit. */
+  let editorPublished = false;
+  const pageDraft = (): Draft => {
+    const problems = Object.values(state.problems).map(problemEdits);
+    // A saved Step 2 whose canvas never came up to rebuild it is still a Step 2 draft: a reload rebuilds it.
+    const unbuilt = restored?.step === 2 && !!lastDocument && !surface?.ready;
+    const document = clearOnReady ? undefined : surface?.document ?? lastDocument;
+    return draftOfState(restorePending || unbuilt ? 2 : step, document, state, problems, typedNames);
+  };
   const saveNow = () => {
     if (saveTimer !== undefined) clearTimeout(saveTimer);
     saveTimer = undefined;
     // No canvas (loading, retrying or failed), nothing to edit: a write could only put this tab's old draft over
     // another tab's newer one.
     if (disposed || !surface) return;
-    const problems = Object.values(state.problems).map(problemEdits);
-    // A saved Step 2 whose canvas never came up to rebuild it is still a Step 2 draft: a reload rebuilds it.
-    const unbuilt = restored?.step === 2 && !!lastDocument && !surface?.ready;
-    const failure = saveDraft(deps.storage, draftOfState(restorePending || unbuilt ? 2 : step, surface?.document ?? lastDocument, state, problems, typedNames));
+    const failure = store.save(pageDraft(), editPending);
+    if (failure === undefined) editPending = false;
     setNotice("storage", failure);
   };
-  const scheduleSave = () => {
+  /**
+   * Save soon. `edit` false: a change the page made by itself (a check's answer, a name looked up, the editor's
+   * first document), written only while no other tab has saved since (draftStore).
+   */
+  const scheduleSave = (edit = true) => {
     if (disposed) return;
+    if (edit) editPending = true;
     editVersion++;
     staleDone();
     if (saveTimer !== undefined) clearTimeout(saveTimer);
     saveTimer = setTimeout(saveNow, deps.saveDelayMs ?? 400);
   };
   cleanup.push(() => { if (saveTimer !== undefined) clearTimeout(saveTimer); });
-  // A reload, a closed tab or a phone switching apps must not lose the last edit. Only an edit still waiting is
-  // written: an idle tab has nothing to flush, and must not put its draft over another tab's newer one.
+  // A reload, a closed tab or a phone switching apps must not lose the last edit. Only a save still waiting is
+  // flushed: an idle tab has nothing to write.
   listen(win, "pagehide", () => { if (saveTimer !== undefined) saveNow(); });
   listen(doc, "visibilitychange", () => { if (doc.visibilityState === "hidden" && saveTimer !== undefined) saveNow(); });
 
@@ -548,7 +567,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
       state = updateProblem(state, problemId, { name });
       const input = tiles.get(problemId)?.name;
       if (input && input.value === "") input.value = name;
-      scheduleSave();
+      scheduleSave(false);
     }));
   };
 
@@ -718,7 +737,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
       state = updateProblem(state, problemId, { ...change, checking: false });
       refreshTile(problemId);
       updateDone();
-      scheduleSave();
+      scheduleSave(false);
     };
     void track((async () => {
       let savedNote: string | undefined;
@@ -1017,14 +1036,14 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     const frame = zoomView.getBoundingClientRect();
     return { x: box.left - frame.left + zoomView.scrollLeft, y: box.top - frame.top + zoomView.scrollTop };
   };
-  /** Focus an atom or bond in Zoom after a tap: the view stays where it is, unless the focus is out of sight. */
+  /** Focus an atom or bond in Zoom after a tap: the view stays where it is, unless no part of the focus is in sight. */
   const focusInZoom = (selector: string) => {
     const target = zoomView.querySelector<SVGElement>(selector);
     if (!target) return;
     target.focus({ preventScroll: true });
     const box = target.getBoundingClientRect();
     const frame = zoomView.getBoundingClientRect();
-    if (box.left < frame.left || box.right > frame.right || box.top < frame.top || box.bottom > frame.bottom) {
+    if (box.right <= frame.left || box.left >= frame.right || box.bottom <= frame.top || box.top >= frame.bottom) {
       target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     }
   };
@@ -1356,7 +1375,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     generation++;
     for (const wait of [...commitWaits]) wait.finish(true);
     checks.cancel(SET_TILE);
-    clearDraft(deps.storage);
+    store.remove();
     // A canvas still loading must open empty, not the drawing just discarded.
     restored = undefined;
     clearProblems();
@@ -1368,8 +1387,10 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     setReadRefusal(undefined);
     pasteBox.value = "";
     setNotice("draft-read", undefined);
-    surface?.newProblem();
-    lastDocument = surface?.document;
+    // A canvas not ready yet has nothing to clear: it is cleared once it is (clearIfStartedOver).
+    if (surface?.ready) surface.newProblem();
+    else clearOnReady = true;
+    lastDocument = clearOnReady ? undefined : surface?.document;
     showStep(1);
     updateStep1();
     scheduleSave();
@@ -1389,7 +1410,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
 
   /** The editor refused to reopen the saved drawing unchanged: the whole draft goes, with one plain line. */
   const discardRestoredDraft = () => {
-    clearDraft(deps.storage);
+    store.remove();
     restored = undefined;
     restorePending = false;
     lastDocument = undefined;
@@ -1424,6 +1445,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
       return;
     }
     lastDocument = document;
+    editorPublished = true;
     const outcome = readSnapshot(document);
     if (outcome.status === "refused") {
       // The edits stay as placeholders for Next; the tutor sees why the canvas cannot be read.
@@ -1496,14 +1518,29 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     surface = created;
     editorHost.querySelector(".b-editor-loading")?.remove();
     if (restored) setNotice("draft-read", DRAFT_BACK);
-    cleanup.push(created.subscribe(() => {
-      updateStep1();
+    // Start over came before the canvas was ready: it opens empty, before anything is saved or Next is enabled.
+    const clearIfStartedOver = () => {
+      if (!clearOnReady || !created.ready) return;
+      clearOnReady = false;
+      created.newProblem();
+    };
+    clearIfStartedOver();
+    /** Take and save the editor's document: the first one (the one it opened with too) is the editor's, not an edit. */
+    const takeDocument = () => {
       const document = created.document;
-      if (document && document !== lastDocument && created.ready && !restorePending) {
+      if (!document || !created.ready || restorePending) return;
+      if (document !== lastDocument) {
         lastDocument = document;
-        scheduleSave();
+        scheduleSave(editorPublished);
       }
+      editorPublished = true;
+    };
+    cleanup.push(created.subscribe(() => {
+      clearIfStartedOver();
+      updateStep1();
+      takeDocument();
     }));
+    takeDocument();
     if ((step as 1 | 2) === 2) created.setActive(false);
     updateStep1();
     if (restorePending) await rebuildRestoredStep2(created);
