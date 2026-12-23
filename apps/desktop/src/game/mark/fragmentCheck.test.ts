@@ -156,6 +156,18 @@ describe("remembering where the search has failed", () => {
     expect(checkFragmentsWithin(ring, cards, NODE_BUDGET).nodes).toBeLessThan(10_000);
   });
 
+  it("settles 70,000 different spare cards when they are dealt, remembering nothing", () => {
+    // Numbering the SMILES by search once took 7.4 s and came back undecided; past 1,024 SMILES no key is built.
+    // One spare is read and copied under 70,000 SMILES (reading each takes seconds; the search sees the same cards).
+    const spare = templateFromSmiles("s", "O[*:1]");
+    const spares = Array.from({ length: 70_000 }, (_, i) => ({ ...spare, name: `s${i}`, smiles: `O[*:${i + 1}]` }));
+    const cards = [templateFromSmiles("f0", "C*"), ...spares];
+    const started = performance.now();
+    expect(checkBeforeDeal("C", cards)).toEqual({ status: "buildable" });
+    expect(performance.now() - started).toBeLessThan(5000);
+    expect(checkFragmentsWithin("C", cards, NODE_BUDGET).nodes).toBeLessThan(1_000);
+  });
+
   it("does not remember a failure joinsWork decided: the same atoms and cards placed another way may build it", () => {
     // But-1-ene with its CH2 first and its =CH2 third. As far as each atom's open valences add up, C(=*)* fits the
     // CH2 and C(*)(*)* the =CH2, so the search tries that first and only the joins find no double open valence for

@@ -40,6 +40,8 @@ export const DEAL_CHECK_MS = 1000;
 /** The most failed states one search remembers, and the most UTF-16 units their keys may hold together (8 MB). */
 const FAILED_STATES = 1 << 16;
 const FAILED_STATE_UNITS = 1 << 22;
+/** Past this many different SMILES nothing is remembered: a key holds one unit per SMILES, rebuilt at every step. */
+const FAILED_STATE_KINDS = 1024;
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
 interface TargetAtom {
@@ -231,12 +233,14 @@ function search(targetSmiles: string, target: Target, pieces: readonly Piece[], 
   // The state place() starts from, kept as it changes: the covered target atoms (16 to a word) and how many
   // pieces of each SMILES are used.
   const covered = new Uint16Array(Math.ceil(target.atoms.length / 16));
-  const kinds = [...new Set(pieces.map(piece => piece.smiles))];
-  const kind = pieces.map(piece => kinds.indexOf(piece.smiles));
-  const usedOfKind = new Uint16Array(kinds.length);
+  const kinds = new Map<string, number>();
+  for (const piece of pieces) if (!kinds.has(piece.smiles)) kinds.set(piece.smiles, kinds.size);
+  const kind = pieces.map(piece => kinds.get(piece.smiles)!);
+  const usedOfKind = new Uint16Array(kinds.size);
   /** States place() failed from without reaching joinsWork (see place), as many as the limits above allow. */
   const failed = new Set<string>();
-  const failedLimit = Math.min(FAILED_STATES, Math.floor(FAILED_STATE_UNITS / (covered.length + kinds.length)));
+  const remember = kinds.size <= FAILED_STATE_KINDS;
+  const failedLimit = remember ? Math.min(FAILED_STATES, Math.floor(FAILED_STATE_UNITS / (covered.length + kinds.size))) : 0;
   let joinsTried = 0;
   /** Count nodes; false (and exhausted) once the budget is spent or the deadline has passed (looked at every 64 nodes). */
   let sinceClock = 0;
@@ -415,9 +419,11 @@ function search(targetSmiles: string, target: Target, pieces: readonly Piece[], 
   /**
    * Covers the first uncovered target atom, and so on until all are covered and joinsWork decides. Below
    * joinsWork, what can be placed depends only on which atoms are covered and which pieces are left (embeddings
-   * and locallyFeasible look at nothing else, and pieces with one SMILES are one graph), so a state that failed
-   * without reaching joinsWork fails however it is reached again, and is remembered. One below which joinsWork
-   * ran is not (its verdict also depends on how the covered atoms were placed), nor one cut short by the budget.
+   * and locallyFeasible look at nothing else). Pieces with one SMILES may differ (cutting bond 0 of [CH2]C gives
+   * two C* cards with 2 and 3 hydrogens), but within one search they are always taken in the same order, so how
+   * many are used says which. A state that failed without reaching joinsWork therefore fails however it is
+   * reached again, and is remembered. One below which joinsWork ran is not (its verdict also depends on how the
+   * covered atoms were placed), nor one cut short by the budget, nor any when there are too many SMILES to key.
    */
   function place(): boolean {
     if (budget.exhausted) return false;
@@ -426,8 +432,8 @@ function search(targetSmiles: string, target: Target, pieces: readonly Piece[], 
       joinsTried++;
       return joinsWork();
     }
-    const state = String.fromCharCode(...covered, ...usedOfKind);
-    if (failed.has(state)) return false;
+    const state = remember ? String.fromCharCode(...covered, ...usedOfKind) : "";
+    if (remember && failed.has(state)) return false;
     const joinsBefore = joinsTried;
     const tried = new Set<string>();
     for (const piece of pieces) {
@@ -459,7 +465,7 @@ function search(targetSmiles: string, target: Target, pieces: readonly Piece[], 
         }
       }
     }
-    if (joinsTried === joinsBefore && !budget.exhausted && failed.size < failedLimit) failed.add(state);
+    if (remember && joinsTried === joinsBefore && !budget.exhausted && failed.size < failedLimit) failed.add(state);
     return false;
   }
 
