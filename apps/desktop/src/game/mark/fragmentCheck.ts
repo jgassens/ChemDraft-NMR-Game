@@ -23,6 +23,14 @@
  * themselves, and two such cards built from cuts may hold their atoms in different orders: which comes first can
  * then move the cost by a node or so (and so the verdict, only when the budget runs out right there). The search
  * also remembers the states it failed from (see place), so the fixed order does not repeat that work.
+ *
+ * The same search says which cards an answer it found uses (confirmedAnswerBeforeDeal), and, made to place one
+ * given card first, whether that card can be part of an answer at all (cardCanBeInAnswer): the build area's start
+ * card is chosen with these (suggestedStart.ts buildAreaStart).
+ *
+ * Two cards are the same card only when they are interchangeable (interchangeableCards): one SMILES is not enough,
+ * since a card can fix hydrogens its SMILES does not state (cutting bond 0 of [CH2]C gives two C* cards, with 3 and
+ * 2 hydrogens). The search's pruning of copies and its memory of failed states go by that, not by SMILES.
  */
 import * as OCL from "openchemlib";
 import type { AssembledGraph } from "./assembledStructure";
@@ -40,7 +48,7 @@ export const DEAL_CHECK_MS = 1000;
 /** The most failed states one search remembers, and the most UTF-16 units their keys may hold together (8 MB). */
 const FAILED_STATES = 1 << 16;
 const FAILED_STATE_UNITS = 1 << 22;
-/** Past this many different SMILES nothing is remembered: a key holds one unit per SMILES, rebuilt at every step. */
+/** Past this many kinds of card (kindsOf) nothing is remembered: a key holds one unit per kind, rebuilt at every step. */
 const FAILED_STATE_KINDS = 1024;
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
@@ -96,6 +104,58 @@ function pieceOf(template: FragmentTemplate, index: number): Piece {
     else if (b !== undefined) atoms[b].ports.push(bond.order);
   }
   return { index, smiles: template.smiles, atoms };
+}
+
+/** The most steps interchangeablePieces takes before it calls two cards different (which only costs pruning). */
+const SAME_CARD_STEPS = 10_000;
+
+/**
+ * Whether two pieces are the same card: a one-to-one map of their atoms that keeps every atom's element, charge,
+ * isotope, fixed hydrogens and open valences, and every bond and its order. A search too long to finish
+ * (SAME_CARD_STEPS) says they differ.
+ */
+function interchangeablePieces(a: Piece, b: Piece): boolean {
+  if (a.atoms.length !== b.atoms.length) return false;
+  const label = (atom: PieceAtom) => [
+    atom.element, atom.charge, atom.mass, atom.hydrogens, [...atom.ports].sort().join("."), [...atom.bonds.values()].sort().join(".")
+  ].join(",");
+  const labelsA = a.atoms.map(label);
+  const labelsB = b.atoms.map(label);
+  if ([...labelsA].sort().join("|") !== [...labelsB].sort().join("|")) return false;
+  const map: number[] = Array(a.atoms.length).fill(-1);
+  const taken = new Set<number>();
+  let steps = 0;
+  const extend = (i: number): boolean => {
+    if (i === a.atoms.length) return true;
+    if (++steps > SAME_CARD_STEPS) return false;
+    for (let j = 0; j < b.atoms.length; j++) {
+      if (taken.has(j) || labelsA[i] !== labelsB[j]) continue;
+      let fits = true;
+      for (const [neighbour, order] of a.atoms[i].bonds) {
+        if (neighbour < i && b.atoms[j].bonds.get(map[neighbour]) !== order) {
+          fits = false;
+          break;
+        }
+      }
+      if (!fits) continue;
+      map[i] = j;
+      taken.add(j);
+      if (extend(i + 1)) return true;
+      taken.delete(j);
+      map[i] = -1;
+      if (steps > SAME_CARD_STEPS) return false;
+    }
+    return false;
+  };
+  return extend(0);
+}
+
+/**
+ * Whether two cards are interchangeable: the same SMILES and the same card atom for atom, fixed hydrogens included
+ * (two C* cards with 3 and 2 hydrogens are different cards).
+ */
+export function interchangeableCards(a: FragmentTemplate, b: FragmentTemplate): boolean {
+  return a === b || (a.smiles === b.smiles && interchangeablePieces(pieceOf(a, 0), pieceOf(b, 0)));
 }
 
 /** An atom's hydrogens that are not atoms of their own ([2H] stays an atom), as fragments.ts counts them. */
@@ -174,15 +234,43 @@ export function checkFragmentsBuildTarget(targetSmiles: string, templates: reado
 export function checkFragmentsWithin(
   targetSmiles: string, templates: readonly FragmentTemplate[], nodeBudget: number, deadline = Infinity
 ): { check: FragmentCheck; nodes: number; timedOut?: boolean } {
-  if (templates.length === 0) return { check: { status: "unbuildable", reason: "there are no fragments" }, nodes: 0 };
+  const { check, nodes, timedOut } = checkWith(targetSmiles, templates, nodeBudget, deadline);
+  return { check, nodes, ...(timedOut ? { timedOut: true } : {}) };
+}
+
+/**
+ * Whether a given card can be part of an answer: the bounded search of checkFragmentsWithin, made to use that card
+ * (a template index). "buildable" when an assembly that uses it gives the target, "unbuildable" when none does,
+ * "undecided" when a limit cut the search short, and for a hydrogen card, which only stands for a hydrogen an open
+ * valence already gives. With `confirmEstimate` (how long one confirmation of the target takes, ms) and a deadline,
+ * no confirmation is started that would end past the deadline.
+ */
+export function cardCanBeInAnswer(
+  targetSmiles: string, templates: readonly FragmentTemplate[], card: number, nodeBudget = NODE_BUDGET, deadline = Infinity, confirmEstimate?: number
+): FragmentCheck {
+  if (!Number.isInteger(card) || card < 0 || card >= templates.length) return { status: "unbuildable", reason: "there is no such card" };
+  if (isHydrogenTemplate(templates[card])) return { status: "undecided" };
+  return checkWith(targetSmiles, templates, nodeBudget, deadline, card, confirmEstimate).check;
+}
+
+/**
+ * The check, with the cards of the answer it found (template indices, ascending; null without one) and how long its
+ * last confirmation took. With `confirmEstimate` (ms) and a deadline, no confirmation is started that would end past
+ * the deadline (Budget guardConfirms).
+ */
+function checkWith(
+  targetSmiles: string, templates: readonly FragmentTemplate[], nodeBudget: number, deadline: number, forced?: number, confirmEstimate?: number
+): { check: FragmentCheck; nodes: number; timedOut: boolean; answer: readonly number[] | null; confirmMs: number } {
+  const refused = (reason: string) => ({ check: { status: "unbuildable" as const, reason }, nodes: 0, timedOut: false, answer: null, confirmMs: 0 });
+  if (templates.length === 0) return refused("there are no fragments");
   let target: Target;
   try {
     target = readTarget(targetSmiles);
   } catch (error) {
-    return { check: { status: "unbuildable", reason: `the target SMILES cannot be read (${(error as Error).message})` }, nodes: 0 };
+    return refused(`the target SMILES cannot be read (${(error as Error).message})`);
   }
-  if (target.atoms.length === 0) return { check: { status: "unbuildable", reason: "the target has no atoms" }, nodes: 0 };
-  if (target.components !== 1) return { check: { status: "unbuildable", reason: "the target is not one connected molecule" }, nodes: 0 };
+  if (target.atoms.length === 0) return refused("the target has no atoms");
+  if (target.components !== 1) return refused("the target is not one connected molecule");
   // Hydrogen fragments only stand for hydrogens.
   const pieces = templates.map(pieceOf).filter((_, index) => !isHydrogenTemplate(templates[index])).sort(searchOrder);
 
@@ -194,16 +282,19 @@ export function checkFragmentsWithin(
   const need = counts(target.atoms);
   const have = counts(pieces.flatMap(piece => piece.atoms));
   for (const [element, n] of need) {
-    if ((have.get(element) ?? 0) < n) return { check: { status: "unbuildable", reason: `the fragments have too few ${element} atoms for the target` }, nodes: 0 };
+    if ((have.get(element) ?? 0) < n) return refused(`the fragments have too few ${element} atoms for the target`);
   }
 
-  const budget: Budget = { nodes: 0, exhausted: false, timedOut: false, deadline };
-  let found = search(targetSmiles, target, pieces, budget, nodeBudget);
-  if (!found && !budget.exhausted && target.nitro.length > 0) found = search(targetSmiles, withNeutralNitro(target), pieces, budget, nodeBudget);
+  const budget: Budget = {
+    nodes: 0, exhausted: false, timedOut: false, deadline,
+    confirmMs: confirmEstimate ?? 0, guardConfirms: confirmEstimate !== undefined && deadline !== Infinity
+  };
+  let found = search(targetSmiles, target, pieces, budget, nodeBudget, forced);
+  if (!found && !budget.exhausted && target.nitro.length > 0) found = search(targetSmiles, withNeutralNitro(target), pieces, budget, nodeBudget, forced);
   const check: FragmentCheck = found
     ? { status: "buildable" }
     : budget.exhausted ? { status: "undecided" } : { status: "unbuildable", reason: "no way of joining them gives the target" };
-  return { check, nodes: budget.nodes, ...(budget.timedOut ? { timedOut: true } : {}) };
+  return { check, nodes: budget.nodes, timedOut: budget.timedOut, answer: found, confirmMs: budget.confirmMs };
 }
 
 const openValences = (piece: Piece) => piece.atoms.reduce((sum, atom) => sum + atom.ports.length, 0);
@@ -218,29 +309,60 @@ function searchOrder(a: Piece, b: Piece): number {
   return openValences(a) - openValences(b) || a.atoms.length - b.atoms.length || (a.smiles < b.smiles ? -1 : a.smiles > b.smiles ? 1 : 0);
 }
 
+/**
+ * Each piece's kind, by position: pieces are of one kind when they are interchangeable (interchangeablePieces),
+ * numbered from 0 in the order their first piece comes.
+ */
+function kindsOf(pieces: readonly Piece[]): number[] {
+  // The first piece of each kind, with its kind, by SMILES.
+  const firsts = new Map<string, { piece: Piece; kind: number }[]>();
+  let count = 0;
+  return pieces.map(piece => {
+    const same = firsts.get(piece.smiles) ?? [];
+    const found = same.find(first => interchangeablePieces(first.piece, piece));
+    if (found) return found.kind;
+    same.push({ piece, kind: count });
+    firsts.set(piece.smiles, same);
+    return count++;
+  });
+}
+
 interface Budget {
   nodes: number;
   exhausted: boolean;
   timedOut: boolean;
   deadline: number;
+  /** How long the last confirmation took, ms (or the estimate given before the first). */
+  confirmMs: number;
+  /**
+   * Whether a confirmation that would end past the deadline (by confirmMs) is not started: the search is then cut
+   * short as by the deadline. One confirmation of a large target takes tens of milliseconds, more than the 64 nodes
+   * between looks at the clock.
+   */
+  guardConfirms: boolean;
 }
 
-/** Whether the pieces can be joined into `target` (as the game confirms it); sets `budget.exhausted` when it runs out. */
-function search(targetSmiles: string, target: Target, pieces: readonly Piece[], budget: Budget, nodeBudget: number): boolean {
+/**
+ * The cards (template indices, ascending) of an assembly of the pieces into `target`, as the game confirms it, or
+ * null when there is none; sets `budget.exhausted` when it runs out. With `forced` (a template index), only an
+ * assembly that uses that card counts.
+ */
+function search(
+  targetSmiles: string, target: Target, pieces: readonly Piece[], budget: Budget, nodeBudget: number, forced?: number
+): readonly number[] | null {
   const owner: (number | undefined)[] = Array(target.atoms.length).fill(undefined); // target atom → piece index
   const image: (number | undefined)[] = Array(target.atoms.length).fill(undefined); // target atom → piece atom
   const used = new Set<number>();
   // The state place() starts from, kept as it changes: the covered target atoms (16 to a word) and how many
-  // pieces of each SMILES are used.
+  // pieces of each kind (interchangeable cards, kindsOf) are used.
   const covered = new Uint16Array(Math.ceil(target.atoms.length / 16));
-  const kinds = new Map<string, number>();
-  for (const piece of pieces) if (!kinds.has(piece.smiles)) kinds.set(piece.smiles, kinds.size);
-  const kind = pieces.map(piece => kinds.get(piece.smiles)!);
-  const usedOfKind = new Uint16Array(kinds.size);
+  const kind = kindsOf(pieces);
+  const kindCount = kind.reduce((most, entry) => Math.max(most, entry + 1), 0);
+  const usedOfKind = new Uint16Array(kindCount);
   /** States place() failed from without reaching joinsWork (see place), as many as the limits above allow. */
   const failed = new Set<string>();
-  const remember = kinds.size <= FAILED_STATE_KINDS;
-  const failedLimit = remember ? Math.min(FAILED_STATES, Math.floor(FAILED_STATE_UNITS / (covered.length + kinds.size))) : 0;
+  const remember = kindCount <= FAILED_STATE_KINDS;
+  const failedLimit = remember ? Math.min(FAILED_STATES, Math.floor(FAILED_STATE_UNITS / (covered.length + kindCount))) : 0;
   let joinsTried = 0;
   /** Count nodes; false (and exhausted) once the budget is spent or the deadline has passed (looked at every 64 nodes). */
   let sinceClock = 0;
@@ -409,21 +531,29 @@ function search(targetSmiles: string, target: Target, pieces: readonly Piece[], 
         a: bond.a, b: bond.b, order: joinOrders.get(index) ?? pieceAtom(bond.a).bonds.get(image[bond.b]!)!
       }))
     };
+    const started = now();
+    if (budget.guardConfirms && started + budget.confirmMs > budget.deadline) {
+      budget.exhausted = true;
+      budget.timedOut = true;
+      return false;
+    }
     try {
       return assembledGraphSolves(targetSmiles, graph);
     } catch {
       return false;
+    } finally {
+      budget.confirmMs = now() - started;
     }
   }
 
   /**
    * Covers the first uncovered target atom, and so on until all are covered and joinsWork decides. Below
    * joinsWork, what can be placed depends only on which atoms are covered and which pieces are left (embeddings
-   * and locallyFeasible look at nothing else). Pieces with one SMILES may differ (cutting bond 0 of [CH2]C gives
-   * two C* cards with 2 and 3 hydrogens), but within one search they are always taken in the same order, so how
-   * many are used says which. A state that failed without reaching joinsWork therefore fails however it is
-   * reached again, and is remembered. One below which joinsWork ran is not (its verdict also depends on how the
-   * covered atoms were placed), nor one cut short by the budget, nor any when there are too many SMILES to key.
+   * and locallyFeasible look at nothing else). Pieces of one kind (interchangeable cards, kindsOf) are always
+   * taken in the same order within one search, so how many are used says which. A state that failed without
+   * reaching joinsWork therefore fails however it is reached again, and is remembered. One below which joinsWork
+   * ran is not (its verdict also depends on how the covered atoms were placed), nor one cut short by the budget, nor
+   * any when there are too many kinds to key.
    */
   function place(): boolean {
     if (budget.exhausted) return false;
@@ -435,32 +565,17 @@ function search(targetSmiles: string, target: Target, pieces: readonly Piece[], 
     const state = remember ? String.fromCharCode(...covered, ...usedOfKind) : "";
     if (remember && failed.has(state)) return false;
     const joinsBefore = joinsTried;
-    const tried = new Set<string>();
-    for (const piece of pieces) {
+    const tried = new Set<number>();
+    for (const [position, piece] of pieces.entries()) {
       if (used.has(piece.index)) continue;
-      // Two unused copies of one fragment are interchangeable: try the first only.
-      if (tried.has(piece.smiles)) continue;
-      tried.add(piece.smiles);
+      // Two unused copies of one card are interchangeable: try the first only.
+      if (tried.has(kind[position])) continue;
+      tried.add(kind[position]);
       for (let start = 0; start < piece.atoms.length; start++) {
         if (!compatible(piece.atoms[start], target.atoms[next])) continue;
         for (const map of embeddings(piece, start, next)) {
           if (!locallyFeasible(piece, map)) continue;
-          const position = pieces.indexOf(piece);
-          map.forEach((t, i) => {
-            owner[t] = position;
-            image[t] = i;
-            covered[t >> 4] |= 1 << (t & 15);
-          });
-          used.add(piece.index);
-          usedOfKind[kind[position]]++;
-          if (place()) return true;
-          used.delete(piece.index);
-          usedOfKind[kind[position]]--;
-          for (const t of map) {
-            owner[t] = undefined;
-            image[t] = undefined;
-            covered[t >> 4] &= ~(1 << (t & 15));
-          }
+          if (placedThen(piece, map, place)) return true;
           if (budget.exhausted) return false;
         }
       }
@@ -469,7 +584,49 @@ function search(targetSmiles: string, target: Target, pieces: readonly Piece[], 
     return false;
   }
 
-  return place();
+  /** Put a piece on the target atoms of `map`, run `then`, and take it off again unless `then` succeeded. */
+  function placedThen(piece: Piece, map: readonly number[], then: () => boolean): boolean {
+    const position = pieces.indexOf(piece);
+    map.forEach((t, i) => {
+      owner[t] = position;
+      image[t] = i;
+      covered[t >> 4] |= 1 << (t & 15);
+    });
+    used.add(piece.index);
+    usedOfKind[kind[position]]++;
+    if (then()) return true;
+    used.delete(piece.index);
+    usedOfKind[kind[position]]--;
+    for (const t of map) {
+      owner[t] = undefined;
+      image[t] = undefined;
+      covered[t >> 4] &= ~(1 << (t & 15));
+    }
+    return false;
+  }
+
+  /**
+   * The forced piece first, on every place it fits (its atom 0 on each target atom in turn, so each embedding is
+   * tried once), then place() as usual. Every state place() then starts from holds the forced piece, so a state's
+   * key (covered atoms, pieces used of each kind) still says which pieces are left: of the forced piece's kind,
+   * the forced one and the first of its other copies. The memory of failed states stays sound.
+   */
+  function placeForced(piece: Piece): boolean {
+    if (piece.atoms.length === 0) return false;
+    for (let t = 0; t < target.atoms.length; t++) {
+      if (!compatible(piece.atoms[0], target.atoms[t])) continue;
+      for (const map of embeddings(piece, 0, t)) {
+        if (!locallyFeasible(piece, map)) continue;
+        if (placedThen(piece, map, place)) return true;
+        if (budget.exhausted) return false;
+      }
+    }
+    return false;
+  }
+
+  const forcedPiece = forced === undefined ? undefined : pieces.find(piece => piece.index === forced);
+  if (forced !== undefined && !forcedPiece) return null;
+  return (forcedPiece ? placeForced(forcedPiece) : place()) ? [...used].sort((a, b) => a - b) : null;
 }
 
 /**
@@ -481,18 +638,52 @@ function search(targetSmiles: string, target: Target, pieces: readonly Piece[], 
  */
 export function dealHasSpareCard(targetSmiles: string, templates: readonly FragmentTemplate[]): boolean {
   if (templates.length === 0) return false;
-  let target: Target;
-  try {
-    target = readTarget(targetSmiles);
-  } catch {
-    return false;
+  let size = targetSizes.get(targetSmiles);
+  if (size === undefined) {
+    try {
+      size = readTarget(targetSmiles).atoms.length;
+    } catch {
+      size = null;
+    }
+    targetSizes.set(targetSmiles, size);
   }
+  if (size === null) return false;
   const pieces = templates.map(pieceOf).filter((_, index) => !isHydrogenTemplate(templates[index]));
   if (pieces.some(piece => piece.atoms.length === 0)) return true;
-  return pieces.reduce((sum, piece) => sum + piece.atoms.length, 0) > target.atoms.length;
+  return pieces.reduce((sum, piece) => sum + piece.atoms.length, 0) > size;
 }
 
-const dealChecks = new Map<string, FragmentCheck>();
+/** The atoms of each target dealHasSpareCard has read (null: it could not be read), by SMILES. */
+const targetSizes = new Map<string, number | null>();
+
+/**
+ * How long the search made to use a given card may take before a deal (cardCanBeInAnswerBeforeDeal), ms, its
+ * confirmations included: the build area's start card is chosen in about 60 ms at most (suggestedStart.ts).
+ */
+export const START_CHECK_MS = 40;
+
+interface DealCheck {
+  check: FragmentCheck;
+  answer: readonly number[] | null;
+  /** How long the check's last confirmation took, ms: the estimate for a confirmation of the same target. */
+  confirmMs: number;
+  /** cardCanBeInAnswerBeforeDeal's answers, by card. */
+  cards: Map<number, FragmentCheck>;
+}
+
+const dealChecks = new Map<string, DealCheck>();
+
+/** The cached check of a deal, keyed by its target and its cards (each card's SMILES and fixed hydrogens). */
+function dealCheck(targetSmiles: string, templates: readonly FragmentTemplate[]): DealCheck {
+  const key = JSON.stringify([targetSmiles, templates.map(template => [template.smiles, template.atoms.map(atom => atom.hCount)])]);
+  let entry = dealChecks.get(key);
+  if (!entry) {
+    const { check, answer, confirmMs } = checkWith(targetSmiles, templates, NODE_BUDGET, now() + DEAL_CHECK_MS);
+    entry = { check, answer, confirmMs, cards: new Map() };
+    dealChecks.set(key, entry);
+  }
+  return entry;
+}
 
 /**
  * The check of a set about to be dealt (cached by target and fragment SMILES): a loaded bank's problem whose
@@ -500,11 +691,28 @@ const dealChecks = new Map<string, FragmentCheck>();
  * are dealt. Undecided sets are dealt.
  */
 export function checkBeforeDeal(targetSmiles: string, templates: readonly FragmentTemplate[]): FragmentCheck {
-  const key = JSON.stringify([targetSmiles, templates.map(template => template.smiles)]);
-  let check = dealChecks.get(key);
+  return dealCheck(targetSmiles, templates).check;
+}
+
+/**
+ * The cards (template indices, ascending) of the answer checkBeforeDeal confirmed, from the same cached search;
+ * null when it confirmed none (undecided or unbuildable). Hydrogen cards are never among them.
+ */
+export function confirmedAnswerBeforeDeal(targetSmiles: string, templates: readonly FragmentTemplate[]): readonly number[] | null {
+  return dealCheck(targetSmiles, templates).answer;
+}
+
+/**
+ * cardCanBeInAnswer for a deal, cached with the deal's check (checkBeforeDeal): the search made to use the card
+ * stops at START_CHECK_MS, starting no confirmation that would end past it (estimated by the deal check's last
+ * one), and is then undecided.
+ */
+export function cardCanBeInAnswerBeforeDeal(targetSmiles: string, templates: readonly FragmentTemplate[], card: number): FragmentCheck {
+  const { cards, confirmMs } = dealCheck(targetSmiles, templates);
+  let check = cards.get(card);
   if (!check) {
-    check = checkFragmentsWithin(targetSmiles, templates, NODE_BUDGET, now() + DEAL_CHECK_MS).check;
-    dealChecks.set(key, check);
+    check = cardCanBeInAnswer(targetSmiles, templates, card, NODE_BUDGET, now() + START_CHECK_MS, confirmMs);
+    cards.set(card, check);
   }
   return check;
 }

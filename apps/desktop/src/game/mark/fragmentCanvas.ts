@@ -1,9 +1,10 @@
 /**
  * Mark Elliott's fragment canvas from v7 around the molecules, in two layers either side of ChemDraft's
  * drawing of the clusters (moleculeLayer.ts):
- * - below it (renderFragmentCanvas): the laboratory grid, one container box per connected cluster, the
- *   suggested-start border and pill while nothing is joined, and, in Break a Bond mode, the rose glow along
- *   each joined bond;
+ * - below it (renderFragmentCanvas): the laboratory grid, in build mode the build area's panel and the two
+ *   titles with the line under the build area's (buildArea.ts), one container box per connected cluster, the
+ *   suggested-start border and pill while nothing is joined (never in build mode), and, in Break a Bond mode,
+ *   the rose glow along each joined bond;
  * - above it (renderFragmentOverlay): his red circled '*' badge on every open valence (blue when
  *   selected, a halo on hover) and, in Break a Bond mode, the scissors on each joined bond.
  * The grid covers the whole workspace, as on his page; everything else is in fragment-world coordinates,
@@ -11,6 +12,7 @@
  * and clipped to it, so it moves with the world when the player scrolls or drags it.
  */
 import { type Box, type FragmentAssembly, type JoinedBondRef, type PortRef, SCISSORS_RADIUS } from "./assembly";
+import { BUILD_AREA_TITLE, buildAreaLine, type BuildZones, TRAY_TITLE } from "./buildArea";
 import { prepareCanvas } from "./canvasSetup";
 import type { Point } from "./molecule";
 
@@ -30,12 +32,21 @@ export interface FragmentCanvasState {
   breakBondMode: boolean;
   hoverJoinedBond: JoinedBondRef | null;
   problemSolved?: boolean;
+  /**
+   * Build mode: whether the build piece already is the answer. While nothing has scored it
+   * (assembly.awaitingFirstAction) the line under the build area's title asks the player to tap it.
+   */
+  buildPieceIsAnswer?: boolean;
 }
 
 const SUGGESTED_START_INDIGO = "#4f46e5";
 const SUGGESTED_START_TEXT = "Start here";
 const SUGGESTED_START_FONT_SIZE = 11;
 const SUGGESTED_START_PILL_HEIGHT = 16;
+const BUILD_PANEL_FILL = "rgba(99, 102, 241, 0.07)";
+const BUILD_PANEL_RADIUS = 14;
+const TITLE_FONT = "700 12px 'Inter', sans-serif";
+const LINE_FONT = "500 11px 'Inter', sans-serif";
 
 const samePort = (a: PortRef | null, fragmentId: number, portId: string) => !!a && a.fragmentId === fragmentId && a.portId === portId;
 
@@ -49,6 +60,41 @@ function joinedBondSegments(assembly: FragmentAssembly, state: FragmentCanvasSta
       ((hover.fragAId === fragment.id && hover.portAId === port.id) || (hover.fragAId === other.id && hover.portAId === otherPort.id));
     return [{ a, b, isHoverBreak }];
   });
+}
+
+/**
+ * The build area's panel (a light indigo tint inside a solid indigo outline) with its title at its top left and the
+ * line under it, and the tray's title; each title in its own strip, which no card enters (assembly.ts).
+ */
+function paintBuildArea(ctx: CanvasRenderingContext2D, assembly: FragmentAssembly, zones: BuildZones, state: FragmentCanvasState): void {
+  const { panel, trayTitle, buildTitle } = zones;
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(panel.minX, panel.minY, panel.maxX - panel.minX, panel.maxY - panel.minY, BUILD_PANEL_RADIUS);
+  ctx.fillStyle = BUILD_PANEL_FILL;
+  ctx.fill();
+  ctx.strokeStyle = SUGGESTED_START_INDIGO;
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.font = TITLE_FONT;
+  ctx.fillStyle = "#64748b";
+  ctx.fillText(TRAY_TITLE, trayTitle.minX + 4, trayTitle.minY + 12, Math.max(0, trayTitle.maxX - trayTitle.minX - 8));
+  const inside = Math.max(0, buildTitle.maxX - buildTitle.minX - 24);
+  ctx.fillStyle = "#4338ca";
+  ctx.fillText(BUILD_AREA_TITLE, buildTitle.minX + 12, buildTitle.minY + 13, inside);
+  const line = buildAreaLine({
+    pieceHasJoin: assembly.currentHasJoin(),
+    pieceHasOpenValence: assembly.openValencesOnCurrent() > 0,
+    answerWaiting: assembly.awaitingFirstAction && !!state.buildPieceIsAnswer
+  });
+  if (line) {
+    ctx.font = LINE_FONT;
+    ctx.fillStyle = "#475569";
+    ctx.fillText(line, buildTitle.minX + 12, buildTitle.minY + 29, inside);
+  }
+  ctx.restore();
 }
 
 function paintSuggestedStartPill(
@@ -120,9 +166,12 @@ export function renderFragmentCanvas(canvas: HTMLCanvasElement, assembly: Fragme
   ctx.clip();
   ctx.translate(viewport.minX - scroll.x, viewport.minY - scroll.y);
 
+  const zones = assembly.buildAreaZones();
+  if (zones) paintBuildArea(ctx, assembly, zones, state);
+
   // One container box per connected cluster (joined pieces read as one fragment).
   const clusters = assembly.clusters();
-  const suggestedStart = state.problemSolved || assembly.hasJoinedBonds() ? null : assembly.suggestedStart;
+  const suggestedStart = zones || state.problemSolved || assembly.hasJoinedBonds() ? null : assembly.suggestedStart;
   let suggestedBox: Box | null = null;
   for (const cluster of clusters) {
     // The card holds every atom and every atom label with room to spare (assembly.containerBox).

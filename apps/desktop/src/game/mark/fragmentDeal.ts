@@ -64,18 +64,19 @@ function bySize(cards: readonly DealSize[]): number[] {
 }
 
 /**
- * Deal `cards` (full-size card sizes) into a viewport `width` x `height`: the largest scale up to 1 at which
- * every card fits, the deal as a whole centred.
+ * Deal `cards` (full-size card sizes) into a viewport `width` x `height`: the largest scale up to `maxScale` (1
+ * unless the build area's piece needs a smaller world, assembly.ts) at which every card fits, the deal as a whole
+ * centred.
  */
-export function dealCards(cards: readonly DealSize[], width: number, height: number): Deal {
-  if (cards.length === 0) return { scale: 1, centres: [], boxes: [] };
+export function dealCards(cards: readonly DealSize[], width: number, height: number, maxScale = 1): Deal {
+  if (cards.length === 0) return { scale: Math.min(1, maxScale), centres: [], boxes: [] };
   const innerW = Math.max(0, width - 2 * DEAL_MARGIN);
   const innerH = Math.max(0, height - 2 * DEAL_MARGIN);
   // Bounds no deal can beat: the largest card must fit, and so must the cards' total area.
   const order = bySize(cards);
   const first = cards[order[0]];
   const area = cards.reduce((sum, card) => sum + card.width * card.height, 0);
-  const largest = Math.min(1,
+  const largest = Math.min(1, maxScale,
     first.width > 0 ? innerW / first.width : 1,
     first.height > 0 ? innerH / first.height : 1,
     area > 0 ? Math.sqrt((innerW * innerH) / area) : 1);
