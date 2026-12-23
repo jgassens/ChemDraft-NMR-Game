@@ -158,6 +158,71 @@ describe("the spare-card notice", () => {
     expect(noticeOf()).toBeNull();
   });
 
+  /** The fragment notice measures 320 x 40 while shown, so that showing the line costs a short sideways board its room. */
+  function measureNotice(): void {
+    const element = document.getElementById("fragment-notice")!;
+    Object.defineProperty(element, "offsetWidth", { configurable: true, get: () => element.classList.contains("hidden") ? 0 : 320 });
+    Object.defineProperty(element, "offsetHeight", { configurable: true, get: () => element.classList.contains("hidden") ? 0 : 40 });
+  }
+  function resize(width: number, height: number): void {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: height });
+    window.dispatchEvent(new Event("resize"));
+  }
+  const ETHANE_SPARE = bank(["Spare", "CC", [CH3, CH3, CH2]]);
+
+  it("comes back when a phone turned sideways is turned upright again, the player's joins untouched", async () => {
+    game = await mount(ETHANE_SPARE, [390, 844]);
+    measureNotice();
+    expect(noticeOf()).toBe(SPARE_CARD_NOTICE);
+    expect(game.assembly.join({ fragmentId: 0, portId: "port-0-0" }, { fragmentId: 2, portId: "port-2-0" })).toBe(true);
+    game.refresh();
+    const joined = game.assembly.structureGraph();
+
+    resize(844, 390);
+    expect(noticeOf()).toBeNull();
+    game.refresh();
+    expect(noticeOf()).toBeNull();
+
+    resize(390, 844);
+    expect(noticeOf()).toBe(SPARE_CARD_NOTICE);
+    expect(game.assembly.currentHasJoin()).toBe(true);
+    expect(game.assembly.structureGraph()).toEqual(joined);
+  });
+
+  it("is shown upright for a deal made sideways", async () => {
+    game = await mount(bank(["Needed", "CC", [CH3, CH3]], ["Spare", "CC", [CH3, CH3, CH2]]), [390, 844]);
+    measureNotice();
+    resize(844, 390);
+    next();
+    expect(document.getElementById("problem-hint-label")!.textContent).toBe("Spare");
+    expect(noticeOf()).toBeNull();
+    resize(390, 844);
+    expect(noticeOf()).toBe(SPARE_CARD_NOTICE);
+  });
+
+  it("comes back when a desktop window made short is made tall again", async () => {
+    game = await mount(ETHANE_SPARE, [1280, 800]);
+    measureNotice();
+    expect(noticeOf()).toBe(SPARE_CARD_NOTICE);
+    resize(940, 480);
+    expect(noticeOf()).toBeNull();
+    resize(1280, 800);
+    expect(noticeOf()).toBe(SPARE_CARD_NOTICE);
+  });
+
+  it("is not inherited by a new problem without a spare card after it was hidden sideways", async () => {
+    game = await mount(bank(["Spare", "CC", [CH3, CH3, CH2]], ["Needed", "CC", [CH3, CH3]]), [390, 844]);
+    measureNotice();
+    expect(noticeOf()).toBe(SPARE_CARD_NOTICE);
+    resize(844, 390);
+    expect(noticeOf()).toBeNull();
+    next();
+    expect(document.getElementById("problem-hint-label")!.textContent).toBe("Needed");
+    resize(390, 844);
+    expect(noticeOf()).toBeNull();
+  });
+
   it("never reduces the board for the line on a 568 x 320 phone with a bank warning", async () => {
     game = await mount(bank(
       ["Needed", "CC", [CH3, CH3]],
