@@ -8,10 +8,13 @@
  *
  * A draft that cannot be read is discarded, with a message. Storage that is denied or full is reported, so the
  * tutor knows the draft will not survive a reload.
+ *
+ * Several tabs share the one draft. A tab writes or removes it only as its own (draftStore): it writes only text
+ * that differs from what it last read or wrote, and removes the stored draft only while that is still its text.
  */
 import { deserializeDocument, serializeDocument, type ChemDraftDocument } from "@chemdraft/chem-core";
 import { limitName } from "../core/limits";
-import type { BuilderState, Level, ProblemEdits, StereoRemoval } from "./state";
+import { emptyState, type BuilderState, type Level, type ProblemEdits, type StereoRemoval } from "./state";
 
 export const DRAFT_KEY = "chemdraft-builder-draft";
 export const DRAFT_FORMAT = "chemdraft-builder-draft.v1";
@@ -155,7 +158,14 @@ export function parseDraft(text: string): Draft {
   return { step: data.step, ...(document ? { document } : {}), levels, problems, nextId: data.nextId as number, ...(typedNames.length ? { typedNames } : {}) };
 }
 
-export type DraftLoad = { status: "none" } | { status: "loaded"; draft: Draft } | { status: "corrupt"; notice: string } | { status: "denied"; notice: string };
+/** A draft with nothing in it: no object on the canvas, no problem, no typed name, and the levels as they start. */
+export function isEmptyDraft(draft: Draft): boolean {
+  return (draft.document?.pages.every(page => page.objects.length === 0) ?? true) && draft.problems.length === 0 && !draft.typedNames?.length
+    && JSON.stringify(draft.levels) === JSON.stringify(emptyState().levels);
+}
+
+/** The saved draft read back, with the exact text stored. */
+export type DraftLoad = { status: "none" } | { status: "loaded"; draft: Draft; text: string } | { status: "corrupt"; notice: string } | { status: "denied"; notice: string };
 
 /** The saved draft, if any. A corrupt one is removed. */
 export function loadDraft(storage: Storage | undefined): DraftLoad {
@@ -168,7 +178,7 @@ export function loadDraft(storage: Storage | undefined): DraftLoad {
   }
   if (text === null) return { status: "none" };
   try {
-    return { status: "loaded", draft: parseDraft(text) };
+    return { status: "loaded", draft: parseDraft(text), text };
   } catch {
     try {
       storage.removeItem(DRAFT_KEY);
@@ -179,9 +189,13 @@ export function loadDraft(storage: Storage | undefined): DraftLoad {
 
 /** Save the draft; the notice to show when it could not be saved. */
 export function saveDraft(storage: Storage | undefined, draft: Draft): string | undefined {
+  return writeDraftText(storage, draftText(draft));
+}
+
+function writeDraftText(storage: Storage | undefined, text: string): string | undefined {
   if (!storage) return STORAGE_DENIED_NOTICE;
   try {
-    storage.setItem(DRAFT_KEY, draftText(draft));
+    storage.setItem(DRAFT_KEY, text);
     return undefined;
   } catch (error) {
     const name = (error as { name?: string }).name ?? "";
@@ -189,10 +203,61 @@ export function saveDraft(storage: Storage | undefined, draft: Draft): string | 
   }
 }
 
-export function clearDraft(storage: Storage | undefined): void {
-  try {
-    storage?.removeItem(DRAFT_KEY);
-  } catch { /* Nothing saved can be removed either. */ }
+/** The draft in storage as one tab may change it. */
+export interface DraftStore {
+  /**
+   * Save the page's draft, unless its text is this tab's own already; a draft with nothing in it is saved as no
+   * draft (remove). The notice to show when it could not be saved.
+   */
+  save(draft: Draft): string | undefined;
+  /** Remove the stored draft, only while it is still the text this tab last read or wrote. */
+  remove(): void;
+  /**
+   * A restored draft rebuilt and checked again, with no edit: its text can differ from the stored text (the editor's
+   * own copy of the drawing, a cut the checks dropped). Taken as this tab's own, and not written.
+   */
+  settle(draft: Draft): void;
+}
+
+/**
+ * The tab's own draft text: what it last read from storage or wrote there (`loaded`; null when there was none, or
+ * this tab removed it), and the text a restore settled to. Another tab's newer draft is neither, so an idle tab
+ * never writes over it or removes it; with real edits in two tabs, the last edit still wins.
+ */
+export function draftStore(storage: Storage | undefined, loaded: string | null): DraftStore {
+  let own = loaded;
+  let settled: string | null | undefined;
+  const textOf = (draft: Draft) => (isEmptyDraft(draft) ? null : draftText(draft));
+  const remove = () => {
+    try {
+      if (!storage || storage.getItem(DRAFT_KEY) !== own) return;
+      storage.removeItem(DRAFT_KEY);
+      own = null;
+      settled = undefined;
+    } catch { /* Nothing saved can be removed either. */ }
+  };
+  return {
+    save(draft) {
+      if (!storage) return STORAGE_DENIED_NOTICE;
+      const text = textOf(draft);
+      if (text === own || text === settled) return undefined;
+      if (text === null) {
+        remove();
+        return undefined;
+      }
+      // Only a write that succeeded is this tab's own: a failed one is tried again, with the same text too.
+      const failure = writeDraftText(storage, text);
+      if (failure === undefined) {
+        own = text;
+        settled = undefined;
+      }
+      return failure;
+    },
+    remove,
+    settle(draft) {
+      settled = textOf(draft);
+    }
+  };
 }
 
 /** The page's localStorage, or undefined when the browser denies it (reading the property may throw). */
