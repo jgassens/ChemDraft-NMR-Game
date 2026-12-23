@@ -31,9 +31,20 @@ const ATOM_MARKER_RADIUS = 10;
 const ATOM_MARKER_STROKE_WIDTH = 1.2;
 const CHOSEN_ATOM_MARKER_STROKE_WIDTH = 2;
 const LARGEST_MARKER_RADIUS = ATOM_MARKER_RADIUS + CHOSEN_ATOM_MARKER_STROKE_WIDTH / 2;
+/**
+ * The Start here highlight under its piece: a disc on each atom, wide enough to show as a ring round the atom's
+ * label backing and marker (the Start here label stays at least 14.6 from every atom centre, so it never hides
+ * that ring), and a band as wide as the discs on each uncut bond between them, so the piece reads as one shape.
+ * Well inside PADDING, so it never leaves the frame.
+ */
+export const START_HIGHLIGHT_RADIUS = 14;
+export const START_HIGHLIGHT_BOND_WIDTH = 2 * START_HIGHLIGHT_RADIUS;
 /** The tap target across a bond, CSS pixels (at least 24 px: the plan's minimum hit area). */
 export const BOND_HIT_PX = 28;
-/** The largest radius of an atom's Start here tap target on screen, CSS pixels. */
+/**
+ * An atom's Start here tap target on screen, CSS pixels: its radius is this, or the painted marker's radius where
+ * the drawing is scaled up past it, whichever is larger (atomHitRadius).
+ */
 export const ATOM_HIT_RADIUS_PX = 22;
 /** The largest atom-target radius as a share of the shortest bond touching that atom. */
 export const ATOM_HIT_BOND_SHARE = 0.3;
@@ -161,33 +172,49 @@ export interface HitSegment {
 }
 
 /**
- * An atom target's radius in drawing units. At `scale`, and when a tile shrinks further to fit its card, its
- * on-screen radius is at most 22 px and 30% of the shortest bond touching the atom.
+ * An atom target's radius in drawing units: ATOM_HIT_RADIUS_PX on screen at `scale`, or the painted marker's radius
+ * (LARGEST_MARKER_RADIUS) where that is larger (in Zoom above scale 2), so a tap anywhere on the marker chooses the
+ * atom; and never more than 30% of the shortest bond touching the atom, so the bond targets keep their middle 40%.
+ * With full-length bonds the marker's radius is inside ZOOM_HIT_INSET, so their bond targets and Zoom scales are as
+ * before. Caged molecules drawn with very short bonds (twistane, bicyclo[2.2.2]octane) stay capped by that 30%,
+ * and there the target is smaller than the marker. Growing to the marker stops half way to the nearest other atom,
+ * so where a cage draws two unbonded atoms close together (camphor), one's target never takes taps on the other.
  */
 export function atomHitRadius(depiction: Extract<Depiction, { status: "drawn" }>, atom: number, scale = 1): number {
   const centre = depiction.atoms[atom]!;
+  let nearest = Infinity;
+  depiction.atoms.forEach((other, index) => {
+    if (index !== atom) nearest = Math.min(nearest, Math.hypot(other.x - centre.x, other.y - centre.y));
+  });
   let shortest = Infinity;
   for (const bond of depiction.bonds) {
     if (bond.from !== atom && bond.to !== atom) continue;
     const other = depiction.atoms[bond.from === atom ? bond.to : bond.from]!;
     shortest = Math.min(shortest, Math.hypot(other.x - centre.x, other.y - centre.y));
   }
-  return Math.min(ATOM_HIT_RADIUS_PX / scale, shortest * ATOM_HIT_BOND_SHARE);
+  return Math.min(Math.max(ATOM_HIT_RADIUS_PX / scale, Math.min(LARGEST_MARKER_RADIUS, nearest / 2)), shortest * ATOM_HIT_BOND_SHARE);
 }
 
 /**
- * Each bond's tap target as a segment in the drawing's own units (before any scale), clear of the atom targets.
- * Each end moves in by `inset` or by that atom's radius, whichever is greater, leaving at least the middle 40%.
+ * Each bond's tap target as a segment in the drawing's own units (before any scale). With atom targets drawn
+ * (`atomChoice`), it is clear of them: each end moves in by `inset` or by that atom's radius, whichever is greater,
+ * leaving at least the middle 40%, and its ends are square (bondHitLineCap). Without atom targets, each end moves in
+ * by `inset` only and its ends are round, so the target reaches the atoms.
  */
-export function hitSegments(depiction: Extract<Depiction, { status: "drawn" }>, inset = TILE_HIT_INSET, scale = 1): HitSegment[] {
+export function hitSegments(depiction: Extract<Depiction, { status: "drawn" }>, inset = TILE_HIT_INSET, scale = 1, atomChoice = true): HitSegment[] {
   return depiction.bonds.map(bond => {
     const a = depiction.atoms[bond.from]!;
     const b = depiction.atoms[bond.to]!;
     const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-    const fromInset = Math.max(inset, atomHitRadius(depiction, bond.from, scale) / length);
-    const toInset = Math.max(inset, atomHitRadius(depiction, bond.to, scale) / length);
+    const fromInset = atomChoice ? Math.max(inset, atomHitRadius(depiction, bond.from, scale) / length) : inset;
+    const toInset = atomChoice ? Math.max(inset, atomHitRadius(depiction, bond.to, scale) / length) : inset;
     return { bond: bond.index, x1: a.x + (b.x - a.x) * fromInset, y1: a.y + (b.y - a.y) * fromInset, x2: b.x - (b.x - a.x) * toInset, y2: b.y - (b.y - a.y) * toInset };
   });
+}
+
+/** A bond target's line ends: square beside atom targets, which they must not overlap; else round. */
+export function bondHitLineCap(atomChoice: boolean): "butt" | "round" {
+  return atomChoice ? "butt" : "round";
 }
 
 /** The shortest distance between two segments. */
@@ -214,16 +241,16 @@ export const MAX_ZOOM_BOND_PX = 110;
 /**
  * The enlarged cut view's scale for a drawing, at most MAX_ZOOM:
  * - at least the smallest scale (at least 1) at which no two bonds' tap targets (BOND_HIT_PX across,
- *   ZOOM_HIT_INSET or the scale-dependent atom radius from each bond end, kept that wide at any scale) overlap,
- *   with ZOOM_CLEARANCE_PX between them;
+ *   ZOOM_HIT_INSET or, with atom targets (`atomChoice`), the scale-dependent atom radius from each bond end, kept
+ *   that wide at any scale) overlap, with ZOOM_CLEARANCE_PX between them; this holds for round ends too;
  * - and, given the view's size (CSS pixels; 0 when unknown), as large as fills the view's width (and its height),
  *   with no bond drawn longer than MAX_ZOOM_BOND_PX: a small molecule is enlarged, not left tile-sized. A larger
  *   scale only moves the tap targets further apart once the atom-radius inset reaches its fixed minimum.
  */
-export function zoomScale(depiction: Extract<Depiction, { status: "drawn" }>, view: { width: number; height: number } = { width: 0, height: 0 }): number {
+export function zoomScale(depiction: Extract<Depiction, { status: "drawn" }>, view: { width: number; height: number } = { width: 0, height: 0 }, atomChoice = true): number {
   let parting = 1;
   for (let pass = 0; pass < 24; pass++) {
-    const segments = hitSegments(depiction, ZOOM_HIT_INSET, parting);
+    const segments = hitSegments(depiction, ZOOM_HIT_INSET, parting, atomChoice);
     let closest = Infinity;
     for (let i = 0; i < segments.length; i++) {
       for (let j = i + 1; j < segments.length; j++) closest = Math.min(closest, segmentDistance(segments[i]!, segments[j]!));
@@ -697,16 +724,16 @@ export function drawTile(doc: Document, smiles: string, fragments: BuilderFragme
     viewBox: `0 0 ${width} ${height}`, width: (width * scale).toFixed(1), height: (height * scale).toFixed(1),
     role: "group", "aria-label": `Structure of ${name || "this problem"}; tap a single bond to cut or join it${atomChoice ? ", or an atom to start there" : ""}`, class: "b-structure"
   });
-  // Start here: a soft halo under its atoms and bonds.
+  // Start here: a soft highlight under its atoms and bonds.
   const halo = svgElement(doc, "g", { class: "b-start-halo", "aria-hidden": "true" });
   for (const bond of bonds) {
     if (startAtoms.has(bond.from) && startAtoms.has(bond.to) && !cuts.has(bond.index)) {
       const a = atoms[bond.from]!;
       const b = atoms[bond.to]!;
-      halo.append(svgElement(doc, "line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y }));
+      halo.append(svgElement(doc, "line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, "stroke-width": START_HIGHLIGHT_BOND_WIDTH, "stroke-linecap": "round" }));
     }
   }
-  for (const atom of startAtoms) halo.append(svgElement(doc, "circle", { cx: atoms[atom]!.x, cy: atoms[atom]!.y, r: 9 }));
+  for (const atom of startAtoms) halo.append(svgElement(doc, "circle", { cx: atoms[atom]!.x, cy: atoms[atom]!.y, r: START_HIGHLIGHT_RADIUS }));
   svg.append(halo);
   // Bonds and cut marks.
   const shapes = drawnShapes(depiction, cuts, atomChoice, options.startAtom);
@@ -749,14 +776,14 @@ export function drawTile(doc: Document, smiles: string, fragments: BuilderFragme
       }));
     });
   }
-  const segments = hitSegments(depiction, inset, scale);
+  const segments = hitSegments(depiction, inset, scale, atomChoice);
   bonds.forEach((bond, at) => {
     const segment = segments[at]!;
     const cut = cuts.has(bond.index);
     const kind = bond.order === 1 ? "single" : bond.order === 2 ? "double" : "triple";
     const hit = svgElement(doc, "line", {
       x1: segment.x1, y1: segment.y1, x2: segment.x2, y2: segment.y2,
-      class: "b-bond-hit", "data-bond": bond.index, tabindex: 0, role: "button", "stroke-width": BOND_HIT_PX,
+      class: "b-bond-hit", "data-bond": bond.index, tabindex: 0, role: "button", "stroke-width": BOND_HIT_PX, "stroke-linecap": bondHitLineCap(atomChoice),
       "aria-pressed": String(cut),
       "aria-label": `${kind} bond ${depiction.atomLabels[bond.from]}–${depiction.atomLabels[bond.to]} (bond ${bond.index}), ${cut ? "cut" : "not cut"}`
     });

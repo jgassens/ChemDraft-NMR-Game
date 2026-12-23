@@ -128,6 +128,22 @@ describe("the Problem Setter page's CSS", () => {
     expect(focus).not.toContain("rgba");
   });
 
+  it("shows one focus ring on a structure's tap targets: its own, never App.css's outline as well", () => {
+    // App.css loads after this file, and its [tabindex]:focus-visible outline is as specific as `.b-structure .b-bond-hit`.
+    expect(read("src/App.css")).toMatch(/\[tabindex\]:focus-visible \{\s*outline: 2px solid/);
+    for (const selector of [".b-structure .b-bond-hit:focus-visible", ".b-structure .b-atom-hit:focus-visible"]) {
+      expect(rule(selector)).toMatch(/(?:^|;)\s*outline: none;/);
+      expect(rule(selector)).toMatch(/(?:^|;)\s*stroke: /);
+    }
+  });
+
+  it("leaves the atom markers unfilled, so the Start here highlight shows through; the chosen marker keeps its fill", () => {
+    expect(rule(".b-structure .b-atom-target")).toMatch(/(?:^|;)\s*fill: none;/);
+    expect(rule(".b-structure .b-atom-target-chosen")).toMatch(/(?:^|;)\s*fill: #[0-9a-f]{6};/);
+    expect(rule(".b-structure .b-start-halo line")).toMatch(/stroke: #[0-9a-f]{6};/);
+    expect(rule(".b-structure .b-start-halo circle")).toMatch(/fill: #[0-9a-f]{6};/);
+  });
+
   it("shows the upload's keyboard focus on its label, which follows the file input", () => {
     expect(rule('.b-upload input[type="file"]:focus-visible + label')).toContain("outline: 3px solid");
     const markup = read("src/game/builder/ui/markup.ts");

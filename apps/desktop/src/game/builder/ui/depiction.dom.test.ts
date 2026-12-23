@@ -9,7 +9,7 @@ import { join } from "node:path";
 import * as OCL from "openchemlib";
 import { describe, expect, it } from "vitest";
 import { cutTarget, defaultCuts, fragmentsForCuts, fragmentsStartingAtAtom } from "../core/cuts";
-import { ATOM_HIT_BOND_SHARE, ATOM_HIT_RADIUS_PX, BOND_HIT_PX, depictTargetSmiles, drawnShapes, drawTile, MAX_ZOOM, MAX_ZOOM_BOND_PX, NOT_DRAWN, segmentDistance, START_LABEL_BOX_HEIGHT, START_LABEL_BOX_WIDTH, START_LABEL_OBSTACLE_CLEARANCE, startLabelPosition, startLabelSpotLimit, ZOOM_CLEARANCE_PX, ZOOM_HIT_INSET, zoomScale, type DrawnShape, type StartLabelSpot } from "./depiction";
+import { ATOM_HIT_BOND_SHARE, ATOM_HIT_RADIUS_PX, BOND_HIT_PX, depictTargetSmiles, drawnShapes, drawTile, MAX_ZOOM, MAX_ZOOM_BOND_PX, NOT_DRAWN, segmentDistance, START_HIGHLIGHT_BOND_WIDTH, START_HIGHLIGHT_RADIUS, START_LABEL_BOX_HEIGHT, START_LABEL_BOX_WIDTH, START_LABEL_OBSTACLE_CLEARANCE, startLabelPosition, startLabelSpotLimit, TILE_HIT_INSET, ZOOM_CLEARANCE_PX, ZOOM_HIT_INSET, zoomScale, type DrawnShape, type HitSegment, type StartLabelSpot } from "./depiction";
 
 const canonical = (smiles: string) => OCL.Molecule.fromSmiles(smiles).toIsomericSmiles();
 
@@ -23,7 +23,16 @@ function ringAttachmentCut(molecule: OCL.Molecule): number[] {
   return [bond];
 }
 
-/** The topmost target at a drawing coordinate, using the SVG's circle and butt-capped line geometry. */
+/** The distance from a point to a segment, its ends included. */
+function pointToSegment(x: number, y: number, s: Omit<HitSegment, "bond">): number {
+  const dx = s.x2 - s.x1;
+  const dy = s.y2 - s.y1;
+  const lengthSquared = dx * dx + dy * dy;
+  const t = lengthSquared === 0 ? 0 : Math.max(0, Math.min(1, ((x - s.x1) * dx + (y - s.y1) * dy) / lengthSquared));
+  return Math.hypot(x - (s.x1 + t * dx), y - (s.y1 + t * dy));
+}
+
+/** The topmost target at a drawing coordinate, using the SVG's circle and line geometry, line ends as drawn. */
 function targetAt(svg: Element, x: number, y: number, scale: number): { kind: "atom" | "bond"; index: number } | undefined {
   const hits = [...svg.querySelectorAll<SVGElement>(".b-atom-hit, .b-bond-hit")];
   for (const hit of hits.reverse()) {
@@ -34,6 +43,12 @@ function targetAt(svg: Element, x: number, y: number, scale: number): { kind: "a
     }
     const x1 = Number(hit.getAttribute("x1"));
     const y1 = Number(hit.getAttribute("y1"));
+    if (hit.getAttribute("stroke-linecap") === "round") {
+      const segment = { x1, y1, x2: Number(hit.getAttribute("x2")), y2: Number(hit.getAttribute("y2")) };
+      if (pointToSegment(x, y, segment) <= BOND_HIT_PX / (2 * scale) + 1e-9) return { kind: "bond", index: Number(hit.getAttribute("data-bond")) };
+      continue;
+    }
+    expect(hit.getAttribute("stroke-linecap")).toBe("butt");
     const dx = Number(hit.getAttribute("x2")) - x1;
     const dy = Number(hit.getAttribute("y2")) - y1;
     const lengthSquared = dx * dx + dy * dy;
@@ -132,6 +147,10 @@ function placeLabel(smiles: string, cuts: number[] | undefined, startAtom: numbe
   }
   expect(shapes.filter(shape => shape.className.includes("b-atom-target-chosen"))).toHaveLength(1);
   for (const shape of shapes) expect(clearance(shape, box), JSON.stringify(shape)).toBeGreaterThanOrEqual(START_LABEL_OBSTACLE_CLEARANCE);
+  // No label is nearer than 14.6 to an atom centre (a marker's outer edge, 10.6, plus the clearance), so the
+  // Start here highlight's ring round its atoms is never under the label.
+  for (const atom of depiction.atoms) expect(distanceToBox(atom.x, atom.y, box)).toBeGreaterThanOrEqual(14.6 - 1e-9);
+  expect(START_HIGHLIGHT_RADIUS).toBeLessThan(14.6);
   if (spot.by === "closest") expect(besideSpots(depiction, piece, shapes, 4)).toEqual([]);
   else expect(isBeside(depiction, piece, box)).toBe(true);
   return { depiction, piece, shapes, spot, box };
@@ -332,6 +351,261 @@ describe("the tile drawing", () => {
   });
 });
 
+/** A 375 px phone's Zoom view and a desktop's, CSS pixels (as page.ts measures them). */
+const ZOOM_VIEWS = [["375 px phone", { width: 335, height: 600 }], ["desktop", { width: 1076, height: 700 }]] as const;
+
+/** Each bond's tap target as drawn: its segment and its line ends. */
+const drawnBondTargets = (element: Element) => [...element.querySelectorAll(".b-bond-hit")].map(hit => ({
+  bond: Number(hit.getAttribute("data-bond")), x1: Number(hit.getAttribute("x1")), y1: Number(hit.getAttribute("y1")),
+  x2: Number(hit.getAttribute("x2")), y2: Number(hit.getAttribute("y2")), cap: hit.getAttribute("stroke-linecap")
+}));
+
+describe("the tap targets", () => {
+  /**
+   * Bond targets as they were before atom targets existed (commit 3eb2912), worked out here: `inset` from each bond
+   * end, round line ends; and that commit's Zoom scale, the smallest that parts them (or that fills the view).
+   */
+  const before = (depiction: Drawn, inset: number) => depiction.bonds.map(bond => {
+    const a = depiction.atoms[bond.from]!;
+    const b = depiction.atoms[bond.to]!;
+    return { bond: bond.index, x1: a.x + (b.x - a.x) * inset, y1: a.y + (b.y - a.y) * inset, x2: b.x - (b.x - a.x) * inset, y2: b.y - (b.y - a.y) * inset };
+  });
+  const zoomBefore = (depiction: Drawn, view: { width: number; height: number }) => {
+    const segments = before(depiction, ZOOM_HIT_INSET);
+    let closest = Infinity;
+    for (let i = 0; i < segments.length; i++) for (let j = i + 1; j < segments.length; j++) closest = Math.min(closest, segmentDistance(segments[i]!, segments[j]!));
+    const parting = closest <= 0 ? MAX_ZOOM : Math.max(1, (BOND_HIT_PX + ZOOM_CLEARANCE_PX) / closest);
+    const fill = Math.min(view.width / depiction.width, view.height / depiction.height, MAX_ZOOM_BOND_PX / 46);
+    return Math.min(MAX_ZOOM, Math.max(parting, fill));
+  };
+
+  it("reach the atoms of an uncut molecule as before atom targets existed, on the tile and in Zoom: octane", () => {
+    const smiles = "CCCCCCCC";
+    const depiction = drawn(smiles);
+    const fragments = fragmentsForCuts(smiles, []);
+    expect(fragments.startHere).toBeNull();
+    const views: [string, number, number][] = [["tile", 1, TILE_HIT_INSET]];
+    for (const [name, view] of ZOOM_VIEWS) {
+      const scale = zoomScale(depiction, view, false);
+      expect(scale, name).toBeCloseTo(zoomBefore(depiction, view), 9);
+      views.push([`${name} Zoom`, scale, ZOOM_HIT_INSET]);
+    }
+    for (const [view, scale, inset] of views) {
+      const { element } = drawTile(document, smiles, fragments, "octane", { scale, hitInset: inset });
+      expect(element.querySelector("[data-atom]"), view).toBeNull();
+      const targets = drawnBondTargets(element);
+      expect(targets.map(target => target.cap), view).toEqual(depiction.bonds.map(() => "round"));
+      const old = before(depiction, inset);
+      targets.forEach((target, at) => {
+        for (const end of ["x1", "y1", "x2", "y2"] as const) expect(target[end], view).toBeCloseTo(old[at]![end], 9);
+      });
+      // Zoom parts the targets as drawn, round ends included.
+      if (view !== "tile") {
+        for (let i = 0; i < targets.length; i++) {
+          for (let j = i + 1; j < targets.length; j++) expect(segmentDistance(targets[i]!, targets[j]!) * scale, view).toBeGreaterThanOrEqual(BOND_HIT_PX + ZOOM_CLEARANCE_PX - 1e-7);
+        }
+      }
+      // Points along each bond and to either side of it: the topmost target there is the one 3eb2912 had there.
+      const half = BOND_HIT_PX / (2 * scale);
+      for (const bond of depiction.bonds) {
+        const a = depiction.atoms[bond.from]!;
+        const b = depiction.atoms[bond.to]!;
+        const length = Math.hypot(b.x - a.x, b.y - a.y);
+        for (let step = 0; step <= 100; step++) {
+          for (const across of [-0.9, -0.5, 0, 0.5, 0.9]) {
+            const x = a.x + (b.x - a.x) * step / 100 - (b.y - a.y) / length * across * half;
+            const y = a.y + (b.y - a.y) * step / 100 + (b.x - a.x) / length * across * half;
+            const expected = old.filter(segment => pointToSegment(x, y, segment) <= half + 1e-9).at(-1);
+            expect(targetAt(element, x, y, scale), `${view} bond ${bond.index} at ${step}%, ${across} across`).toEqual(expected && { kind: "bond", index: expected.bond });
+          }
+        }
+        // On the tile every point of a bond, its atoms included, is on a bond target.
+        if (view === "tile") for (let step = 0; step <= 100; step++) expect(targetAt(element, a.x + (b.x - a.x) * step / 100, a.y + (b.y - a.y) * step / 100, scale)).toBeDefined();
+      }
+    }
+  });
+
+  // Cages are drawn with bonds over other atoms (camphor's 6-9 bond passes 3.6 units from C0): there only the
+  // atom's own bonds are kept off its target, and a bond target drawn over it wins.
+  it.each([
+    ["octane", "CCCCCCCC", true], ["piperidine", "C1CCNCC1", true], ["ethyl acetate", "CCOC(C)=O", true], ["norbornane", "C1CC2CCC1C2", true],
+    ["camphor", "CC1(C)C2CCC1(C)C(=O)C2", false], ["adamantane", "C1C2CC3CC1CC(C2)C3", false], ["twistane", "C1CC2CC3CC1C2C3", false]
+  ])("never overlap when atom targets are drawn, on the tile and in Zoom: %s", (_name, raw, allBonds) => {
+    const smiles = canonical(raw);
+    const depiction = drawn(smiles);
+    const fragments = defaultCuts(smiles)!.fragments;
+    expect(fragments.startHere).not.toBeNull();
+    // Today's callers, which pass no atomChoice, keep atom targets.
+    expect(zoomScale(depiction, ZOOM_VIEWS[0][1], true)).toBe(zoomScale(depiction, ZOOM_VIEWS[0][1]));
+    const views: [number, number][] = [[1, TILE_HIT_INSET], ...ZOOM_VIEWS.map(([, view]) => [zoomScale(depiction, view), ZOOM_HIT_INSET] as [number, number])];
+    for (const [scale, inset] of views) {
+      const { element } = drawTile(document, smiles, fragments, "apart", { scale, hitInset: inset });
+      const targets = drawnBondTargets(element);
+      expect(targets.map(target => target.cap)).toEqual(depiction.bonds.map(() => "butt"));
+      const half = BOND_HIT_PX / (2 * scale);
+      const atomHits = [...element.querySelectorAll("[data-atom]")];
+      for (const atomHit of atomHits) {
+        const index = Number(atomHit.getAttribute("data-atom"));
+        const [cx, cy, r] = ["cx", "cy", "r"].map(name => Number(atomHit.getAttribute(name))) as [number, number, number];
+        // Atom targets overlap each other only where they did before they grew with the marker.
+        const radiusBefore = (other: number) => {
+          const shortest = Math.min(...depiction.bonds.filter(bond => bond.from === other || bond.to === other).map(bond => Math.hypot(depiction.atoms[bond.to]!.x - depiction.atoms[bond.from]!.x, depiction.atoms[bond.to]!.y - depiction.atoms[bond.from]!.y)));
+          return Math.min(ATOM_HIT_RADIUS_PX / scale, shortest * ATOM_HIT_BOND_SHARE);
+        };
+        for (const otherHit of atomHits) {
+          const other = Number(otherHit.getAttribute("data-atom"));
+          if (other <= index) continue;
+          const reach = r + Number(otherHit.getAttribute("r"));
+          if (reach <= Math.hypot(cx - Number(otherHit.getAttribute("cx")), cy - Number(otherHit.getAttribute("cy"))) + 1e-9) continue;
+          expect(r, `scale ${scale}, atoms ${index} and ${other}`).toBeCloseTo(radiusBefore(index), 9);
+          expect(Number(otherHit.getAttribute("r")), `scale ${scale}, atoms ${index} and ${other}`).toBeCloseTo(radiusBefore(other), 9);
+        }
+        for (const target of targets) {
+          const bond = depiction.bonds.find(candidate => candidate.index === target.bond)!;
+          if (!allBonds && bond.from !== index && bond.to !== index) continue;
+          // The distance from the atom's centre to the bond target's square-ended rectangle.
+          const length = Math.hypot(target.x2 - target.x1, target.y2 - target.y1);
+          const along = ((cx - target.x1) * (target.x2 - target.x1) + (cy - target.y1) * (target.y2 - target.y1)) / length;
+          const across = Math.abs((cx - target.x1) * (target.y2 - target.y1) - (cy - target.y1) * (target.x2 - target.x1)) / length;
+          const distance = Math.hypot(Math.max(0, -along, along - length), Math.max(0, across - half));
+          expect(distance, `scale ${scale}, atom ${atomHit.getAttribute("data-atom")}, bond ${target.bond}`).toBeGreaterThanOrEqual(r - 1e-9);
+        }
+      }
+    }
+  });
+
+  it.each([
+    ["tert-butanol", "CC(C)(C)O"], ["norbornane", "C1CC2CCC1C2"], ["camphor", "CC1(C)C2CCC1(C)C(=O)C2"], ["adamantane", "C1C2CC3CC1CC(C2)C3"],
+    // Bonds drawn so short that 30% of them caps the target inside the marker.
+    ["twistane", "C1CC2CC3CC1C2C3"], ["bicyclo[2.2.2]octane", "C1CC2CCC1CC2"]
+  ])("in Zoom, choose an atom anywhere on its painted marker, up to the bond-share limit and half way to another atom: %s", (_name, raw) => {
+    const smiles = canonical(raw);
+    const depiction = drawn(smiles);
+    const fragments = defaultCuts(smiles)!.fragments;
+    expect(fragments.startHere).not.toBeNull();
+    for (const [view, size] of ZOOM_VIEWS) {
+      const scale = zoomScale(depiction, size);
+      const { element } = drawTile(document, smiles, fragments, "marker", { scale, hitInset: ZOOM_HIT_INSET, startAtom: 0 });
+      const markers = [...element.querySelectorAll(".b-atom-targets circle")];
+      // The same drawing with only its bond targets, to tell where a bond drawn over an atom takes the tap.
+      const bondsOnly = element.cloneNode(true) as Element;
+      for (const hit of bondsOnly.querySelectorAll(".b-atom-hit")) hit.remove();
+      depiction.atoms.forEach((atom, index) => {
+        const painted = Number(markers[index]!.getAttribute("r")) + Number(markers[index]!.getAttribute("stroke-width")) / 2;
+        const nearest = Math.min(...depiction.atoms.flatMap((other, at) => at === index ? [] : [Math.hypot(other.x - atom.x, other.y - atom.y)]));
+        const shortest = Math.min(...depiction.bonds.filter(bond => bond.from === index || bond.to === index).map(bond => {
+          const other = depiction.atoms[bond.from === index ? bond.to : bond.from]!;
+          return Math.hypot(other.x - atom.x, other.y - atom.y);
+        }));
+        const reach = Math.min(painted, shortest * ATOM_HIT_BOND_SHARE, nearest / 2);
+        const r = Number(element.querySelector(`[data-atom="${index}"]`)!.getAttribute("r"));
+        // Never smaller than before (22 px on screen, within the share), never past the share.
+        expect(r, `${view} atom ${index}`).toBeGreaterThanOrEqual(Math.min(ATOM_HIT_RADIUS_PX / scale, shortest * ATOM_HIT_BOND_SHARE) - 1e-9);
+        expect(r, `${view} atom ${index}`).toBeLessThanOrEqual(shortest * ATOM_HIT_BOND_SHARE + 1e-9);
+        for (const share of [0, 0.3, 0.6, 0.9, 0.999]) {
+          for (let direction = 0; direction < 24; direction++) {
+            const angle = direction * Math.PI / 12;
+            const x = atom.x + Math.cos(angle) * reach * share;
+            const y = atom.y + Math.sin(angle) * reach * share;
+            const over = targetAt(bondsOnly, x, y, scale);
+            const bond = over && depiction.bonds.find(candidate => candidate.index === over.index)!;
+            const expected = bond && bond.from !== index && bond.to !== index ? over : { kind: "atom", index };
+            expect(targetAt(element, x, y, scale), `${view} atom ${index} at ${share} of ${reach.toFixed(2)}, direction ${direction}`).toEqual(expected);
+          }
+        }
+      });
+    }
+  });
+
+  it("keep the Zoom scales of drawings with full-length bonds", () => {
+    // Measured before atom targets grew with the marker.
+    for (const [raw, phone, desktop] of [["CC(C)(C)O", 2.783, 2.783], ["CCCCCCCC", 1.339, 2.391], ["CCOC(C)=O", 1.585, 2.391], ["C1CCNCC1", 2.391, 2.391]] as const) {
+      const depiction = drawn(canonical(raw));
+      expect(zoomScale(depiction, ZOOM_VIEWS[0][1]), raw).toBeCloseTo(phone, 3);
+      expect(zoomScale(depiction, ZOOM_VIEWS[1][1]), raw).toBeCloseTo(desktop, 3);
+    }
+  });
+});
+
+describe("the Start here highlight", () => {
+  /** How far the highlight reaches past a point: its furthest painted edge beyond it (negative: short of it). */
+  const reachAt = (element: Element, x: number, y: number) => {
+    let reach = -Infinity;
+    for (const circle of element.querySelectorAll(".b-start-halo circle")) {
+      reach = Math.max(reach, Number(circle.getAttribute("r")) - Math.hypot(x - Number(circle.getAttribute("cx")), y - Number(circle.getAttribute("cy"))));
+    }
+    for (const line of element.querySelectorAll(".b-start-halo line")) {
+      const [x1, y1, x2, y2, width] = ["x1", "y1", "x2", "y2", "stroke-width"].map(name => Number(line.getAttribute(name))) as [number, number, number, number, number];
+      expect(line.getAttribute("stroke-linecap")).toBe("round");
+      reach = Math.max(reach, width / 2 - pointToSegment(x, y, { x1, y1, x2, y2 }));
+    }
+    return reach;
+  };
+
+  it.each([["piperidine", "C1CCNCC1"], ["morpholine", "C1COCCN1"], ["tert-butanol", "CC(C)(C)O"]])(
+    "rings the Start here atom beyond its label backing and marker, and no other atom: %s", (_name, raw) => {
+      const smiles = canonical(raw);
+      const depiction = drawn(smiles);
+      const fragments = defaultCuts(smiles)!.fragments;
+      const piece = fragments.templates[0]!.atoms.flatMap(atom => atom.source === undefined ? [] : [atom.source]);
+      expect(piece).toHaveLength(1);
+      const start = piece[0]!;
+      expect(depiction.atoms[start]!.label).toBeDefined();
+      for (const options of [{}, { startAtom: start }, { scale: zoomScale(depiction, ZOOM_VIEWS[0][1]), hitInset: ZOOM_HIT_INSET }]) {
+        const { element } = drawTile(document, smiles, fragments, "highlight", options);
+        const label = element.querySelector(".b-start-label")!;
+        const markers = [...element.querySelectorAll(".b-atom-targets circle")];
+        const backings = [...element.querySelectorAll(".b-atoms circle")];
+        depiction.atoms.forEach((atom, index) => {
+          const marker = Number(markers[index]!.getAttribute("r")) + Number(markers[index]!.getAttribute("stroke-width")) / 2;
+          const backing = backings.find(circle => Number(circle.getAttribute("cx")) === atom.x && Number(circle.getAttribute("cy")) === atom.y);
+          const outline = Math.max(marker, backing ? Number(backing.getAttribute("r")) : 0);
+          if (index === start) {
+            expect(backing).toBeDefined();
+            // All the way round, at least 2 units of highlight show beyond the marker and the backing, and the
+            // Start here label is further out than the highlight.
+            const reach = Math.min(...Array.from({ length: 72 }, (_, step) => reachAt(element, atom.x + Math.cos(step * Math.PI / 36) * outline, atom.y + Math.sin(step * Math.PI / 36) * outline)));
+            expect(reach, `atom ${index}`).toBeGreaterThanOrEqual(2);
+            const box = labelBoxAt(Number(label.getAttribute("x")), Number(label.getAttribute("y")));
+            expect(distanceToBox(atom.x, atom.y, box)).toBeGreaterThan(START_HIGHLIGHT_RADIUS);
+          } else {
+            // Nothing of it reaches another atom's marker.
+            expect(reachAt(element, atom.x, atom.y), `atom ${index}`).toBeLessThan(-marker);
+          }
+        });
+      }
+    });
+
+  it("is one band as wide as its discs over a several-atom piece, inside the frame", () => {
+    const pieces: [string, number[], number][] = [
+      [canonical("CC(=O)c1ccccc1"), ringAttachmentCut(cutTarget(canonical("CC(=O)c1ccccc1")).molecule), findAtom(canonical("CC(=O)c1ccccc1"), (molecule, atom) => molecule.isAromaticAtom(atom))],
+      [canonical("CCOC(C)=O"), defaultCuts(canonical("CCOC(C)=O"))!.fragments.cuts, findAtom(canonical("CCOC(C)=O"), (molecule, atom) => molecule.getConnAtoms(atom) === 3)],
+      ["CC1CCCCCCC1", [0], 1],
+      ["C".repeat(12), [0], 11]
+    ];
+    for (const [smiles, cuts, atom] of pieces) {
+      const depiction = drawn(smiles);
+      const fragments = fragmentsStartingAtAtom(fragmentsForCuts(smiles, cuts), atom);
+      const { element } = drawTile(document, smiles, fragments, "band", { startAtom: atom });
+      const circles = [...element.querySelectorAll(".b-start-halo circle")];
+      const lines = [...element.querySelectorAll(".b-start-halo line")];
+      expect(circles.length, smiles).toBeGreaterThan(1);
+      expect(lines.length, smiles).toBeGreaterThan(0);
+      for (const circle of circles) {
+        const [cx, cy, r] = ["cx", "cy", "r"].map(name => Number(circle.getAttribute(name))) as [number, number, number];
+        expect(r).toBe(START_HIGHLIGHT_RADIUS);
+        expect(cx - r).toBeGreaterThan(0);
+        expect(cy - r).toBeGreaterThan(0);
+        expect(cx + r).toBeLessThan(depiction.width);
+        expect(cy + r).toBeLessThan(depiction.height);
+      }
+      // Bands end at the atoms (round ends of the discs' radius), so they reach no further than the discs.
+      for (const line of lines) expect(Number(line.getAttribute("stroke-width"))).toBe(START_HIGHLIGHT_BOND_WIDTH);
+      expect(START_HIGHLIGHT_BOND_WIDTH).toBe(2 * START_HIGHLIGHT_RADIUS);
+    }
+  });
+});
+
 describe("the Start here label", () => {
   it("has a frame 7 units taller above and below than the drawing's 26-unit margin, with no atom moved against another", () => {
     const smiles = canonical("CCOC(C)=O");
@@ -353,6 +627,10 @@ describe("the Start here label", () => {
 
   it("takes the drawn shapes' stroke widths and radii from depiction.ts, never from builder.css", () => {
     const css = readFileSync(join(import.meta.dirname, "builder.css"), "utf8");
+    // The highlight's sizes and the bond targets' line ends too: drawTile sets them as SVG attributes.
+    const drawnByTile = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, selector]) => /\.b-(start-halo|bond-hit)(?![\w-])/.test(selector!));
+    expect(drawnByTile.length).toBeGreaterThanOrEqual(3);
+    for (const [, selector, body] of drawnByTile) expect(body, selector).not.toMatch(/(?:^|[;\s])(?:stroke-width|stroke-linecap|r|transform|scale)\s*:/);
     const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, selector]) => /\.b-(bond|bond-cut|cut-mark|atom-target|atom-target-chosen|atom-bg)(?![\w-])/.test(selector!));
     expect(rules.length).toBeGreaterThanOrEqual(6);
     for (const [, selector, body] of rules) expect(body, selector).not.toMatch(/(?:^|[;\s])(?:stroke-width|r|transform|scale)\s*:/);
