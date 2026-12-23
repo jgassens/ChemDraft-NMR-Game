@@ -8,7 +8,8 @@
  * toggle (nucleus.ts) the same tracks show proton-decoupled ¹³C singlets on a 220-0 ppm axis. At another
  * magnet field (options.ts) both traces are drawn from sticks rebuilt at that field with ¹H lines of the same
  * width in Hz; above 400 MHz a line is narrower than the 4,800-point grid, so every stick is sampled exactly
- * there too, in the full view as when zoomed.
+ * there too, in the full view as when zoomed; below 400 MHz a ¹H label looks for its peak's height over a ppm
+ * width scaled by 400 / field.
  */
 import type { PeakAssignment } from "./assignments";
 import { multipletCount, multipletLabel, multipletsAtField, SPECTROMETER_MHZ, type MarkMultiplet } from "./multiplets";
@@ -436,6 +437,9 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
   const zoomed = view.axisWindow !== undefined && !isFullSpectrumWindow(view.axisWindow, axis);
   // Every stick sampled at its own ppm and the height normalized by the whole trace: zoomed, or lines narrower than the grid.
   const exactSticks = zoomed || (view.nucleus !== "13C" && fieldMhz > SPECTROMETER_MHZ);
+  // A label's peak height is looked for within 18 grid points of its shift; below 400 MHz a ¹H multiplet spreads
+  // over 400 / field times the ppm, and so does that search.
+  const labelReach = 18 * (view.nucleus !== "13C" && fieldMhz < SPECTROMETER_MHZ ? SPECTROMETER_MHZ / fieldMhz : 1);
   const ppmMax = view.axisWindow?.ppmMax ?? axis.ppmMax;
   const ppmMin = view.axisWindow?.ppmMin ?? axis.ppmMin;
   const ppmToX = (ppm: number) => padLeft + ((ppmMax - ppm) / (ppmMax - ppmMin)) * plotW;
@@ -595,14 +599,14 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
       const x = ppmToX(m.shift);
       let localMaxVal = 0;
       if (exactSticks) {
-        const radius = 18 * (ppmMax - ppmMin) / (N - 1);
+        const radius = labelReach * (ppmMax - ppmMin) / (N - 1);
         for (let k = 0; k < samples.length; k++) {
           if (Math.abs(samples[k] - m.shift) <= radius && intensities[k] > localMaxVal) localMaxVal = intensities[k];
         }
         localMaxVal = Math.max(localMaxVal, intensityAt(m.shift));
       } else {
         const idxCenter = Math.max(0, Math.min(N - 1, Math.round(((ppmMax - m.shift) / (ppmMax - ppmMin)) * (N - 1))));
-        for (let k = Math.max(0, idxCenter - 18); k <= Math.min(N - 1, idxCenter + 18); k++) {
+        for (let k = Math.max(0, Math.ceil(idxCenter - labelReach)); k <= Math.min(N - 1, Math.floor(idxCenter + labelReach)); k++) {
           if (intensities[k] > localMaxVal) localMaxVal = intensities[k];
         }
       }

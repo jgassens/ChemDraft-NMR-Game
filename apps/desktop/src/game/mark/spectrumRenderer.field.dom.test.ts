@@ -115,6 +115,18 @@ describe("the spectra at a field strength", () => {
     }
   });
 
+  it.each([
+    ["the full view", undefined],
+    ["a zoomed view", { ppmMin: 0, ppmMax: 6 }]
+  ])("puts a 14 Hz doublet's label over its lines at 100 MHz, 0.070 ppm either side of the shift, in %s", (_, axisWindow) => {
+    const doublet = peakToMultiplet({ ppm: 2.0, nH: 2, multiplicity: "d", jHz: [14] }, "hose", [0]);
+    const window = axisWindow ?? { ppmMin: 0, ppmMax: 12 };
+    const calls = draw({ target: [], predicted: [doublet], fieldMhz: 100, ...(axisWindow ? { axisWindow } : {}) });
+    const top = Math.max(...lowerTrace(calls, window).filter(point => Math.abs(point.ppm - 2.0) < 0.1).map(point => point.height));
+    const label = calls.find(call => call.name === "fillText" && call.args[0] === multipletLabel(doublet))!;
+    expect(Number(label.args[2])).toBeCloseTo(BASE_Y - top - 5, 0);
+  });
+
   it("labels the peaks at every field on both nuclei, ¹³C drawn as at 400 MHz", () => {
     const labels = PEAKS.map(multipletLabel);
     for (const field of [100, 1000]) {

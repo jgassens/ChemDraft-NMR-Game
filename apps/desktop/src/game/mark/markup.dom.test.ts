@@ -149,6 +149,8 @@ describe("Draw's App.css page sizing", () => {
 });
 
 describe("the links to the Problem Setter", () => {
+  /** From 1024px the header is one row; up to 1099px the link makes the gear's room (headerLayout.dom.test.ts). */
+  const NARROW_ONE_ROW_QUERY = "(min-width: 1024px) and (max-width: 1099.98px)";
   /** Every @media block of the stylesheet, with its query. */
   const mediaBlocks = (css: string) => {
     const blocks: { query: string; body: string }[] = [];
@@ -197,10 +199,10 @@ describe("the links to the Problem Setter", () => {
     // Shown by the base rules (every width) and hidden by no width's rules: phones, laptops and wide screens.
     expect(getComputedStyle(link).display).toBe("inline-flex");
     expect(css).toMatch(/\.hdr-bar \.hdr-setter-link \{[^}]*min-width: 32px; min-height: 32px;/);
-    // Hidden by no width's rules but the two phone blocks' (the next test).
+    // Hidden by no width's rules but the two phone blocks' and the narrowest one-row header's (the next test).
     const phoneQueries = [LANDSCAPE_PHONE_MEDIA_QUERY, UPRIGHT_PHONE_MEDIA_QUERY];
     for (const { query, body } of mediaBlocks(css)) {
-      if (!phoneQueries.includes(query)) expect(body, query).not.toMatch(/(hdr-setter-link|hdr-help|#hdr-setter-link)[^{]*\{[^}]*display: none/);
+      if (![...phoneQueries, NARROW_ONE_ROW_QUERY].includes(query)) expect(body, query).not.toMatch(/(hdr-setter-link|hdr-help|#hdr-setter-link)[^{]*\{[^}]*display: none/);
       expect(body, query).not.toMatch(/(hdr-help|#hdr-setter-link)[^{]*\{[^}]*display: none/);
       expect(body, query).not.toMatch(/(^|[\s,}])header[^{]*\{[^}]*display: none/);
     }
@@ -209,7 +211,7 @@ describe("the links to the Problem Setter", () => {
     expect(css).toContain("@media (min-width: 1536px) { .hdr-setter-link .setter-label { display: inline; } }");
     expect(document.querySelector(".hdr-builder-link")).toBeNull();
   });
-  it("moves it on phones to a row at the foot of the options panel, where the gear takes its place in the header", () => {
+  it("moves it on phones and from 1024 to 1099px to a row at the foot of the options panel, where the gear takes its place in the header", () => {
     document.body.innerHTML = MARK_BODY_HTML;
     const css = document.body.querySelector("style")!.textContent!;
     const row = document.getElementById("options-setter-link") as HTMLAnchorElement;
@@ -217,17 +219,19 @@ describe("the links to the Problem Setter", () => {
     expect(row.textContent).toBe("Problem Setter");
     expect(row.parentElement).toBe(document.getElementById("options-panel"));
     expect(row.parentElement!.lastElementChild).toBe(row);
-    // Off by default (computers and tablets keep the header link); on in both phone blocks, which hide the header link.
+    // Off by default (computers and tablets keep the header link); on in both phone blocks and the 1024-1099px one,
+    // which hide the header link.
     expect(getComputedStyle(row).display).toBe("none");
     expect(css).toMatch(/\.options-panel \.options-setter-row \{ display: none;/);
     const blocks = mediaBlocks(css);
-    for (const query of [LANDSCAPE_PHONE_MEDIA_QUERY, UPRIGHT_PHONE_MEDIA_QUERY]) {
+    const moved = [LANDSCAPE_PHONE_MEDIA_QUERY, UPRIGHT_PHONE_MEDIA_QUERY, NARROW_ONE_ROW_QUERY];
+    for (const query of moved) {
       const body = blocks.find(block => block.query === query)!.body;
       expect(body, query).toContain(".hdr-bar .hdr-setter-link { display: none; }");
       expect(body, query).toContain(".options-panel .options-setter-row { display: flex; }");
     }
     for (const { query, body } of blocks) {
-      if (query !== LANDSCAPE_PHONE_MEDIA_QUERY && query !== UPRIGHT_PHONE_MEDIA_QUERY) expect(body, query).not.toContain("options-setter-row");
+      if (!moved.includes(query)) expect(body, query).not.toContain("options-setter-row");
     }
   });
 });

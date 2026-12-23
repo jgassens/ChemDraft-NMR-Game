@@ -26,9 +26,10 @@ const PHONE_STEREO_PILL = `
  * #fragment-overlay above it), a question bank notice (#bank-notice: entries a loaded bank left out or
  * flagged), the layer over the spectrum canvas for v17.7's solved-structure card (#spectrum-structure), and a
  * link to the tutors' Problem Setter (/builder/) on the splash screen and, so that it stays reachable once the
- * splash has gone, in the header beside How to play (an icon, labelled from 1536px; on phones a row at the foot
- * of the options panel instead), and the options gear, the header's last item at every size, with its panel
- * (#options-panel, optionsPanel.ts: the magnet field strength and the build area).
+ * splash has gone, in the header beside How to play (an icon, labelled from 1536px; on phones and from 1024 to
+ * 1099px a row at the foot of the options panel instead), and the options gear, the header's last item (from 640
+ * to 1023px shown at the first row's right end, after the Problem Setter link), with its panel (#options-panel,
+ * optionsPanel.ts: the magnet field strength and the build area).
  * In Fragments mode the
  * page places the viewport, the toolbar, the mode switch, the notices, the congratulations card and the
  * spectrum panel so that none of them covers the fragments (fragmentLayout.ts); the toolbar, its loaded
@@ -105,9 +106,9 @@ export const MARK_BODY_HTML = `
     .hdr-setter-link svg { width: 16px; height: 16px; flex-shrink: 0; }
     .hdr-setter-link .setter-label { display: none; }
     @media (min-width: 1536px) { .hdr-setter-link .setter-label { display: inline; } }
-    /* The options gear: the header's last item at every size, never shrunk. Painted over anything a shrunk group
-       before it lets overflow, so the one-row phone headers (overflow: hidden) never clip it: the groups before it
-       shrink to make its room. The panel is placed by optionsPanel.ts, clear of the spectrum, and scrolls inside. */
+    /* The options gear: the header's last item, never shrunk. Painted over anything a shrunk group before it lets
+       overflow, so the one-row phone headers (overflow: hidden) never clip it: the groups before it shrink to make
+       its room. The panel is placed by optionsPanel.ts, clear of the spectrum, and scrolls inside. */
     .hdr-bar .hdr-options { position: relative; z-index: 1; display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; box-sizing: border-box; width: 32px; min-width: 32px; height: 32px; padding: 0; border: 1px solid #cbd5e1; border-radius: 9999px; background: white; color: #475569; cursor: pointer; }
     .hdr-options svg { width: 18px; height: 18px; }
     .hdr-options:hover, .hdr-options[aria-expanded="true"] { border-color: #a5b4fc; background: #eef2ff; color: #4338ca; }
@@ -133,9 +134,30 @@ export const MARK_BODY_HTML = `
     .options-switch[aria-checked="true"]::after { left: 21px; }
     .options-switch:disabled { opacity: .45; cursor: default; }
     .options-switch:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
-    /* Only on phones, where the Problem Setter link leaves the header for the gear's room (the phone blocks). */
+    /* Only where the Problem Setter link leaves the header for the gear's room: on phones (the phone blocks) and
+       from 1024 to 1099px (below). Every block that hides the one shows the other. */
     .options-panel .options-setter-row { display: none; align-items: center; gap: 6px; min-height: 32px; margin-top: 4px; padding-top: 8px; border-top: 1px solid #f1f5f9; color: #4338ca; font-weight: 600; }
     .options-setter-row svg { width: 16px; height: 16px; flex-shrink: 0; }
+    /* From 1024px the header is one row, and up to 1099px the gear (32px and an 8px gap) leaves the problem group
+       40px short of its least width. As on phones the Problem Setter link leaves for the panel (its 32px and the 4px
+       gap before it), and the bar's side padding goes from 20px to 16px: 44px. */
+    @media (min-width: 1024px) and (max-width: 1099.98px) {
+      .hdr-bar { padding-left: 16px; padding-right: 16px; }
+      .hdr-bar .hdr-setter-link { display: none; }
+      .options-panel .options-setter-row { display: flex; }
+    }
+    /* From 640 to 1023px the header wraps: brand at the left of the first row, How to play, the Problem Setter link
+       and the gear at its right, the problem and status groups on the rows below. A zero-height item ends the first
+       row; with no row gap, a top margin keeps the 6px between rows that its empty row would otherwise double. Not
+       on a sideways phone, whose header is one row. */
+    @media (min-width: 640px) and (max-width: 1023.98px) {
+      @media not all and ${LANDSCAPE_PHONE_MEDIA_QUERY} {
+        .hdr-bar { row-gap: 0; }
+        .hdr-bar::after { content: ""; order: 1; flex: 0 0 100%; height: 0; }
+        .hdr-help { margin-left: auto; }
+        .hdr-problem, .hdr-status { order: 2; margin-top: 6px; }
+      }
+    }
     /* Every tool is a compact circular icon; its accessible name and tooltip keep the written label. */
     #draw-toolbar, #fragment-toolbar { flex-direction: row; align-items: center; gap: 4px; padding: 4px; border-radius: 9999px; }
     #draw-toolbar > .grid, #fragment-toolbar > .grid { display: contents; }
@@ -506,7 +528,7 @@ export const MARK_BODY_HTML = `
       </div>
     </div>
 
-    <!-- Options (optionsPanel.ts): the header's last item at every size. -->
+    <!-- Options (optionsPanel.ts): the header's last item, drawn at the first row's right end from 640 to 1023px. -->
     <button id="btn-options" class="hdr-options" type="button" aria-label="Options" title="Options" aria-haspopup="dialog" aria-expanded="false" aria-controls="options-panel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M19.1 9.2 L21.8 10.0 L21.8 14.0 L19.1 14.8 L19.0 15.0 L20.3 17.6 L17.6 20.3 L15.0 19.0 L14.8 19.1 L14.0 21.8 L10.0 21.8 L9.2 19.1 L9.0 19.0 L6.4 20.3 L3.7 17.6 L5.0 15.0 L4.9 14.8 L2.2 14.0 L2.2 10.0 L4.9 9.2 L5.0 9.0 L3.7 6.4 L6.4 3.7 L9.0 5.0 L9.2 4.9 L10.0 2.2 L14.0 2.2 L14.8 4.9 L15.0 5.0 L17.6 3.7 L20.3 6.4 L19.0 9.0Z"/><circle cx="12" cy="12" r="3.2"/></svg></button>
   </header>
 

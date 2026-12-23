@@ -253,6 +253,135 @@ describe("the options panel on the page", () => {
     expect(gear.getAttribute("aria-expanded")).toBe("false");
   });
 
+  it("keeps copy, cut and paste aimed at the panel from the drawing, which listens on the window", async () => {
+    const loaded = mount();
+    loaded.dismissSplashScreen();
+    await settle();
+    const drawing = vi.fn();
+    const types = ["copy", "cut", "paste"];
+    for (const type of types) window.addEventListener(type, drawing);
+    try {
+      byId("btn-options").click();
+      const panel = byId("options-panel");
+      expect(document.activeElement).toBe(panel);
+      for (const type of types) {
+        panel.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
+        document.body.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
+      }
+      expect(drawing).not.toHaveBeenCalled();
+      key(panel, "Escape");
+      for (const type of types) document.body.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
+      expect(drawing).toHaveBeenCalledTimes(3);
+    } finally {
+      for (const type of types) window.removeEventListener(type, drawing);
+    }
+  });
+
+  it("closes on Escape wherever focus is, before the game or the drawing sees the key", async () => {
+    const loaded = mount();
+    loaded.dismissSplashScreen();
+    await settle();
+    const drawing = vi.fn();
+    window.addEventListener("keydown", drawing);
+    try {
+      byId("btn-options").click();
+      byId("level-select").focus();
+      key(byId("level-select"), "Escape");
+      expect(byId("options-panel").hidden).toBe(true);
+      expect(drawing).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(byId("level-select"));
+      key(document.body, "Escape");
+      expect(drawing).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener("keydown", drawing);
+    }
+  });
+
+  it("ends with focus in the panel when the gear's click also closes a peak's explanation", async () => {
+    const loaded = mount();
+    loaded.dismissSplashScreen();
+    await settle();
+    solveEthylAcetate(loaded);
+    await settle();
+    await vi.advanceTimersByTimeAsync(1_800);
+    expect(text("match-text")).toBe("Matched!");
+    const canvas = byId("nmr-canvas");
+    canvas.focus();
+    key(canvas, "ArrowRight");
+    key(canvas, "Enter");
+    const explanation = document.querySelector<HTMLElement>('[aria-labelledby="peak-explanation-heading"]')!;
+    expect(explanation.hidden).toBe(false);
+    expect(explanation.contains(document.activeElement)).toBe(true);
+    byId("btn-options").click();
+    expect(explanation.hidden).toBe(true);
+    expect(document.activeElement).toBe(byId("options-panel"));
+    key(byId("options-panel"), "2");
+    expect((loaded.surface as FakeDrawSurface).selected).toEqual([]);
+  });
+
+  it("does not open while the splash screen or the tutorial is up", async () => {
+    const loaded = mount();
+    await settle();
+    const gear = byId("btn-options");
+    gear.click();
+    expect(byId("options-panel").hidden).toBe(true);
+    expect(gear.getAttribute("aria-expanded")).toBe("false");
+    loaded.dismissSplashScreen();
+    await settle();
+    byId<HTMLButtonElement>("btn-how-to-play").click();
+    expect(byId("tutorial-overlay").hidden).toBe(false);
+    gear.click();
+    expect(byId("options-panel").hidden).toBe(true);
+    byId<HTMLButtonElement>("tutorial-skip").click();
+    expect(byId("tutorial-overlay").hidden).toBe(true);
+    gear.click();
+    expect(byId("options-panel").hidden).toBe(false);
+  });
+
+  it("is placed again when the spectrum or the header changes size, or the workspace scrolls", async () => {
+    const observers: { callback: ResizeObserverCallback; elements: Set<Element> }[] = [];
+    vi.stubGlobal("ResizeObserver", class {
+      private readonly record: { callback: ResizeObserverCallback; elements: Set<Element> };
+      constructor(callback: ResizeObserverCallback) { observers.push(this.record = { callback, elements: new Set() }); }
+      observe(element: Element) { this.record.elements.add(element); }
+      unobserve(element: Element) { this.record.elements.delete(element); }
+      disconnect() { this.record.elements.clear(); }
+    });
+    const size = { width: window.innerWidth, height: window.innerHeight };
+    try {
+      Object.assign(window, { innerWidth: 1280, innerHeight: 727 });
+      const loaded = mount();
+      loaded.dismissSplashScreen();
+      await settle();
+      const rect = (left: number, top: number, right: number, bottom: number) =>
+        ({ left, top, right, bottom, width: right - left, height: bottom - top, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
+      const header = document.querySelector("header")!;
+      const spectrum = byId("spectrum-panel");
+      vi.spyOn(header, "getBoundingClientRect").mockReturnValue(rect(0, 0, 1280, 52));
+      vi.spyOn(byId("btn-options"), "getBoundingClientRect").mockReturnValue(rect(1236, 10, 1268, 42));
+      const spectrumRect = vi.spyOn(spectrum, "getBoundingClientRect").mockReturnValue(rect(12, 400, 1268, 715));
+      byId("btn-options").click();
+      const style = byId("options-panel").style;
+      expect(style.maxHeight).toBe("340px");
+      const notify = (element: Element) => observers.filter(observer => observer.elements.has(element)).forEach(observer => observer.callback([], {} as ResizeObserver));
+      // The solve animation grows the spectrum upwards.
+      spectrumRect.mockReturnValue(rect(12, 300, 1268, 715));
+      notify(spectrum);
+      expect(style.maxHeight).toBe("240px");
+      // The header wraps to a second row.
+      vi.spyOn(header, "getBoundingClientRect").mockReturnValue(rect(0, 0, 1280, 96));
+      notify(header);
+      expect([style.top, style.maxHeight]).toEqual(["100px", "196px"]);
+      // The workspace scrolls the spectrum up under the panel.
+      spectrumRect.mockReturnValue(rect(12, 260, 1268, 675));
+      byId("workspace-container").dispatchEvent(new Event("scroll"));
+      expect(style.maxHeight).toBe("156px");
+    } finally {
+      Object.assign(window, { innerWidth: size.width, innerHeight: size.height });
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("wants the build area only when chosen and offered at the window's size now", async () => {
     const width = window.innerWidth;
     try {

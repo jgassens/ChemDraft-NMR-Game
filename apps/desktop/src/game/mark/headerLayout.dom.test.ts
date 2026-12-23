@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
 import { MARK_BODY_HTML } from "./markup";
+import { LANDSCAPE_PHONE_MAX_WIDTH, LANDSCAPE_PHONE_MEDIA_QUERY, UPRIGHT_PHONE_MAX_WIDTH } from "./phoneLayout";
 
 /**
  * jsdom cannot measure layout, so these pin the structure the header's no-horizontal-scroll behaviour relies on
@@ -92,6 +93,86 @@ describe("header layout", () => {
     expect(byId("drawn-formula-pill").classList.contains("hdr-drawn")).toBe(true);
     expect(document.querySelector(".hdr-badge")).not.toBeNull();
     expect(document.querySelector("#btn-how-to-play .how-label")).not.toBeNull();
+  });
+
+  /** The body of the first `@media <condition> {` block, found by balancing braces. */
+  const block = (condition: string, css = style()): string => {
+    const at = css.indexOf(`@media ${condition} {`);
+    if (at < 0) return "";
+    const open = css.indexOf("{", at);
+    let depth = 0;
+    for (let i = open; i < css.length; i++) {
+      if (css[i] === "{") depth++;
+      else if (css[i] === "}" && --depth === 0) return css.slice(open + 1, i);
+    }
+    return "";
+  };
+  const px = (declarations: string, property: string) => Number(new RegExp(`(?:^|[\\s;{])${property}: (\\d+)px`).exec(declarations)?.[1] ?? NaN);
+
+  it("makes the gear's room from 1024 to 1099px as phones do, the Problem Setter link moving to the options panel", () => {
+    const narrowDesktop = block("(min-width: 1024px) and (max-width: 1099.98px)");
+    expect(narrowDesktop).toContain(".hdr-bar .hdr-setter-link { display: none; }");
+    expect(narrowDesktop).toContain(".options-panel .options-setter-row { display: flex; }");
+    // Measured in a browser at 1024px with the gear and the link: the problem group 360px wide, needing 400.
+    const short = 400 - 360;
+    const link = px(/\.hdr-bar \.hdr-setter-link \{([^}]*)\}/.exec(style())![1], "min-width");
+    const helpGap = px(/\.hdr-help \{([^}]*)\}/.exec(style())![1], "gap");
+    const padding = px(narrowDesktop, "padding-left");
+    expect(px(narrowDesktop, "padding-right")).toBe(padding);
+    // The bar's side padding is Tailwind's sm:px-5 (20px) outside this range.
+    expect(document.querySelector("header")!.classList.contains("sm:px-5")).toBe(true);
+    const freed = link + helpGap + 2 * (20 - padding);
+    expect([link, helpGap, padding, freed]).toEqual([32, 4, 16, 44]);
+    expect(freed).toBeGreaterThanOrEqual(short);
+    // From 1100px the link is back at 20px padding: 76px more window than at 1024 pays for the 40 and the link's 36.
+    expect(1100 - 1024 - short - (link + helpGap)).toBeGreaterThanOrEqual(0);
+    // Nothing else is hidden there.
+    expect(narrowDesktop.replace(".hdr-bar .hdr-setter-link { display: none; }", "")).not.toMatch(/display: none|visibility/);
+  });
+
+  it("shows the panel's Problem Setter row at exactly the widths where the header link is hidden", () => {
+    const css = style();
+    const hideLink = ".hdr-bar .hdr-setter-link { display: none; }";
+    const showRow = ".options-panel .options-setter-row { display: flex; }";
+    // Every @media block (nested ones too) that hides the one shows the other, and none shows or hides them otherwise.
+    const blocks: { condition: string; body: string }[] = [];
+    let outside = css;
+    for (let at = css.indexOf("@media"); at !== -1; at = css.indexOf("@media", at + 1)) {
+      const condition = css.slice(at + 7, css.indexOf("{", at)).trim();
+      const body = block(condition, css.slice(at));
+      blocks.push({ condition, body });
+      outside = outside.replace(body, "");
+    }
+    const moving = blocks.filter(({ body }) => body.includes(hideLink) || body.includes(showRow));
+    expect(moving.length).toBe(3);
+    for (const { condition, body } of moving) {
+      expect([body.includes(hideLink), body.includes(showRow)], condition).toEqual([true, true]);
+      expect(body.split("hdr-setter-link {").length + body.split("options-setter-row {").length, condition).toBe(4);
+    }
+    expect(moving.map(({ condition }) => condition)).toContain("(min-width: 1024px) and (max-width: 1099.98px)");
+    // Outside every block: the header link shown, the panel's row not.
+    expect(outside).toMatch(/\.hdr-bar \.hdr-setter-link \{ display: inline-flex;/);
+    expect(outside).toMatch(/\.options-panel \.options-setter-row \{ display: none;/);
+    expect(outside.split(/setter-link \{|setter-row \{/).length - 1).toBe(2);
+  });
+
+  it("puts the gear at the right end of the first row from 640 to 1023px, after How to play and the Problem Setter link", () => {
+    const wrapping = block("(min-width: 640px) and (max-width: 1023.98px)");
+    const notSideways = block(`not all and ${LANDSCAPE_PHONE_MEDIA_QUERY}`, `@media (min-width: 640px) and (max-width: 1023.98px) {${wrapping}}`);
+    expect(notSideways).not.toBe("");
+    // An upright phone is narrower than 640px; a sideways phone (up to 950px) keeps its one-row header.
+    expect(UPRIGHT_PHONE_MAX_WIDTH).toBeLessThan(640);
+    expect(LANDSCAPE_PHONE_MAX_WIDTH).toBeGreaterThanOrEqual(640);
+    expect(notSideways).toContain('.hdr-bar::after { content: ""; order: 1; flex: 0 0 100%; height: 0; }');
+    expect(notSideways).toContain(".hdr-help { margin-left: auto; }");
+    expect(notSideways).toContain(".hdr-problem, .hdr-status { order: 2; margin-top: 6px; }");
+    expect(notSideways).toContain(".hdr-bar { row-gap: 0; }");
+    // The order drawn: the header's children by their order (stable), the row's end (order 1) after the gear.
+    const orderOf = (element: Element) => (element.matches(".hdr-problem, .hdr-status") ? 2 : 0);
+    const drawn = [...document.querySelector("header")!.children].map((element, index) => ({ element, index }))
+      .sort((a, b) => orderOf(a.element) - orderOf(b.element) || a.index - b.index).map(({ element }) => element);
+    expect(drawn.map(element => element.id || element.className.split(" ")[0])).toEqual(["hdr-brand", "hdr-help", "btn-options", "hdr-problem", "hdr-status"]);
+    expect(byId("hdr-setter-link").closest(".hdr-help")).not.toBeNull();
   });
 
   it("keeps every header id the game and the tutorial use", () => {

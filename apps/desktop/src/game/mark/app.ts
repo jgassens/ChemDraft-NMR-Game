@@ -339,7 +339,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   let buildAreaChosen = loadBuildArea(win);
   /** Chosen, and offered at the window's size now: read afresh on every call, so a resize is followed. */
   const buildAreaWanted = () => buildAreaChosen && buildAreaOffer(win) === "offered";
-  // Before the tutorial and the game's own key listeners: a key in the panel reaches none of them.
+  // Before the tutorial and the game's own key listeners: a key in the panel reaches none of them. After the peak
+  // explanation, whose Escape goes first while it is open.
   const optionsPanel = createOptionsPanel(doc, {
     fieldMhz: () => fieldMhz,
     onField: next => setFieldMhz(next),
@@ -350,7 +351,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     },
     buildAreaOffer: () => buildAreaOffer(win),
     layout: () => (landscapePhone() ? "sideways-phone" : uprightPhone() ? "upright-phone" : "desktop"),
-    spectrum: () => spectrumPanel
+    spectrum: () => spectrumPanel,
+    canOpen: () => splashDismissed && !tutorialOpen
   });
   cleanup.push(() => optionsPanel.dispose());
   let tutorialOpen = false;
@@ -1835,6 +1837,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       revealPending = true;
     }
     placeClickNotice();
+    optionsPanel.reposition();
     return JSON.stringify(layout) !== before;
   }
 
@@ -2821,7 +2824,13 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const observer = new ResizeObserverClass(() => relayoutFragments());
     for (const element of [hudRight, $("fragment-toolbar"), modeSwitch, workspace]) observer.observe(element);
     cleanup.push(() => observer.disconnect());
+    // The options panel is placed again whenever the spectrum (its solve growth) or the header changes size.
+    const optionsObserver = new ResizeObserverClass(() => optionsPanel.reposition());
+    for (const element of [spectrumPanel, $("btn-options").closest("header") ?? $("btn-options")]) optionsObserver.observe(element);
+    cleanup.push(() => optionsObserver.disconnect());
   }
+  // A short Fragments workspace scrolls the spectrum under it.
+  listen(workspace, "scroll", () => optionsPanel.reposition());
 
   /* ------------------------------------------------------------------ */
   /* Splash screen                                                       */

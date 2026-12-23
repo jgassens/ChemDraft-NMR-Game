@@ -96,6 +96,94 @@ describe("the options panel", () => {
     expect(shortcut).toHaveBeenCalledTimes(1);
   });
 
+  it("closes on Escape wherever focus is, before any game shortcut sees it, leaving focus there", () => {
+    gear().click();
+    const level = byId<HTMLSelectElement>("level-select");
+    level.focus();
+    const event = key(level, "Escape");
+    expect(panel.isOpen).toBe(false);
+    expect(event.defaultPrevented).toBe(true);
+    expect(shortcut).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(level);
+    gear().click();
+    key(document.body, "Escape");
+    expect(panel.isOpen).toBe(false);
+    expect(shortcut).not.toHaveBeenCalled();
+  });
+
+  it("leaves an Escape a dialog above it has already taken to that dialog", () => {
+    const above = (event: KeyboardEvent) => { if (event.key === "Escape") event.preventDefault(); };
+    window.addEventListener("keydown", above, true);
+    try {
+      mount();
+      gear().click();
+      key(document.body, "Escape");
+      expect(panel.isOpen).toBe(true);
+    } finally {
+      window.removeEventListener("keydown", above, true);
+    }
+  });
+
+  it("does not open while it may not (the splash screen or the tutorial up)", () => {
+    let may = false;
+    mount({ canOpen: () => may });
+    gear().click();
+    expect(panel.isOpen).toBe(false);
+    expect(panelElement().hidden).toBe(true);
+    expect(gear().getAttribute("aria-expanded")).toBe("false");
+    may = true;
+    gear().click();
+    expect(panel.isOpen).toBe(true);
+  });
+
+  it("keeps copy, cut and paste aimed at it from the drawing's window listeners, their default actions left alone", () => {
+    const drawing = vi.fn();
+    const types = ["copy", "cut", "paste"];
+    for (const type of types) window.addEventListener(type, drawing);
+    const clip = (target: EventTarget, type: string) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      target.dispatchEvent(event);
+      return event;
+    };
+    try {
+      gear().click();
+      for (const type of types) {
+        // Aimed at it, or at the body (no selection) while focus is in it.
+        expect(clip(panelElement(), type).defaultPrevented, type).toBe(false);
+        clip(byId("options-field-help"), type);
+        slider().focus();
+        clip(document.body, type);
+      }
+      expect(drawing).not.toHaveBeenCalled();
+      // Focus and target outside it, or it closed: the drawing's again.
+      byId<HTMLSelectElement>("level-select").focus();
+      for (const type of types) clip(document.body, type);
+      expect(drawing).toHaveBeenCalledTimes(3);
+      gear().click();
+      panel.close();
+      for (const type of types) clip(document.body, type);
+      expect(drawing).toHaveBeenCalledTimes(6);
+    } finally {
+      for (const type of types) window.removeEventListener(type, drawing);
+    }
+  });
+
+  it("keeps keyup and keypress in it from the game", () => {
+    const other = vi.fn();
+    window.addEventListener("keyup", other);
+    window.addEventListener("keypress", other);
+    try {
+      gear().click();
+      for (const type of ["keyup", "keypress"]) slider().dispatchEvent(new KeyboardEvent(type, { key: "e", bubbles: true }));
+      expect(other).not.toHaveBeenCalled();
+      for (const type of ["keyup", "keypress"]) document.body.dispatchEvent(new KeyboardEvent(type, { key: "e", bubbles: true }));
+      expect(other).toHaveBeenCalledTimes(2);
+    } finally {
+      window.removeEventListener("keyup", other);
+      window.removeEventListener("keypress", other);
+    }
+  });
+
   it("closes on Escape with focus on the gear", () => {
     gear().click();
     gear().focus();
@@ -237,6 +325,14 @@ describe("the options panel", () => {
     gear().click();
     const style = panelElement().style;
     expect([style.left, style.top, style.width, style.maxHeight]).toEqual(["968px", "56px", "300px", "340px"]);
+    // The spectrum grows (the solve animation): placed again when told, and not while closed.
+    vi.spyOn(byId("spectrum-panel"), "getBoundingClientRect").mockReturnValue(rect(12, 300, 1268, 715));
+    panel.reposition();
+    expect(style.maxHeight).toBe("240px");
+    panel.close();
+    vi.spyOn(byId("spectrum-panel"), "getBoundingClientRect").mockReturnValue(rect(12, 500, 1268, 715));
+    panel.reposition();
+    expect(style.maxHeight).toBe("240px");
   });
 });
 
@@ -267,11 +363,24 @@ describe("where the options panel goes", () => {
     expect(narrow.left + narrow.width).toBeLessThanOrEqual(315 - 8);
   });
 
-  it("keeps inside the window and gives itself a scrolling strip when the spectrum leaves almost no room", () => {
+  it("keeps inside the window, and takes 120 px over the spectrum's top when staying clear would leave it less", () => {
+    expect(OPTIONS_PANEL_MIN_HEIGHT).toBe(120);
     const placed = optionsPanelPlacement("desktop", { width: 280, height: 300 }, box(0, 0, 280, 52), box(240, 10, 272, 42), box(12, 80, 268, 290));
     expect(placed.left).toBe(8);
     expect(placed.width).toBe(264);
-    expect(placed.maxHeight).toBe(OPTIONS_PANEL_MIN_HEIGHT);
+    expect(placed.maxHeight).toBe(120);
+    const header = box(0, 0, 1280, 52);
+    const gearBox = box(1236, 10, 1268, 42);
+    const spectrumAt = (top: number) => box(12, top, 1268, top + 315);
+    // Clear of the spectrum while that leaves 120 px (its top 56 + 120 + 4 = 180): exactly, and with room to spare.
+    expect(optionsPanelPlacement("desktop", { width: 1280, height: 600 }, header, gearBox, spectrumAt(180)).maxHeight).toBe(120);
+    expect(optionsPanelPlacement("desktop", { width: 1280, height: 600 }, header, gearBox, spectrumAt(250)).maxHeight).toBe(190);
+    // A pixel less, and it takes 120 px, over the top of the spectrum.
+    expect(optionsPanelPlacement("desktop", { width: 1280, height: 600 }, header, gearBox, spectrumAt(179)).maxHeight).toBe(120);
+    // Never past the window's foot: a window 150 px high leaves 150 - 8 - 56.
+    expect(optionsPanelPlacement("desktop", { width: 1280, height: 150 }, header, gearBox, spectrumAt(80)).maxHeight).toBe(86);
+    expect(optionsPanelPlacement("desktop", { width: 1280, height: 150 }, header, gearBox, null).maxHeight).toBe(86);
+    expect(optionsPanelPlacement("desktop", { width: 1280, height: 40 }, header, gearBox, null).maxHeight).toBe(0);
     // Without a spectrum it reaches the window's foot.
     expect(optionsPanelPlacement("desktop", { width: 1280, height: 720 }, box(0, 0, 1280, 52), box(1236, 10, 1268, 42), null).maxHeight).toBe(720 - 8 - 56);
   });
