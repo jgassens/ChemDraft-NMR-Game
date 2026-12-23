@@ -6,7 +6,7 @@
  * piece, first or not, is a distractor.
  */
 import { describe, expect, it } from "vitest";
-import { checkFragmentsBuildTarget, checkFragmentsWithin, NODE_BUDGET } from "./fragmentCheck";
+import { checkBeforeDeal, checkFragmentsBuildTarget, checkFragmentsWithin, NODE_BUDGET } from "./fragmentCheck";
 import { fragmentsForProblem, fragmentsSupportTarget, templateFromSmiles } from "./fragments";
 import { LEVELS } from "./levels";
 
@@ -144,5 +144,22 @@ describe("the order the fragments are listed in", () => {
       expect(result).toEqual({ status: "buildable" });
       expect(nodes).toBeLessThan(NODE_BUDGET / 10);
     }
+  });
+});
+
+describe("remembering where the search has failed", () => {
+  it("settles a 40-carbon ring with a spare one-carbon card when it is dealt", () => {
+    // The spare *C* is tried first: refuting it repeated the same coverings and took over 200,000 nodes (undecided).
+    const ring = `C1${"C".repeat(39)}1`;
+    const cards = [2, 2, 4, 4, 6, 6, 8, 8, 1].map((n, index) => templateFromSmiles(`f${index}`, `*${"C".repeat(n)}*`));
+    expect(checkBeforeDeal(ring, cards)).toEqual({ status: "buildable" });
+    expect(checkFragmentsWithin(ring, cards, NODE_BUDGET).nodes).toBeLessThan(10_000);
+  });
+
+  it("does not remember a failure joinsWork decided: the same atoms and cards placed another way may build it", () => {
+    // But-1-ene with its CH2 first and its =CH2 third. As far as each atom's open valences add up, C(=*)* fits the
+    // CH2 and C(*)(*)* the =CH2, so the search tries that first and only the joins find no double open valence for
+    // C=C. The same atoms covered by the same cards the other way round build it.
+    expect(check("C(C=C)C", ["C*", "C(=*)*", "C(=*)*", "C(*)(*)*"])).toEqual({ status: "buildable" });
   });
 });

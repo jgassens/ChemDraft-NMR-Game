@@ -17,9 +17,12 @@
  * needed for any target. The search is bounded (a node budget); a list it cannot settle within it is
  * "undecided", never "unbuildable".
  *
- * The pieces are tried in an order of the search's own (searchOrder), never the order they are listed in, so
- * the nodes used and the verdict are the same however a list is ordered (a file puts its Start here piece
- * first, and any piece may be Start here).
+ * The pieces are tried in an order of the search's own (searchOrder), not the order they are listed in (a file
+ * puts its Start here piece first, and any piece may be Start here), so a list's order decides neither the verdict
+ * nor, for cards read from their SMILES, the nodes used. Cards with one SMILES keep their listed order among
+ * themselves, and two such cards built from cuts may hold their atoms in different orders: which comes first can
+ * then move the cost by a node or so (and so the verdict, only when the budget runs out right there). The search
+ * also remembers the states it failed from (see place), so the fixed order does not repeat that work.
  */
 import * as OCL from "openchemlib";
 import type { AssembledGraph } from "./assembledStructure";
@@ -34,6 +37,9 @@ export const NODE_BUDGET = 200_000;
 const CONFIRM_COST = 500;
 /** How long a check about to be dealt may take, ms; past it the set is dealt undecided. */
 export const DEAL_CHECK_MS = 1000;
+/** The most failed states one search remembers, and the most UTF-16 units their keys may hold together (8 MB). */
+const FAILED_STATES = 1 << 16;
+const FAILED_STATE_UNITS = 1 << 22;
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
 interface TargetAtom {
@@ -202,9 +208,9 @@ const openValences = (piece: Piece) => piece.atoms.reduce((sum, atom) => sum + a
 
 /**
  * The order the search tries pieces in: fewest open valences first, then fewest atoms, then by SMILES (code
- * unit order, not the locale's). Pieces with one SMILES are one piece read twice, so a list's order is never
- * left to decide. Chosen by measurement: cholesterol's default pieces settle in about 700 nodes this way, and
- * took 154,000 in their default order and up to 595,000 with another piece first.
+ * unit order, not the locale's). Pieces with one SMILES stay in their listed order (place tries the first unused
+ * one only); see the header for what that can change. Chosen by measurement: cholesterol's default pieces settle
+ * in about 700 nodes this way, and took 154,000 in their default order and up to 595,000 with another piece first.
  */
 function searchOrder(a: Piece, b: Piece): number {
   return openValences(a) - openValences(b) || a.atoms.length - b.atoms.length || (a.smiles < b.smiles ? -1 : a.smiles > b.smiles ? 1 : 0);
@@ -222,6 +228,16 @@ function search(targetSmiles: string, target: Target, pieces: readonly Piece[], 
   const owner: (number | undefined)[] = Array(target.atoms.length).fill(undefined); // target atom → piece index
   const image: (number | undefined)[] = Array(target.atoms.length).fill(undefined); // target atom → piece atom
   const used = new Set<number>();
+  // The state place() starts from, kept as it changes: the covered target atoms (16 to a word) and how many
+  // pieces of each SMILES are used.
+  const covered = new Uint16Array(Math.ceil(target.atoms.length / 16));
+  const kinds = [...new Set(pieces.map(piece => piece.smiles))];
+  const kind = pieces.map(piece => kinds.indexOf(piece.smiles));
+  const usedOfKind = new Uint16Array(kinds.length);
+  /** States place() failed from without reaching joinsWork (see place), as many as the limits above allow. */
+  const failed = new Set<string>();
+  const failedLimit = Math.min(FAILED_STATES, Math.floor(FAILED_STATE_UNITS / (covered.length + kinds.length)));
+  let joinsTried = 0;
   /** Count nodes; false (and exhausted) once the budget is spent or the deadline has passed (looked at every 64 nodes). */
   let sinceClock = 0;
   const step = (cost = 1) => {
@@ -396,10 +412,23 @@ function search(targetSmiles: string, target: Target, pieces: readonly Piece[], 
     }
   }
 
+  /**
+   * Covers the first uncovered target atom, and so on until all are covered and joinsWork decides. Below
+   * joinsWork, what can be placed depends only on which atoms are covered and which pieces are left (embeddings
+   * and locallyFeasible look at nothing else, and pieces with one SMILES are one graph), so a state that failed
+   * without reaching joinsWork fails however it is reached again, and is remembered. One below which joinsWork
+   * ran is not (its verdict also depends on how the covered atoms were placed), nor one cut short by the budget.
+   */
   function place(): boolean {
     if (budget.exhausted) return false;
     const next = owner.findIndex(entry => entry === undefined);
-    if (next < 0) return joinsWork();
+    if (next < 0) {
+      joinsTried++;
+      return joinsWork();
+    }
+    const state = String.fromCharCode(...covered, ...usedOfKind);
+    if (failed.has(state)) return false;
+    const joinsBefore = joinsTried;
     const tried = new Set<string>();
     for (const piece of pieces) {
       if (used.has(piece.index)) continue;
@@ -410,21 +439,27 @@ function search(targetSmiles: string, target: Target, pieces: readonly Piece[], 
         if (!compatible(piece.atoms[start], target.atoms[next])) continue;
         for (const map of embeddings(piece, start, next)) {
           if (!locallyFeasible(piece, map)) continue;
+          const position = pieces.indexOf(piece);
           map.forEach((t, i) => {
-            owner[t] = pieces.indexOf(piece);
+            owner[t] = position;
             image[t] = i;
+            covered[t >> 4] |= 1 << (t & 15);
           });
           used.add(piece.index);
+          usedOfKind[kind[position]]++;
           if (place()) return true;
           used.delete(piece.index);
+          usedOfKind[kind[position]]--;
           for (const t of map) {
             owner[t] = undefined;
             image[t] = undefined;
+            covered[t >> 4] &= ~(1 << (t & 15));
           }
           if (budget.exhausted) return false;
         }
       }
     }
+    if (joinsTried === joinsBefore && !budget.exhausted && failed.size < failedLimit) failed.add(state);
     return false;
   }
 

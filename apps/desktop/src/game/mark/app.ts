@@ -1733,7 +1733,9 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
         layout = withoutSpare;
       } else layout = withSpare;
     } else {
-      // Anywhere else the line is shown again (the deal still has its spare card), before the page is measured.
+      // Anywhere else a line an earlier layout left out is no longer left out: the deal's notices are written again in
+      // full (a spare-card line only if this deal has a spare card; the flag may be left from an earlier deal), before
+      // the page is measured.
       if (spareCardHidden) {
         spareCardHidden = false;
         setFragmentDealNotice(true);

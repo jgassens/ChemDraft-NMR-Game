@@ -212,6 +212,15 @@ describe("Start here never decides whether the set passes", () => {
     const check = checkBuilderSet({ levels: [{ title: "Tocopherols", problems }] }, GAME_READ_LIMITS);
     expect(check.ok, check.ok ? "" : JSON.stringify(check.issues)).toBe(true);
   });
+
+  it("passes 15 problems of one three-armed amine with the tutor's own cuts, at the game's own limits", () => {
+    // Trying the pieces in the check's own order once took 72,476 nodes each, so the set was refused.
+    const smiles = "CCCCCCCCCCCCN(CCCCCCCCCCCC)CCCCCCCCCCCC";
+    const cuts = [1, 7, 8, 11, 17, 19, 26, 27, 30, 31, 34];
+    const problems = Array.from({ length: 15 }, (_, index) => ({ name: `Trial ${index + 1}`, smiles, cuts }));
+    const check = checkBuilderSet({ levels: [{ title: "Custom cuts", problems }] }, GAME_READ_LIMITS);
+    expect(check.ok, check.ok ? "" : JSON.stringify(check.issues)).toBe(true);
+  });
 });
 
 describe("what the set refuses", () => {
