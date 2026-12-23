@@ -1,5 +1,5 @@
 import {
-  cardCanBeInAnswer, confirmedAnswerBeforeDeal, DEAL_CHECK_MS, dealHasSpareCard, NODE_BUDGET, type FragmentCheck
+  cardCanBeInAnswerBeforeDeal, confirmedAnswerBeforeDeal, dealHasSpareCard, interchangeableCards, type FragmentCheck
 } from "./fragmentCheck";
 import { fragmentsSupportTarget, OPEN_VALENCE, type FragmentTemplate } from "./fragments";
 import type { MarkProblem } from "./levels";
@@ -48,19 +48,17 @@ export interface AnswerChecks {
   cardCanBeInAnswer(targetSmiles: string, templates: readonly FragmentTemplate[], card: number): FragmentCheck;
 }
 
-const DEFAULT_CHECKS: AnswerChecks = {
-  confirmedAnswer: confirmedAnswerBeforeDeal,
-  cardCanBeInAnswer: (targetSmiles, templates, card) =>
-    cardCanBeInAnswer(targetSmiles, templates, card, NODE_BUDGET, (typeof performance !== "undefined" ? performance.now() : Date.now()) + DEAL_CHECK_MS)
-};
+/** Both cached with the deal's check (checkBeforeDeal); the search made to use a card stops at START_CHECK_MS. */
+const DEFAULT_CHECKS: AnswerChecks = { confirmedAnswer: confirmedAnswerBeforeDeal, cardCanBeInAnswer: cardCanBeInAnswerBeforeDeal };
 
 /**
  * The build area's start card (assembly.ts `buildAnchor`), in dealt order; null for an empty deal. The suggested
  * start (suggestedStartFragment), or, when that is null or a bare hydrogen, the first card that is not a bare
  * hydrogen, else card 0. When the deal has a spare card (dealHasSpareCard) the start card must also be able to be
  * part of an answer, so no problem is made unsolvable by it: it is kept when the confirmed answer uses it or a card
- * of its SMILES, or when a bounded search that must use it finds an answer; else the largest card of the confirmed
- * answer (most atoms; the first of those) is taken. With no confirmed answer (undecided) it is kept.
+ * interchangeable with it (interchangeableCards: one SMILES with other fixed hydrogens is another card), or when a
+ * bounded search that must use it finds an answer; else the largest card of the confirmed answer (most atoms; the
+ * first of those) is taken. With no confirmed answer (undecided) it is kept.
  */
 export function buildAreaStart(
   problem: MarkProblem, templates: readonly FragmentTemplate[], suggested = suggestedStartFragment(problem, templates), checks = DEFAULT_CHECKS
@@ -74,8 +72,8 @@ export function buildAreaStart(
   if (bareHydrogen(templates[start]) || !dealHasSpareCard(problem.smiles, templates)) return start;
   const answer = checks.confirmedAnswer(problem.smiles, templates);
   if (!answer || answer.length === 0) return start;
-  const smiles = templates[start].smiles;
-  if (answer.some(card => card === start || templates[card]?.smiles === smiles)) return start;
+  const chosen = templates[start];
+  if (answer.some(card => card === start || (templates[card] !== undefined && interchangeableCards(templates[card], chosen)))) return start;
   if (checks.cardCanBeInAnswer(problem.smiles, templates, start).status === "buildable") return start;
   const size = (card: number) => templates[card].atoms.filter(atom => atom.element !== OPEN_VALENCE).length;
   return answer.reduce((best, card) => (size(card) > size(best) ? card : best), answer[0]);

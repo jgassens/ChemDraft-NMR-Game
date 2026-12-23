@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fragmentsForProblem, templateFromSmiles } from "./fragments";
+import { fragmentsForProblem, generateFragments, templateFromSmiles } from "./fragments";
 import { LEVELS, type MarkProblem } from "./levels";
 import { buildAreaStart, suggestedStartFragment, type AnswerChecks } from "./suggestedStart";
 
@@ -51,5 +51,26 @@ describe("the build area's start card (rule 2)", () => {
     expect(buildAreaStart(problem("CCCO", 4), cards("C*", "*C*", "*C*", "O*", "Cl*"), undefined, undecided)).toBe(4);
     const unsure: AnswerChecks = { confirmedAnswer: () => [0, 1, 2], cardCanBeInAnswer: () => ({ status: "undecided" }) };
     expect(buildAreaStart(problem("CCCO", 3), cards("C*", "*C*", "*CC*", "Cl*"), undefined, unsure)).toBe(2);
+  });
+});
+
+describe("the build area's start card, cards of one SMILES and the cost of the search", () => {
+  it("does not keep a card because a card of its SMILES with other fixed hydrogens is in the answer", () => {
+    // CO from [CH2]C's cut, reversed (C* with 3 hydrogens, C* with 2), and O*: only card 0 can be the methyl.
+    const templates = [...generateFragments("[CH2]C").reverse(), templateFromSmiles("O", "O*")];
+    expect(templates[0].atoms[0].hCount).toBe(3);
+    expect(buildAreaStart(problem("CO", 1), templates)).toBe(0);
+  });
+
+  it("searches once for a deal: a second call reads no clock", () => {
+    const deal = () => cards("C*", "*C*", "*C*", "*C*", "C*", "*CC*");
+    expect(buildAreaStart(problem("CCCCC", 5), deal())).toBe(5);
+    const clock = vi.spyOn(performance, "now");
+    try {
+      expect(buildAreaStart(problem("CCCCC", 5), deal())).toBe(5);
+      expect(clock).not.toHaveBeenCalled();
+    } finally {
+      clock.mockRestore();
+    }
   });
 });

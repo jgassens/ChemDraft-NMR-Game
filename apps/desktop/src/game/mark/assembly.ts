@@ -63,6 +63,7 @@ import { relayoutMolfile2D } from "@chemdraft/ocl-adapter";
 import { applyNativeMoleculeEngineRelayout, cleanUpNativeMolecules2d } from "../../documentWorkflow";
 import type { AssembledGraph } from "./assembledStructure";
 import { BUILD_AREA_DROP_HINT, BUILD_AREA_JOIN_NOTICE, BUILD_ZONE_BOTTOM_INSET, buildZones, pointInBox, type BuildZones } from "./buildArea";
+import { interchangeableCards } from "./fragmentCheck";
 import { DEAL_MARGIN, dealCards, SCALE_FLOOR, SCALE_STEPS } from "./fragmentDeal";
 import { isHydrogenTemplate, OPEN_VALENCE, type FragmentTemplate } from "./fragments";
 import {
@@ -349,6 +350,9 @@ interface Snapshot {
   fillHeld: boolean;
   /** Whether the board was in build mode then. The mode is not part of the step: Undo only reads this to make `current` right. */
   built: boolean;
+  /** awaitingFirstAction and untouched then: a change that fails puts them back; Undo does not. */
+  awaitingFirstAction: boolean;
+  untouched: boolean;
 }
 
 /**
@@ -358,6 +362,8 @@ interface Snapshot {
 interface Zone {
   area: Box;
   members: string[];
+  /** The build area: its one card keeps its place, moved only as far as the zone needs (never put in rows). */
+  keep?: boolean;
 }
 
 function cloneFragments(fragments: readonly PlacedFragment[]): PlacedFragment[] {
@@ -425,6 +431,11 @@ export class FragmentAssembly {
    * itself. Always false on today's board.
    */
   awaitingFirstAction = false;
+  /**
+   * `current` when the build area was switched on (setBuildArea), null after a deal in build mode: what a switch off
+   * puts back while the player has done nothing in build mode (awaitingFirstAction).
+   */
+  private currentBeforeBuild: number | null = null;
   /** The viewport last placed for (by load, a join, a break, relocate, refit, setBuildArea, endDrag). */
   private view: FragmentView = DEFAULT_VIEW;
   /** Hydrogen counts fragments' SMILES state where ChemDraft would derive another, by atom id. */
@@ -481,6 +492,7 @@ export class FragmentAssembly {
     this.nextClusterId = 0;
     this.notice = null;
     this.current = null;
+    this.currentBeforeBuild = null;
     this.fillHeld = false;
     this.statedHydrogens = new Map();
     this.document = emptyGameDocument("nmr-match-fragments");
@@ -827,16 +839,19 @@ export class FragmentAssembly {
   private snapshot(): Snapshot {
     return {
       document: this.document, fragments: cloneFragments(this.fragments), current: this.current, scale: this.scale, fillHeld: this.fillHeld,
-      built: this.buildAnchor !== null
+      built: this.buildAnchor !== null, awaitingFirstAction: this.awaitingFirstAction, untouched: this.untouched
     };
   }
 
+  /** Put a state back whole (a change that failed); Undo then marks the board as touched and the wait as over. */
   private restore(snapshot: Snapshot): void {
     this.document = snapshot.document;
     this.fragments = snapshot.fragments;
     this.current = snapshot.current;
     this.scale = snapshot.scale;
     this.fillHeld = snapshot.fillHeld;
+    this.awaitingFirstAction = snapshot.awaitingFirstAction;
+    this.untouched = snapshot.untouched;
   }
 
   /**
@@ -853,6 +868,14 @@ export class FragmentAssembly {
   /** The build piece's molecule id, or undefined on today's board. */
   private buildObject(): string | undefined {
     return this.buildAnchor === null ? undefined : this.objectOfFragment(this.buildAnchor);
+  }
+
+  /**
+   * The viewport a join, a break or the auto-fill places for: the one given; without one, in build mode the last one
+   * placed for (whose zones the cards lie in), on today's board DEFAULT_VIEW as ever.
+   */
+  private viewFor(view: FragmentView | undefined): FragmentView {
+    return view ?? (this.buildAnchor !== null ? this.view : DEFAULT_VIEW);
   }
 
   /** A piece's size for a join or a break: its atoms, open valences left out. */
@@ -876,8 +899,8 @@ export class FragmentAssembly {
   undo(view?: FragmentView): boolean {
     const previous = this.undoStack.pop();
     if (!previous) return false;
-    this.untouched = false;
     this.restore(previous);
+    this.untouched = false;
     this.notice = null;
     this.awaitingFirstAction = false;
     // The mode is the board's now, whatever it was when the step was taken: `current` and the zones follow it.
@@ -915,9 +938,10 @@ export class FragmentAssembly {
    * mirrored) so that the atoms of the piece that stayed are as near as they can be to where they were
    * (alignedTo), and a sound place; it becomes the current piece, even when it is nothing but hydrogens.
    * In build mode one of the two must be on the build piece (else BUILD_AREA_JOIN_NOTICE, nothing changed), and the
-   * build piece stays in place whatever its size. Returns whether they joined.
+   * build piece stays in place whatever its size. Without a view, see viewFor. Returns whether they joined.
    */
-  join(refA: PortRef, refB: PortRef, view: FragmentView = DEFAULT_VIEW): boolean {
+  join(refA: PortRef, refB: PortRef, givenView?: FragmentView): boolean {
+    const view = this.viewFor(givenView);
     this.notice = null;
     const portA = this.port(refA);
     const portB = this.port(refB);
@@ -1016,9 +1040,10 @@ export class FragmentAssembly {
    * anywhere leaves no current piece (predicting). Until the player's next join or undo, the hydrogen
    * auto-fill is held (fillHeld). Refused with a notice, the previous state kept, only when ChemDraft
    * cannot lay a part out soundly. In build mode the part that holds the anchor stays and the other part goes to
-   * the tray; a bond inside a tray card leaves both parts in the tray.
+   * the tray; a bond inside a tray card leaves both parts in the tray. Without a view, see viewFor.
    */
-  breakBond(fragAId: number, portAId: string, view: FragmentView = DEFAULT_VIEW): boolean {
+  breakBond(fragAId: number, portAId: string, givenView?: FragmentView): boolean {
+    const view = this.viewFor(givenView);
     this.notice = null;
     const portA = this.port({ fragmentId: fragAId, portId: portAId });
     if (!portA || !portA.connectedTo) return false;
@@ -1216,7 +1241,7 @@ export class FragmentAssembly {
     // The last resort's zones are those of a view of no height limit: their title strips whole, as the world shows them.
     const floored = this.flooredView(view);
     const zones = buildZones(open ? { width: floored.width, height: Infinity } : floored);
-    return [{ area: zones.build, members: [build] }, { area: zones.tray, members: all.filter(id => id !== build) }];
+    return [{ area: zones.build, members: [build], keep: true }, { area: zones.tray, members: all.filter(id => id !== build) }];
   }
 
   /**
@@ -1266,22 +1291,34 @@ export class FragmentAssembly {
    * Before all that, a world shrunk earlier grows back (never past 1) to the largest scale of SCALE_STEPS at which
    * every zone's clusters fit in rows (grownScale), and the steps above run at that scale. The world grows only when
    * they all fit, so cards do not jump to a new scale on every move.
+   *
+   * In build mode the build piece is never put in rows: whenever the scale changes it keeps its centre (rescale), and
+   * every step moves it only as far as the build area needs (clampInto).
    */
   private settle(focus: readonly string[], view: FragmentView, prefer = new Map<string, Point>(), stay?: string): void {
     this.view = view;
     const zones = this.zonesFor(view);
+    const build = this.buildObject();
+    const pinned = build === undefined ? null : this.containerBox(build);
+    const rescale = (scale: number) => {
+      this.scale = scale;
+      if (build !== undefined && pinned) {
+        const box = this.containerBox(build);
+        this.translateMolecule(build, (pinned.minX + pinned.maxX - box.minX - box.maxX) / 2, (pinned.minY + pinned.maxY - box.minY - box.maxY) / 2);
+      }
+    };
     const grown = this.grownScale(zones);
-    if (grown !== null) this.scale = grown;
+    if (grown !== null) rescale(grown);
     const start = this.document;
     if (zones.every(zone => this.keepInView(zone, focus, prefer, stay) || this.arrangeInRows(zone))) return;
     this.document = start;
     for (const scale of SCALE_STEPS) {
       if (scale >= this.scale * (1 - SCALE_TOLERANCE)) continue;
-      this.scale = scale;
+      rescale(scale);
       if (zones.every(zone => this.arrangeInRows(zone))) return;
       this.document = start;
     }
-    this.scale = Math.min(this.scale, SCALE_FLOOR);
+    rescale(Math.min(this.scale, SCALE_FLOOR));
     for (const zone of this.zonesFor(view, true)) this.stackFromOrigin(zone);
   }
 
@@ -1349,9 +1386,11 @@ export class FragmentAssembly {
 
   /**
    * A zone's clusters in rows wholly inside it (rowsInside) in rowOrder: the current piece first, the rest top to
-   * bottom, then left to right. Returns false, moving nothing, when they do not fit.
+   * bottom, then left to right; the build area's one card moved only as far as it needs (clampInto). Returns false,
+   * moving nothing, when they do not fit.
    */
   private arrangeInRows(zone: Zone): boolean {
+    if (zone.keep) return this.clampedInside(zone);
     const cards = this.rowOrder(zone.members);
     const corners = rowsInside(cards.map(({ box }) => ({ width: box.maxX - box.minX, height: box.maxY - box.minY })), zone.area);
     if (!corners) return false;
@@ -1359,12 +1398,28 @@ export class FragmentAssembly {
     return true;
   }
 
+  /** The build area's card (Zone `keep`) moved by the least that puts it wholly inside; false, moving nothing, when it does not fit. */
+  private clampedInside(zone: Zone): boolean {
+    const start = this.document;
+    if (zone.members.every(id => {
+      this.clampInto(id, zone.area);
+      return boxInside(this.containerBox(id), zone.area);
+    })) return true;
+    this.document = start;
+    return false;
+  }
+
   /**
    * Settle's last resort in one zone, at SCALE_FLOOR: the current piece at the zone's top-left corner (on today's
    * board the world's, WORLD_MARGIN in, where the viewport shows it unscrolled), and the rest in rows below it, as
-   * wide as the zone (or the widest card); the world grows to hold them and the viewport scrolls over it.
+   * wide as the zone (or the widest card); the world grows to hold them and the viewport scrolls over it. The build
+   * area's card is moved only as far as the zone, grown downwards, needs (clampInto).
    */
   private stackFromOrigin(zone: Zone): void {
+    if (zone.keep) {
+      for (const id of zone.members) this.clampInto(id, zone.area);
+      return;
+    }
     const cards = this.rowOrder(zone.members);
     const first = this.currentObject();
     let top = zone.area.minY;
@@ -1451,27 +1506,36 @@ export class FragmentAssembly {
   /**
    * Switch the board in play between today's board (`startCard` null) and build mode (`startCard`: the start card,
    * suggestedStart.ts buildAreaStart). Nothing joined is lost and no undo step is taken or dropped. On: the anchor is
-   * the start card or, when the current piece holds a card of its SMILES and not the start card itself, that card;
-   * a structure that holds neither goes to the tray whole. Off: `current` stays if its piece has a join or no open
-   * valence, else it becomes null. A deal nobody has touched is dealt again in the new mode; otherwise the cards are
-   * settled into it. Does nothing (returns false) when the board is in that mode already. The page does not switch
+   * the start card or, when the current piece holds a card interchangeable with it (interchangeableCards: one of its
+   * SMILES with other fixed hydrogens is another card) and not the start card itself, that card; a structure that
+   * holds neither goes to the tray whole. Off: while the player has done nothing in build mode (awaitingFirstAction),
+   * `current` goes back to what it was when the build area was switched on, or null after a deal in build mode;
+   * after an action it stays if its piece has a join or no open valence, else it becomes null. A deal nobody has
+   * touched is dealt again in the new mode; otherwise the cards are settled into it. Does nothing (returns false) when the board is in that mode already. The page does not switch
    * a solved board: it applies the setting at the next deal, or once an undo makes the problem unsolved.
    */
   setBuildArea(startCard: number | null, view: FragmentView = this.view): boolean {
     if (startCard === null) {
       if (this.buildAnchor === null) return false;
       this.buildAnchor = null;
-      this.awaitingFirstAction = false;
-      this.fixCurrent(true);
+      if (this.awaitingFirstAction) {
+        // Nothing done in build mode: no piece the player never chose stays current.
+        this.current = this.currentBeforeBuild !== null && this.fragment(this.currentBeforeBuild) ? this.currentBeforeBuild : null;
+        this.awaitingFirstAction = false;
+      } else this.fixCurrent(true);
     } else {
       if (this.buildAnchor !== null || !this.fragment(startCard)) return false;
       let anchor = startCard;
       const piece = this.currentCluster();
       if (piece && !piece.has(startCard)) {
-        const smiles = this.fragment(startCard)!.smiles;
-        const same = [...piece].sort((a, b) => a - b).find(id => this.fragment(id)?.smiles === smiles);
+        const template = this.fragment(startCard)!.template;
+        const same = [...piece].sort((a, b) => a - b).find(id => {
+          const other = this.fragment(id);
+          return !!other && interchangeableCards(other.template, template);
+        });
         if (same !== undefined) anchor = same;
       }
+      this.currentBeforeBuild = this.current;
       this.buildAnchor = anchor;
       this.awaitingFirstAction = true;
       this.fixCurrent();
@@ -1483,8 +1547,9 @@ export class FragmentAssembly {
 
   /**
    * The end of a drag of the cluster holding `fragmentId`. On today's board nothing happens. In build mode a tray card
-   * that is not wholly in the tray goes to the nearest free place in it, and the build piece back into the build
-   * area by the least move (settle); a tray card dropped with its centre in the build area sets `notice` to
+   * that is not wholly in the tray, or whose box overlaps another card's, goes to the nearest free place in it (the
+   * card it lay on does not move), and the build piece back into the build area by the least move (settle); a tray
+   * card dropped with its centre in the build area's panel as painted (buildAreaZones) sets `notice` to
    * BUILD_AREA_DROP_HINT (else it is cleared). Returns whether anything moved or the scale changed.
    */
   endDrag(fragmentId: number, view: FragmentView = this.view): boolean {
@@ -1495,8 +1560,8 @@ export class FragmentAssembly {
     const zone = this.zonesFor(view).find(entry => entry.members.includes(objectId))!;
     const box = this.containerBox(objectId);
     const centre = { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 };
-    this.notice = !build && pointInBox(centre, buildZones(this.flooredView(view)).panel) ? BUILD_AREA_DROP_HINT : null;
-    if (boxInside(box, zone.area)) return false;
+    this.notice = !build && pointInBox(centre, this.buildAreaZones(view)!.panel) ? BUILD_AREA_DROP_HINT : null;
+    if (boxInside(box, zone.area) && !this.boxesExcept(objectId).some(other => boxesOverlap(box, other))) return false;
     const before = { document: this.document, scale: this.scale };
     this.settle([objectId], view, new Map(), build ? objectId : undefined);
     return this.document !== before.document || this.scale !== before.scale;
@@ -1743,9 +1808,11 @@ export class FragmentAssembly {
    * a hydrogen). Like his, the fill is no undo step of its own: undo goes back to before the join that
    * completed the match. All or nothing: if ChemDraft cannot lay a join out, nothing is filled. Nothing is
    * filled either after a break, until the player's next join or undo (fillHeld): a broken bond to a hydrogen
-   * stays broken. Returns whether it filled.
+   * stays broken. A fill that fails puts the state before it back whole (awaitingFirstAction and untouched
+   * included). Without a view, see viewFor. Returns whether it filled.
    */
-  fillOpenValencesWithHydrogens(view: FragmentView = DEFAULT_VIEW): boolean {
+  fillOpenValencesWithHydrogens(givenView?: FragmentView): boolean {
+    const view = this.viewFor(givenView);
     const piece = this.currentCluster();
     if (!piece || this.fillHeld) return false;
     const open: PortRef[] = [];

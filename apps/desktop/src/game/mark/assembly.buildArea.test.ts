@@ -357,6 +357,8 @@ describe("undo and switching (rules 7 and 8)", () => {
     expect(assembly.current).toBeNull();
     expect(assembly.setBuildArea(null, area)).toBe(false);
     const finished = built([templateFromSmiles("CH4", "C"), templateFromSmiles("CH3", "C*")], 0);
+    // A press on the build piece is an action: after it, the finished piece stays current.
+    expect(finished.makeCurrent(0)).toBe(true);
     expect(finished.setBuildArea(null, area)).toBe(true);
     expect(finished.current).toBe(0);
   });
@@ -406,6 +408,8 @@ describe("a seeded random walk through build mode", () => {
     let view = area;
     const assembly = new FragmentAssembly();
     assembly.load(templates, view, null, start);
+    // `current` when build mode was last switched on (null after the deal): a switch off before any action puts it back.
+    let currentWhenOn: number | null = null;
     const counts: Record<string, number> = {};
     for (let step = 0; step < steps; step++) {
       const roll = random();
@@ -460,13 +464,17 @@ describe("a seeded random walk through build mode", () => {
         if (!assembly.refit(view)) assembly.relocate(view);
       } else {
         action = "switch";
-        if (assembly.buildAnchor === null) assembly.setBuildArea(start, view);
-        else {
+        if (assembly.buildAnchor === null) {
+          currentWhenOn = assembly.current;
+          assembly.setBuildArea(start, view);
+        } else {
           const piece = assembly.cluster(assembly.buildAnchor);
           const keeps = [...piece].some(id => assembly.fragment(id)!.ports.some(entry => entry.connectedTo)) ||
             [...piece].every(id => assembly.fragment(id)!.ports.every(entry => entry.connectedTo));
+          const waiting = assembly.awaitingFirstAction;
           expect(assembly.setBuildArea(null, view)).toBe(true);
-          expect(assembly.current !== null).toBe(keeps);
+          if (waiting) expect(assembly.current).toBe(currentWhenOn);
+          else expect(assembly.current !== null).toBe(keeps);
         }
       }
       counts[action] = (counts[action] ?? 0) + 1;
