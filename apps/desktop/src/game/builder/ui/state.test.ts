@@ -7,8 +7,8 @@ import { describe, expect, it } from "vitest";
 import { STEREO_REFUSAL, type BuilderMolecule } from "../core/readMolecule";
 import { defaultCuts } from "../core/cuts";
 import {
-  addLevel, builderSetOf, canStep, CHECKING_ISSUE, emptyState, moveProblem, parseTimeLimit, reconcile, removeLevel, removeStereo, SAVED_CUTS_NOTE,
-  problemEdits, statedStereoKind, stepProblem, stereoFreeTarget, updateProblem
+  addLevel, builderSetOf, canStep, CHECKING_ISSUE, emptyState, fingerprintOf, moveProblem, parseTimeLimit, reconcile, removeLevel, removeStereo, SAVED_CUTS_NOTE,
+  problemEdits, START_DROPPED_NOTE, statedStereoKind, stepProblem, stereoFreeTarget, updateProblem
 } from "./state";
 import { emptyGameDocument } from "../../mark/molecule";
 import { draftText, parseDraft } from "./draft";
@@ -56,6 +56,72 @@ describe("reconcile", () => {
     const { set } = builderSetOf(updateProblem(state, id, { checking: false }));
     expect(set.levels[0]!.problems[0]!.startAtom).toBeUndefined();
     expect(defaultCuts(canonical("CO"))!.fragments.templates[0]!.atoms.some(atom => atom.element === "O")).toBe(true);
+  });
+
+  describe("a Start here atom read as another SMILES of the same molecule", () => {
+    // o-xylene, as its ring's double bonds are drawn: one fingerprint, two strings. Atom 3 is a methyl carbon in
+    // the first and a ring CH in the second.
+    const FIRST = "Cc1c(C)cccc1";
+    const SECOND = "Cc1ccccc1C";
+    /** A problem whose cuts were checked on FIRST and whose Start here is its atom 3, as a tap leaves it. */
+    const chosen = () => {
+      const first = reconcile(emptyState(), [target("a", FIRST)]).state;
+      const id = first.levels[0]!.problemIds[0]!;
+      return { id, state: updateProblem(first, id, { cutsSmiles: canonical(FIRST), cuts: [], startAtom: 3, checking: false }) };
+    };
+
+    it("are one molecule written two ways", () => {
+      expect(canonical(FIRST)).toBe(FIRST);
+      expect(canonical(SECOND)).toBe(SECOND);
+      expect(fingerprintOf(target("a", FIRST))).toBe(fingerprintOf(target("a", SECOND)));
+    });
+
+    it("drops the atom, saying so on the tile, and keeps it while the string is unchanged", () => {
+      const { id, state } = chosen();
+      const again = reconcile(state, [target("a", FIRST)]).state.problems[id]!;
+      expect(again).toMatchObject({ startAtom: 3 });
+      expect(again.startNote).toBeUndefined();
+      const other = reconcile(state, [target("a", SECOND)]).state;
+      expect(other.problems[id]!.startAtom).toBeUndefined();
+      expect(other.problems[id]!.startNote).toBe(START_DROPPED_NOTE);
+      expect(builderSetOf(updateProblem(other, id, { checking: false })).set.levels[0]!.problems[0]!.startAtom).toBeUndefined();
+      // The note is never saved.
+      expect(problemEdits(other.problems[id]!)).not.toHaveProperty("startNote");
+      expect(problemEdits(other.problems[id]!)).not.toHaveProperty("startAtom");
+      // A deleted and re-pasted copy (found by fingerprint) of the same string keeps it too.
+      expect(reconcile(state, [target("b", FIRST)]).state.problems[id]).toMatchObject({ objectId: "b", startAtom: 3 });
+      expect(reconcile(state, [target("b", SECOND)]).state.problems[id]!.startAtom).toBeUndefined();
+    });
+
+    it("drops it from a saved draft whose canvas now reads as the other string, and keeps it otherwise", () => {
+      const { id, state } = chosen();
+      const restored = parseDraft(draftText({ step: 2, document: emptyGameDocument("d"), levels: state.levels,
+        problems: Object.values(state.problems).map(problemEdits), nextId: state.nextId }));
+      expect(restored.problems[0]).toMatchObject({ startAtom: 3, cutsSmiles: FIRST });
+      const placeholders = (smiles: string) => Object.fromEntries(restored.problems.map(edits => [edits.id, { ...edits, read: target(edits.objectId, smiles) }]));
+      const same = reconcile({ levels: restored.levels, problems: placeholders(FIRST), nextId: restored.nextId }, [target("a", FIRST)]).state;
+      expect(same.problems[id]).toMatchObject({ startAtom: 3 });
+      expect(same.problems[id]!.startNote).toBeUndefined();
+      const other = reconcile({ levels: restored.levels, problems: placeholders(FIRST), nextId: restored.nextId }, [target("a", SECOND)]).state;
+      expect(other.problems[id]!.startAtom).toBeUndefined();
+      expect(other.problems[id]!.startNote).toBe(START_DROPPED_NOTE);
+    });
+
+    it("drops an atom saved with no target of its cuts, and keeps one chosen on the stereo-free form", () => {
+      const first = reconcile(emptyState(), [target("a", "CCNCC")]).state;
+      const id = first.levels[0]!.problemIds[0]!;
+      const noCuts = updateProblem(first, id, { cutsSmiles: undefined, startAtom: 2, checking: false });
+      expect(reconcile(noCuts, [target("a", "CCNCC")]).state.problems[id]).toMatchObject({ startAtom: undefined, startNote: START_DROPPED_NOTE });
+      const refused: BuilderMolecule = { status: "refused", objectId: "s", reason: STEREO_REFUSAL, smiles: canonical("C/C=C/CN") };
+      const read = reconcile(emptyState(), [refused]).state;
+      const stereoId = read.levels[0]!.problemIds[0]!;
+      const free = removeStereo(read, stereoId).state;
+      const played = free.problems[stereoId]!.smiles!;
+      const tapped = updateProblem(free, stereoId, { cutsSmiles: played, startAtom: 0, checking: false });
+      expect(reconcile(tapped, [refused]).state.problems[stereoId]).toMatchObject({ smiles: played, stereoRemoved: "E/Z", startAtom: 0 });
+      const otherCuts = updateProblem(tapped, stereoId, { cutsSmiles: "NCC=CC" });
+      expect(reconcile(otherCuts, [refused]).state.problems[stereoId]).toMatchObject({ startAtom: undefined, startNote: START_DROPPED_NOTE });
+    });
   });
 
   it("checks nothing itself: every problem with a target waits for the page's checks, its saved cuts kept until then", () => {

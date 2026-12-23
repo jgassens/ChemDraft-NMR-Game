@@ -60,6 +60,8 @@ export interface Problem extends ProblemEdits {
   stereoChoice?: { kind: StereoRemoval; smiles: string };
   /** Said on the tile: default cuts that had to be adjusted, or saved cuts that no longer fit. */
   cutsNote?: string;
+  /** Said on the tile until the tutor taps an atom: the Start here choice was dropped (START_DROPPED_NOTE). Never saved. */
+  startNote?: string;
   /** The cut checks for the played target have not answered yet: Done waits, and the tile says "Checking…". */
   checking?: boolean;
   /**
@@ -84,6 +86,7 @@ export interface BuilderState {
 
 export const ADJUSTED_NOTE = "Some of the default cuts were left out so that the game can join the pieces.";
 export const SAVED_CUTS_NOTE = "The saved cuts no longer fit this molecule, so the default cuts are used.";
+export const START_DROPPED_NOTE = "The Start here choice no longer fits this drawing. Tap an atom to choose again.";
 
 export function emptyState(): BuilderState {
   return { levels: [{ id: "level-1", title: "Level 1", problemIds: [] }], problems: {}, nextId: 2 };
@@ -128,9 +131,16 @@ export function fingerprintOf(read: BuilderMolecule): string {
  * A problem's derived fields from its edits and its reading: the played target and the refusal. The cuts are
  * the edits' until the page's checks answer (`checking`): saved cuts are checked again, else the defaults are
  * asked for (ADJUSTED_NOTE / SAVED_CUTS_NOTE say so on the tile).
+ *
+ * The Start here atom is an index into the target string it was tapped on, which is always `cutsSmiles` (an atom
+ * can be tapped only once the checks have set it). One molecule can be written as two strings (o-xylene as
+ * `Cc1c(C)cccc1` or `Cc1ccccc1C`, by how the ring's double bonds are drawn), so a played target other than
+ * `cutsSmiles` drops the atom, and the tile says so (START_DROPPED_NOTE).
  */
 export function deriveProblem(edits: ProblemEdits, read: BuilderMolecule): Problem {
-  const problem: Problem = { ...edits, read, smiles: undefined, refusal: undefined, stereoChoice: undefined, cutsNote: undefined, checking: undefined, unchecked: undefined };
+  const problem: Problem = {
+    ...edits, read, smiles: undefined, refusal: undefined, stereoChoice: undefined, cutsNote: undefined, startNote: undefined, checking: undefined, unchecked: undefined
+  };
   if (read.status === "target") {
     problem.smiles = read.smiles;
     problem.stereoRemoved = undefined;
@@ -144,6 +154,10 @@ export function deriveProblem(edits: ProblemEdits, read: BuilderMolecule): Probl
       problem.stereoRemoved = undefined;
       problem.stereoChoice = choice;
     }
+  }
+  if (problem.smiles !== undefined && problem.startAtom !== undefined && problem.cutsSmiles !== problem.smiles) {
+    problem.startAtom = undefined;
+    problem.startNote = START_DROPPED_NOTE;
   }
   if (problem.smiles !== undefined) problem.checking = true;
   return problem;
