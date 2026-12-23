@@ -156,7 +156,8 @@ them in the worker (`checksClient.ts`); the synchronous forms are what the worke
   - (b) two single open valences per cut and no others;
   - (c) every uncut bond is kept;
   - (d) each piece reads back as the same piece (an isomorphism, with charges, isotopes and H);
-  - (e) the game's `checkFragmentsBuildTarget` gives `buildable`;
+  - (e) the game's `checkFragmentsBuildTarget` gives `buildable` (it tries the pieces in an order of its own, so
+    the verdict and its cost are the same with any piece first, whichever atom is Start here);
   - (f) joining the read-back pieces along their cut bonds gives the target, as the game judges an assembly
     (`assembledGraphSolves`).
 

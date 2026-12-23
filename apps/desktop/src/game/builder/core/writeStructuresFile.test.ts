@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 import { fragmentsForProblem } from "../../mark/fragments";
 import { suggestedStartFragment } from "../../mark/suggestedStart";
 import { parseStructuresFile, TOTAL_CHECK_MS } from "../../mark/structuresFile";
-import { defaultCuts, fragmentWeight } from "./cuts";
+import { GAME_READ_LIMITS } from "./checks";
+import { cutTarget, defaultCuts, fragmentsForCuts, fragmentsStartingAtAtom, fragmentWeight } from "./cuts";
 import { canonical, MOLECULE_SET, movedCuts, SIXTY } from "./testSet";
 import {
   builderSetIssues, BuilderSetError, checkBuilderSet, MAX_BUILDER_PROBLEMS, writeStructuresFile, type BuilderProblem, type BuilderSet
@@ -178,6 +179,38 @@ describe("the written file", () => {
     expect(read.hint).toBe("line one\nline \"two\" </script>");
     expect(read.timeLimit).toBe(40);
     expect(check.bank.levels[0].title).toBe("Δ level \"one\"");
+  });
+});
+
+describe("Start here never decides whether the set passes", () => {
+  it("passes cholesterol with no choice and with every atom as Start here, that atom's piece written first", () => {
+    // Every bond but the ring closures cut (25 pieces). The game's check once tried the pieces in the order
+    // written, and with atom 1's piece first (and 17 other atoms') it could not settle the set within its budget.
+    const smiles = canonical("CC(C)CCCC(C)C1CCC2C1(CCC3C2CC=C4C3(CCC(C4)O)C)C");
+    const cuts = Array.from({ length: 28 }, (_, bond) => bond);
+    const fragments = fragmentsForCuts(smiles, cuts);
+    expect(fragments.templates).toHaveLength(25);
+    const atoms = cutTarget(smiles).molecule.getAtoms();
+    for (const startAtom of [undefined, ...Array.from({ length: atoms }, (_, atom) => atom)]) {
+      const check = checkBuilderSet({ levels: [{ title: "Steroids", problems: [{ name: "Cholesterol", smiles, cuts, ...(startAtom === undefined ? {} : { startAtom }) }] }] }, GAME_READ_LIMITS);
+      expect(check.ok, `start atom ${startAtom}: ${check.ok ? "" : JSON.stringify(check.issues)}`).toBe(true);
+      if (!check.ok) continue;
+      const expected = fragmentsStartingAtAtom(fragments, startAtom);
+      expect(check.bank.levels[0].problems[0].fragments!.map(fragment => fragment.smiles)).toEqual(expected.readBack.map(template => template.smiles));
+      if (startAtom !== undefined) expect(expected.templates[0].atoms.some(atom => atom.source === startAtom), `start atom ${startAtom}`).toBe(true);
+    }
+  });
+
+  it("passes 15 tocopherols, each started at a CH2, at the game's own limits", () => {
+    // Each once took about 68,000 nodes of the file's shared 1,000,000, so the set was refused.
+    const smiles = canonical("CC1=C(C2=C(CCC(O2)(C)CCCC(C)CCCC(C)CCCC(C)C)C(=C1O)C)C");
+    const molecule = cutTarget(smiles).molecule;
+    const ch2 = Array.from({ length: molecule.getAtoms() }, (_, atom) => atom).filter(atom => molecule.getAtomicNo(atom) === 6 && molecule.getAllHydrogens(atom) === 2);
+    expect(ch2.length).toBeGreaterThan(0);
+    const { cuts } = defaultCuts(smiles)!;
+    const problems = Array.from({ length: 15 }, (_, index) => ({ name: `Tocopherol ${index + 1}`, smiles, cuts, startAtom: ch2[index % ch2.length] }));
+    const check = checkBuilderSet({ levels: [{ title: "Tocopherols", problems }] }, GAME_READ_LIMITS);
+    expect(check.ok, check.ok ? "" : JSON.stringify(check.issues)).toBe(true);
   });
 });
 

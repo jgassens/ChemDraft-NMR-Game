@@ -6,7 +6,7 @@
  * piece, first or not, is a distractor.
  */
 import { describe, expect, it } from "vitest";
-import { checkFragmentsBuildTarget, checkFragmentsWithin } from "./fragmentCheck";
+import { checkFragmentsBuildTarget, checkFragmentsWithin, NODE_BUDGET } from "./fragmentCheck";
 import { fragmentsForProblem, fragmentsSupportTarget, templateFromSmiles } from "./fragments";
 import { LEVELS } from "./levels";
 
@@ -90,5 +90,59 @@ describe("judging as the game does, and never a false verdict", () => {
     expect(late.timedOut).toBe(true);
     // The same with room to finish.
     expect(checkFragmentsWithin("c1ccc2cc3ccccc3cc2c1", pieces, 200_000).check).toEqual({ status: "buildable" });
+  });
+});
+
+describe("the order the fragments are listed in", () => {
+  /** A seeded shuffle (mulberry32), so every run deals the same orders. */
+  function shuffled<T>(items: readonly T[], seed: number): T[] {
+    let state = seed >>> 0;
+    const random = () => {
+      state = (state + 0x6d2b79f5) >>> 0;
+      let t = state;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const copy = [...items];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
+
+  // Cholesterol without stereo, as the Problem Setter writes it, and its 25 pieces with every bond but the ring
+  // closures cut: listed with the first atom's piece first, the old search took 546,569 nodes and could not settle it.
+  const cholesterol = "CC(C)CCCC(C)C(CC1)C(C)(CC2)C1C1C2C(C)(CCC(C2)O)C2=CC1";
+  const cholesterolPieces = [
+    "*C(CC=C(*)*)*", "C*", "*C(*)*", "*C*", "O*", "*C*", "*C*", "*C*", "C*", "*C*", "*C*", "*C(*)*", "*C(*)(*)*", "*C(*)*",
+    "C*", "*C(*)*", "*C(*)(*)*", "*C*", "*C*", "*C(*)*", "*C(*)*", "C*", "C*", "*C*", "*C*"
+  ];
+
+  it("uses the same nodes and gives the same verdict however the pieces are shuffled", () => {
+    const lists: [string, string[], string][] = [
+      [cholesterol, cholesterolPieces, "buildable"],
+      ["CCO", ["N(*)*", "C*", "C(*)*", "O*", "[H]*"], "buildable"],
+      ["C[N+](=O)[O-]", ["C*", "N(*)(=*)=*", "O=*", "O=*"], "buildable"],
+      ["Cc1ccc(C)cc1", ["*c1ccccc1*", "C*", "C*", "O*"], "unbuildable"]
+    ];
+    for (const [target, fragments, status] of lists) {
+      const orders = [fragments, [...fragments].reverse(), ...[1, 2, 3, 4, 5].map(seed => shuffled(fragments, seed))];
+      const results = orders.map(order => checkFragmentsWithin(target, order.map((smiles, index) => templateFromSmiles(`f${index}`, smiles)), NODE_BUDGET));
+      for (const result of results) {
+        expect(result.check.status, target).toBe(status);
+        expect(result.nodes, target).toBe(results[0].nodes);
+      }
+    }
+  });
+
+  it("settles cholesterol with any piece first, far inside the node budget", () => {
+    for (let first = 0; first < cholesterolPieces.length; first++) {
+      const order = [cholesterolPieces[first], ...cholesterolPieces.filter((_, index) => index !== first)];
+      const { check: result, nodes } = checkFragmentsWithin(cholesterol, order.map((smiles, index) => templateFromSmiles(`f${index}`, smiles)), NODE_BUDGET);
+      expect(result).toEqual({ status: "buildable" });
+      expect(nodes).toBeLessThan(NODE_BUDGET / 10);
+    }
   });
 });
