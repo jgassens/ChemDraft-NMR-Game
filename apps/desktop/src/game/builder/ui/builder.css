@@ -120,21 +120,23 @@ body.builder-body {
 .b-level-select { min-height: 36px; max-width: 9.5rem; padding: 4px 6px; border: 1px solid #cbd5e1; border-radius: 8px; background: white; font: inherit; font-size: 16px; }
 .b-structure-host { display: flex; flex-direction: column; align-items: center; min-width: 0; overflow: hidden; }
 .b-structure { display: block; max-width: 100%; height: auto; overflow: visible; }
-/* Stroke widths of bonds, cut marks and atom markers are SVG attributes (depiction.ts): label placement uses them. */
+/* Stroke widths of bonds, cut marks and atom markers are SVG attributes (depiction.ts): label placement uses them.
+   So are the Start here highlight's sizes and the bond targets' line ends (round only where no atom targets are drawn). */
 .b-structure .b-bond { stroke: #1e293b; stroke-linecap: round; }
 .b-structure .b-bond-cut { stroke: #be123c; }
 .b-structure .b-cut-mark { stroke: #be123c; stroke-linecap: round; }
 .b-structure .b-atom-bg { fill: white; }
 .b-structure .b-atom-label { font: 600 13px Inter, system-ui, sans-serif; fill: #1e293b; }
-.b-structure .b-atom-target { fill: rgba(255, 255, 255, .65); stroke: #60a5fa; stroke-dasharray: 2 2; pointer-events: none; }
+.b-structure .b-atom-target { fill: none; stroke: #60a5fa; stroke-dasharray: 2 2; pointer-events: none; }
 .b-structure .b-atom-target-chosen { fill: #d1fae5; stroke: #059669; stroke-dasharray: none; }
-.b-structure .b-start-halo line { stroke: #a7f3d0; stroke-width: 14; stroke-linecap: round; }
+.b-structure .b-start-halo line { stroke: #a7f3d0; }
 .b-structure .b-start-halo circle { fill: #a7f3d0; }
 .b-structure .b-start-label { font: 700 11px Inter, system-ui, sans-serif; fill: #047857; paint-order: stroke; stroke: white; stroke-width: 4px; stroke-linejoin: round; }
-.b-structure .b-bond-hit { stroke: transparent; stroke-linecap: butt; vector-effect: non-scaling-stroke; cursor: pointer; pointer-events: stroke; outline: none; }
-.b-structure .b-bond-hit:focus-visible { stroke: rgba(37, 99, 235, .25); }
+.b-structure .b-bond-hit { stroke: transparent; vector-effect: non-scaling-stroke; cursor: pointer; pointer-events: stroke; outline: none; }
+/* outline: none here too: App.css's [tabindex]:focus-visible outline, loaded later, would win over the rules above. */
+.b-structure .b-bond-hit:focus-visible { stroke: rgba(37, 99, 235, .25); outline: none; }
 .b-structure .b-atom-hit { fill: transparent; stroke: transparent; vector-effect: non-scaling-stroke; cursor: pointer; pointer-events: all; outline: none; }
-.b-structure .b-atom-hit:focus-visible { stroke: #2563eb; stroke-width: 3px; }
+.b-structure .b-atom-hit:focus-visible { stroke: #2563eb; stroke-width: 3px; outline: none; }
 .b-pieces, .b-smiles { margin: 0; font-size: .8rem; color: #475569; overflow-wrap: anywhere; text-align: center; }
 .b-smiles { font-family: "JetBrains Mono", ui-monospace, monospace; }
 .b-refusal, .b-not-drawn { margin: 4px 0; color: #9f1239; overflow-wrap: anywhere; }
