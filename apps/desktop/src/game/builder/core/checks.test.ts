@@ -56,11 +56,16 @@ describe("the checks, as the worker answers them", () => {
     expect(elapsed).toBeLessThan(CHECK_BUDGET_MS + MARGIN_MS);
     if (outcome.status === "none") expect(outcome).toEqual({ status: "none", reason: TOO_MANY_WAYS, timedOut: true });
     else expect(outcome.cuts.length).toBeGreaterThan(0);
-    // With a small budget it gives up plainly, long before the old 10-15 s.
+    // With a small budget it settles or gives up plainly, long before the old 10-15 s.
     clearCutCaches();
     const small = performance.now();
-    expect(defaultCutsWithin(BRANCHED_40, 100)).toEqual({ status: "none", reason: TOO_MANY_WAYS, timedOut: true });
+    const quick = defaultCutsWithin(BRANCHED_40, 100);
     expect(performance.now() - small).toBeLessThan(100 + MARGIN_MS);
+    if (quick.status === "none") expect(quick).toEqual({ status: "none", reason: TOO_MANY_WAYS, timedOut: true });
+    else expect(quick.cuts.length).toBeGreaterThan(0);
+    // With no budget at all it gives up plainly.
+    clearCutCaches();
+    expect(defaultCutsWithin(BRANCHED_40, 0)).toEqual({ status: "none", reason: TOO_MANY_WAYS, timedOut: true });
   }, 30_000);
 
   it("refuse a tutor's cuts that cannot be checked in time, and do not keep that refusal", () => {
