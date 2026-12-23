@@ -23,6 +23,10 @@
  * themselves, and two such cards built from cuts may hold their atoms in different orders: which comes first can
  * then move the cost by a node or so (and so the verdict, only when the budget runs out right there). The search
  * also remembers the states it failed from (see place), so the fixed order does not repeat that work.
+ *
+ * The same search says which cards an answer it found uses (confirmedAnswerBeforeDeal), and, made to place one
+ * given card first, whether that card can be part of an answer at all (cardCanBeInAnswer): the build area's start
+ * card is chosen with these (suggestedStart.ts buildAreaStart).
  */
 import * as OCL from "openchemlib";
 import type { AssembledGraph } from "./assembledStructure";
@@ -174,15 +178,38 @@ export function checkFragmentsBuildTarget(targetSmiles: string, templates: reado
 export function checkFragmentsWithin(
   targetSmiles: string, templates: readonly FragmentTemplate[], nodeBudget: number, deadline = Infinity
 ): { check: FragmentCheck; nodes: number; timedOut?: boolean } {
-  if (templates.length === 0) return { check: { status: "unbuildable", reason: "there are no fragments" }, nodes: 0 };
+  const { check, nodes, timedOut } = checkWith(targetSmiles, templates, nodeBudget, deadline);
+  return { check, nodes, ...(timedOut ? { timedOut: true } : {}) };
+}
+
+/**
+ * Whether a given card can be part of an answer: the bounded search of checkFragmentsWithin, made to use that card
+ * (a template index). "buildable" when an assembly that uses it gives the target, "unbuildable" when none does,
+ * "undecided" when a limit cut the search short, and for a hydrogen card, which only stands for a hydrogen an open
+ * valence already gives.
+ */
+export function cardCanBeInAnswer(
+  targetSmiles: string, templates: readonly FragmentTemplate[], card: number, nodeBudget = NODE_BUDGET, deadline = Infinity
+): FragmentCheck {
+  if (!Number.isInteger(card) || card < 0 || card >= templates.length) return { status: "unbuildable", reason: "there is no such card" };
+  if (isHydrogenTemplate(templates[card])) return { status: "undecided" };
+  return checkWith(targetSmiles, templates, nodeBudget, deadline, card).check;
+}
+
+/** The check, with the cards of the answer it found (template indices, ascending; null without one). */
+function checkWith(
+  targetSmiles: string, templates: readonly FragmentTemplate[], nodeBudget: number, deadline: number, forced?: number
+): { check: FragmentCheck; nodes: number; timedOut: boolean; answer: readonly number[] | null } {
+  const refused = (reason: string) => ({ check: { status: "unbuildable" as const, reason }, nodes: 0, timedOut: false, answer: null });
+  if (templates.length === 0) return refused("there are no fragments");
   let target: Target;
   try {
     target = readTarget(targetSmiles);
   } catch (error) {
-    return { check: { status: "unbuildable", reason: `the target SMILES cannot be read (${(error as Error).message})` }, nodes: 0 };
+    return refused(`the target SMILES cannot be read (${(error as Error).message})`);
   }
-  if (target.atoms.length === 0) return { check: { status: "unbuildable", reason: "the target has no atoms" }, nodes: 0 };
-  if (target.components !== 1) return { check: { status: "unbuildable", reason: "the target is not one connected molecule" }, nodes: 0 };
+  if (target.atoms.length === 0) return refused("the target has no atoms");
+  if (target.components !== 1) return refused("the target is not one connected molecule");
   // Hydrogen fragments only stand for hydrogens.
   const pieces = templates.map(pieceOf).filter((_, index) => !isHydrogenTemplate(templates[index])).sort(searchOrder);
 
@@ -194,16 +221,16 @@ export function checkFragmentsWithin(
   const need = counts(target.atoms);
   const have = counts(pieces.flatMap(piece => piece.atoms));
   for (const [element, n] of need) {
-    if ((have.get(element) ?? 0) < n) return { check: { status: "unbuildable", reason: `the fragments have too few ${element} atoms for the target` }, nodes: 0 };
+    if ((have.get(element) ?? 0) < n) return refused(`the fragments have too few ${element} atoms for the target`);
   }
 
   const budget: Budget = { nodes: 0, exhausted: false, timedOut: false, deadline };
-  let found = search(targetSmiles, target, pieces, budget, nodeBudget);
-  if (!found && !budget.exhausted && target.nitro.length > 0) found = search(targetSmiles, withNeutralNitro(target), pieces, budget, nodeBudget);
+  let found = search(targetSmiles, target, pieces, budget, nodeBudget, forced);
+  if (!found && !budget.exhausted && target.nitro.length > 0) found = search(targetSmiles, withNeutralNitro(target), pieces, budget, nodeBudget, forced);
   const check: FragmentCheck = found
     ? { status: "buildable" }
     : budget.exhausted ? { status: "undecided" } : { status: "unbuildable", reason: "no way of joining them gives the target" };
-  return { check, nodes: budget.nodes, ...(budget.timedOut ? { timedOut: true } : {}) };
+  return { check, nodes: budget.nodes, timedOut: budget.timedOut, answer: found };
 }
 
 const openValences = (piece: Piece) => piece.atoms.reduce((sum, atom) => sum + atom.ports.length, 0);
@@ -225,8 +252,14 @@ interface Budget {
   deadline: number;
 }
 
-/** Whether the pieces can be joined into `target` (as the game confirms it); sets `budget.exhausted` when it runs out. */
-function search(targetSmiles: string, target: Target, pieces: readonly Piece[], budget: Budget, nodeBudget: number): boolean {
+/**
+ * The cards (template indices, ascending) of an assembly of the pieces into `target`, as the game confirms it, or
+ * null when there is none; sets `budget.exhausted` when it runs out. With `forced` (a template index), only an
+ * assembly that uses that card counts.
+ */
+function search(
+  targetSmiles: string, target: Target, pieces: readonly Piece[], budget: Budget, nodeBudget: number, forced?: number
+): readonly number[] | null {
   const owner: (number | undefined)[] = Array(target.atoms.length).fill(undefined); // target atom → piece index
   const image: (number | undefined)[] = Array(target.atoms.length).fill(undefined); // target atom → piece atom
   const used = new Set<number>();
@@ -445,22 +478,7 @@ function search(targetSmiles: string, target: Target, pieces: readonly Piece[], 
         if (!compatible(piece.atoms[start], target.atoms[next])) continue;
         for (const map of embeddings(piece, start, next)) {
           if (!locallyFeasible(piece, map)) continue;
-          const position = pieces.indexOf(piece);
-          map.forEach((t, i) => {
-            owner[t] = position;
-            image[t] = i;
-            covered[t >> 4] |= 1 << (t & 15);
-          });
-          used.add(piece.index);
-          usedOfKind[kind[position]]++;
-          if (place()) return true;
-          used.delete(piece.index);
-          usedOfKind[kind[position]]--;
-          for (const t of map) {
-            owner[t] = undefined;
-            image[t] = undefined;
-            covered[t >> 4] &= ~(1 << (t & 15));
-          }
+          if (placedThen(piece, map, place)) return true;
           if (budget.exhausted) return false;
         }
       }
@@ -469,7 +487,49 @@ function search(targetSmiles: string, target: Target, pieces: readonly Piece[], 
     return false;
   }
 
-  return place();
+  /** Put a piece on the target atoms of `map`, run `then`, and take it off again unless `then` succeeded. */
+  function placedThen(piece: Piece, map: readonly number[], then: () => boolean): boolean {
+    const position = pieces.indexOf(piece);
+    map.forEach((t, i) => {
+      owner[t] = position;
+      image[t] = i;
+      covered[t >> 4] |= 1 << (t & 15);
+    });
+    used.add(piece.index);
+    usedOfKind[kind[position]]++;
+    if (then()) return true;
+    used.delete(piece.index);
+    usedOfKind[kind[position]]--;
+    for (const t of map) {
+      owner[t] = undefined;
+      image[t] = undefined;
+      covered[t >> 4] &= ~(1 << (t & 15));
+    }
+    return false;
+  }
+
+  /**
+   * The forced piece first, on every place it fits (its atom 0 on each target atom in turn, so each embedding is
+   * tried once), then place() as usual. Every state place() then starts from holds the forced piece, so a state's
+   * key (covered atoms, pieces used of each SMILES) still says which pieces are left: of the forced piece's SMILES,
+   * the forced one and the first of its other copies. The memory of failed states stays sound.
+   */
+  function placeForced(piece: Piece): boolean {
+    if (piece.atoms.length === 0) return false;
+    for (let t = 0; t < target.atoms.length; t++) {
+      if (!compatible(piece.atoms[0], target.atoms[t])) continue;
+      for (const map of embeddings(piece, 0, t)) {
+        if (!locallyFeasible(piece, map)) continue;
+        if (placedThen(piece, map, place)) return true;
+        if (budget.exhausted) return false;
+      }
+    }
+    return false;
+  }
+
+  const forcedPiece = forced === undefined ? undefined : pieces.find(piece => piece.index === forced);
+  if (forced !== undefined && !forcedPiece) return null;
+  return (forcedPiece ? placeForced(forcedPiece) : place()) ? [...used].sort((a, b) => a - b) : null;
 }
 
 /**
@@ -492,7 +552,18 @@ export function dealHasSpareCard(targetSmiles: string, templates: readonly Fragm
   return pieces.reduce((sum, piece) => sum + piece.atoms.length, 0) > target.atoms.length;
 }
 
-const dealChecks = new Map<string, FragmentCheck>();
+const dealChecks = new Map<string, { check: FragmentCheck; answer: readonly number[] | null }>();
+
+function dealCheck(targetSmiles: string, templates: readonly FragmentTemplate[]): { check: FragmentCheck; answer: readonly number[] | null } {
+  const key = JSON.stringify([targetSmiles, templates.map(template => template.smiles)]);
+  let entry = dealChecks.get(key);
+  if (!entry) {
+    const { check, answer } = checkWith(targetSmiles, templates, NODE_BUDGET, now() + DEAL_CHECK_MS);
+    entry = { check, answer };
+    dealChecks.set(key, entry);
+  }
+  return entry;
+}
 
 /**
  * The check of a set about to be dealt (cached by target and fragment SMILES): a loaded bank's problem whose
@@ -500,11 +571,13 @@ const dealChecks = new Map<string, FragmentCheck>();
  * are dealt. Undecided sets are dealt.
  */
 export function checkBeforeDeal(targetSmiles: string, templates: readonly FragmentTemplate[]): FragmentCheck {
-  const key = JSON.stringify([targetSmiles, templates.map(template => template.smiles)]);
-  let check = dealChecks.get(key);
-  if (!check) {
-    check = checkFragmentsWithin(targetSmiles, templates, NODE_BUDGET, now() + DEAL_CHECK_MS).check;
-    dealChecks.set(key, check);
-  }
-  return check;
+  return dealCheck(targetSmiles, templates).check;
+}
+
+/**
+ * The cards (template indices, ascending) of the answer checkBeforeDeal confirmed, from the same cached search;
+ * null when it confirmed none (undecided or unbuildable). Hydrogen cards are never among them.
+ */
+export function confirmedAnswerBeforeDeal(targetSmiles: string, templates: readonly FragmentTemplate[]): readonly number[] | null {
+  return dealCheck(targetSmiles, templates).answer;
 }
