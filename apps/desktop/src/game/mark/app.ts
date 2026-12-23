@@ -40,6 +40,8 @@ import { MoleculeLayer } from "./moleculeLayer";
 import { multipletLabel, sourceLabel, type MarkMultiplet } from "./multiplets";
 import { predictionToNucleusMultiplets } from "./carbonSpectrum";
 import { bindNucleusToggle, loadNucleus, noPeaksText, nucleusLabel, renderNucleusTexts, saveNucleus, spectrumAxis, spectrumConditions, spectrumMinimumSpan, type Nucleus } from "./nucleus";
+import { buildAreaOffer, loadBuildArea, loadFieldMhz, saveBuildArea, saveFieldMhz } from "./options";
+import { createOptionsPanel } from "./optionsPanel";
 import { createMarkPredictor, type MarkPredictor, type ModelStatus } from "./predictor";
 import { isSolved, targetIdentity } from "./solved";
 import { PAD_LEFT, PAD_RIGHT, ppmAtX, renderDualSpectra, spectrumGeometry, type Box, type SpectrumHits } from "./spectrumRenderer";
@@ -89,6 +91,8 @@ export interface MarkGame {
   refresh(): void;
   /** Settles once the auto-load of ./structures.js has been tried (applied, refused or absent). */
   readonly bankLoaded: Promise<void>;
+  /** Whether Fragments mode should show the build area now: chosen in the options panel and offered at this window (options.ts). */
+  buildAreaWanted(): boolean;
   dispose(): void;
 }
 
@@ -327,9 +331,32 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   let totalScore = 0;
   let timerEnabled = true;
   let splashDismissed = false;
+  /** The magnet's ¹H field (options.ts): how both spectra are drawn, never what is predicted or scored. */
+  let fieldMhz = loadFieldMhz(win);
+  /** A redraw for a new field, one per animation frame however fast the slider moves. */
+  let fieldRedrawId: number | null = null;
+  /** The build area as the player chose it, kept while the window cannot show it (buildAreaWanted). */
+  let buildAreaChosen = loadBuildArea(win);
+  /** Chosen, and offered at the window's size now: read afresh on every call, so a resize is followed. */
+  const buildAreaWanted = () => buildAreaChosen && buildAreaOffer(win) === "offered";
+  // Before the tutorial and the game's own key listeners: a key in the panel reaches none of them.
+  const optionsPanel = createOptionsPanel(doc, {
+    fieldMhz: () => fieldMhz,
+    onField: next => setFieldMhz(next),
+    buildArea: () => buildAreaChosen,
+    onBuildArea: on => {
+      buildAreaChosen = on;
+      saveBuildArea(win, on);
+    },
+    buildAreaOffer: () => buildAreaOffer(win),
+    layout: () => (landscapePhone() ? "sideways-phone" : uprightPhone() ? "upright-phone" : "desktop"),
+    spectrum: () => spectrumPanel
+  });
+  cleanup.push(() => optionsPanel.dispose());
   let tutorialOpen = false;
   const tutorial = createTutorial(doc, open => {
     tutorialOpen = open;
+    if (open) optionsPanel.close();
     syncTimerToMode();
   }, shortcutPlatform, {
     // The tutorial shows Draw's page and Fragments' page on the steps about their toolbars: shown only, so
@@ -366,7 +393,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   let congratsSubtitle: ((shown: Nucleus) => string) | null = null;
   let spectrumWindow: SpectrumWindow = fullSpectrumWindow(spectrumAxis(nucleus));
   const spectrumResetButton = $<HTMLButtonElement>("spectrum-reset");
-  const minimumSpectrumSpan = () => spectrumMinimumSpan(nucleus);
+  const minimumSpectrumSpan = () => spectrumMinimumSpan(nucleus, fieldMhz);
   const setSpectrumWindow = (next: SpectrumWindow) => {
     spectrumWindow = clampSpectrumWindow(next, spectrumAxis(nucleus), minimumSpectrumSpan());
   };
@@ -665,7 +692,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     nucleus = next;
     resetSpectrumWindow();
     saveNucleus(win, next);
-    renderNucleusTexts(doc, next);
+    renderNucleusTexts(doc, next, fieldMhz);
     // A hover ppm belongs to the other axis: the next pointer move reads this one.
     if (hoverPpm !== null) $("hover-ppm-readout").textContent = "Hover spectrum for δ (ppm)";
     hoverPpm = null;
@@ -681,6 +708,26 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     afterPrediction();
   }
 
+  /**
+   * The options panel's field strength: both spectra are drawn again at `next` from the multiplets they hold (the
+   * renderer rebuilds their sticks at the field it is given, so a prediction landing meanwhile is drawn at it too).
+   * Nothing is predicted again, and the drawing, the assembly, the timer, the score, a solved problem, the zoom
+   * window (narrowed only to the new closest zoom), the hover and the peak labels stay as they are.
+   */
+  function setFieldMhz(next: number): void {
+    if (next === fieldMhz) return;
+    fieldMhz = next;
+    saveFieldMhz(win, next);
+    renderNucleusTexts(doc, nucleus, next);
+    setSpectrumWindow(spectrumWindow);
+    $("spectrum-conditions").textContent = spectrumConditions(nucleus, spectrumWindow, next);
+    if (fieldRedrawId !== null) return;
+    fieldRedrawId = win.requestAnimationFrame(() => {
+      fieldRedrawId = null;
+      if (!disposed) renderSpectra();
+    });
+  }
+
   /** Whether the solved spectrum shows the answer's assignments (pills and structure card). */
   function showsAssignments(): boolean {
     return isMatched && !!target && target.state === "ready";
@@ -691,7 +738,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const zoomed = !isFullSpectrumWindow(spectrumWindow, spectrumAxis(nucleus));
     const resetWasHidden = spectrumResetButton.classList.contains("hidden");
     spectrumResetButton.classList.toggle("hidden", !zoomed);
-    $("spectrum-conditions").textContent = spectrumConditions(nucleus, spectrumWindow);
+    $("spectrum-conditions").textContent = spectrumConditions(nucleus, spectrumWindow, fieldMhz);
     if (zoomed) {
       if (spectrumTouches.size === 0 || resetWasHidden) {
         const span = spectrumWindow.ppmMax - spectrumWindow.ppmMin;
@@ -708,6 +755,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     }
     const hits = renderDualSpectra(nmrCanvas, {
       nucleus,
+      fieldMhz,
       axisWindow: spectrumWindow,
       target: target?.multiplets ?? [],
       predicted,
@@ -2765,6 +2813,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     renderDrawing();
     renderSpectra();
     updateToolbar();
+    optionsPanel.refresh();
   });
   // Whatever changes the size of the toolbar, the notices or the card lays the page out again.
   const ResizeObserverClass = (win as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
@@ -2826,7 +2875,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     cleanup.push(() => splashTimers.forEach(clearTimeout));
   }
 
-  renderNucleusTexts(doc, nucleus);
+  renderNucleusTexts(doc, nucleus, fieldMhz);
   cleanup.push(bindNucleusToggle(doc, () => nucleus, setNucleus));
   populateLevelDropdown();
   showMode(mode);
@@ -2855,6 +2904,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     dismissSplashScreen,
     refresh: recomputeAndRenderAll,
     bankLoaded: autoLoaded,
+    buildAreaWanted,
     dispose() {
       disposed = true;
       bankRead.abort();
@@ -2867,6 +2917,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       targetAbort?.abort();
       if (overlayAnimId !== null) win.cancelAnimationFrame(overlayAnimId);
       if (confettiAnimId !== null) win.cancelAnimationFrame(confettiAnimId);
+      if (fieldRedrawId !== null) win.cancelAnimationFrame(fieldRedrawId);
       for (const remove of cleanup) remove();
       surface.dispose();
       predictor.close();

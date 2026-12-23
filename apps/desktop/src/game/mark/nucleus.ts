@@ -2,9 +2,11 @@
  * The page's ¹H | ¹³C toggle (Mark Elliott: "how easy would it be to have a 'toggle' to switch this to
  * 13C NMR?"): which nucleus both spectra show, remembered in localStorage, the ppm axis and line shape of
  * each nucleus, and the page texts that name the nucleus. The predictor, the solve check and the scoring
- * are the same for both nuclei: only what is predicted and drawn changes.
+ * are the same for both nuclei: only what is predicted and drawn changes. The options menu's field strength
+ * (options.ts) changes only how the spectra are drawn: ¹H line widths are widths in Hz, and the texts name the field.
  */
 import type { Nucleus } from "@nmr-game/core";
+import { fieldScaledPpm, SPECTROMETER_MHZ } from "./multiplets";
 import type { SpectrumWindow } from "./spectrumWindow";
 
 export type { Nucleus };
@@ -58,8 +60,24 @@ export const SPECTRUM_AXES: Readonly<Record<Nucleus, SpectrumAxis>> = {
   "13C": { ppmMax: 220, ppmMin: 0, gridStep: 10, maxLabelEvery: 4, gamma: 0.12, broadGamma: 0.12, window: 8, hoverTolerance: 4 }
 };
 
-export function spectrumAxis(nucleus: Nucleus | undefined): SpectrumAxis {
-  return SPECTRUM_AXES[nucleus ?? DEFAULT_NUCLEUS];
+const fieldAxes = new Map<number, SpectrumAxis>();
+
+/**
+ * One nucleus's axis at `fieldMhz`. ¹H half-widths are widths in Hz (they scale by 400 / field), and below 400
+ * MHz so does the cut-off window, so a line keeps its shape in Hz; at 400 MHz it is SPECTRUM_AXES' own object.
+ * ¹³C lines keep their drawn width at every field. One object per field, so the renderer's caches hold.
+ */
+export function spectrumAxis(nucleus: Nucleus | undefined, fieldMhz = SPECTROMETER_MHZ): SpectrumAxis {
+  const axis = SPECTRUM_AXES[nucleus ?? DEFAULT_NUCLEUS];
+  if (nucleus === "13C" || fieldMhz === SPECTROMETER_MHZ) return axis;
+  let scaled = fieldAxes.get(fieldMhz);
+  if (!scaled) {
+    fieldAxes.set(fieldMhz, scaled = {
+      ...axis, gamma: fieldScaledPpm(axis.gamma, fieldMhz), broadGamma: fieldScaledPpm(axis.broadGamma, fieldMhz),
+      window: fieldMhz < SPECTROMETER_MHZ ? fieldScaledPpm(axis.window, fieldMhz) : axis.window
+    });
+  }
+  return scaled;
 }
 
 /** The nucleus as the page writes it. */
@@ -67,27 +85,36 @@ export function nucleusLabel(nucleus: Nucleus): string {
   return nucleus === "13C" ? "¹³C" : "¹H";
 }
 
-export function spectrumMinimumSpan(nucleus: Nucleus): number {
-  return nucleus === "13C" ? 10 : 0.5;
+/** The closest zoom, ppm: ¹H 0.5 ppm, narrowed by 400 / field above 400 MHz so the splitting can still be read. */
+export function spectrumMinimumSpan(nucleus: Nucleus, fieldMhz = SPECTROMETER_MHZ): number {
+  if (nucleus === "13C") return 10;
+  return fieldMhz > SPECTROMETER_MHZ ? fieldScaledPpm(0.5, fieldMhz) : 0.5;
+}
+
+/** The spectrometer frequency of `nucleus` at a ¹H field of `fieldMhz`, MHz: ¹³C is the field times 0.25145, rounded (400 gives 101). */
+export function nucleusFrequencyMhz(nucleus: Nucleus, fieldMhz = SPECTROMETER_MHZ): number {
+  return nucleus === "13C" ? Math.round(fieldMhz * 0.25145) : fieldMhz;
 }
 
 /** The spectrum header's conditions line. A ¹³C spectrum here is proton-decoupled: every peak a singlet. */
-export function spectrumConditions(nucleus: Nucleus, visible?: SpectrumWindow): string {
+export function spectrumConditions(nucleus: Nucleus, visible?: SpectrumWindow, fieldMhz = SPECTROMETER_MHZ): string {
   const axis = spectrumAxis(nucleus);
+  const conditions = nucleus === "13C"
+    ? `${nucleusFrequencyMhz(nucleus, fieldMhz)} MHz • CDCl₃ • ¹H-decoupled`
+    : `${nucleusFrequencyMhz(nucleus, fieldMhz)} MHz • CDCl₃`;
   if (!visible || (visible.ppmMin === axis.ppmMin && visible.ppmMax === axis.ppmMax)) {
-    return nucleus === "13C" ? "101 MHz • CDCl₃ • ¹H-decoupled • 220 → 0 ppm" : "400 MHz • CDCl₃ • 12.0 → 0.0 ppm";
+    return nucleus === "13C" ? `${conditions} • 220 → 0 ppm` : `${conditions} • 12.0 → 0.0 ppm`;
   }
   const span = visible.ppmMax - visible.ppmMin;
   const decimals = nucleus === "13C" ? (span < 20 ? 1 : 0) : (span < 2 ? 2 : 1);
-  const range = `${visible.ppmMax.toFixed(decimals)} → ${visible.ppmMin.toFixed(decimals)} ppm`;
-  return nucleus === "13C" ? `101 MHz • CDCl₃ • ¹H-decoupled • ${range}` : `400 MHz • CDCl₃ • ${range}`;
+  return `${conditions} • ${visible.ppmMax.toFixed(decimals)} → ${visible.ppmMin.toFixed(decimals)} ppm`;
 }
 
 const PRESSED = "nucleus-btn px-1.5 py-0.5 rounded text-[10px] font-semibold transition active:scale-95 bg-blue-600 text-white border border-blue-600 shadow-sm";
 const UNPRESSED = "nucleus-btn px-1.5 py-0.5 rounded text-[10px] font-semibold transition active:scale-95 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-transparent";
 
-/** Show `nucleus` on the page: the toggle's pressed button and every text that names the nucleus. */
-export function renderNucleusTexts(doc: Document, nucleus: Nucleus): void {
+/** Show `nucleus` on the page: the toggle's pressed button and every text that names the nucleus or the field. */
+export function renderNucleusTexts(doc: Document, nucleus: Nucleus, fieldMhz = SPECTROMETER_MHZ): void {
   for (const button of doc.querySelectorAll<HTMLButtonElement>(".nucleus-btn")) {
     const pressed = button.dataset.nucleus === nucleus;
     button.setAttribute("aria-pressed", String(pressed));
@@ -95,7 +122,9 @@ export function renderNucleusTexts(doc: Document, nucleus: Nucleus): void {
   }
   for (const element of doc.querySelectorAll<HTMLElement>("[data-nucleus-label]")) element.textContent = nucleusLabel(nucleus);
   const conditions = doc.getElementById("spectrum-conditions");
-  if (conditions) conditions.textContent = spectrumConditions(nucleus);
+  if (conditions) conditions.textContent = spectrumConditions(nucleus, undefined, fieldMhz);
+  // The splash screen's magnet is named by its ¹H frequency, whichever nucleus is shown.
+  for (const element of doc.querySelectorAll<HTMLElement>("[data-field-mhz]")) element.textContent = String(fieldMhz);
 }
 
 /** Wire the toggle's buttons: a click on the other nucleus calls `onChange` with it. Returns the cleanup. */

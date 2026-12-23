@@ -1,0 +1,95 @@
+// @vitest-environment jsdom
+/**
+ * jsdom cannot measure layout, so these pin what keeps the options gear in view at every size: the header's
+ * last item, never shrunk and never hidden, painted over anything the groups before it let overflow, and in the
+ * one-row phone headers (overflow: hidden) those groups shrink to make its room, which what cannot shrink leaves
+ * at the narrowest phone.
+ */
+import { beforeEach, describe, expect, it } from "vitest";
+import { MARK_BODY_HTML } from "./markup";
+import { LANDSCAPE_PHONE_MEDIA_QUERY, UPRIGHT_PHONE_MEDIA_QUERY } from "./phoneLayout";
+
+const style = () => document.querySelector("style")!.textContent!;
+
+/** The body of the first `@media <query> {` block, by balancing braces. */
+function media(query: string): string {
+  const css = style();
+  const at = css.indexOf(`@media ${query} {`);
+  if (at < 0) return "";
+  const open = css.indexOf("{", at);
+  let depth = 0;
+  for (let i = open; i < css.length; i++) {
+    if (css[i] === "{") depth++;
+    else if (css[i] === "}" && --depth === 0) return css.slice(open + 1, i);
+  }
+  return "";
+}
+
+/** The declarations of the first rule for exactly `selector` in `css`. */
+function rule(css: string, selector: string): string {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?:^|[\\s}])${escaped} \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+}
+const px = (declarations: string, property: string) => Number(new RegExp(`(?:^|[\\s;])${property}: (\\d+)px`).exec(declarations)?.[1] ?? NaN);
+
+describe("the options gear in the header", () => {
+  beforeEach(() => { document.body.innerHTML = MARK_BODY_HTML; });
+
+  it("is the header's last item, a labelled button outside the groups that shrink", () => {
+    const header = document.querySelector("header.hdr-bar")!;
+    const gear = document.getElementById("btn-options") as HTMLButtonElement;
+    expect(header.lastElementChild).toBe(gear);
+    expect(gear.parentElement).toBe(header);
+    expect(gear.type).toBe("button");
+    expect(gear.getAttribute("aria-label")).toBe("Options");
+    expect(gear.querySelector("svg")!.getAttribute("aria-hidden")).toBe("true");
+    // The panel is not in the header, so the header's overflow never clips it.
+    const panel = document.getElementById("options-panel")!;
+    expect(panel.closest("header")).toBeNull();
+    expect(header.nextElementSibling).toBe(panel);
+  });
+
+  it("is at least 32 px, never shrinks, and paints over what a shrunk group lets overflow", () => {
+    const gear = rule(style(), ".hdr-bar .hdr-options");
+    expect(gear).toMatch(/flex: 0 0 auto/);
+    expect(px(gear, "width")).toBeGreaterThanOrEqual(32);
+    expect(px(gear, "min-width")).toBeGreaterThanOrEqual(32);
+    expect(px(gear, "height")).toBeGreaterThanOrEqual(32);
+    expect(gear).toMatch(/position: relative; z-index: 1;/);
+    expect(gear).toMatch(/background: white/);
+    // No rule anywhere hides it or lets it shrink.
+    expect(style()).not.toMatch(/hdr-options[^{]*\{[^}]*(display: none|visibility: hidden|flex-shrink: 1)/);
+  });
+
+  it.each([
+    ["upright", UPRIGHT_PHONE_MEDIA_QUERY, 320],
+    ["sideways", LANDSCAPE_PHONE_MEDIA_QUERY, 568]
+  ])("fits a one-row %s phone header at its narrowest (%s, %i px)", (_, query, narrowest) => {
+    const block = media(query);
+    const bar = rule(block, ".hdr-bar");
+    expect(bar).toMatch(/flex-wrap: nowrap/);
+    expect(bar).toMatch(/overflow: hidden/);
+    // The groups before the gear shrink to nothing if they must (the base rule's min-width: 0), the help group
+    // (How to play, the Problem Setter link) does not: the Setter link leaves the header for the gear's room.
+    expect(rule(style(), ".hdr-bar > *")).toMatch(/min-width: 0/);
+    expect(rule(block, ".hdr-problem")).toMatch(/flex: [01] 1 auto/);
+    expect(rule(block, ".hdr-status")).toMatch(/flex: 0 1 auto/);
+    expect(rule(style(), ".hdr-help")).toMatch(/flex-shrink: 0/);
+    expect(block).toContain(".hdr-bar .hdr-setter-link { display: none; }");
+    expect(block).toMatch(/\.hdr-brand[^{]*\{ display: none; \}/);
+    // What cannot shrink: the bar's padding, How to play, the gear and the gaps between the four shown groups.
+    const padding = Number(/padding: \d+px (\d+)px/.exec(bar)![1]);
+    const gap = px(bar, "gap");
+    const howToPlay = px(rule(block, "#btn-how-to-play"), "width");
+    const gearRule = rule(block, ".hdr-bar .hdr-options");
+    const gear = Number.isNaN(px(gearRule, "width")) ? px(rule(style(), ".hdr-bar .hdr-options"), "width") : px(gearRule, "width");
+    expect(gear).toBeGreaterThanOrEqual(32);
+    expect(2 * padding + howToPlay + gear + 3 * gap).toBeLessThanOrEqual(narrowest / 2);
+  });
+
+  it("gives a sideways phone's gear the 40 px of its other header buttons", () => {
+    const block = media(LANDSCAPE_PHONE_MEDIA_QUERY);
+    expect(px(rule(block, ".hdr-bar .hdr-options"), "width")).toBe(px(rule(block, "#btn-how-to-play"), "width"));
+    expect(px(rule(block, ".hdr-bar .hdr-options"), "height")).toBe(40);
+  });
+});

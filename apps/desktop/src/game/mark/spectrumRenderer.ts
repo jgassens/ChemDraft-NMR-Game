@@ -5,10 +5,13 @@
  * builds them from the ChemDraft predictor's peaks); a zoomed window also samples every visible stick exactly
  * and normalizes by the whole spectrum. ChemDraft's collision-avoiding peak labels (a rule-estimate peak's
  * label starts with ≈), its empty-track texts and its aligned badge follow the same window. With the ¹³C
- * toggle (nucleus.ts) the same tracks show proton-decoupled ¹³C singlets on a 220-0 ppm axis.
+ * toggle (nucleus.ts) the same tracks show proton-decoupled ¹³C singlets on a 220-0 ppm axis. At another
+ * magnet field (options.ts) both traces are drawn from sticks rebuilt at that field with ¹H lines of the same
+ * width in Hz; above 400 MHz a line is narrower than the 4,800-point grid, so every stick is sampled exactly
+ * there too, in the full view as when zoomed.
  */
 import type { PeakAssignment } from "./assignments";
-import { multipletCount, multipletLabel, type MarkMultiplet } from "./multiplets";
+import { multipletCount, multipletLabel, multipletsAtField, SPECTROMETER_MHZ, type MarkMultiplet } from "./multiplets";
 import { spectrumAxis, type Nucleus, type SpectrumAxis } from "./nucleus";
 import {
   formatSpectrumGridPpm, isFullSpectrumWindow, spectrumGridStep, type SpectrumWindow
@@ -36,6 +39,8 @@ export interface SpectrumView {
   sharedAxis?: boolean;
   /** The visible ppm window; absent or the nucleus's full axis keeps the original renderer path. */
   axisWindow?: SpectrumWindow;
+  /** The magnet's ¹H field, MHz (options.ts); absent means SPECTROMETER_MHZ, drawn exactly as before. */
+  fieldMhz?: number;
 }
 
 export interface Box {
@@ -410,6 +415,10 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
     canvas.height = Math.round(rect.height * dpr);
   }
   const { overlayAnimProgress, glowPulsePhase, hoverPpm } = view;
+  const fieldMhz = view.fieldMhz ?? SPECTROMETER_MHZ;
+  // Both traces at the same field, whenever either prediction arrived.
+  const target = multipletsAtField(view.target, fieldMhz);
+  const predicted = multipletsAtField(view.predicted, fieldMhz);
 
   ctx.save();
   ctx.scale(dpr, dpr);
@@ -423,8 +432,10 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
   const { padLeft, plotW, midY, topTrackH, botTrackH, topBaseY, bottomBaseY } = spectrumGeometry(W, H, expand);
   const assigned = (view.assignments ?? []).some(assignment => assignment !== null);
   const showPills = assigned && overlayAnimProgress > 0.45;
-  const axis = spectrumAxis(view.nucleus);
+  const axis = spectrumAxis(view.nucleus, fieldMhz);
   const zoomed = view.axisWindow !== undefined && !isFullSpectrumWindow(view.axisWindow, axis);
+  // Every stick sampled at its own ppm and the height normalized by the whole trace: zoomed, or lines narrower than the grid.
+  const exactSticks = zoomed || (view.nucleus !== "13C" && fieldMhz > SPECTROMETER_MHZ);
   const ppmMax = view.axisWindow?.ppmMax ?? axis.ppmMax;
   const ppmMin = view.axisWindow?.ppmMin ?? axis.ppmMin;
   const ppmToX = (ppm: number) => padLeft + ((ppmMax - ppm) / (ppmMax - ppmMin)) * plotW;
@@ -539,24 +550,24 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
     };
     // Zoomed sampling includes every visible stick exactly: a narrow line cannot miss the grid and lose height.
     // Its normalization is always measured over the whole spectrum, independently of the visible window.
-    const samples = zoomed
+    const samples = exactSticks
       ? [...Array.from({ length: N }, (_, i) => ppmMax - (i / (N - 1)) * (ppmMax - ppmMin)),
         ...multiplets.flatMap(m => m.sticks.filter(stick => stick.ppm >= ppmMin && stick.ppm <= ppmMax).map(stick => stick.ppm))]
         .sort((a, b) => b - a)
       : Array.from({ length: N }, (_, i) => ppmMax - (i / (N - 1)) * (ppmMax - ppmMin));
     const intensities = new Float64Array(samples.length);
-    let globalMax = zoomed ? wholeTraceMaximum(multiplets, axis) : 0;
+    let globalMax = exactSticks ? wholeTraceMaximum(multiplets, axis) : 0;
     for (let i = 0; i < samples.length; i++) {
       const val = intensityAt(samples[i]);
       intensities[i] = val;
-      if (!zoomed && val > globalMax) globalMax = val;
+      if (!exactSticks && val > globalMax) globalMax = val;
     }
     const scaleY = globalMax > 0 ? (height * 0.82) / globalMax : 0;
 
     ctx.beginPath();
     ctx.moveTo(padLeft, baseY);
     for (let i = 0; i < samples.length; i++) {
-      const x = zoomed ? ppmToX(samples[i]) : padLeft + (i / (N - 1)) * plotW;
+      const x = exactSticks ? ppmToX(samples[i]) : padLeft + (i / (N - 1)) * plotW;
       ctx.lineTo(x, baseY - intensities[i] * scaleY);
     }
     ctx.lineTo(padLeft + plotW, baseY);
@@ -583,7 +594,7 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
     const labels = multiplets.filter(inWindow).map(m => {
       const x = ppmToX(m.shift);
       let localMaxVal = 0;
-      if (zoomed) {
+      if (exactSticks) {
         const radius = 18 * (ppmMax - ppmMin) / (N - 1);
         for (let k = 0; k < samples.length; k++) {
           if (Math.abs(samples[k] - m.shift) <= radius && intensities[k] > localMaxVal) localMaxVal = intensities[k];
@@ -636,8 +647,8 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
   }
   const pulse = overlayAnimProgress > 0.85 ? 0.75 + 0.25 * Math.sin(glowPulsePhase) : overlayAnimProgress;
   if (sharedAxis) {
-    let targetEmptyText = view.target.length === 0 ? view.targetEmptyText : "";
-    const predictedEmptyText = view.predicted.length === 0 ? view.predictedEmptyText : "";
+    let targetEmptyText = target.length === 0 ? view.targetEmptyText : "";
+    const predictedEmptyText = predicted.length === 0 ? view.predictedEmptyText : "";
     if (targetEmptyText === predictedEmptyText) targetEmptyText = "";
     const messageLines = Number(!!targetEmptyText) + Number(!!predictedEmptyText);
     const shared = sharedAxisGeometry(H, expand, messageLines);
@@ -645,11 +656,11 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
     const predictedEmptyY = messageLines === 2 ? 31 : 16;
     const targetLabels: LabelBox[] = [];
     drawSingleTrace(
-      view.target, shared.bottomBaseY, shared.traceHeight, "rgba(147, 197, 253, 0.72)", "rgba(147, 197, 253, 0.16)",
+      target, shared.bottomBaseY, shared.traceHeight, "rgba(147, 197, 253, 0.72)", "rgba(147, 197, 253, 0.16)",
       targetEmptyText, 0, showPills, targetEmptyY, { record: targetLabels, color: "#2563eb" }
     );
     drawSingleTrace(
-      view.predicted, shared.bottomBaseY, shared.traceHeight, "#059669",
+      predicted, shared.bottomBaseY, shared.traceHeight, "#059669",
       overlayAnimProgress > 0.6 ? "rgba(16, 185, 129, 0.24)" : "rgba(16, 185, 129, 0.16)",
       predictedEmptyText, pulse * 0.5, showPills, predictedEmptyY, { avoid: targetLabels }
     );
@@ -661,12 +672,12 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
     let targetEmptyY = targetBaseY - targetHeight / 2 + 4;
     let targetEmptyText = view.targetEmptyText;
     const predictedEmptyY = bottomBaseY - botTrackH / 2 + 4;
-    if (view.target.length === 0 && view.predicted.length === 0 && view.predictedEmptyText && Math.abs(targetEmptyY - predictedEmptyY) < EMPTY_TEXT_LINE) {
+    if (target.length === 0 && predicted.length === 0 && view.predictedEmptyText && Math.abs(targetEmptyY - predictedEmptyY) < EMPTY_TEXT_LINE) {
       if (targetEmptyText === view.predictedEmptyText) targetEmptyText = "";
       else targetEmptyY = Math.min(targetEmptyY, predictedEmptyY - EMPTY_TEXT_LINE);
     }
     drawSingleTrace(
-      view.predicted, bottomBaseY, botTrackH, "#059669",
+      predicted, bottomBaseY, botTrackH, "#059669",
       overlayAnimProgress > 0.6 ? "rgba(16, 185, 129, 0.24)" : "rgba(16, 185, 129, 0.16)",
       view.predictedEmptyText, pulse * 0.5, showPills, predictedEmptyY
     );
@@ -676,7 +687,7 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
     const b = Math.round(235 + (129 - 235) * overlayAnimProgress);
     const targetStroke = overlayAnimProgress > 0.92 ? "#10b981" : `rgb(${r}, ${g}, ${b})`;
     const targetFill = overlayAnimProgress > 0.5 ? `rgba(250, 204, 21, ${(0.22 * pulse).toFixed(3)})` : "rgba(37, 99, 235, 0.14)";
-    drawSingleTrace(view.target, targetBaseY, targetHeight, targetStroke, targetFill, targetEmptyText, pulse, overlayAnimProgress > 0.55, targetEmptyY);
+    drawSingleTrace(target, targetBaseY, targetHeight, targetStroke, targetFill, targetEmptyText, pulse, overlayAnimProgress > 0.55, targetEmptyY);
   }
 
   if (showPills) {
@@ -693,7 +704,7 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
         maxBaseRowY: Math.max(shared.bottomBaseY - shared.traceHeight * 0.9, shared.bottomBaseY - PILL_H / 2 - 4)
       }
       : pillRows(W, H, expand);
-    const items = layoutPeakPills(view.assignments!, view.target, W, ppmToX, rows, text => ctx.measureText(text).width, inWindow);
+    const items = layoutPeakPills(view.assignments!, target, W, ppmToX, rows, text => ctx.measureText(text).width, inWindow);
     const hovered = view.hoveredMultiplet ?? null;
     const peakAnchorY = shared ? shared.bottomBaseY - shared.traceHeight * 0.72 : bottomBaseY - botTrackH * 0.72;
     for (const item of [...items].sort((a, b) => Number(a.multiplet === hovered) - Number(b.multiplet === hovered))) {
