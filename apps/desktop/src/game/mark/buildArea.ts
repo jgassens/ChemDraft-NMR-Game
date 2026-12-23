@@ -34,10 +34,6 @@ export const BUILD_AREA_DROP_HINT = "To add a piece, click a red * on it and one
 export const BUILD_AREA_FIRST_STEP = "Click a red * here, then a red * on a fragment.";
 /** The line under the title, and the match status, while the build piece already is the answer and nothing has scored it. */
 export const BUILD_AREA_CHECK_PROMPT = "Tap this piece to check it.";
-/** Why the setting is disabled on a computer with a narrower window. */
-export const BUILD_AREA_NARROW_REASON = "Needs a window at least 1200 px wide";
-/** The narrowest window, CSS pixels, the build area is offered at. */
-export const BUILD_AREA_MIN_WINDOW = 1200;
 
 export interface BuildZones {
   /** Where tray cards lie: the left half, under its title strip. */
@@ -84,28 +80,4 @@ export function pointInBox(point: { x: number; y: number }, area: Box): boolean 
 export function buildAreaLine(state: { pieceHasJoin: boolean; pieceHasOpenValence: boolean; answerWaiting?: boolean }): string | null {
   if (state.answerWaiting) return BUILD_AREA_CHECK_PROMPT;
   return !state.pieceHasJoin && state.pieceHasOpenValence ? BUILD_AREA_FIRST_STEP : null;
-}
-
-/** What the page knows of the device and the window. */
-export interface BuildAreaHost {
-  coarsePointer: boolean;
-  /** navigator.platform */
-  platform: string;
-  /** navigator.maxTouchPoints */
-  maxTouchPoints: number;
-  /** The window's width, CSS pixels. */
-  windowWidth: number;
-}
-
-/**
- * Where the setting is offered: on a computer (the primary pointer not coarse, not an iPad, which says it is a Mac
- * with more than one touch point), enabled in a window at least BUILD_AREA_MIN_WINDOW wide and shown disabled, with
- * BUILD_AREA_NARROW_REASON, in a narrower one; on phones and tablets not shown at all. The board is in build mode
- * only while the setting is on and `enabled`.
- */
-export function buildAreaOffer(host: BuildAreaHost): { shown: boolean; enabled: boolean; reason: string | null } {
-  const iPad = /^Mac/.test(host.platform) && host.maxTouchPoints > 1;
-  if (host.coarsePointer || iPad) return { shown: false, enabled: false, reason: null };
-  const enabled = host.windowWidth >= BUILD_AREA_MIN_WINDOW;
-  return { shown: true, enabled, reason: enabled ? null : BUILD_AREA_NARROW_REASON };
 }

@@ -15,7 +15,13 @@ export type TutorialMode = "draw" | "fragments";
  */
 export interface TutorialModeHook {
   preview(mode: TutorialMode | null): void;
+  /** Whether the Fragments board on screen has the build area (read after the step's preview is set up). */
+  buildArea?(): boolean;
 }
+
+/** The Fragments step on today's board, and on a board with the build area. */
+export const FRAGMENTS_STEP_TEXT = "In Fragments, any piece joins any other: click a red circled bond end, then a red circled bond end on the piece you want to attach (or another one on the same piece to close a ring). The highlighted piece is a good place to start, but any two pieces can be joined. Dragging only moves a piece. The green spectrum shows the piece you last joined, broke, dragged or tapped. Click Break a Bond, then a joined bond, to split a piece in two; Undo and Reset are next to it.";
+export const BUILD_AREA_STEP_TEXT = "In Fragments, you build in the build area: click a red circled bond end on the piece in the build area, then one on a fragment to add it (or two on the build piece to close a ring). Dragging only moves a piece. The green spectrum always shows the piece in the build area. Click Break a Bond, then a joined bond, to split it: the part without the starting piece goes back to the fragments. Undo and Reset are next to it.";
 
 export function createTutorial(
   doc: Document, onChange: (open: boolean) => void, platform: ShortcutPlatform = detectShortcutPlatform(), modes?: TutorialModeHook
@@ -49,7 +55,7 @@ export function createTutorial(
     { text: () => coarse()
       ? "Pick N, Cl, F or Br and tap an atom to change it; the element stays selected until you pick another tool or press Clear. The hexagon places benzene, the eraser removes an atom or bond, and the curved arrow undoes."
       : `Point at an atom and press n, l (Cl), f or b (Br) to change it; toolbar elements relabel the atom you click and stay selected until you pick another tool, press Clear, or press Escape. The hexagon places benzene, the eraser (or e) removes an atom or bond, and ${platform === "macos" ? "Cmd+Z" : "Ctrl+Z"} undoes.`, target: "draw-toolbar", demo: "elements", mode: "draw" },
-    { text: () => touchWords("In Fragments, any piece joins any other: click a red circled bond end, then a red circled bond end on the piece you want to attach (or another one on the same piece to close a ring). The highlighted piece is a good place to start, but any two pieces can be joined. Dragging only moves a piece. The green spectrum shows the piece you last joined, broke, dragged or tapped. Click Break a Bond, then a joined bond, to split a piece in two; Undo and Reset are next to it."), target: "fragment-toolbar", demo: "fragments", mode: "fragments" },
+    { text: () => touchWords(modes?.buildArea?.() ? BUILD_AREA_STEP_TEXT : FRAGMENTS_STEP_TEXT), target: "fragment-toolbar", demo: "fragments", mode: "fragments" },
     { text: () => touchWords("When your structure matches, a Congratulations card appears with points and peak assignments. Click a lettered peak to see why it appears there."), target: "spectrum-panel" },
     { text: "The header checkbox turns the timer on or off. Before time runs out, a solve earns 500 base points plus a speed bonus of up to 500, proportional to time left. During Grace, after Time's Up, or with the timer off, a solve earns 500 points; each problem scores once per session.", target: "timer-pill" },
     { text: "Use the < and > arrows next to Problem to skip puzzles. The level menu changes level. The ¹H | ¹³C toggle in the spectrum header switches both spectra between ¹H and proton-decoupled ¹³C NMR. Select the ? How to play button to reopen this guide.", target: "problem-counter" }
@@ -199,7 +205,9 @@ export function createTutorial(
   win.addEventListener("keydown", keydown, true);
   const resize = () => { if (opened) render(); };
   win.addEventListener("resize", resize);
-  return { showFirstRun, dispose() {
+  // The page changed what a step describes (the Fragments board switched): the open step is shown again.
+  const refresh = () => { if (opened) render(); };
+  return { showFirstRun, refresh, dispose() {
     openButton.removeEventListener("click", open);
     back.removeEventListener("click", previous);
     next.removeEventListener("click", advance);

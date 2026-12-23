@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  BUILD_AREA_CHECK_PROMPT, BUILD_AREA_DROP_HINT, BUILD_AREA_FIRST_STEP, BUILD_AREA_GAP, BUILD_AREA_JOIN_NOTICE, BUILD_AREA_NARROW_REASON,
-  BUILD_AREA_TITLE, BUILD_MARGIN, buildAreaLine, buildAreaOffer, buildZones, pointInBox, TRAY_TITLE
+  BUILD_AREA_CHECK_PROMPT, BUILD_AREA_DROP_HINT, BUILD_AREA_FIRST_STEP, BUILD_AREA_GAP, BUILD_AREA_JOIN_NOTICE,
+  BUILD_AREA_TITLE, BUILD_MARGIN, buildAreaLine, buildZones, pointInBox, TRAY_TITLE
 } from "./buildArea";
 import type { Box } from "./assembly";
 
@@ -54,7 +54,6 @@ describe("the build area's texts", () => {
     expect(BUILD_AREA_DROP_HINT).toBe("To add a piece, click a red * on it and one in the build area.");
     expect(BUILD_AREA_FIRST_STEP).toBe("Click a red * here, then a red * on a fragment.");
     expect(BUILD_AREA_CHECK_PROMPT).toBe("Tap this piece to check it.");
-    expect(BUILD_AREA_NARROW_REASON).toBe("Needs a window at least 1200 px wide");
   });
 
   it("shows the first step until the build piece has a join, and asks for a tap while it already is the answer", () => {
@@ -63,23 +62,5 @@ describe("the build area's texts", () => {
     expect(buildAreaLine({ pieceHasJoin: false, pieceHasOpenValence: false })).toBeNull();
     expect(buildAreaLine({ pieceHasJoin: false, pieceHasOpenValence: false, answerWaiting: true })).toBe(BUILD_AREA_CHECK_PROMPT);
     expect(buildAreaLine({ pieceHasJoin: true, pieceHasOpenValence: false, answerWaiting: true })).toBe(BUILD_AREA_CHECK_PROMPT);
-  });
-});
-
-describe("where the build area is offered", () => {
-  const computer = { coarsePointer: false, platform: "MacIntel", maxTouchPoints: 0, windowWidth: 1440 };
-  it("is offered on a computer whose window is at least 1200 px wide", () => {
-    expect(buildAreaOffer(computer)).toEqual({ shown: true, enabled: true, reason: null });
-    expect(buildAreaOffer({ ...computer, platform: "Win32", windowWidth: 1200 })).toEqual({ shown: true, enabled: true, reason: null });
-  });
-
-  it("is shown disabled, saying why, in a narrower window", () => {
-    expect(buildAreaOffer({ ...computer, windowWidth: 1199 })).toEqual({ shown: true, enabled: false, reason: BUILD_AREA_NARROW_REASON });
-  });
-
-  it("is not shown on phones and tablets, an iPad included", () => {
-    expect(buildAreaOffer({ ...computer, coarsePointer: true }).shown).toBe(false);
-    expect(buildAreaOffer({ ...computer, maxTouchPoints: 5 }).shown).toBe(false);
-    expect(buildAreaOffer({ ...computer, platform: "Win32", maxTouchPoints: 10 }).shown).toBe(true);
   });
 });

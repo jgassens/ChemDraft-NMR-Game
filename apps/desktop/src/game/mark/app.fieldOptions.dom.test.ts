@@ -403,9 +403,10 @@ describe("the options panel on the page", () => {
       window.innerWidth = 1300;
       window.dispatchEvent(new Event("resize"));
       expect(loaded.buildAreaWanted()).toBe(true);
-      // Until Fragments mode can show it, the panel has no switch for it.
+      // The panel shows the switch, on as stored.
       byId("btn-options").click();
-      expect(byId("options-build-row").hidden).toBe(true);
+      expect(byId("options-build-row").hidden).toBe(false);
+      expect(byId("options-build").getAttribute("aria-checked")).toBe("true");
     } finally {
       window.innerWidth = width;
     }

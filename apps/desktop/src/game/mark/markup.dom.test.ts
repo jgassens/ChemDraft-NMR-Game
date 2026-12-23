@@ -149,8 +149,8 @@ describe("Draw's App.css page sizing", () => {
 });
 
 describe("the links to the Problem Setter", () => {
-  /** From 1024px the header is one row; up to 1099px the link makes the gear's room (headerLayout.dom.test.ts). */
-  const NARROW_ONE_ROW_QUERY = "(min-width: 1024px) and (max-width: 1099.98px)";
+  /** From 1024px the header is one row; up to 1179px the link makes the gear's room (markup.optionsGear.dom.test.ts). */
+  const NARROW_ONE_ROW_QUERY = "(min-width: 1024px) and (max-width: 1179.98px)";
   /** Every @media block of the stylesheet, with its query. */
   const mediaBlocks = (css: string) => {
     const blocks: { query: string; body: string }[] = [];
@@ -211,7 +211,7 @@ describe("the links to the Problem Setter", () => {
     expect(css).toContain("@media (min-width: 1536px) { .hdr-setter-link .setter-label { display: inline; } }");
     expect(document.querySelector(".hdr-builder-link")).toBeNull();
   });
-  it("moves it on phones and from 1024 to 1099px to a row at the foot of the options panel, where the gear takes its place in the header", () => {
+  it("moves it on phones and from 1024 to 1179px to a row at the foot of the options panel, where the gear takes its place in the header", () => {
     document.body.innerHTML = MARK_BODY_HTML;
     const css = document.body.querySelector("style")!.textContent!;
     const row = document.getElementById("options-setter-link") as HTMLAnchorElement;
@@ -219,7 +219,7 @@ describe("the links to the Problem Setter", () => {
     expect(row.textContent).toBe("Problem Setter");
     expect(row.parentElement).toBe(document.getElementById("options-panel"));
     expect(row.parentElement!.lastElementChild).toBe(row);
-    // Off by default (computers and tablets keep the header link); on in both phone blocks and the 1024-1099px one,
+    // Off by default (computers and tablets keep the header link); on in both phone blocks and the 1024-1179px one,
     // which hide the header link.
     expect(getComputedStyle(row).display).toBe("none");
     expect(css).toMatch(/\.options-panel \.options-setter-row \{ display: none;/);

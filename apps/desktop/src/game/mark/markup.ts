@@ -27,7 +27,7 @@ const PHONE_STEREO_PILL = `
  * flagged), the layer over the spectrum canvas for v17.7's solved-structure card (#spectrum-structure), and a
  * link to the tutors' Problem Setter (/builder/) on the splash screen and, so that it stays reachable once the
  * splash has gone, in the header beside How to play (an icon, labelled from 1536px; on phones and from 1024 to
- * 1099px a row at the foot of the options panel instead), and the options gear, the header's last item (from 640
+ * 1179px a row at the foot of the options panel instead), and the options gear, the header's last item (from 640
  * to 1023px shown at the first row's right end, after the Problem Setter link), with its panel (#options-panel,
  * optionsPanel.ts: the magnet field strength and the build area).
  * In Fragments mode the
@@ -135,16 +135,19 @@ export const MARK_BODY_HTML = `
     .options-switch:disabled { opacity: .45; cursor: default; }
     .options-switch:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
     /* Only where the Problem Setter link leaves the header for the gear's room: on phones (the phone blocks) and
-       from 1024 to 1099px (below). Every block that hides the one shows the other. */
+       from 1024 to 1179px (below). Every block that hides the one shows the other. */
     .options-panel .options-setter-row { display: none; align-items: center; gap: 6px; min-height: 32px; margin-top: 4px; padding-top: 8px; border-top: 1px solid #f1f5f9; color: #4338ca; font-weight: 600; }
     .options-setter-row svg { width: 16px; height: 16px; flex-shrink: 0; }
-    /* From 1024px the header is one row, and up to 1099px the gear (32px and an 8px gap) leaves the problem group
-       40px short of its least width. As on phones the Problem Setter link leaves for the panel (its 32px and the 4px
-       gap before it), and the bar's side padding goes from 20px to 16px: 44px. */
-    @media (min-width: 1024px) and (max-width: 1099.98px) {
+    /* From 1024px the header is one row, and up to 1179px the gear (32px and an 8px gap) leaves the problem group
+       40px short of its least width, and a solved problem's status group ("Spectrum Matched!", "Grace 7s", a five
+       digit score) more. As on phones the Problem Setter link leaves for the panel (its 32px and the 4px gap before
+       it), and the bar's side padding goes from 20px to 16px: 44px. The status group may shrink here, its match pill
+       giving way down to 5rem (its title keeps the whole text), so it never covers the problem group. */
+    @media (min-width: 1024px) and (max-width: 1179.98px) {
       .hdr-bar { padding-left: 16px; padding-right: 16px; }
       .hdr-bar .hdr-setter-link { display: none; }
       .options-panel .options-setter-row { display: flex; }
+      .hdr-bar .hdr-status { flex-shrink: 1; }
     }
     /* From 640 to 1023px the header wraps: brand at the left of the first row, How to play, the Problem Setter link
        and the gear at its right, the problem and status groups on the rows below. A zero-height item ends the first
@@ -550,7 +553,7 @@ export const MARK_BODY_HTML = `
         <button id="options-build" class="options-switch" type="button" role="switch" aria-checked="false" aria-labelledby="options-build-label" aria-describedby="options-build-help options-build-note"></button>
       </div>
       <p id="options-build-help" class="options-help">Build in a space of its own, starting from the first fragment.</p>
-      <p id="options-build-note" class="options-note" hidden>Needs a window at least 1200 px wide</p>
+      <p id="options-build-note" class="options-note" hidden></p>
     </div>
     <a id="options-setter-link" class="builder-link options-setter-row" href="/builder/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>Problem Setter</a>
   </section>
