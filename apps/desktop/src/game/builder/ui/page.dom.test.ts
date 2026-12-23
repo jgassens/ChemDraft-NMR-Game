@@ -35,7 +35,7 @@ import { PASTE_HELP, STEP1_LEAD } from "./markup";
 import { SCROLL_INDICATOR_CLASS } from "./scrollIndicator";
 import { MAX_BUILDER_PROBLEMS } from "../core/limits";
 import { DRAFT_RESTORE_REFUSED } from "../../mark/drawSurface";
-import { BOND_HIT_PX, MAX_ZOOM_BOND_PX, segmentDistance, type HitSegment } from "./depiction";
+import { BOND_HIT_PX, depictTargetSmiles, MAX_ZOOM_BOND_PX, segmentDistance, zoomScale, type HitSegment } from "./depiction";
 import {
   CHECKING, DONE_HOW_TO, DONE_NOT_CHECKED, DONE_RESTORING, DONE_STALE, DONE_WAITS, NOT_CHECKED, DRAFT_RESTORE_REFUSED_NOTICE, EDITOR_BROKEN, EDITOR_FAILED,
   EDITOR_LOADING, mountBuilder, piecesText, READING, SET_CHANGED, START_OVER_QUESTION,
@@ -1820,6 +1820,34 @@ describe("Q: the enlarged cut view keeps its place on a tap", () => {
       expect(stub.calls.at(-1)).toEqual({ preventScroll: true });
     } finally {
       stub.restore();
+    }
+  }, 30_000);
+
+  it("sizes an uncut molecule for bond targets only, and a cut one for its atom targets too", async () => {
+    const height = window.innerHeight;
+    Object.defineProperty(window, "innerHeight", { value: 700, configurable: true });
+    const { page, size, stub } = await zoomed("CCCCCCCC");
+    try {
+      const depiction = depictTargetSmiles("CCCCCCCC");
+      if (depiction.status !== "drawn") throw new Error("octane not drawn");
+      const fit = { width: size.width - 24, height: 700 - 200 };
+      const tap = async (bond: number) => {
+        view().querySelector<SVGElement>(`[data-bond="${bond}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        await page.settle();
+      };
+      for (const bond of [...problem(page).cuts]) await tap(bond);
+      expect(problem(page).cuts).toEqual([]);
+      expect(view().querySelector("[data-atom]")).toBeNull();
+      const uncut = zoomScale(depiction, fit, false);
+      const cut = zoomScale(depiction, fit, true);
+      expect(uncut).not.toBeCloseTo(cut, 3);
+      expect(scaleShown()).toBe(Number(uncut.toFixed(3)));
+      await tap(Number(view().querySelector("[data-bond]")!.getAttribute("data-bond")));
+      expect(problem(page).cuts.length).toBe(1);
+      expect(scaleShown()).toBe(Number(cut.toFixed(3)));
+    } finally {
+      stub.restore();
+      Object.defineProperty(window, "innerHeight", { value: height, configurable: true });
     }
   }, 30_000);
 
