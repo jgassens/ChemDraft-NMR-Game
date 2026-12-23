@@ -63,7 +63,6 @@ import { relayoutMolfile2D } from "@chemdraft/ocl-adapter";
 import { applyNativeMoleculeEngineRelayout, cleanUpNativeMolecules2d } from "../../documentWorkflow";
 import type { AssembledGraph } from "./assembledStructure";
 import { BUILD_AREA_DROP_HINT, BUILD_AREA_JOIN_NOTICE, BUILD_ZONE_BOTTOM_INSET, buildZones, pointInBox, type BuildZones } from "./buildArea";
-import { interchangeableCards } from "./fragmentCheck";
 import { DEAL_MARGIN, dealCards, SCALE_FLOOR, SCALE_STEPS } from "./fragmentDeal";
 import { isHydrogenTemplate, OPEN_VALENCE, type FragmentTemplate } from "./fragments";
 import {
@@ -350,9 +349,10 @@ interface Snapshot {
   fillHeld: boolean;
   /** Whether the board was in build mode then. The mode is not part of the step: Undo only reads this to make `current` right. */
   built: boolean;
-  /** awaitingFirstAction and untouched then: a change that fails puts them back; Undo does not. */
+  /** awaitingFirstAction, untouched and the viewport placed for then: a change that fails puts them back; Undo does not. */
   awaitingFirstAction: boolean;
   untouched: boolean;
+  view: FragmentView;
 }
 
 /**
@@ -839,11 +839,14 @@ export class FragmentAssembly {
   private snapshot(): Snapshot {
     return {
       document: this.document, fragments: cloneFragments(this.fragments), current: this.current, scale: this.scale, fillHeld: this.fillHeld,
-      built: this.buildAnchor !== null, awaitingFirstAction: this.awaitingFirstAction, untouched: this.untouched
+      built: this.buildAnchor !== null, awaitingFirstAction: this.awaitingFirstAction, untouched: this.untouched, view: this.view
     };
   }
 
-  /** Put a state back whole (a change that failed); Undo then marks the board as touched and the wait as over. */
+  /**
+   * Put a state back whole (a change that failed), the viewport it was placed for included; Undo then marks the board
+   * as touched and the wait as over, and keeps the viewport it places for now.
+   */
   private restore(snapshot: Snapshot): void {
     this.document = snapshot.document;
     this.fragments = snapshot.fragments;
@@ -852,6 +855,7 @@ export class FragmentAssembly {
     this.fillHeld = snapshot.fillHeld;
     this.awaitingFirstAction = snapshot.awaitingFirstAction;
     this.untouched = snapshot.untouched;
+    this.view = snapshot.view;
   }
 
   /**
@@ -899,7 +903,9 @@ export class FragmentAssembly {
   undo(view?: FragmentView): boolean {
     const previous = this.undoStack.pop();
     if (!previous) return false;
+    const view0 = this.view;
     this.restore(previous);
+    this.view = view0;
     this.untouched = false;
     this.notice = null;
     this.awaitingFirstAction = false;
@@ -1413,11 +1419,15 @@ export class FragmentAssembly {
    * Settle's last resort in one zone, at SCALE_FLOOR: the current piece at the zone's top-left corner (on today's
    * board the world's, WORLD_MARGIN in, where the viewport shows it unscrolled), and the rest in rows below it, as
    * wide as the zone (or the widest card); the world grows to hold them and the viewport scrolls over it. The build
-   * area's card is moved only as far as the zone, grown downwards, needs (clampInto).
+   * area's card goes to the top of its zone, moved sideways only as far as the zone needs (clampInto): never left
+   * lower, where a drag dropped it, to grow the world.
    */
   private stackFromOrigin(zone: Zone): void {
     if (zone.keep) {
-      for (const id of zone.members) this.clampInto(id, zone.area);
+      for (const id of zone.members) {
+        this.translateMolecule(id, 0, zone.area.minY - this.containerBox(id).minY);
+        this.clampInto(id, zone.area);
+      }
       return;
     }
     const cards = this.rowOrder(zone.members);
@@ -1505,16 +1515,18 @@ export class FragmentAssembly {
 
   /**
    * Switch the board in play between today's board (`startCard` null) and build mode (`startCard`: the start card,
-   * suggestedStart.ts buildAreaStart). Nothing joined is lost and no undo step is taken or dropped. On: the anchor is
-   * the start card or, when the current piece holds a card interchangeable with it (interchangeableCards: one of its
-   * SMILES with other fixed hydrogens is another card) and not the start card itself, that card; a structure that
-   * holds neither goes to the tray whole. Off: while the player has done nothing in build mode (awaitingFirstAction),
-   * `current` goes back to what it was when the build area was switched on, or null after a deal in build mode;
-   * after an action it stays if its piece has a join or no open valence, else it becomes null. A deal nobody has
-   * touched is dealt again in the new mode; otherwise the cards are settled into it. Does nothing (returns false) when the board is in that mode already. The page does not switch
-   * a solved board: it applies the setting at the next deal, or once an undo makes the problem unsolved.
+   * suggestedStart.ts buildAreaStart). Nothing joined is lost and no undo step is taken or dropped. On: when the
+   * current piece has a join, the anchor is its largest usable card (most atoms; the first of those), so the piece the
+   * player was building stays in the build area; `usable` are the cards an answer can use (suggestedStart.ts
+   * buildAreaUsable), by default every card but a bare hydrogen. Without such a card the anchor is the start card,
+   * and the current piece goes to the tray whole. Off: while the player has done nothing in build mode
+   * (awaitingFirstAction), `current` goes back to what it was when the build area was switched on, or null after a
+   * deal in build mode; after an action it stays if its piece has a join or no open valence, else it becomes null. A
+   * deal nobody has touched is dealt again in the new mode; otherwise the cards are settled into it. Does nothing
+   * (returns false) when the board is in that mode already. The page does not switch a solved board: it applies the
+   * setting at the next deal, or once an undo makes the problem unsolved.
    */
-  setBuildArea(startCard: number | null, view: FragmentView = this.view): boolean {
+  setBuildArea(startCard: number | null, view: FragmentView = this.view, usable?: Iterable<number>): boolean {
     if (startCard === null) {
       if (this.buildAnchor === null) return false;
       this.buildAnchor = null;
@@ -1525,16 +1537,10 @@ export class FragmentAssembly {
       } else this.fixCurrent(true);
     } else {
       if (this.buildAnchor !== null || !this.fragment(startCard)) return false;
-      let anchor = startCard;
-      const piece = this.currentCluster();
-      if (piece && !piece.has(startCard)) {
-        const template = this.fragment(startCard)!.template;
-        const same = [...piece].sort((a, b) => a - b).find(id => {
-          const other = this.fragment(id);
-          return !!other && interchangeableCards(other.template, template);
-        });
-        if (same !== undefined) anchor = same;
-      }
+      const allowed = new Set(usable ?? this.fragments.filter(fragment => !this.bareHydrogen([fragment.id])).map(fragment => fragment.id));
+      const piece = this.currentHasJoin() ? [...this.currentCluster()!].filter(id => allowed.has(id)).sort((a, b) => a - b) : [];
+      const size = (id: number) => this.fragment(id)!.template.atoms.filter(atom => atom.element !== OPEN_VALENCE).length;
+      const anchor = piece.length > 0 ? piece.reduce((best, id) => (size(id) > size(best) ? id : best), piece[0]) : startCard;
       this.currentBeforeBuild = this.current;
       this.buildAnchor = anchor;
       this.awaitingFirstAction = true;
@@ -1808,8 +1814,8 @@ export class FragmentAssembly {
    * a hydrogen). Like his, the fill is no undo step of its own: undo goes back to before the join that
    * completed the match. All or nothing: if ChemDraft cannot lay a join out, nothing is filled. Nothing is
    * filled either after a break, until the player's next join or undo (fillHeld): a broken bond to a hydrogen
-   * stays broken. A fill that fails puts the state before it back whole (awaitingFirstAction and untouched
-   * included). Without a view, see viewFor. Returns whether it filled.
+   * stays broken. A fill that fails puts the state before it back whole (awaitingFirstAction, untouched and
+   * the viewport placed for included). Without a view, see viewFor. Returns whether it filled.
    */
   fillOpenValencesWithHydrogens(givenView?: FragmentView): boolean {
     const view = this.viewFor(givenView);

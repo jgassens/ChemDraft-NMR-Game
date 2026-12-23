@@ -312,37 +312,51 @@ describe("undo and switching (rules 7 and 8)", () => {
 
     expect(assembly.join(port(0, 0), port(1, 0), area)).toBe(true);
     expect(assembly.current).toBe(0);
+    // The current piece has a join: its largest usable card (CH3 and CH2 are of one size: the first) is the anchor.
     expect(assembly.setBuildArea(3, area)).toBe(true);
-    expect(assembly.current).toBe(3);
+    expect(assembly.buildAnchor).toBe(0);
+    expect(assembly.current).toBe(0);
     expectZones(assembly, area);
     expect(assembly.undo()).toBe(true);
-    expect(assembly.current).toBe(3);
+    expect(assembly.current).toBe(0);
     expectZones(assembly, area, "undo with no view given");
     expectChemistryKept(assembly);
   });
 
-  it("switching on anchors the start card, or the card of its SMILES in the current piece, and loses nothing joined", () => {
+  it("switching on anchors the largest usable card of a current piece with a join, and loses nothing joined", () => {
     const assembly = new FragmentAssembly();
     assembly.load(ethylAcetate(), area);
-    expect(assembly.join(port(4, 0), port(1, 0), area)).toBe(true);
-    expect(assembly.current).toBe(4);
-    // Card 0 is the start card; the current piece holds card 4, CH3 as well, and not card 0.
+    expect(assembly.join(port(3, 0), port(2, 0), area)).toBe(true);
+    expect(assembly.current).toBe(3);
+    // Card 0 is the start card; the piece the player was building, O and C(=O), stays in the build area.
     expect(assembly.setBuildArea(0, area)).toBe(true);
-    expect(assembly.buildAnchor).toBe(4);
-    expect(assembly.current).toBe(4);
-    expect(assembly.cluster(4)).toEqual(new Set([1, 4]));
+    expect(assembly.buildAnchor).toBe(3);
+    expect(assembly.current).toBe(3);
+    expect(assembly.cluster(3)).toEqual(new Set([2, 3]));
     expect(assembly.joinedBonds()).toHaveLength(1);
     expectZones(assembly, area);
     // Switching again while on changes nothing.
     expect(assembly.setBuildArea(0, area)).toBe(false);
-    expect(assembly.buildAnchor).toBe(4);
+    expect(assembly.buildAnchor).toBe(3);
+    // Only usable cards count: without C(=O) the O is the largest.
+    const other = new FragmentAssembly();
+    other.load(ethylAcetate(), area);
+    expect(other.join(port(3, 0), port(2, 0), area)).toBe(true);
+    expect(other.setBuildArea(0, area, [0, 1, 2, 4])).toBe(true);
+    expect(other.buildAnchor).toBe(2);
   });
 
-  it("sends a structure that holds neither to the tray whole, from where it can be joined whole", () => {
+  it("anchors the start card when the current piece has no join, and sends a structure with no usable card to the tray whole, from where it can be joined whole", () => {
+    const fresh = new FragmentAssembly();
+    fresh.load([templateFromSmiles("CH4", "C"), ...ethylAcetate()], area);
+    expect(fresh.makeCurrent(0)).toBe(true);
+    expect(fresh.setBuildArea(4, area)).toBe(true);
+    expect(fresh.buildAnchor).toBe(4);
+
     const assembly = new FragmentAssembly();
     assembly.load(ethylAcetate(), area);
     expect(assembly.join(port(2, 0), port(1, 0), area)).toBe(true);
-    expect(assembly.setBuildArea(3, area)).toBe(true);
+    expect(assembly.setBuildArea(3, area, [0, 3, 4])).toBe(true);
     expect(assembly.buildAnchor).toBe(3);
     expect(assembly.cluster(2)).toEqual(new Set([1, 2]));
     expectZones(assembly, area);
