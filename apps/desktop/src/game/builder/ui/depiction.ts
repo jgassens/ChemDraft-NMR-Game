@@ -538,47 +538,34 @@ const GRID_ROWS = 10;
 /** A spot replaces an earlier one only when it is closer by more than this, so rounding never picks the winner. */
 const CLOSER_BY = 0.0001;
 
-/**
- * The last resort: above the topmost atom, inside the frame. It is always clear. The topmost atom's centre is
- * LABEL_TOP_PADDING (33) from the top and the label's bottom edge is at 18, so clear shapes must stay below 22,
- * that is, reach at most 11 above the topmost atom centre. A chosen marker reaches 10 + 1, an atom label 8, a triple
- * bond's outer line 4 + 0.9, and a cut mark hypot(9, 3) + 1.5 = 10.99 above its bond's midpoint.
- */
-export function spotAboveTopmostAtom(depiction: Extract<Depiction, { status: "drawn" }>): Point {
-  const topmost = depiction.atoms.reduce((best, atom) => atom.y < best.y ? atom : best);
-  return {
-    x: Math.min(Math.max(topmost.x, START_LABEL_BOX_WIDTH / 2), depiction.width - START_LABEL_BOX_WIDTH / 2),
-    y: START_LABEL_BOX_HEIGHT / 2
-  };
-}
-
 export interface StartLabelSpot extends Point {
   /** Which step of the search placed it. */
-  by: "earlier" | "ring" | "beside" | "closest" | "above";
+  by: "earlier" | "ring" | "beside" | "closest";
   /** How many spots were tested against the drawn shapes. */
   evaluated: number;
 }
 
-/** The most spots startLabelPosition tests for a drawing of `atoms` atoms: 4,042 at 40 atoms. */
+/** The most spots startLabelPosition tests for a drawing of `atoms` atoms: 4,041 at 40 atoms. */
 export function startLabelSpotLimit(atoms: number): number {
-  return 1 + atoms + Math.max(FULL_SEARCH_ATOMS, atoms) * DIRECTIONS * AROUND_GAPS.length + GRID_COLUMNS * GRID_ROWS + 1;
+  return 1 + atoms + Math.max(FULL_SEARCH_ATOMS, atoms) * DIRECTIONS * AROUND_GAPS.length + GRID_COLUMNS * GRID_ROWS;
 }
 
 /**
  * Where the Start here label goes: its centre, always inside the frame and START_LABEL_OBSTACLE_CLEARANCE from
  * every drawn shape. The first of these that is clear:
- * - for a one-atom piece, the spot it had before (earlierSingleAtomSpot);
- * - the centre of one of the piece's own uncut rings;
- * - the spot closest to the piece among those around its atoms whose nearest atom is in the piece;
- * - the spot closest to the piece among the rest of those and a grid over the frame;
- * - the spot above the topmost atom, which is always clear.
+ * - for a one-atom piece, the spot it had before (earlierSingleAtomSpot), when it is beside the piece;
+ * - the centre of one of the piece's own uncut rings, when it is beside the piece;
+ * - the spot closest to the piece among those around its atoms that are beside the piece;
+ * - the spot closest to the piece among those of a grid over the frame that are beside the piece;
+ * - the spot closest to the piece among all of those around its atoms and on the grid.
+ * Beside the piece means that the atom nearest to the label is in the piece.
  *
  * Around an atom the search starts straight above it, or for a one-atom piece in its earlier spot's direction, and
  * turns away from there to both sides, so
  * a label that only just failed the test moves only just enough to pass.
  *
  * Bounded: the earlier spot, at most one ring centre per atom, 24 directions x 4 distances for each of 40 atoms (or
- * of the piece's, if more), 16 x 10 grid spots and the last one: at most 4,042 spots for up to 40 atoms.
+ * of the piece's, if more), and 16 x 10 grid spots: at most 4,041 spots for up to 40 atoms.
  */
 export function startLabelPosition(depiction: Extract<Depiction, { status: "drawn" }>, startAtoms: ReadonlySet<number>, cuts: ReadonlySet<number>, shapes: readonly DrawnShape[]): StartLabelSpot {
   const { width, height, atoms } = depiction;
@@ -594,6 +581,7 @@ export function startLabelPosition(depiction: Extract<Depiction, { status: "draw
     }
     return least;
   };
+  const isBeside = (box: LabelBox) => nearest(members, box) < nearest(others, box);
   const isClear = (box: LabelBox) => box.left >= 0 && box.top >= 0 && box.right <= width && box.bottom <= height
     && obstacles.every(({ shape, reach }) => box.right < reach.left || box.left > reach.right || box.bottom < reach.top || box.top > reach.bottom
       || shapeDistance(shape, box) >= START_LABEL_OBSTACLE_CLEARANCE);
@@ -603,14 +591,17 @@ export function startLabelPosition(depiction: Extract<Depiction, { status: "draw
   if (startAtoms.size === 1) {
     const earlier = earlierSingleAtomSpot(depiction, [...startAtoms][0]!, cuts);
     evaluated++;
-    if (earlier && isClear(startLabelBox(earlier.x, earlier.y))) return { ...earlier, by: "earlier", evaluated };
-    if (earlier) firstAngle = nudgedAngle(members[0]!, earlier);
+    if (earlier) {
+      const box = startLabelBox(earlier.x, earlier.y);
+      if (isClear(box) && isBeside(box)) return { ...earlier, by: "earlier", evaluated };
+      firstAngle = nudgedAngle(members[0]!, earlier);
+    }
   }
 
   for (const centre of pieceRingCentres(depiction, startAtoms, cuts)) {
     evaluated++;
     const box = startLabelBox(centre.x, centre.y);
-    if (isClear(box) && nearest(members, box) < nearest(others, box)) return { ...centre, by: "ring", evaluated };
+    if (isClear(box) && isBeside(box)) return { ...centre, by: "ring", evaluated };
   }
 
   let beside: (Point & { distance: number }) | undefined;
@@ -645,18 +636,22 @@ export function startLabelPosition(depiction: Extract<Depiction, { status: "draw
     // Spots further out could only be closer by the difference between two marker outlines (0.4).
     if (beside && beside.distance <= gap + CLOSER_BY) break;
   }
-  if (beside) return { x: beside.x, y: beside.y, by: "beside", evaluated };
-
-  for (let row = 0; row < GRID_ROWS; row++) {
-    for (let column = 0; column < GRID_COLUMNS; column++) {
-      consider(
-        START_LABEL_BOX_WIDTH / 2 + (width - START_LABEL_BOX_WIDTH) * column / (GRID_COLUMNS - 1),
-        START_LABEL_BOX_HEIGHT / 2 + (height - START_LABEL_BOX_HEIGHT) * row / (GRID_ROWS - 1)
-      );
+  if (!beside) {
+    for (let row = 0; row < GRID_ROWS; row++) {
+      for (let column = 0; column < GRID_COLUMNS; column++) {
+        consider(
+          START_LABEL_BOX_WIDTH / 2 + (width - START_LABEL_BOX_WIDTH) * column / (GRID_COLUMNS - 1),
+          START_LABEL_BOX_HEIGHT / 2 + (height - START_LABEL_BOX_HEIGHT) * row / (GRID_ROWS - 1)
+        );
+      }
     }
   }
-  if (closest) return { x: closest.x, y: closest.y, by: "closest", evaluated };
-  return { ...spotAboveTopmostAtom(depiction), by: "above", evaluated: evaluated + 1 };
+  if (beside) return { x: beside.x, y: beside.y, by: "beside", evaluated };
+  // The grid always finds a clear spot: its first row is clear in every drawing. The label's bottom edge is at 18
+  // there, so a shape must stay below 22, that is, reach at most 11 above the topmost atom's centre, which is
+  // LABEL_TOP_PADDING (33) from the top. A chosen marker reaches 10 + 1, an atom label 8, a triple bond's outer
+  // line 4 + 0.9, and a cut mark hypot(9, 3) + 1.5 = 10.99 above its bond's midpoint.
+  return { x: closest!.x, y: closest!.y, by: "closest", evaluated };
 }
 
 export interface TileDrawingOptions {
@@ -698,7 +693,8 @@ export function drawTile(doc: Document, smiles: string, fragments: BuilderFragme
   const { width, height, atoms, bonds } = depiction;
   const atomChoice = fragments.startHere !== null;
   const svg = svgElement(doc, "svg", {
-    viewBox: `0 0 ${width.toFixed(1)} ${height.toFixed(1)}`, width: (width * scale).toFixed(1), height: (height * scale).toFixed(1),
+    // Unrounded: the Start here label may touch the frame's edge, so the frame drawn must be the one it was placed in.
+    viewBox: `0 0 ${width} ${height}`, width: (width * scale).toFixed(1), height: (height * scale).toFixed(1),
     role: "group", "aria-label": `Structure of ${name || "this problem"}; tap a single bond to cut or join it${atomChoice ? ", or an atom to start there" : ""}`, class: "b-structure"
   });
   // Start here: a soft halo under its atoms and bonds.
