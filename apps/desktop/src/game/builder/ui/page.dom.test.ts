@@ -3,11 +3,12 @@
  * The Problem Setter page on a stand-in canvas (testSurface.ts): Step 1's paste routing and imports, Next (a
  * verified snapshot: imports and their editor commits first, the editor off, the count before anything is read,
  * brackets refused), the problem tiles (checks in the worker client, cuts, the enlarged cut view, names, stereo,
- * levels and moves), Back, the draft in storage (a refused restore, a rebuilt Step 2, saves flushed on pagehide),
- * Start over, and Done, whose downloaded text must parse in the game with zero notices (plan decision 4).
+ * levels and moves), Back, the draft in storage (a refused restore, a rebuilt Step 2, saves flushed on pagehide,
+ * only a tab's own draft written or removed), Start over, and Done, whose downloaded text must parse in the game
+ * with zero notices (plan decision 4).
  */
 import {
-  applyPatch, createEmptyDocument, serializeDocument, type ChemDraftDocument, type DocumentObject, type ElectronMarkObject, type MoleculeAtom,
+  applyPatch, createEmptyDocument, deserializeDocument, serializeDocument, type ChemDraftDocument, type DocumentObject, type ElectronMarkObject, type MoleculeAtom,
   type MoleculeBond, type MoleculeObject
 } from "@chemdraft/chem-core";
 import { createSmilesMolecule, SMILES_PASTE_SOURCE } from "@chemdraft/document-workflow-core";
@@ -16,7 +17,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as OCL from "openchemlib";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseStructuresFile } from "../../mark/structuresFile";
 import { fragmentsForProblem } from "../../mark/fragments";
 import { suggestedStartFragment } from "../../mark/suggestedStart";
@@ -28,19 +29,20 @@ import { createBuilderChecks, type BuilderChecks } from "../core/checksClient";
 import { CANNOT_JOIN, CHECK_TOO_LONG, cuttableBonds, cutTarget, defaultCuts, fragmentsForCuts, fragmentsStartingAtAtom, HYDROGEN_ONLY_REFUSAL, NOT_SINGLE, toggleCut } from "../core/cuts";
 import { FOREIGN_PASTE, type SmilesPasteDeps } from "../core/importStructures";
 import type { NameLookup } from "../core/nameLookup";
-import { STEREO_REFUSAL, TOO_MANY_MOLECULES } from "../core/readMolecule";
+import { countCanvasMolecules, STEREO_REFUSAL, TOO_MANY_MOLECULES } from "../core/readMolecule";
 import { checkBuilderSet } from "../core/writeStructuresFile";
 import { CORRUPT_DRAFT_NOTICE, DRAFT_KEY, STORAGE_DENIED_NOTICE, STORAGE_FULL_NOTICE } from "./draft";
 import { PASTE_HELP, STEP1_LEAD } from "./markup";
 import { SCROLL_INDICATOR_CLASS } from "./scrollIndicator";
 import { MAX_BUILDER_PROBLEMS } from "../core/limits";
 import { DRAFT_RESTORE_REFUSED } from "../../mark/drawSurface";
-import { BOND_HIT_PX, MAX_ZOOM_BOND_PX, segmentDistance, type HitSegment } from "./depiction";
+import { BOND_HIT_PX, depictTargetSmiles, MAX_ZOOM_BOND_PX, segmentDistance, zoomScale, type HitSegment } from "./depiction";
 import {
-  CHECKING, DONE_HOW_TO, DONE_NOT_CHECKED, DONE_RESTORING, DONE_WAITS, NOT_CHECKED, DRAFT_RESTORE_REFUSED_NOTICE, EDITOR_FAILED, mountBuilder, piecesText, READING, START_OVER_QUESTION,
+  CHECKING, DONE_HOW_TO, DONE_NOT_CHECKED, DONE_RESTORING, DONE_STALE, DONE_WAITS, NOT_CHECKED, DRAFT_RESTORE_REFUSED_NOTICE, EDITOR_BROKEN, EDITOR_FAILED,
+  EDITOR_LOADING, mountBuilder, NO_MOLECULES, piecesText, READING, SET_CHANGED, START_OVER_QUESTION,
   type BuilderDeps, type BuilderPage
 } from "./page";
-import { builderSetOf, SAVED_CUTS_NOTE } from "./state";
+import { builderSetOf, SAVED_CUTS_NOTE, START_DROPPED_NOTE } from "./state";
 import { FakeBuilderSurface } from "./testSurface";
 
 const canonical = (smiles: string) => OCL.Molecule.fromSmiles(smiles).toIsomericSmiles();
@@ -748,8 +750,8 @@ describe("the draft", () => {
     expect(surface.canClear).toBe(false);
     expect(Object.keys(page.state.problems)).toEqual([]);
     expect(tiles()).toHaveLength(0);
-    const draft = JSON.parse(storage!.data.get(DRAFT_KEY)!);
-    expect(draft.problems).toEqual([]);
+    // A page with nothing in it is saved as no draft.
+    expect(storage!.getItem(DRAFT_KEY)).toBeNull();
   });
 });
 
@@ -1422,6 +1424,8 @@ describe("O: a name typed after a pasted SMILES", () => {
   it("saves in the draft only while its molecule is on the canvas", async () => {
     const storage = new MemoryStorage();
     const { page } = await mount({ storage });
+    // A molecule with no typed name stays, so the canvas is never empty (an empty page is saved as no draft).
+    await addPaste(page, "CCO");
     await addPaste(page, "CC(C)=O Dimethyl ketone\nCCOC(C)=O ethyl acetate");
     await page.settle();
     const saved = () => JSON.parse(storage.getItem(DRAFT_KEY)!).typedNames as { objectId: string; name: string }[] | undefined;
@@ -1454,6 +1458,9 @@ describe("O: a name typed after a pasted SMILES", () => {
 });
 
 describe("O: a canvas code file that will not load (a tab open across a deploy)", () => {
+  // The page logs each canvas failure (console.error): kept out of the test output.
+  beforeEach(() => { vi.spyOn(console, "error").mockImplementation(() => undefined); });
+  afterEach(() => vi.restoreAllMocks());
   const chunkError = () => new TypeError("Importing a module script failed.");
   const cssError = () => new Error("Unable to preload CSS for /assets/surface-abc.css");
   const noWait = { delay: async (_ms: number) => undefined, loadStylesheet: async (_href: string) => undefined };
@@ -1645,5 +1652,913 @@ describe("O: a canvas code file that will not load (a tab open across a deploy)"
     expect(reload).not.toHaveBeenCalled();
     expect(surface.disposed).toBe(false);
     expect(reloadButton()).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+
+describe("P: a Start here atom read as another SMILES of the same molecule", () => {
+  // o-xylene, as its ring's double bonds are drawn: one fingerprint, two strings. Atom 3 is a methyl carbon in the
+  // first and a ring CH in the second.
+  const FIRST = "Cc1c(C)cccc1";
+  const SECOND = "Cc1ccccc1C";
+  const status = (page: BuilderPage, id: string) => tileOf(page, id).querySelector(".b-tile-status")!.textContent!;
+  const problem = (page: BuilderPage) => Object.values(page.state.problems)[0]!;
+  const tapAtom = async (page: BuilderPage, id: string, atom: number) => {
+    tileOf(page, id).querySelector<SVGElement>(`[data-atom="${atom}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await page.settle();
+  };
+  /** FIRST pasted, Next, and its methyl carbon 3 tapped as Start here. */
+  async function chosen(storage = new MemoryStorage()) {
+    const mounted = await mount({ storage });
+    const [id] = place(mounted.surface, FIRST);
+    await next(mounted.page);
+    expect(OCL.Molecule.fromSmiles(problem(mounted.page).smiles!).getConnAtoms(3)).toBe(1);
+    await tapAtom(mounted.page, id!, 3);
+    expect(problem(mounted.page).startAtom).toBe(3);
+    return { ...mounted, id: id! };
+  }
+
+  it("drops the choice when the drawing is replaced by the other string, says so, and the note goes at the next atom tap", async () => {
+    const { page, surface, id } = await chosen();
+    await click(page, byId("b-back"));
+    surface.erase(id);
+    const [replaced] = place(surface, SECOND);
+    await next(page);
+    expect(problem(page)).toMatchObject({ objectId: replaced, smiles: SECOND });
+    expect(problem(page).startAtom).toBeUndefined();
+    expect(status(page, replaced!)).toContain(START_DROPPED_NOTE);
+    expect(tileOf(page, replaced!).querySelector(`[data-atom="3"]`)!.getAttribute("aria-pressed")).not.toBe("true");
+    expect(builderSetOf(page.state).set.levels[0]!.problems[0]!.startAtom).toBeUndefined();
+    // The checks overwrite the cuts' note, never this one; an atom tap ends it.
+    expect(problem(page).checking).toBe(false);
+    await tapAtom(page, replaced!, 0);
+    expect(problem(page).startAtom).toBe(0);
+    expect(status(page, replaced!)).not.toContain(START_DROPPED_NOTE);
+  });
+
+  it("keeps the choice, with no note, through Back and Next, a reload, and a deleted and re-pasted copy of the same string", async () => {
+    const storage = new MemoryStorage();
+    const { page, surface, id } = await chosen(storage);
+    await click(page, byId("b-back"));
+    await next(page);
+    expect(problem(page).startAtom).toBe(3);
+    expect(status(page, id)).not.toContain(START_DROPPED_NOTE);
+    await click(page, byId("b-back"));
+    surface.erase(id);
+    const [repasted] = place(surface, FIRST);
+    await next(page);
+    expect(problem(page)).toMatchObject({ objectId: repasted, startAtom: 3 });
+    expect(status(page, repasted!)).not.toContain(START_DROPPED_NOTE);
+    await page.settle();
+    page.dispose();
+    mounted = [];
+    document.body.replaceChildren();
+    const again = await mount({ storage });
+    expect(again.page.step).toBe(2);
+    expect(problem(again.page).startAtom).toBe(3);
+    expect(status(again.page, repasted!)).not.toContain(START_DROPPED_NOTE);
+    expect(JSON.parse(storage.getItem(DRAFT_KEY)!).problems[0]).not.toHaveProperty("startNote");
+  });
+
+  it("drops the choice of a restored draft whose canvas now reads as the other string, and saves no note", async () => {
+    const storage = new MemoryStorage();
+    const { page, id } = await chosen(storage);
+    await page.settle();
+    page.dispose();
+    mounted = [];
+    document.body.replaceChildren();
+    const saved = JSON.parse(storage.getItem(DRAFT_KEY)!);
+    expect(saved.problems[0]).toMatchObject({ startAtom: 3, cutsSmiles: FIRST });
+    // The same object, now drawn with the ring's other double bonds.
+    const drawing = deserializeDocument(saved.document);
+    const objects = drawing.pages[0]!.objects.map(object => (object.id === id ? pasted(SECOND, id) : object));
+    saved.document = serializeDocument({ ...drawing, pages: [{ ...drawing.pages[0]!, objects }, ...drawing.pages.slice(1)] });
+    storage.setItem(DRAFT_KEY, JSON.stringify(saved));
+    const again = await mount({ storage });
+    expect(again.page.step).toBe(2);
+    expect(problem(again.page)).toMatchObject({ objectId: id, smiles: SECOND });
+    expect(problem(again.page).startAtom).toBeUndefined();
+    expect(status(again.page, id)).toContain(START_DROPPED_NOTE);
+    // No other tab has saved since, so the draft is written as it reads now.
+    const rewritten = JSON.parse(storage.getItem(DRAFT_KEY)!).problems[0];
+    expect(rewritten.startAtom).toBeUndefined();
+    expect(rewritten.cutsSmiles).toBe(SECOND);
+    expect(storage.getItem(DRAFT_KEY)).not.toContain(START_DROPPED_NOTE);
+  });
+});
+
+describe("Q: the enlarged cut view keeps its place on a tap", () => {
+  /**
+   * Layout for the cut view, as a browser has it: an emptied view that is measured loses its scroll position, a
+   * focus() without preventScroll scrolls (here, back to the top left), and the drawing's box moves with the scroll
+   * (it starts at the content's origin). A bond's box is inside the view unless `bondsOutside` is set.
+   */
+  function layout(view: HTMLElement, size: { width: number; height: number }) {
+    let left = 0;
+    let top = 0;
+    const clamp = () => {
+      if (view.childElementCount === 0) left = top = 0;
+    };
+    Object.defineProperty(view, "clientWidth", { configurable: true, get: () => { clamp(); return size.width; } });
+    Object.defineProperty(view, "clientHeight", { configurable: true, get: () => { clamp(); return size.height; } });
+    Object.defineProperty(view, "scrollLeft", { configurable: true, get: () => { clamp(); return left; }, set: (value: number) => { left = value; } });
+    Object.defineProperty(view, "scrollTop", { configurable: true, get: () => { clamp(); return top; }, set: (value: number) => { top = value; } });
+    const focus = SVGElement.prototype.focus;
+    const calls: (FocusOptions | undefined)[] = [];
+    const spy = vi.spyOn(SVGElement.prototype, "focus").mockImplementation(function (this: SVGElement, options?: FocusOptions) {
+      calls.push(options);
+      if (!options?.preventScroll && view.contains(this)) left = top = 0;
+      focus.call(this, options);
+    });
+    const frame = vi.spyOn(view, "getBoundingClientRect").mockImplementation(() => DOMRect.fromRect({ x: 0, y: 0, width: size.width, height: size.height }));
+    const stub = {
+      calls, bondsOutside: false, bondX: undefined as number | undefined,
+      restore: () => { spy.mockRestore(); boxes.mockRestore(); frame.mockRestore(); },
+      get left() { return left; }, get top() { return top; }
+    };
+    const boxes = vi.spyOn(SVGElement.prototype, "getBoundingClientRect").mockImplementation(function (this: SVGElement) {
+      clamp();
+      if (this.classList.contains("b-zoom-structure")) {
+        return DOMRect.fromRect({ x: -left, y: -top, width: Number(this.getAttribute("width")), height: Number(this.getAttribute("height")) });
+      }
+      const bond = this.hasAttribute("data-bond");
+      return DOMRect.fromRect({ x: bond && stub.bondX !== undefined ? stub.bondX : stub.bondsOutside && bond ? size.width + 100 : 40, y: 40, width: 30, height: 30 });
+    });
+    return stub;
+  }
+  const view = () => byId("b-zoom-view");
+  const scaleShown = () => Number(view().querySelector(".b-zoom-structure")!.getAttribute("data-scale"));
+  async function zoomed(smiles: string) {
+    const { surface, page } = await mount({ nameLookup: { lookup: async () => "chain" } });
+    const [id] = place(surface, smiles);
+    await next(page);
+    const size = { width: 375, height: 300 };
+    const stub = layout(view(), size);
+    await click(page, tileOf(page, id!).querySelector<HTMLButtonElement>(".b-zoom-open")!);
+    return { page, id: id!, size, stub };
+  }
+  const problem = (page: BuilderPage) => Object.values(page.state.problems)[0]!;
+
+  it("keeps the scroll offsets on a bond tap and on an atom tap, reading them before the view is emptied, and focuses without scrolling", async () => {
+    const { page, stub } = await zoomed("CCCCCCCCCCCCCCCCCCCC");
+    try {
+      view().scrollLeft = 140;
+      view().scrollTop = 60;
+      const scale = scaleShown();
+      const bond = problem(page).cuts[0]!;
+      view().querySelector<SVGElement>(`[data-bond="${bond}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await page.settle();
+      expect(problem(page).cuts).not.toContain(bond);
+      expect(scaleShown()).toBe(scale);
+      expect([stub.left, stub.top]).toEqual([140, 60]);
+      expect(document.activeElement).toBe(view().querySelector(`[data-bond="${bond}"]`));
+      expect(stub.calls.at(-1)).toEqual({ preventScroll: true });
+
+      const atom = view().querySelector<SVGElement>("[data-atom]")!;
+      const index = Number(atom.getAttribute("data-atom"));
+      atom.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await page.settle();
+      expect(problem(page).startAtom).toBe(index);
+      expect([stub.left, stub.top]).toEqual([140, 60]);
+      expect(document.activeElement).toBe(view().querySelector(`[data-atom="${index}"]`));
+      expect(stub.calls.at(-1)).toEqual({ preventScroll: true });
+    } finally {
+      stub.restore();
+    }
+  }, 30_000);
+
+  it("sizes an uncut molecule for bond targets only, and a cut one for its atom targets too", async () => {
+    const height = window.innerHeight;
+    Object.defineProperty(window, "innerHeight", { value: 700, configurable: true });
+    const { page, size, stub } = await zoomed("CCCCCCCC");
+    try {
+      const depiction = depictTargetSmiles("CCCCCCCC");
+      if (depiction.status !== "drawn") throw new Error("octane not drawn");
+      const fit = { width: size.width - 24, height: 700 - 200 };
+      const tap = async (bond: number) => {
+        view().querySelector<SVGElement>(`[data-bond="${bond}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        await page.settle();
+      };
+      for (const bond of [...problem(page).cuts]) await tap(bond);
+      expect(problem(page).cuts).toEqual([]);
+      expect(view().querySelector("[data-atom]")).toBeNull();
+      const uncut = zoomScale(depiction, fit, false);
+      const cut = zoomScale(depiction, fit, true);
+      expect(uncut).not.toBeCloseTo(cut, 3);
+      expect(scaleShown()).toBe(Number(uncut.toFixed(3)));
+      await tap(Number(view().querySelector("[data-bond]")!.getAttribute("data-bond")));
+      expect(problem(page).cuts.length).toBe(1);
+      expect(scaleShown()).toBe(Number(cut.toFixed(3)));
+    } finally {
+      stub.restore();
+      Object.defineProperty(window, "innerHeight", { value: height, configurable: true });
+    }
+  }, 30_000);
+
+  it("keeps the point at the view's centre at the centre when the drawing's scale changes", async () => {
+    const { page, size, stub } = await zoomed("CCN(CC)CC");
+    try {
+      view().scrollLeft = 30;
+      view().scrollTop = 20;
+      const before = scaleShown();
+      // The view's width changes (a scrollbar comes or goes), so the redrawn molecule fills it at another scale.
+      size.width = 600;
+      const bond = problem(page).cuts[0]!;
+      view().querySelector<SVGElement>(`[data-bond="${bond}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await page.settle();
+      const after = scaleShown();
+      expect(after).not.toBeCloseTo(before, 2);
+      // The drawing starts at the content's origin.
+      expect(stub.left).toBeCloseTo(Math.max(0, (30 + 600 / 2) * (after / before) - 600 / 2), 0);
+      expect(stub.top).toBeCloseTo(Math.max(0, (20 + 300 / 2) * (after / before) - 300 / 2), 0);
+      expect(stub.left).toBeGreaterThan(0);
+    } finally {
+      stub.restore();
+    }
+  }, 30_000);
+
+  it("opens at the top left again", async () => {
+    const { page, stub } = await zoomed("CCCCCCCCCCCCCCCCCCCC");
+    try {
+      view().scrollLeft = 140;
+      const bond = problem(page).cuts[0]!;
+      view().querySelector<SVGElement>(`[data-bond="${bond}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await page.settle();
+      expect(stub.left).toBe(140);
+      await click(page, byId("b-zoom-close"));
+      await click(page, tiles()[0]!.querySelector<HTMLButtonElement>(".b-zoom-open")!);
+      expect([stub.left, stub.top]).toEqual([0, 0]);
+    } finally {
+      stub.restore();
+    }
+  }, 30_000);
+
+  it("keeps a keyboard user's focus on the same bond, and brings it into view only when it is out of sight", async () => {
+    const { page, stub } = await zoomed("CCCCCCCCCCCCCCCCCCCC");
+    const into = vi.fn();
+    const had = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+    Object.defineProperty(Element.prototype, "scrollIntoView", { configurable: true, writable: true, value: into });
+    try {
+      const press = async (bond: number) => {
+        const target = view().querySelector<SVGElement>(`[data-bond="${bond}"]`)!;
+        target.focus();
+        view().scrollLeft = 140;
+        target.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+        await page.settle();
+        expect(document.activeElement).toBe(view().querySelector(`[data-bond="${bond}"]`));
+        expect(document.activeElement).not.toBe(target);
+      };
+      const bond = problem(page).cuts[0]!;
+      await press(bond);
+      expect(stub.left).toBe(140);
+      expect(into).not.toHaveBeenCalled();
+      stub.bondsOutside = true;
+      await press(bond);
+      expect(into).toHaveBeenCalledTimes(1);
+      expect(into.mock.contexts[0]).toBe(view().querySelector(`[data-bond="${bond}"]`));
+    } finally {
+      if (had) Object.defineProperty(Element.prototype, "scrollIntoView", had);
+      else delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      stub.restore();
+    }
+  }, 30_000);
+
+  it("leaves the view where it is after a tap on a bond partly in sight, and scrolls only to one wholly out of sight", async () => {
+    const { page, stub } = await zoomed("CCCCCCCCCCCCCCCCCCCC");
+    const into = vi.fn();
+    const had = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+    Object.defineProperty(Element.prototype, "scrollIntoView", { configurable: true, writable: true, value: into });
+    const tap = async (bond: number) => {
+      view().querySelector<SVGElement>(`[data-bond="${bond}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+      await page.settle();
+    };
+    try {
+      view().scrollLeft = 140;
+      // Clipped by the view's left edge: 11 px of its 30 px box still in sight.
+      stub.bondX = -19;
+      const bond = problem(page).cuts[0]!;
+      await tap(bond);
+      expect(problem(page).cuts).not.toContain(bond);
+      expect(into).not.toHaveBeenCalled();
+      expect(stub.left).toBe(140);
+      // Wholly out of sight, just past the left edge.
+      stub.bondX = -30;
+      await tap(problem(page).cuts[0]!);
+      expect(into).toHaveBeenCalledTimes(1);
+    } finally {
+      if (had) Object.defineProperty(Element.prototype, "scrollIntoView", had);
+      else delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      stub.restore();
+    }
+  }, 30_000);
+});
+
+describe("R: a tab with no canvas, or nothing to save, writes no draft", () => {
+  const chunkError = () => new TypeError("Importing a module script failed.");
+  const noWait = { delay: async (_ms: number) => undefined, loadStylesheet: async (_href: string) => undefined };
+  /** A saved Step 2 draft with one problem and a hint, and the newer draft another tab saves over it. */
+  async function drafts() {
+    const storage = new MemoryStorage();
+    const { page, surface } = await mount({ storage });
+    place(surface, ACETONE);
+    await next(page);
+    type(tiles()[0]!.querySelector<HTMLInputElement>(".b-hint")!, "a ketone");
+    await page.settle();
+    page.dispose();
+    mounted = [];
+    document.body.replaceChildren();
+    return { storage, newer: storage.getItem(DRAFT_KEY)!.replace("a ketone", "newer hint") };
+  }
+  function start(deps: Partial<BuilderDeps> & { storage: MemoryStorage }): BuilderPage {
+    const root = document.createElement("main");
+    document.body.append(root);
+    const page = mountBuilder(root, {
+      createSurface: async (_host, initial) => new FakeBuilderSurface(initial), nameLookup: { lookup: async () => undefined },
+      smilesPasteDeps: async () => oclDeps, download: () => undefined, confirm: () => true, saveDelayMs: 0, ...deps
+    });
+    mounted.push({ page, surface: undefined as unknown as FakeBuilderSurface, root, downloads: [], storage: deps.storage });
+    return page;
+  }
+  const hideAndLeave = () => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    try {
+      document.dispatchEvent(new Event("visibilitychange"));
+    } finally {
+      delete (document as { visibilityState?: string }).visibilityState;
+    }
+    window.dispatchEvent(new Event("pagehide"));
+  };
+
+  it("while the canvas loads", async () => {
+    const { storage, newer } = await drafts();
+    const code = gate();
+    start({ storage, loadSurface: () => code.promise });
+    storage.setItem(DRAFT_KEY, newer);
+    const writes = vi.spyOn(storage, "setItem");
+    hideAndLeave();
+    expect(writes).not.toHaveBeenCalled();
+    expect(storage.getItem(DRAFT_KEY)).toBe(newer);
+    code.open();
+  });
+
+  it("while it waits to retry a file that would not load", async () => {
+    const { storage, newer } = await drafts();
+    const waiting = gate();
+    const backingOff = gate();
+    start({
+      storage, loadSurface: vi.fn().mockRejectedValueOnce(chunkError()).mockResolvedValue(undefined),
+      loadRetry: { ...noWait, delay: () => { backingOff.open(); return waiting.promise; } }
+    });
+    await backingOff.promise;
+    storage.setItem(DRAFT_KEY, newer);
+    const writes = vi.spyOn(storage, "setItem");
+    hideAndLeave();
+    expect(writes).not.toHaveBeenCalled();
+    expect(storage.getItem(DRAFT_KEY)).toBe(newer);
+    waiting.open();
+  });
+
+  it("when idle with its canvas up, while a pending edit is still flushed on pagehide and on hiding", async () => {
+    const { storage, newer } = await drafts();
+    const { page } = await mount({ storage, saveDelayMs: 60_000 });
+    await page.settle();
+    expect(page.step).toBe(2);
+    storage.setItem(DRAFT_KEY, newer);
+    const writes = vi.spyOn(storage, "setItem");
+    hideAndLeave();
+    expect(writes).not.toHaveBeenCalled();
+    expect(storage.getItem(DRAFT_KEY)).toBe(newer);
+    type(tiles()[0]!.querySelector<HTMLInputElement>(".b-hint")!, "this tab's edit");
+    window.dispatchEvent(new Event("pagehide"));
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(storage.getItem(DRAFT_KEY)!).problems[0].hint).toBe("this tab's edit");
+    type(tiles()[0]!.querySelector<HTMLInputElement>(".b-hint")!, "hidden edit");
+    hideAndLeave();
+    expect(writes).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(storage.getItem(DRAFT_KEY)!).problems[0].hint).toBe("hidden edit");
+  });
+
+  it("leaves no draft behind after Start over while the canvas loads", async () => {
+    const { storage } = await drafts();
+    const code = gate();
+    const page = start({ storage, loadSurface: () => code.promise });
+    byId("b-start-over").click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    hideAndLeave();
+    expect(storage.getItem(DRAFT_KEY)).toBeNull();
+    code.open();
+    await page.ready;
+    await page.settle();
+    hideAndLeave();
+    expect(storage.getItem(DRAFT_KEY)).toBeNull();
+  });
+});
+
+describe("S: Done's report once the set has changed", () => {
+  const report = () => byId("b-done-report");
+  const againButton = () => [...report().querySelectorAll("button")].find(entry => entry.textContent === "Download again");
+  async function done(page: BuilderPage, downloads: string[]) {
+    const count = downloads.length;
+    await click(page, byId("b-done"));
+    expect(downloads).toHaveLength(count + 1);
+    expect(againButton()).toBeDefined();
+  }
+  const expectStale = () => {
+    expect(report().textContent).toBe(DONE_STALE);
+    expect(againButton()).toBeUndefined();
+  };
+
+  it("replaces the ready report after a Start here tap, a bond tap and a name edit; an unchanged set keeps it", async () => {
+    const { surface, page, downloads } = await mount();
+    const [id] = place(surface, "CCNCC");
+    await next(page);
+    const tile = () => tileOf(page, id!);
+    type(tile().querySelector<HTMLInputElement>(".b-name")!, "diethylamine");
+    await done(page, downloads);
+    const molecule = cutTarget(canonical("CCNCC")).molecule;
+    const nitrogen = Array.from({ length: molecule.getAllAtoms() }, (_, atom) => atom).find(atom => molecule.getAtomLabel(atom) === "N")!;
+    tile().querySelector<SVGElement>(`[data-atom="${nitrogen}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await page.settle();
+    expectStale();
+
+    await done(page, downloads);
+    const bond = Object.values(page.state.problems)[0]!.cuts[0]!;
+    tile().querySelector<SVGElement>(`[data-bond="${bond}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await page.settle();
+    expectStale();
+
+    await done(page, downloads);
+    // An edit that leaves the set as it was (the Start here atom tapped again) keeps the report.
+    tile().querySelector<SVGElement>(`[data-atom="${nitrogen}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await page.settle();
+    expect(againButton()).toBeDefined();
+    type(tile().querySelector<HTMLInputElement>(".b-name")!, "N-ethylethanamine");
+    await page.settle();
+    expectStale();
+    await done(page, downloads);
+    expect(downloads.at(-1)).toContain("N-ethylethanamine");
+  });
+
+  it("replaces it after a hint, a time limit, a move or a level title", async () => {
+    const { surface, page, downloads } = await mount();
+    place(surface, "CCOC(C)=O", "CC(C)=O");
+    await next(page);
+    const edits = [
+      () => type(tiles()[0]!.querySelector<HTMLInputElement>(".b-hint")!, "Pear drops"),
+      () => type(tiles()[0]!.querySelector<HTMLInputElement>(".b-time")!, "40"),
+      () => tiles()[0]!.querySelector<HTMLButtonElement>(".b-down")!.click(),
+      () => type(document.querySelector<HTMLInputElement>(".b-level-title input")!, "Esters and ketones")
+    ];
+    for (const edit of edits) {
+      await done(page, downloads);
+      edit();
+      await page.settle();
+      expectStale();
+    }
+  });
+
+  it("leaves a Fix these first list as it is, and says SET_CHANGED for an edit made while Done runs", async () => {
+    const { surface, page, downloads } = await mount({ nameLookup: { lookup: async () => undefined } });
+    place(surface, "CC(C)=O");
+    await next(page);
+    await click(page, byId("b-done"));
+    expect(downloads).toEqual([]);
+    const issues = report().textContent;
+    expect(issues).toContain("Fix these first");
+    type(tiles()[0]!.querySelector<HTMLInputElement>(".b-hint")!, "a ketone");
+    await page.settle();
+    expect(report().textContent).toBe(issues);
+
+    type(tiles()[0]!.querySelector<HTMLInputElement>(".b-name")!, "acetone");
+    byId("b-done").click();
+    type(tiles()[0]!.querySelector<HTMLInputElement>(".b-hint")!, "changed meanwhile");
+    await page.settle();
+    expect(downloads).toEqual([]);
+    expect(report().textContent).toBe(SET_CHANGED);
+  });
+});
+
+describe("T: a canvas that failed says why, and is logged", () => {
+  const chunkError = () => new TypeError("Importing a module script failed.");
+  const noWait = { delay: async (_ms: number) => undefined, loadStylesheet: async (_href: string) => undefined };
+  let logged: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => { logged = vi.spyOn(console, "error").mockImplementation(() => undefined); });
+  afterEach(() => logged.mockRestore());
+
+  const cases: [string, () => Pick<BuilderDeps, "loadSurface"> | Pick<BuilderDeps, "createSurface">, () => unknown, string][] = [];
+  const fault = new ReferenceError("surface is not defined");
+  const missing = chunkError();
+  cases.push(["a code file that would not load", () => ({ loadSurface: async () => { throw missing; } }), () => missing, EDITOR_FAILED]);
+  cases.push(["a fault in the code", () => ({ loadSurface: async () => { throw fault; } }), () => fault, EDITOR_BROKEN]);
+  cases.push(["createSurface, with a file that would not load", () => ({ createSurface: async () => { throw missing; } }), () => missing, EDITOR_FAILED]);
+  cases.push(["createSurface, with a fault", () => ({ createSurface: async () => { throw fault; } }), () => fault, EDITOR_BROKEN]);
+
+  for (const [label, deps, error, sentence] of cases) {
+    it(`${label}: the canvas, the line beside Next and Add all give the one sentence, and the console the error`, async () => {
+      const { page } = await mount({ ...deps(), loadRetry: noWait });
+      const editor = byId("b-editor").textContent!;
+      expect(editor).toContain(sentence);
+      expect(byId("b-next-reason").textContent).toBe(sentence);
+      if (sentence === EDITOR_BROKEN) {
+        expect(editor).not.toMatch(/connection/i);
+        expect(sentence).not.toMatch(/connection/i);
+      }
+      expect(logged).toHaveBeenCalledTimes(1);
+      expect(logged.mock.calls[0]![0]).toMatch(/^Problem Setter: /);
+      expect(logged.mock.calls[0]).toContain(error());
+      byId<HTMLTextAreaElement>("b-paste-box").value = "CCO";
+      await click(page, byId("b-paste-add"));
+      expect(byId("b-import-report").textContent).toContain(sentence);
+      expect(byId("b-import-report").textContent).not.toContain(EDITOR_LOADING);
+    });
+  }
+
+  it("Add while the canvas is still loading still says it is loading", async () => {
+    const code = gate();
+    const root = document.createElement("main");
+    document.body.append(root);
+    const page = mountBuilder(root, {
+      loadSurface: () => code.promise, createSurface: async () => new FakeBuilderSurface(), nameLookup: { lookup: async () => undefined },
+      smilesPasteDeps: async () => oclDeps, download: () => undefined, confirm: () => true, saveDelayMs: 0, storage: new MemoryStorage()
+    });
+    mounted.push({ page, surface: undefined as unknown as FakeBuilderSurface, root, downloads: [], storage: undefined });
+    byId<HTMLTextAreaElement>("b-paste-box").value = "CCO";
+    byId("b-paste-add").click();
+    while (byId("b-import-report").textContent === "") await new Promise(resolve => setTimeout(resolve, 5));
+    expect(byId("b-import-report").textContent).toContain(EDITOR_LOADING);
+    code.open();
+    await page.ready;
+    expect(logged).not.toHaveBeenCalled();
+  });
+});
+
+describe("U: a tab writes or removes only its own draft", () => {
+  /** A saved Step 2 draft with one problem and a hint, and the newer draft another tab saves over it. */
+  async function drafts() {
+    const storage = new MemoryStorage();
+    const { page, surface } = await mount({ storage });
+    place(surface, ACETONE);
+    await next(page);
+    type(tiles()[0]!.querySelector<HTMLInputElement>(".b-hint")!, "a ketone");
+    await page.settle();
+    page.dispose();
+    mounted = [];
+    document.body.replaceChildren();
+    return { storage, own: storage.getItem(DRAFT_KEY)!, newer: storage.getItem(DRAFT_KEY)!.replace("a ketone", "newer hint") };
+  }
+  /** A page whose canvas is not awaited; saves wait a minute unless flushed. */
+  function start(deps: Partial<BuilderDeps> & { storage: MemoryStorage }): BuilderPage {
+    const root = document.createElement("main");
+    document.body.append(root);
+    const page = mountBuilder(root, {
+      createSurface: async (_host, initial) => new FakeBuilderSurface(initial), nameLookup: { lookup: async smiles => NAMES[smiles] },
+      smilesPasteDeps: async () => oclDeps, download: () => undefined, confirm: () => true, saveDelayMs: 60_000, ...deps
+    });
+    mounted.push({ page, surface: undefined as unknown as FakeBuilderSurface, root, downloads: [], storage: deps.storage });
+    return page;
+  }
+  const hideAndLeave = () => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    try {
+      document.dispatchEvent(new Event("visibilitychange"));
+    } finally {
+      delete (document as { visibilityState?: string }).visibilityState;
+    }
+    window.dispatchEvent(new Event("pagehide"));
+  };
+  const hints = (storage: MemoryStorage) => (JSON.parse(storage.getItem(DRAFT_KEY)!).problems as { hint: string }[]).map(problem => problem.hint);
+  const unmount = () => {
+    for (const entry of mounted) entry.page.dispose();
+    mounted = [];
+    document.body.replaceChildren();
+  };
+
+  it("an idle tab's blank canvas, published late, leaves the draft another tab saved", async () => {
+    const { storage, newer } = await drafts();
+    storage.removeItem(DRAFT_KEY);
+    const canvas = new FakeBuilderSurface();
+    canvas.ready = false;
+    canvas.document = undefined;
+    const page = start({ storage, createSurface: async () => canvas });
+    await page.ready;
+    storage.setItem(DRAFT_KEY, newer);
+    canvas.document = emptyGameDocument("late");
+    canvas.ready = true;
+    canvas.selectTool("bond-1");
+    hideAndLeave();
+    await page.settle();
+    expect(storage.getItem(DRAFT_KEY)).toBe(newer);
+  });
+
+  it("a restored Step 2 whose cuts are checked again, unchanged, leaves the draft another tab saved meanwhile", async () => {
+    const { storage, newer } = await drafts();
+    const opened = gate();
+    const page = start({ storage, createSurface: async (_host, initial) => { await opened.promise; return new FakeBuilderSurface(initial); } });
+    storage.setItem(DRAFT_KEY, newer);
+    opened.open();
+    await page.ready;
+    await page.settle();
+    expect(page.step).toBe(2);
+    expect(byId<HTMLButtonElement>("b-done").disabled).toBe(false);
+    hideAndLeave();
+    expect(storage.getItem(DRAFT_KEY)).toBe(newer);
+  });
+
+  it("a restored draft that reads differently once rebuilt and checked is not written, and the next edit is", async () => {
+    const storage = new MemoryStorage();
+    const first = await mount({ storage });
+    const [ester, ketone] = place(first.surface, "CCOC(C)=O", "CC(C)=O");
+    await next(first.page);
+    const id = Object.values(first.page.state.problems).find(problem => problem.objectId === ester)!.id;
+    const cut = first.page.state.problems[id]!.cuts[0]!;
+    tileOf(first.page, ester!).querySelector<SVGElement>(`[data-bond="${cut}"]`)!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await first.page.settle();
+    unmount();
+    const newer = storage.getItem(DRAFT_KEY)!.replace(/"hint":""/, '"hint":"newer hint"');
+    expect(newer).toContain("newer hint");
+    const opened = gate();
+    const real = createBuilderChecks();
+    // The editor publishes its own copy of the drawing (here without the ketone), and the moved cuts are refused.
+    const page = start({
+      storage, checks: { ...real, checkCuts: async () => ({ status: "refused", reason: CANNOT_JOIN }) },
+      createSurface: async (_host, initial) => {
+        await opened.promise;
+        return new FakeBuilderSurface({ ...initial!, pages: initial!.pages.map(entry => ({ ...entry, objects: entry.objects.filter(object => object.id !== ketone) })) });
+      }
+    });
+    storage.setItem(DRAFT_KEY, newer);
+    opened.open();
+    await page.ready;
+    await page.settle();
+    expect(Object.values(page.state.problems).map(problem => problem.objectId)).toEqual([ester]);
+    expect(page.state.problems[id]!.cutsNote).toBe(SAVED_CUTS_NOTE);
+    hideAndLeave();
+    expect(storage.getItem(DRAFT_KEY)).toBe(newer);
+    // This tab's own edit is written, whole.
+    type(tileOf(page, ester!).querySelector<HTMLInputElement>(".b-hint")!, "this tab's edit");
+    hideAndLeave();
+    expect(hints(storage)).toEqual(["this tab's edit"]);
+    real.dispose();
+  });
+
+  it("Start over while the canvas loads leaves a draft another tab saved since", async () => {
+    const { storage, newer } = await drafts();
+    const code = gate();
+    const page = start({ storage, loadSurface: () => code.promise });
+    storage.setItem(DRAFT_KEY, newer);
+    byId("b-start-over").click();
+    expect(storage.getItem(DRAFT_KEY)).toBe(newer);
+    code.open();
+    await page.ready;
+    await page.settle();
+    hideAndLeave();
+    expect(storage.getItem(DRAFT_KEY)).toBe(newer);
+  });
+
+  it("a drawing the editor refuses to reopen leaves a draft another tab saved since", async () => {
+    const { storage, newer } = await drafts();
+    const code = gate();
+    const page = start({
+      storage, loadSurface: () => code.promise,
+      createSurface: async (_host, initial) => {
+        if (initial) throw Object.assign(new Error("changed on the way in"), { name: DRAFT_RESTORE_REFUSED });
+        return new FakeBuilderSurface();
+      }
+    });
+    storage.setItem(DRAFT_KEY, newer);
+    code.open();
+    await page.ready;
+    await page.settle();
+    expect(byId("b-notice").textContent).toBe(DRAFT_RESTORE_REFUSED_NOTICE);
+    hideAndLeave();
+    expect(storage.getItem(DRAFT_KEY)).toBe(newer);
+  });
+
+  it("Start over before the editor is ready: its own draft goes, the canvas opens empty with Next off, and nothing is written", async () => {
+    const { storage, newer } = await drafts();
+    const created = gate<FakeBuilderSurface>();
+    const page = start({
+      storage,
+      createSurface: async (_host, initial) => {
+        const canvas = new FakeBuilderSurface(initial);
+        canvas.ready = false;
+        // As the editor: nothing to clear until it is ready.
+        const newProblem = canvas.newProblem.bind(canvas);
+        canvas.newProblem = () => { if (canvas.ready) newProblem(); };
+        created.open(canvas);
+        return canvas;
+      }
+    });
+    const canvas = await created.promise;
+    // The page holds the canvas, and waits for it to be ready.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    byId("b-start-over").click();
+    expect(storage.getItem(DRAFT_KEY)).toBeNull();
+    storage.setItem(DRAFT_KEY, newer);
+    hideAndLeave();
+    expect(storage.getItem(DRAFT_KEY)).toBe(newer);
+    canvas.ready = true;
+    canvas.selectTool("bond-1");
+    expect(canvas.document!.pages.flatMap(entry => entry.objects)).toEqual([]);
+    expect(byId<HTMLButtonElement>("b-next").disabled).toBe(true);
+    expect(byId("b-next-reason").textContent).toBe(NO_MOLECULES);
+    await page.settle();
+    hideAndLeave();
+    expect(storage.getItem(DRAFT_KEY)).toBe(newer);
+  });
+
+  it("Start over removes this tab's own draft, and a reload straight after opens empty", async () => {
+    const { storage } = await drafts();
+    const { page, surface } = await mount({ storage });
+    expect(page.step).toBe(2);
+    await click(page, byId("b-start-over"));
+    hideAndLeave();
+    expect(storage.getItem(DRAFT_KEY)).toBeNull();
+    expect(surface.canClear).toBe(false);
+    unmount();
+    const again = await mount({ storage });
+    expect(again.page.step).toBe(1);
+    expect(again.surface.canClear).toBe(false);
+    expect(byId("b-notice").textContent).toBe("");
+  });
+
+  it("saves an edit undone back to the state it loaded", async () => {
+    const { storage } = await drafts();
+    const { page } = await mount({ storage });
+    const hint = tiles()[0]!.querySelector<HTMLInputElement>(".b-hint")!;
+    type(hint, "changed");
+    await page.settle();
+    expect(hints(storage)).toEqual(["changed"]);
+    type(hint, "a ketone");
+    await page.settle();
+    expect(hints(storage)).toEqual(["a ketone"]);
+  });
+
+  it("a set emptied by hand removes this tab's draft, and leaves one another tab saved since", async () => {
+    const { storage, newer } = await drafts();
+    storage.removeItem(DRAFT_KEY);
+    const { page, surface } = await mount({ storage });
+    const [first] = place(surface, ACETONE);
+    await page.settle();
+    expect(storage.getItem(DRAFT_KEY)).not.toBeNull();
+    surface.erase(first!);
+    await page.settle();
+    expect(storage.getItem(DRAFT_KEY)).toBeNull();
+    const [second] = place(surface, ACETONE);
+    await page.settle();
+    storage.setItem(DRAFT_KEY, newer);
+    surface.erase(second!);
+    await page.settle();
+    expect(storage.getItem(DRAFT_KEY)).toBe(newer);
+    // Drawn again: a real edit, written over the other tab's.
+    place(surface, ACETONE);
+    await page.settle();
+    expect(JSON.parse(storage.getItem(DRAFT_KEY)!).step).toBe(1);
+  });
+
+  it("tries a save that failed on full storage again, even with the same text", async () => {
+    const { storage } = await drafts();
+    const { page } = await mount({ storage });
+    const hint = tiles()[0]!.querySelector<HTMLInputElement>(".b-hint")!;
+    storage.failWith = Object.assign(new Error("exceeded the quota"), { name: "QuotaExceededError" });
+    type(hint, "kept");
+    await page.settle();
+    expect(byId("b-notice").textContent).toContain(STORAGE_FULL_NOTICE);
+    storage.failWith = undefined;
+    type(hint, "kept");
+    await page.settle();
+    expect(hints(storage)).toEqual(["kept"]);
+    expect(byId("b-notice").textContent).not.toContain(STORAGE_FULL_NOTICE);
+  });
+
+  it("saves the first edit after a corrupt draft was discarded", async () => {
+    const storage = new MemoryStorage();
+    storage.data.set(DRAFT_KEY, '{"format":"chemdraft-builder-draft.v1","step":2');
+    const { page, surface } = await mount({ storage });
+    expect(byId("b-notice").textContent).toContain(CORRUPT_DRAFT_NOTICE);
+    expect(storage.getItem(DRAFT_KEY)).toBeNull();
+    place(surface, ACETONE);
+    await page.settle();
+    unmount();
+    const again = await mount({ storage });
+    expect(countCanvasMolecules(again.surface.document!)).toBe(1);
+  });
+
+  /** A saved Step 2 draft with one problem whose name was never found, so a restore looks it up again. */
+  async function unnamed() {
+    const storage = new MemoryStorage();
+    const { page, surface } = await mount({ storage, nameLookup: { lookup: async () => undefined } });
+    place(surface, ACETONE);
+    await next(page);
+    unmount();
+    expect(JSON.parse(storage.getItem(DRAFT_KEY)!).problems[0].name).toBe("");
+    return storage;
+  }
+  const names = (storage: MemoryStorage) => (JSON.parse(storage.getItem(DRAFT_KEY)!).problems as { name: string }[]).map(problem => problem.name);
+
+  it("a name looked up after this tab's edit was flushed leaves the newer draft another tab saved meanwhile", async () => {
+    const storage = await unnamed();
+    const lookup = gate<string | undefined>();
+    const a = start({ storage, nameLookup: { lookup: () => lookup.promise } });
+    await a.ready;
+    type(tiles()[0]!.querySelector<HTMLInputElement>(".b-hint")!, "A hint");
+    hideAndLeave();
+    expect(hints(storage)).toEqual(["A hint"]);
+    const aRoot = mounted.find(entry => entry.page === a)!.root;
+    aRoot.remove();
+    const b = start({ storage, nameLookup: { lookup: async () => undefined } });
+    await b.ready;
+    type(tiles()[0]!.querySelector<HTMLInputElement>(".b-hint")!, "B hint");
+    await b.settle();
+    expect(hints(storage)).toEqual(["B hint"]);
+    lookup.open("acetone");
+    await a.settle();
+    expect(Object.values(a.state.problems).map(problem => problem.name)).toEqual(["acetone"]);
+    expect(hints(storage)).toEqual(["B hint"]);
+    expect(names(storage)).toEqual([""]);
+  });
+
+  it("a name looked up for a restored draft is saved when no other tab has saved, and survives a reload", async () => {
+    const storage = await unnamed();
+    await mount({ storage });
+    expect(names(storage)).toEqual(["acetone"]);
+    unmount();
+    const again = await mount({ storage, nameLookup: { lookup: async () => undefined } });
+    expect(Object.values(again.page.state.problems).map(problem => problem.name)).toEqual(["acetone"]);
+  });
+
+  it("an edit undone back to the state it loaded, after another tab saved, is written: the last edit wins", async () => {
+    const { storage, newer } = await drafts();
+    const { page } = await mount({ storage });
+    const hint = tiles()[0]!.querySelector<HTMLInputElement>(".b-hint")!;
+    type(hint, "changed");
+    await page.settle();
+    expect(hints(storage)).toEqual(["changed"]);
+    storage.setItem(DRAFT_KEY, newer);
+    type(hint, "a ketone");
+    await page.settle();
+    expect(hints(storage)).toEqual(["a ketone"]);
+  });
+
+  it("an edit whose save failed is still waiting: a later change the page made by itself writes it over another tab's draft", async () => {
+    const storage = await unnamed();
+    const lookup = gate<string | undefined>();
+    const page = start({ storage, nameLookup: { lookup: () => lookup.promise } });
+    await page.ready;
+    storage.failWith = Object.assign(new Error("exceeded the quota"), { name: "QuotaExceededError" });
+    type(tiles()[0]!.querySelector<HTMLInputElement>(".b-hint")!, "kept");
+    hideAndLeave();
+    expect(byId("b-notice").textContent).toContain(STORAGE_FULL_NOTICE);
+    expect(hints(storage)).toEqual([""]);
+    storage.failWith = undefined;
+    const newer = storage.getItem(DRAFT_KEY)!.replace('"hint":""', '"hint":"newer hint"');
+    storage.setItem(DRAFT_KEY, newer);
+    lookup.open("acetone");
+    await page.settle();
+    expect(hints(storage)).toEqual(["kept"]);
+    expect(names(storage)).toEqual(["acetone"]);
+    expect(byId("b-notice").textContent).not.toContain(STORAGE_FULL_NOTICE);
+  });
+
+  it("a canvas that does not serialize is not saved, with the denied notice, and the save never throws", async () => {
+    const storage = new MemoryStorage();
+    const { page, surface } = await mount({ storage });
+    place(surface, ACETONE);
+    await page.settle();
+    const before = storage.getItem(DRAFT_KEY);
+    expect(before).not.toBeNull();
+    const drawn = surface.document!;
+    const bracket = { id: "b1", type: "bracket", x: 0, y: 0, width: 10, height: 40 } as unknown as DocumentObject;
+    surface.commit({ ...drawn, pages: drawn.pages.map((entry, index) => (index === 0 ? { ...entry, objects: [...entry.objects, bracket] } : entry)) });
+    await page.settle();
+    hideAndLeave();
+    expect(storage.getItem(DRAFT_KEY)).toBe(before);
+    expect(byId("b-notice").textContent).toContain(STORAGE_DENIED_NOTICE);
+    // The bracket undone: the edit is saved, and the notice goes.
+    surface.undo();
+    place(surface, ACETONE);
+    await page.settle();
+    expect(countCanvasMolecules(deserializeDocument(JSON.parse(storage.getItem(DRAFT_KEY)!).document))).toBe(2);
+    expect(byId("b-notice").textContent).not.toContain(STORAGE_DENIED_NOTICE);
+  });
+
+  it("with real edits in two tabs, the last edit wins", async () => {
+    const { storage, newer } = await drafts();
+    const { page } = await mount({ storage });
+    const hint = tiles()[0]!.querySelector<HTMLInputElement>(".b-hint")!;
+    // The other tab edits, then this one: this one's is written.
+    storage.setItem(DRAFT_KEY, newer);
+    type(hint, "this tab's edit");
+    await page.settle();
+    expect(hints(storage)).toEqual(["this tab's edit"]);
+    // The other tab edits again; this one, idle, leaves it.
+    storage.setItem(DRAFT_KEY, newer);
+    hideAndLeave();
+    expect(storage.getItem(DRAFT_KEY)).toBe(newer);
+    // Then this tab edits, back to the text it loaded: written, as the last edit.
+    type(hint, "a ketone");
+    await page.settle();
+    expect(hints(storage)).toEqual(["a ketone"]);
   });
 });

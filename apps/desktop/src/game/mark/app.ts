@@ -393,6 +393,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   let fragmentInfo: string | null = null;
   /** That the current deal holds a card its answer does not use (fragmentCheck.ts dealHasSpareCard), or null; set when dealt, shown beside fragmentInfo. */
   let spareCardNotice: string | null = null;
+  /** That the last page layout left spareCardNotice out (a short sideways phone, to keep the board's size); decided afresh by every layout. */
+  let spareCardHidden = false;
   /**
    * The click notice: why the player's last action in Fragments mode did nothing (a refused join or break, a dead
    * end), or null. One rule keeps it from going stale: it lives until
@@ -1030,7 +1032,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
 
   function updateFragmentNotice(): void {
     const fragments = shownMode() === "fragments";
-    const dealChanged = setFragmentDealNotice(true);
+    const dealChanged = setFragmentDealNotice(!spareCardHidden);
     // Why the player's last action did nothing (clickNoticeText). It answers an action, so it takes no part in the
     // page layout: appearing, changing or clearing never moves, rescales or re-deals a card.
     if (isMatched) clickNoticeText = null;
@@ -1725,12 +1727,21 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       });
       const beforeSpare = boardSize(withoutSpare);
       const afterSpare = boardSize(withSpare);
-      if (afterSpare.width < beforeSpare.width || afterSpare.height < beforeSpare.height) {
-        spareCardNotice = null;
+      spareCardHidden = afterSpare.width < beforeSpare.width || afterSpare.height < beforeSpare.height;
+      if (spareCardHidden) {
         setFragmentDealNotice(false);
         layout = withoutSpare;
       } else layout = withSpare;
-    } else layout = measureLayout();
+    } else {
+      // Anywhere else a line an earlier layout left out is no longer left out: the deal's notices are written again in
+      // full (a spare-card line only if this deal has a spare card; the flag may be left from an earlier deal), before
+      // the page is measured.
+      if (spareCardHidden) {
+        spareCardHidden = false;
+        setFragmentDealNotice(true);
+      }
+      layout = measureLayout();
+    }
     const before = JSON.stringify(fragmentPage);
     const oldViewport = fragmentPage?.viewport;
     fragmentPage = layout;

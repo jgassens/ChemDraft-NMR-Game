@@ -18,10 +18,13 @@
  * - Paste: the editor has no paste of its own here (windowPaste: false). The page takes a paste only while the
  *   canvas or the paste box has focus, so the name, hint and other text boxes keep their native paste.
  * - Drafts: a saved drawing the editor refuses to reopen unchanged (DraftRestoreRefused) is cleared with one
- *   line; a saved Step 2 is rebuilt from the document the editor published. Saves are flushed on pagehide and
- *   when the page is hidden.
+ *   line; a saved Step 2 is rebuilt from the document the editor published. A save still waiting is flushed on
+ *   pagehide and when the page is hidden. A tab with no canvas (loading, retrying or failed) writes no draft. A
+ *   save looks at what is stored (draft.ts, draftStore): an edit is written, the last edit winning, but a change
+ *   the page made by itself never goes over another tab's newer draft.
  * - A canvas code file that will not load (chunkReload.ts) is tried twice more, unless Start over or dispose comes
- *   first. A canvas still missing says so, with a Reload button; the page never reloads itself.
+ *   first. A canvas still missing says so, with a Reload button; the page never reloads itself. Only a file that
+ *   would not load is blamed on the connection; any other failure says the canvas did not start.
  */
 import type { ChemDraftDocument } from "@chemdraft/chem-core";
 import { DRAFT_RESTORE_REFUSED, markToolForKey, type DrawTool, type EditorSurface } from "../../mark/drawSurface";
@@ -35,10 +38,10 @@ import { countCanvasMolecules, readCanvas, TOO_MANY_MOLECULES, type BuilderMolec
 import { limitName, MAX_PROBLEM_NAME_LENGTH } from "../core/limits";
 import { MAX_BUILDER_PROBLEMS, type BuilderSetIssue } from "../core/writeStructuresFile";
 import { appendSourceWithMarks, importSourceDocument, notesWithCarriedMarks } from "./appendSource";
-import { loadStylesheet, loadWithRetry, type ChunkRetryOptions } from "./chunkReload";
+import { isChunkLoadError, loadStylesheet, loadWithRetry, type ChunkRetryOptions } from "./chunkReload";
 import { DraggableLevels } from "./drag";
 import { depictTargetSmiles, drawTile, zoomScale, ZOOM_HIT_INSET } from "./depiction";
-import { clearDraft, draftOfState, loadDraft, saveDraft, type Draft } from "./draft";
+import { draftOfState, draftStore, loadDraft, type Draft } from "./draft";
 import { BUILDER_BODY_HTML, BUILDER_PAGE_TITLE } from "./markup";
 import { installBuilderScrollIndicators } from "./scrollIndicator";
 import {
@@ -91,7 +94,10 @@ export const DONE_HOW_TO = [
 export const START_OVER_QUESTION = "Start over? This deletes the canvas, every problem and its edits.";
 export const NO_MOLECULES = "Add a molecule to the canvas first.";
 export const EDITOR_LOADING = "The drawing canvas is still loading.";
+/** A file of the canvas's code that would not load (chunkReload.ts). */
 export const EDITOR_FAILED = "The drawing canvas could not be loaded. Check the connection and reload the page.";
+/** Any other failure of the canvas: its code loaded, so the connection is not to blame. */
+export const EDITOR_BROKEN = "The drawing canvas did not start. Reload the page, or try an up-to-date browser.";
 export const NOT_FOCUSED_PASTE = "Click the canvas or the paste box first, then paste.";
 export const DRAFT_RESTORE_REFUSED_NOTICE = "Your saved drawing could not be reopened unchanged, so it was cleared.";
 export const DRAFT_BACK = "Your saved draft is back.";
@@ -107,6 +113,8 @@ export const DONE_NOT_CHECKED = "Done is available once every problem has been c
 export const DONE_RESTORING = "Reopening your saved problems…";
 export const DONE_CHECKING_SET = "Checking the set…";
 export const SET_CHANGED = "The set changed while it was being checked, so nothing was downloaded. Press Done again.";
+/** Replaces Done's report once the set has changed since the file it offers was made. */
+export const DONE_STALE = "The set changed after structures.js was made. Press Done for a new file.";
 const COMMIT_WAIT_MS = 5000;
 
 export interface BuilderPage {
@@ -187,7 +195,8 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
   let state: BuilderState = emptyState();
   let step: 1 | 2 = 1;
   let surface: BuilderSurface | undefined;
-  let surfaceFailed = false;
+  /** Why the canvas failed for good (EDITOR_FAILED or EDITOR_BROKEN); undefined while it loads or once it is up. */
+  let canvasFailure: string | undefined;
   let disposed = false;
   /** Bumped by Start over: imports and reads begun before it are dropped. */
   let generation = 0;
@@ -238,6 +247,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
   if (loaded.status === "loaded") restored = loaded.draft;
   else if (loaded.status === "corrupt") setNotice("draft-read", loaded.notice);
   else if (loaded.status === "denied") setNotice("storage", loaded.notice);
+  const store = draftStore(deps.storage, loaded.status === "loaded" ? loaded.text : null);
   /**
    * The name typed after each pasted SMILES, by the canvas molecule object it became (the editor never reissues an
    * object id): Next makes it the problem's name (reconcile). Saved in the draft; emptied by Start over.
@@ -246,29 +256,60 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
   /** A saved Step 2 waits for the editor's published document before its tiles are built; Done waits too. */
   let restorePending = restored?.step === 2 && !!restored.document;
 
+  /** The success report of the last Done, and the set its file was made from (as JSON). */
+  let doneShown: { report: HTMLElement; set: string } | undefined;
+  /** An edit after a successful Done: its report (and Download again) would offer a file of the set before the edit. */
+  const staleDone = () => {
+    if (!doneShown?.report.isConnected || JSON.stringify(builderSetOf(state).set) === doneShown.set) return;
+    doneShown = undefined;
+    const line = doc.createElement("p");
+    line.className = "b-report-heading b-refused";
+    line.textContent = DONE_STALE;
+    doneReport.replaceChildren(line);
+  };
+
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let lastDocument: ChemDraftDocument | undefined = restored?.document;
-  const saveNow = () => {
-    if (saveTimer !== undefined) clearTimeout(saveTimer);
-    saveTimer = undefined;
-    // No canvas, nothing to edit: a write could only put this tab's old draft over another tab's newer one.
-    if (disposed || surfaceFailed) return;
+  /** Start over came before the canvas was ready: it is cleared as soon as it is, and saved as empty until then. */
+  let clearOnReady = false;
+  /** The tutor has edited since the last save that succeeded. */
+  let editPending = false;
+  /** The editor has published a document the page took: the next one is an edit. */
+  let editorPublished = false;
+  const pageDraft = (): Draft => {
     const problems = Object.values(state.problems).map(problemEdits);
     // A saved Step 2 whose canvas never came up to rebuild it is still a Step 2 draft: a reload rebuilds it.
     const unbuilt = restored?.step === 2 && !!lastDocument && !surface?.ready;
-    const failure = saveDraft(deps.storage, draftOfState(restorePending || unbuilt ? 2 : step, surface?.document ?? lastDocument, state, problems, typedNames));
+    const document = clearOnReady ? undefined : surface?.document ?? lastDocument;
+    return draftOfState(restorePending || unbuilt ? 2 : step, document, state, problems, typedNames);
+  };
+  const saveNow = () => {
+    if (saveTimer !== undefined) clearTimeout(saveTimer);
+    saveTimer = undefined;
+    // No canvas (loading, retrying or failed), nothing to edit: a write could only put this tab's old draft over
+    // another tab's newer one.
+    if (disposed || !surface) return;
+    const failure = store.save(pageDraft(), editPending);
+    if (failure === undefined) editPending = false;
     setNotice("storage", failure);
   };
-  const scheduleSave = () => {
+  /**
+   * Save soon. `edit` false: a change the page made by itself (a check's answer, a name looked up, the editor's
+   * first document), written only while no other tab has saved since (draftStore).
+   */
+  const scheduleSave = (edit = true) => {
     if (disposed) return;
+    if (edit) editPending = true;
     editVersion++;
+    staleDone();
     if (saveTimer !== undefined) clearTimeout(saveTimer);
     saveTimer = setTimeout(saveNow, deps.saveDelayMs ?? 400);
   };
   cleanup.push(() => { if (saveTimer !== undefined) clearTimeout(saveTimer); });
-  // A reload, a closed tab or a phone switching apps must not lose the last edit.
-  listen(win, "pagehide", () => saveNow());
-  listen(doc, "visibilitychange", () => { if (doc.visibilityState === "hidden") saveNow(); });
+  // A reload, a closed tab or a phone switching apps must not lose the last edit. Only a save still waiting is
+  // flushed: an idle tab has nothing to write.
+  listen(win, "pagehide", () => { if (saveTimer !== undefined) saveNow(); });
+  listen(doc, "visibilitychange", () => { if (doc.visibilityState === "hidden" && saveTimer !== undefined) saveNow(); });
 
   // ---------------------------------------------------------------------------------------------------------
   // Step 1: the canvas
@@ -286,7 +327,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     for (const button of toolButtons) button.setAttribute("aria-pressed", String(ready && button.dataset.builderTool === tool));
     const document = surface?.document;
     const count = document ? countCanvasMolecules(document) : 0;
-    const reason = surfaceFailed ? EDITOR_FAILED : !ready ? EDITOR_LOADING : reading ? READING : count === 0 ? NO_MOLECULES : "";
+    const reason = canvasFailure ?? (!ready ? EDITOR_LOADING : reading ? READING : count === 0 ? NO_MOLECULES : "");
     nextButton.disabled = reason !== "" || restorePending;
     nextReason.textContent = restorePending && reason === "" ? DONE_RESTORING : reason;
   };
@@ -371,7 +412,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
   const append = (result: ImportResult, undoLabel: string, source: ChemDraftDocument | undefined): string | undefined => {
     if (result.molecules.length === 0) return undefined;
     const live = surface;
-    if (!live?.ready) return EDITOR_LOADING;
+    if (!live?.ready) return canvasFailure ?? EDITOR_LOADING;
     if (frozen || step !== 1) return READING_BUSY;
     // One page per molecule, with the charge and radical marks that belong to it: the editor places each page as
     // its own block, clear of the rest, so molecules that arrive at one spot (every pasted SMILES does) or from
@@ -526,7 +567,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
       state = updateProblem(state, problemId, { name });
       const input = tiles.get(problemId)?.name;
       if (input && input.value === "") input.value = name;
-      scheduleSave();
+      scheduleSave(false);
     }));
   };
 
@@ -661,6 +702,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     if (problem.stereoRemoved) parts.push(problem.stereoRemoved === "E/Z" ? "E/Z removed by you: the game plays it with an open double bond." : "Stereo removed by you: the game plays it without its configuration.");
     if (problem.unchecked && !busy(problem)) parts.push(NOT_CHECKED);
     if (problem.cutsNote) parts.push(problem.cutsNote);
+    if (problem.startNote) parts.push(problem.startNote);
     if (message) parts.push(message);
     return parts.join(" ");
   };
@@ -695,7 +737,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
       state = updateProblem(state, problemId, { ...change, checking: false });
       refreshTile(problemId);
       updateDone();
-      scheduleSave();
+      scheduleSave(false);
     };
     void track((async () => {
       let savedNote: string | undefined;
@@ -765,7 +807,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
         scheduleSave();
       }
       refreshTile(problemId, from === "tile" ? bond : undefined);
-      if (from === "zoom" && zoomProblem === problemId) zoomView.querySelector<SVGElement>(`[data-bond="${bond}"]`)?.focus();
+      if (from === "zoom" && zoomProblem === problemId) focusInZoom(`[data-bond="${bond}"]`);
       updateDone();
     })());
   };
@@ -781,9 +823,9 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
       return;
     }
     view.message = undefined;
-    state = updateProblem(state, problemId, { startAtom: atom });
+    state = updateProblem(state, problemId, { startAtom: atom, startNote: undefined });
     refreshTile(problemId, undefined, from === "tile" ? atom : undefined);
-    if (from === "zoom" && zoomProblem === problemId) zoomView.querySelector<SVGElement>(`[data-atom="${atom}"]`)?.focus();
+    if (from === "zoom" && zoomProblem === problemId) focusInZoom(`[data-atom="${atom}"]`);
     scheduleSave();
     updateDone();
   };
@@ -981,12 +1023,44 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
   // ---------------------------------------------------------------------------------------------------------
   // The enlarged cut view: one molecule, scaled so that no two bonds' tap targets overlap, scrolling as needed.
 
+  /**
+   * Where the view was scrolled to over the drawing last shown in it, so that the same problem drawn again (after a
+   * tap) keeps its place; emptied when Zoom opens, so it opens at the top left.
+   */
+  let zoomPlace: { left: number; top: number; width: number; height: number; scale: number; x: number; y: number } | undefined;
+  /** The scale of the drawing in the view now, if any. */
+  let zoomScaleShown: number | undefined;
+  /** Where a drawing in the view starts, in the view's scrolled content. */
+  const zoomOrigin = (drawing: Element) => {
+    const box = drawing.getBoundingClientRect();
+    const frame = zoomView.getBoundingClientRect();
+    return { x: box.left - frame.left + zoomView.scrollLeft, y: box.top - frame.top + zoomView.scrollTop };
+  };
+  /** Focus an atom or bond in Zoom after a tap: the view stays where it is, unless no part of the focus is in sight. */
+  const focusInZoom = (selector: string) => {
+    const target = zoomView.querySelector<SVGElement>(selector);
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    const box = target.getBoundingClientRect();
+    const frame = zoomView.getBoundingClientRect();
+    if (box.right <= frame.left || box.left >= frame.right || box.bottom <= frame.top || box.top >= frame.bottom) {
+      target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    }
+  };
+
   const renderZoom = (focusBond?: number, focusAtom?: number) => {
     const problem = zoomProblem ? state.problems[zoomProblem] : undefined;
     if (!problem) return;
     const view = tiles.get(problem.id);
     zoomTitle.textContent = `Cut bonds: ${problem.name.trim() || "this problem"}`;
     zoomStatus.textContent = statusText(problem, view?.message);
+    // Read before the view is emptied: an empty view loses its scroll position, and its width can differ.
+    const viewWidth = zoomView.clientWidth;
+    const shown = zoomView.querySelector(".b-zoom-structure");
+    if (shown && zoomScaleShown !== undefined) {
+      zoomPlace = { left: zoomView.scrollLeft, top: zoomView.scrollTop, width: viewWidth, height: zoomView.clientHeight, scale: zoomScaleShown, ...zoomOrigin(shown) };
+    }
+    zoomScaleShown = undefined;
     zoomView.replaceChildren();
     const fragments = problem.smiles && !problem.checking ? fragmentsOf(problem) : undefined;
     const depiction = problem.smiles ? depictTargetSmiles(problem.smiles) : undefined;
@@ -999,7 +1073,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     }
     // As large as fills the view's width and the window's height left for it (the card's head and the pieces
     // line take the rest); nothing is known when the view is not laid out (tests), and the parting scale holds.
-    const scale = zoomScale(depiction, { width: Math.max(0, zoomView.clientWidth - 24), height: Math.max(0, win.innerHeight - 200) });
+    const scale = zoomScale(depiction, { width: Math.max(0, viewWidth - 24), height: Math.max(0, win.innerHeight - 200) }, fragments.startHere !== null);
     const drawing = drawTile(doc, problem.smiles, fragments, problem.name, { scale, hitInset: ZOOM_HIT_INSET, startAtom: problem.startAtom });
     drawing.element.classList.add("b-zoom-structure");
     drawing.element.setAttribute("data-scale", scale.toFixed(3));
@@ -1008,12 +1082,23 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     pieces.className = "b-pieces";
     pieces.textContent = piecesText(fragments);
     zoomView.append(pieces);
+    zoomScaleShown = scale;
+    if (zoomPlace) {
+      // Back where it was; at another scale, the point at the view's centre stays at the centre.
+      const place = zoomPlace;
+      const ratio = scale / place.scale;
+      const origin = zoomOrigin(drawing.element);
+      zoomView.scrollLeft = Math.max(0, (place.left + place.width / 2 - place.x) * ratio + origin.x - place.width / 2);
+      zoomView.scrollTop = Math.max(0, (place.top + place.height / 2 - place.y) * ratio + origin.y - place.height / 2);
+    }
     if (focusBond !== undefined) zoomView.querySelector<SVGElement>(`[data-bond="${focusBond}"]`)?.focus();
     if (focusAtom !== undefined) zoomView.querySelector<SVGElement>(`[data-atom="${focusAtom}"]`)?.focus();
   };
   const openZoom = (problemId: string, opener: HTMLElement) => {
     zoomProblem = problemId;
     zoomOpener = opener;
+    zoomPlace = undefined;
+    zoomScaleShown = undefined;
     zoom.hidden = false;
     step2.toggleAttribute("inert", true);
     renderZoom();
@@ -1265,6 +1350,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
       again.textContent = "Download again";
       again.addEventListener("click", () => deps.download(text, "structures.js"));
       doneReport.append(heading, how, again);
+      doneShown = { report: heading, set: JSON.stringify(set) };
     })());
   });
 
@@ -1289,7 +1375,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     generation++;
     for (const wait of [...commitWaits]) wait.finish(true);
     checks.cancel(SET_TILE);
-    clearDraft(deps.storage);
+    store.remove();
     // A canvas still loading must open empty, not the drawing just discarded.
     restored = undefined;
     clearProblems();
@@ -1301,8 +1387,10 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     setReadRefusal(undefined);
     pasteBox.value = "";
     setNotice("draft-read", undefined);
-    surface?.newProblem();
-    lastDocument = surface?.document;
+    // A canvas not ready yet has nothing to clear: it is cleared once it is (clearIfStartedOver).
+    if (surface?.ready) surface.newProblem();
+    else clearOnReady = true;
+    lastDocument = clearOnReady ? undefined : surface?.document;
     showStep(1);
     updateStep1();
     scheduleSave();
@@ -1322,7 +1410,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
 
   /** The editor refused to reopen the saved drawing unchanged: the whole draft goes, with one plain line. */
   const discardRestoredDraft = () => {
-    clearDraft(deps.storage);
+    store.remove();
     restored = undefined;
     restorePending = false;
     lastDocument = undefined;
@@ -1357,6 +1445,7 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
       return;
     }
     lastDocument = document;
+    editorPublished = true;
     const outcome = readSnapshot(document);
     if (outcome.status === "refused") {
       // The edits stay as placeholders for Next; the tutor sees why the canvas cannot be read.
@@ -1370,14 +1459,16 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     updateStep1();
   };
 
-  const failCanvas = () => {
+  const failCanvas = (error: unknown) => {
     if (disposed) return;
-    surfaceFailed = true;
+    console.error("Problem Setter: the drawing canvas failed.", error);
+    // Only a file that would not load is a matter of the connection.
+    canvasFailure = isChunkLoadError(error) ? EDITOR_FAILED : EDITOR_BROKEN;
     restorePending = false;
     const failed = doc.createElement("div");
     failed.className = "b-editor-loading";
     const text = doc.createElement("p");
-    text.textContent = EDITOR_FAILED;
+    text.textContent = canvasFailure;
     const reload = doc.createElement("button");
     reload.type = "button";
     reload.className = "b-button b-primary b-reload";
@@ -1416,8 +1507,8 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
         discardRestoredDraft();
         created = await deps.createSurface(editorHost, undefined);
       }
-    } catch {
-      failCanvas();
+    } catch (error) {
+      failCanvas(error);
       return;
     }
     if (disposed) {
@@ -1427,14 +1518,29 @@ export function mountBuilder(root: HTMLElement, deps: BuilderDeps): BuilderPage 
     surface = created;
     editorHost.querySelector(".b-editor-loading")?.remove();
     if (restored) setNotice("draft-read", DRAFT_BACK);
-    cleanup.push(created.subscribe(() => {
-      updateStep1();
+    // Start over came before the canvas was ready: it opens empty, before anything is saved or Next is enabled.
+    const clearIfStartedOver = () => {
+      if (!clearOnReady || !created.ready) return;
+      clearOnReady = false;
+      created.newProblem();
+    };
+    clearIfStartedOver();
+    /** Take and save the editor's document: the first one (the one it opened with too) is the editor's, not an edit. */
+    const takeDocument = () => {
       const document = created.document;
-      if (document && document !== lastDocument && created.ready && !restorePending) {
+      if (!document || !created.ready || restorePending) return;
+      if (document !== lastDocument) {
         lastDocument = document;
-        scheduleSave();
+        scheduleSave(editorPublished);
       }
+      editorPublished = true;
+    };
+    cleanup.push(created.subscribe(() => {
+      clearIfStartedOver();
+      updateStep1();
+      takeDocument();
     }));
+    takeDocument();
     if ((step as 1 | 2) === 2) created.setActive(false);
     updateStep1();
     if (restorePending) await rebuildRestoredStep2(created);
