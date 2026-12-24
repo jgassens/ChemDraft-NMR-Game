@@ -49,6 +49,12 @@
  * fragments or of one fragment (a chain closing on itself): the bond is made and ChemDraft lays the
  * cluster out again as a ring. It is refused for two open valences of one atom, and for atoms already
  * bonded. Dragging a cluster, and the placement above.
+ *
+ * The build area (a player setting; buildArea.ts): with a `buildAnchor`, the build piece is the cluster that holds
+ * the anchor fragment. It lies in the build area and every other card in the tray; a join must have one of its two
+ * open valences on the build piece, which stays where it is whatever its size; a break leaves the part with the
+ * anchor in place and sends the other part to the tray; `current` is always the anchor. Placement is the same
+ * routine with two zones instead of one (Zone): every step of settle runs in each zone, at one world scale.
  */
 import { applyPatch, applyPatches, type ChemDraftDocument, type DocumentPatch, type MoleculeAtom, type MoleculeBond, type MoleculeObject } from "@chemdraft/chem-core";
 import { atomicNumberForElementSymbol } from "@chemdraft/chem-core";
@@ -56,7 +62,8 @@ import { atomImplicitHydrogenCount, moleculeLayoutLabelBoxes } from "@chemdraft/
 import { relayoutMolfile2D } from "@chemdraft/ocl-adapter";
 import { applyNativeMoleculeEngineRelayout, cleanUpNativeMolecules2d } from "../../documentWorkflow";
 import type { AssembledGraph } from "./assembledStructure";
-import { dealCards, SCALE_FLOOR, SCALE_STEPS } from "./fragmentDeal";
+import { BUILD_AREA_DROP_HINT, BUILD_AREA_JOIN_NOTICE, BUILD_ZONE_BOTTOM_INSET, buildZones, pointInBox, type BuildZones } from "./buildArea";
+import { DEAL_MARGIN, dealCards, SCALE_FLOOR, SCALE_STEPS } from "./fragmentDeal";
 import { isHydrogenTemplate, OPEN_VALENCE, type FragmentTemplate } from "./fragments";
 import {
   combinedAtomId, DRAWING_ZOOM, documentBondLength, emptyGameDocument, nativeMolecule, normalizedNitroGroups, pageMolecules, withGraph, type Point
@@ -340,6 +347,23 @@ interface Snapshot {
   scale: number;
   /** The hydrogen auto-fill hold that went with this state (fillHeld): Undo puts it back with the state. */
   fillHeld: boolean;
+  /** Whether the board was in build mode then. The mode is not part of the step: Undo only reads this to make `current` right. */
+  built: boolean;
+  /** awaitingFirstAction, untouched and the viewport placed for then: a change that fails puts them back; Undo does not. */
+  awaitingFirstAction: boolean;
+  untouched: boolean;
+  view: FragmentView;
+}
+
+/**
+ * A part of the world and the clusters that lie in it. Today's board is one zone that holds every cluster (the
+ * viewport); build mode has two, the build area holding the build piece and the tray holding the rest.
+ */
+interface Zone {
+  area: Box;
+  members: string[];
+  /** The build area: its one card keeps its place, moved only as far as the zone needs (never put in rows). */
+  keep?: boolean;
 }
 
 function cloneFragments(fragments: readonly PlacedFragment[]): PlacedFragment[] {
@@ -396,6 +420,24 @@ export class FragmentAssembly {
    * even though the piece still matches, and stays broken when Undo goes back to just after that break.
    */
   fillHeld = false;
+  /**
+   * The build area's anchor fragment (buildArea.ts), or null for today's board, unchanged in every respect. Set by
+   * load and by setBuildArea; never part of an undo step.
+   */
+  buildAnchor: number | null = null;
+  /**
+   * In build mode, from a deal or a switch on until the player's first action on the board (a join, a break, an
+   * undo, or a press on the build piece: makeCurrent): the page scores no match meanwhile, so no problem solves
+   * itself. Always false on today's board.
+   */
+  awaitingFirstAction = false;
+  /**
+   * `current` when the build area was switched on (setBuildArea), null after a deal in build mode: what a switch off
+   * puts back while the player has done nothing in build mode (awaitingFirstAction).
+   */
+  private currentBeforeBuild: number | null = null;
+  /** The viewport last placed for (by load, a join, a break, relocate, refit, setBuildArea, endDrag). */
+  private view: FragmentView = DEFAULT_VIEW;
   /** Hydrogen counts fragments' SMILES state where ChemDraft would derive another, by atom id. */
   private statedHydrogens = new Map<string, number>();
   private nextClusterId = 0;
@@ -432,9 +474,17 @@ export class FragmentAssembly {
     return { x: point.x * this.zoom, y: point.y * this.zoom };
   }
 
-  /** His loadProblem fragment set-up: each fragment a ChemDraft molecule in ChemDraft's layout, placed so that no two overlap. */
-  load(templates: readonly FragmentTemplate[], view: FragmentView = DEFAULT_VIEW, suggestedStart: number | null = null): void {
+  /**
+   * His loadProblem fragment set-up: each fragment a ChemDraft molecule in ChemDraft's layout, placed so that no two
+   * overlap. With `buildAnchor` (a card index; suggestedStart.ts buildAreaStart) the board is in build mode.
+   */
+  load(
+    templates: readonly FragmentTemplate[], view: FragmentView = DEFAULT_VIEW, suggestedStart: number | null = null, buildAnchor: number | null = null
+  ): void {
     this.scale = 1;
+    this.view = view;
+    this.buildAnchor = buildAnchor !== null && Number.isInteger(buildAnchor) && buildAnchor >= 0 && buildAnchor < templates.length ? buildAnchor : null;
+    this.awaitingFirstAction = this.buildAnchor !== null;
     this.suggestedStart = templates.length > 1 && suggestedStart !== null && Number.isInteger(suggestedStart) &&
       suggestedStart >= 0 && suggestedStart < templates.length ? suggestedStart : null;
     this.untouched = false;
@@ -442,6 +492,7 @@ export class FragmentAssembly {
     this.nextClusterId = 0;
     this.notice = null;
     this.current = null;
+    this.currentBeforeBuild = null;
     this.fillHeld = false;
     this.statedHydrogens = new Map();
     this.document = emptyGameDocument("nmr-match-fragments");
@@ -463,6 +514,7 @@ export class FragmentAssembly {
       });
       return { id: idx, name: template.name, smiles: template.smiles, template, atomIds: ids, ports };
     });
+    this.fixCurrent();
     const pageId = this.document.pages[0].id;
     let laidOutEverywhere = true;
     for (const fragment of this.fragments) {
@@ -733,9 +785,17 @@ export class FragmentAssembly {
    * Make the piece holding a fragment the current one (the player dragged or tapped it), a piece of nothing
    * but hydrogens included (it is then current, with no structure: structureGraph). Before the first join it
    * does nothing (predicting), unless the piece has no open valence (closedPiece: a finished structure, which
-   * no join can come before, however many cards were dealt). Returns whether the current piece changed.
+   * no join can come before, however many cards were dealt). Returns whether the current piece changed. In build
+   * mode, see awaitingFirstAction: returns whether the wait ended.
    */
   makeCurrent(fragmentId: number): boolean {
+    if (this.buildAnchor !== null) {
+      // `current` is always the anchor: a press on the build piece (its card or an open valence) only ends the wait
+      // for the player's first action (awaitingFirstAction); a press on a tray card changes nothing.
+      if (!this.awaitingFirstAction || !this.fragment(fragmentId) || !this.cluster(this.buildAnchor).has(fragmentId)) return false;
+      this.awaitingFirstAction = false;
+      return true;
+    }
     if (!this.fragment(fragmentId) || (!this.predicting() && !this.closedPiece(fragmentId))) return false;
     if (this.current !== null && this.fragment(this.current) && this.cluster(this.current).has(fragmentId)) return false;
     this.current = fragmentId;
@@ -755,15 +815,18 @@ export class FragmentAssembly {
 
   /**
    * Whether any two open valences could be joined as far as the chemistry goes: of one bond order, on two
-   * atoms that are not bonded already. (Whether ChemDraft can lay the result out is known only by trying.)
+   * atoms that are not bonded already, and in build mode with one of them on the build piece. (Whether ChemDraft
+   * can lay the result out is known only by trying.)
    */
   canJoinAny(): boolean {
     const open = this.fragments.flatMap(fragment => fragment.ports.filter(port => !port.connectedTo));
+    const piece = this.buildAnchor === null ? null : this.cluster(this.buildAnchor);
     for (let i = 0; i < open.length; i++) {
       for (let j = i + 1; j < open.length; j++) {
         const a = open[i];
         const b = open[j];
         if (a.bondOrder !== b.bondOrder || a.hostAtomId === b.hostAtomId) continue;
+        if (piece && !piece.has(a.fragmentId) && !piece.has(b.fragmentId)) continue;
         const molecule = this.objectOfAtom(a.hostAtomId);
         const bonded = !!molecule && molecule.bonds.some(bond =>
           (bond.fromAtomId === a.hostAtomId && bond.toAtomId === b.hostAtomId) || (bond.fromAtomId === b.hostAtomId && bond.toAtomId === a.hostAtomId));
@@ -774,15 +837,49 @@ export class FragmentAssembly {
   }
 
   private snapshot(): Snapshot {
-    return { document: this.document, fragments: cloneFragments(this.fragments), current: this.current, scale: this.scale, fillHeld: this.fillHeld };
+    return {
+      document: this.document, fragments: cloneFragments(this.fragments), current: this.current, scale: this.scale, fillHeld: this.fillHeld,
+      built: this.buildAnchor !== null, awaitingFirstAction: this.awaitingFirstAction, untouched: this.untouched, view: this.view
+    };
   }
 
+  /**
+   * Put a state back whole (a change that failed), the viewport it was placed for included; Undo then marks the board
+   * as touched and the wait as over, and keeps the viewport it places for now.
+   */
   private restore(snapshot: Snapshot): void {
     this.document = snapshot.document;
     this.fragments = snapshot.fragments;
     this.current = snapshot.current;
     this.scale = snapshot.scale;
     this.fillHeld = snapshot.fillHeld;
+    this.awaitingFirstAction = snapshot.awaitingFirstAction;
+    this.untouched = snapshot.untouched;
+    this.view = snapshot.view;
+  }
+
+  /**
+   * Make `current` right for the board's mode after every change (a deal, a join, a break, an undo, the auto-fill,
+   * a switch), before anything is placed or predicted: the anchor in build mode. On today's board it is left as the
+   * change set it, except after leaving build mode (a switch off, or an undo to a state built in it): it then
+   * stays only if its piece has a join or no open valence.
+   */
+  private fixCurrent(leftBuildMode = false): void {
+    if (this.buildAnchor !== null) this.current = this.fragment(this.buildAnchor) ? this.buildAnchor : null;
+    else if (leftBuildMode && this.current !== null && !this.currentHasJoin() && !this.closedPiece(this.current)) this.current = null;
+  }
+
+  /** The build piece's molecule id, or undefined on today's board. */
+  private buildObject(): string | undefined {
+    return this.buildAnchor === null ? undefined : this.objectOfFragment(this.buildAnchor);
+  }
+
+  /**
+   * The viewport a join, a break or the auto-fill places for: the one given; without one, in build mode the last one
+   * placed for (whose zones the cards lie in), on today's board DEFAULT_VIEW as ever.
+   */
+  private viewFor(view: FragmentView | undefined): FragmentView {
+    return view ?? (this.buildAnchor !== null ? this.view : DEFAULT_VIEW);
   }
 
   /** A piece's size for a join or a break: its atoms, open valences left out. */
@@ -800,15 +897,22 @@ export class FragmentAssembly {
   /**
    * Restore the state before the last join or break as it was drawn, at the scale it was drawn at, the hydrogen
    * auto-fill hold that went with it included (fillHeld); when the viewport is given, every card is then made to
-   * fit it (relocate: cards it no longer shows move into view, the scale changing if they must).
+   * fit it (relocate: cards it no longer shows move into view, the scale changing if they must). In build mode the
+   * cards are always put back in their zones, in the last viewport when none is given.
    */
   undo(view?: FragmentView): boolean {
     const previous = this.undoStack.pop();
     if (!previous) return false;
-    this.untouched = false;
+    const view0 = this.view;
     this.restore(previous);
+    this.view = view0;
+    this.untouched = false;
     this.notice = null;
+    this.awaitingFirstAction = false;
+    // The mode is the board's now, whatever it was when the step was taken: `current` and the zones follow it.
+    this.fixCurrent(previous.built && this.buildAnchor === null);
     if (view) this.relocate(view);
+    else if (this.buildAnchor !== null) this.relocate(this.view);
     return true;
   }
 
@@ -839,14 +943,23 @@ export class FragmentAssembly {
    * without a new bond). The joined molecule then gets ChemDraft's layout, turned and moved as a whole (never
    * mirrored) so that the atoms of the piece that stayed are as near as they can be to where they were
    * (alignedTo), and a sound place; it becomes the current piece, even when it is nothing but hydrogens.
-   * Returns whether they joined.
+   * In build mode one of the two must be on the build piece (else BUILD_AREA_JOIN_NOTICE, nothing changed), and the
+   * build piece stays in place whatever its size. Without a view, see viewFor. Returns whether they joined.
    */
-  join(refA: PortRef, refB: PortRef, view: FragmentView = DEFAULT_VIEW): boolean {
+  join(refA: PortRef, refB: PortRef, givenView?: FragmentView): boolean {
+    const view = this.viewFor(givenView);
     this.notice = null;
     const portA = this.port(refA);
     const portB = this.port(refB);
     if (!portA || !portB || portA === portB) return false;
     if (portA.connectedTo || portB.connectedTo) return false;
+    if (this.buildAnchor !== null) {
+      const piece = this.cluster(this.buildAnchor);
+      if (!piece.has(portA.fragmentId) && !piece.has(portB.fragmentId)) {
+        this.notice = BUILD_AREA_JOIN_NOTICE;
+        return false;
+      }
+    }
     if (portA.hostAtomId === portB.hostAtomId) {
       this.notice = SAME_ATOM_NOTICE;
       return false;
@@ -880,8 +993,9 @@ export class FragmentAssembly {
     } else {
       let staying = { port: portA, molecule: objectA };
       let moving = { port: portB, molecule: objectB };
-      // The larger piece stays in place; the smaller one moves to it.
-      if (this.pieceSize(objectB.atoms) > this.pieceSize(objectA.atoms)) [staying, moving] = [moving, staying];
+      // The larger piece stays in place and the smaller one moves to it; in build mode the build piece stays.
+      const build = this.buildObject();
+      if (build !== undefined ? objectB.id === build : this.pieceSize(objectB.atoms) > this.pieceSize(objectA.atoms)) [staying, moving] = [moving, staying];
       anchor = new Map(staying.molecule.atoms.filter(atom => !stars.has(atom.id)).map(atom => [atom.id, { x: atom.x, y: atom.y }]));
       const position = (molecule: MoleculeObject, id: string) => molecule.atoms.find(atom => atom.id === id)!;
       const stayingHost = position(staying.molecule, staying.port.hostAtomId);
@@ -914,6 +1028,8 @@ export class FragmentAssembly {
     this.document = this.alignedTo(laid, survivor, anchor);
     // The joined piece becomes the current one, whatever it is made of: the player touched it last.
     this.current = portA.fragmentId;
+    this.fixCurrent();
+    this.awaitingFirstAction = false;
     this.settle([survivor], view, new Map(), survivor);
     this.fillHeld = false;
     return this.succeeded(before);
@@ -929,9 +1045,11 @@ export class FragmentAssembly {
    * which gets ChemDraft's layout again and becomes the current piece. A break that leaves no joined bond
    * anywhere leaves no current piece (predicting). Until the player's next join or undo, the hydrogen
    * auto-fill is held (fillHeld). Refused with a notice, the previous state kept, only when ChemDraft
-   * cannot lay a part out soundly.
+   * cannot lay a part out soundly. In build mode the part that holds the anchor stays and the other part goes to
+   * the tray; a bond inside a tray card leaves both parts in the tray. Without a view, see viewFor.
    */
-  breakBond(fragAId: number, portAId: string, view: FragmentView = DEFAULT_VIEW): boolean {
+  breakBond(fragAId: number, portAId: string, givenView?: FragmentView): boolean {
+    const view = this.viewFor(givenView);
     this.notice = null;
     const portA = this.port({ fragmentId: fragAId, portId: portAId });
     if (!portA || !portA.connectedTo) return false;
@@ -985,6 +1103,8 @@ export class FragmentAssembly {
       if (!laid) return this.refuse(before, NO_LAYOUT_NOTICE);
       this.document = laid;
       this.current = this.predicting() ? portA.fragmentId : null;
+      this.fixCurrent();
+      this.awaitingFirstAction = false;
       this.settle([molecule.id], view, new Map(), molecule.id);
       return this.brokeBond(before);
     }
@@ -998,7 +1118,9 @@ export class FragmentAssembly {
     const bareA = this.bareHydrogen(fragmentsA);
     const bareB = this.bareHydrogen(fragmentsB);
     const currentInA = this.current !== null && fragmentsA.has(this.current);
-    const moveA = bareA !== bareB ? bareA : sizeA !== sizeB ? sizeA < sizeB : !currentInA;
+    // In build mode the part that holds the anchor stays in the build area.
+    const anchorIn = this.buildAnchor === null ? null : fragmentsA.has(this.buildAnchor) ? "A" : fragmentsB.has(this.buildAnchor) ? "B" : null;
+    const moveA = anchorIn !== null ? anchorIn === "B" : bareA !== bareB ? bareA : sizeA !== sizeB ? sizeA < sizeB : !currentInA;
     const splitId = this.newClusterId();
     const stays = (id: string) => (moveA ? inB(id) : !inB(id));
     const split = nativeMolecule(this.document, splitId, this.labelled(atoms.filter(atom => !stays(atom.id)), bonds),
@@ -1017,6 +1139,8 @@ export class FragmentAssembly {
     const went = moveA ? portA.fragmentId : portB.fragmentId;
     this.current = !this.predicting() ? null
       : this.bareHydrogen(this.cluster(stayed)) && !this.bareHydrogen(this.cluster(went)) ? went : stayed;
+    this.fixCurrent();
+    this.awaitingFirstAction = false;
     const page = pageGeometry(view);
     const prefer = { x: Math.max(460, page.width * 0.72) - page.left, y: this.containerBox(splitId).minY - 24 };
     this.settle([splitId, molecule.id], view, new Map([[splitId, prefer]]), molecule.id);
@@ -1090,10 +1214,11 @@ export class FragmentAssembly {
       !this.boxesExcept(objectId).some(other => boxesOverlap(box, other));
   }
 
-  /** A cluster's box wholly inside `area` and at least PLACEMENT_GAP from every other box. */
-  private placedIn(objectId: string, area: Box): boolean {
+  /** A cluster's box wholly inside `area` and at least PLACEMENT_GAP from every other box of `others` (every cluster when not given). */
+  private placedIn(objectId: string, area: Box, others?: readonly string[]): boolean {
     const box = this.containerBox(objectId);
-    return boxInside(box, area) && !this.boxesExcept(objectId).some(other => boxesOverlap(box, other, PLACEMENT_GAP - EPSILON));
+    const rest = others ? others.filter(id => id !== objectId).map(id => this.containerBox(id)) : this.boxesExcept(objectId);
+    return boxInside(box, area) && !rest.some(other => boxesOverlap(box, other, PLACEMENT_GAP - EPSILON));
   }
 
   /** Move a cluster by the least that puts its box wholly inside `area`; one larger than the area goes to its top-left corner. */
@@ -1109,84 +1234,145 @@ export class FragmentAssembly {
     return this.current === null ? undefined : this.objectOfFragment(this.current);
   }
 
-  /** Every cluster in the order rows take them (arrangeInRows): the current piece first, the rest top to bottom, then left to right. */
-  private rowOrder(): { id: string; box: Box }[] {
+  /**
+   * The zones of the world in a viewport (Zone): today's one, the part of the world the viewport shows
+   * (visibleArea); in build mode the build area and the tray (buildAreaZones). `open`: the last resort's, which grow
+   * downwards without end.
+   */
+  private zonesFor(view: FragmentView, open = false): Zone[] {
+    const all = this.molecules.map(molecule => molecule.id);
+    const tall = (area: Box): Box => (open ? { ...area, maxY: Infinity } : area);
+    const build = this.buildObject();
+    if (build === undefined) return [{ area: tall(visibleArea(view)), members: all }];
+    // The last resort's zones are those of a view of no height limit: their title strips whole, as the world shows them.
+    const floored = this.flooredView(view);
+    const zones = buildZones(open ? { width: floored.width, height: Infinity } : floored);
+    return [{ area: zones.build, members: [build], keep: true }, { area: zones.tray, members: all.filter(id => id !== build) }];
+  }
+
+  /**
+   * A view in whole pixels, downwards: the page sizes the viewport element to rounded pixels, and a card a fraction
+   * past its client area would give the world a scrollbar.
+   */
+  private flooredView(view: { width: number; height: number }): { width: number; height: number } {
+    return { width: Math.floor(view.width), height: Math.floor(view.height) };
+  }
+
+  /**
+   * The build area's zones as the world holds them (buildArea.ts), in the viewport last placed for when none is
+   * given: as tall as the world, which is the viewport's height except in settle's last resort. Null on today's
+   * board. The canvas paints these; every placement keeps the build piece in `build` and every other card in `tray`.
+   */
+  buildAreaZones(view: FragmentView = this.view): BuildZones | null {
+    if (this.buildAnchor === null) return null;
+    const floored = this.flooredView(view);
+    return buildZones({ width: floored.width, height: Math.max(floored.height, this.worldSize(view).height) });
+  }
+
+  /**
+   * Clusters in the order rows take them (arrangeInRows): the current piece first, the rest top to bottom, then left
+   * to right. Every cluster when no ids are given.
+   */
+  private rowOrder(ids: readonly string[] = this.molecules.map(molecule => molecule.id)): { id: string; box: Box }[] {
     const first = this.currentObject();
-    return this.molecules.map(molecule => ({ id: molecule.id, box: this.containerBox(molecule.id) }))
+    return ids.map(id => ({ id, box: this.containerBox(id) }))
       .sort((a, b) => Number(b.id === first) - Number(a.id === first) || a.box.minY - b.box.minY || a.box.minX - b.box.minX);
   }
 
   /**
-   * Make every cluster sound and wholly in view after a change (a join, a break, an undo, a new viewport size),
-   * each step tried only when the one before fails:
+   * Make every cluster sound and wholly in its zone (Zone: in view, on today's board) after a change (a join, a
+   * break, an undo, a new viewport size, the end of a drag in build mode), each step tried only when the one before
+   * fails:
    *
-   * 1. Keep what is in view (keepInView): the one the player just made (`stay`: the joined piece, the part of a
-   *    break that stayed) is moved by the least that shows it whole; every other cluster that is wholly in view,
-   *    and that it does not now cover, stays where it is; the rest go to the nearest free places in view.
-   * 2. Rows (arrangeInRows): every cluster in rows in view, the current piece first.
-   * 3. A smaller world: the scale goes down, step by step as the deal's does (SCALE_STEPS), to SCALE_FLOOR at
-   *    most, until rows fit.
-   * 4. Only at SCALE_FLOOR, should rows still not fit: the current piece at the world's top-left corner, the rest
-   *    in rows below it; the world grows and the viewport scrolls over it (stackFromOrigin).
+   * 1. In each zone, keep what is in it (keepInView): the one the player just made (`stay`: the joined piece, the
+   *    part of a break that stayed) is moved by the least that shows it whole; every other cluster that is wholly
+   *    in its zone, and that it does not now cover, stays where it is; the rest go to the nearest free places in
+   *    their zone. A zone where that fails gets rows (arrangeInRows: its clusters in rows, the current piece first).
+   * 2. A smaller world: the scale goes down, step by step as the deal's does (SCALE_STEPS), to SCALE_FLOOR at
+   *    most, until every zone's rows fit.
+   * 3. Only at SCALE_FLOOR, should rows still not fit: in each zone the current piece at its top-left corner, the
+   *    rest in rows below it; the zones grow downwards side by side, the world with them, and the viewport scrolls
+   *    over it (stackFromOrigin).
    *
    * Before all that, a world shrunk earlier grows back (never past 1) to the largest scale of SCALE_STEPS at which
-   * every cluster fits in rows (grownScale), and the steps above run at that scale. The world grows only when
+   * every zone's clusters fit in rows (grownScale), and the steps above run at that scale. The world grows only when
    * they all fit, so cards do not jump to a new scale on every move.
+   *
+   * In build mode the build piece is never put in rows: whenever the scale changes it keeps its centre (rescale), and
+   * every step moves it only as far as the build area needs (clampInto).
    */
   private settle(focus: readonly string[], view: FragmentView, prefer = new Map<string, Point>(), stay?: string): void {
-    const area = visibleArea(view);
-    const grown = this.grownScale(area);
-    if (grown !== null) this.scale = grown;
-    if (this.keepInView(focus, area, prefer, stay)) return;
-    if (this.arrangeInRows(area)) return;
+    this.view = view;
+    const zones = this.zonesFor(view);
+    const build = this.buildObject();
+    const pinned = build === undefined ? null : this.containerBox(build);
+    const rescale = (scale: number) => {
+      this.scale = scale;
+      if (build !== undefined && pinned) {
+        const box = this.containerBox(build);
+        this.translateMolecule(build, (pinned.minX + pinned.maxX - box.minX - box.maxX) / 2, (pinned.minY + pinned.maxY - box.minY - box.maxY) / 2);
+      }
+    };
+    const grown = this.grownScale(zones);
+    if (grown !== null) rescale(grown);
+    const start = this.document;
+    if (zones.every(zone => this.keepInView(zone, focus, prefer, stay) || this.arrangeInRows(zone))) return;
+    this.document = start;
     for (const scale of SCALE_STEPS) {
       if (scale >= this.scale * (1 - SCALE_TOLERANCE)) continue;
-      this.scale = scale;
-      if (this.arrangeInRows(area)) return;
+      rescale(scale);
+      if (zones.every(zone => this.arrangeInRows(zone))) return;
+      this.document = start;
     }
-    this.scale = Math.min(this.scale, SCALE_FLOOR);
-    this.stackFromOrigin(view);
+    rescale(Math.min(this.scale, SCALE_FLOOR));
+    for (const zone of this.zonesFor(view, true)) this.stackFromOrigin(zone);
   }
 
   /**
-   * The largest scale of SCALE_STEPS above the world's own at which every cluster fits in view in rows (rowsInside,
-   * in arrangeInRows's order), or null when there is none (or the world is at full scale).
+   * The largest scale of SCALE_STEPS above the world's own at which every zone's clusters fit in it in rows
+   * (rowsInside, in arrangeInRows's order), or null when there is none (or the world is at full scale).
    */
-  private grownScale(area: Box): number | null {
+  private grownScale(zones: readonly Zone[]): number | null {
     if (this.scale >= 1 - SCALE_TOLERANCE) return null;
     // A card's size is proportional to the scale.
-    const sizes = this.rowOrder().map(({ box }) => ({ width: (box.maxX - box.minX) / this.scale, height: (box.maxY - box.minY) / this.scale }));
+    const sizes = zones.map(zone => this.rowOrder(zone.members)
+      .map(({ box }) => ({ width: (box.maxX - box.minX) / this.scale, height: (box.maxY - box.minY) / this.scale })));
     for (const scale of SCALE_STEPS) {
       if (scale <= this.scale * (1 + SCALE_TOLERANCE)) return null;
-      if (rowsInside(sizes.map(size => ({ width: size.width * scale, height: size.height * scale })), area)) return scale;
+      if (zones.every((zone, index) => rowsInside(sizes[index].map(size => ({ width: size.width * scale, height: size.height * scale })), zone.area))) {
+        return scale;
+      }
     }
     return null;
   }
 
   /**
-   * Settle's first step at the world's scale: the cluster just made (`stay`) moved by the least that shows it whole;
-   * the changed clusters (`focus`) that are out of view, too close to another box or given a preferred spot, and
-   * every other cluster that one of them covers or that is not wholly in view, placed in view by placeAround (each
-   * as near its preferred spot, else to where it is, as leaves room for the others), the one with a preferred spot
-   * first and then the largest first. Every other cluster stays exactly where it is. Returns false, moving nothing,
-   * when they do not all fit so.
+   * Settle's first step in one zone at the world's scale: the cluster just made (`stay`, when it is in the zone)
+   * moved by the least that shows it whole; the zone's changed clusters (`focus`) that are out of it, too close to
+   * another box or given a preferred spot, and every other cluster of the zone that one of them covers or that is
+   * not wholly in it, placed in it by placeAround (each as near its preferred spot, else to where it is, as leaves
+   * room for the others), the one with a preferred spot first and then the largest first. Every other cluster stays
+   * exactly where it is. Returns false, moving nothing, when they do not all fit so.
    */
-  private keepInView(focus: readonly string[], area: Box, prefer: ReadonlyMap<string, Point>, stay?: string): boolean {
+  private keepInView(zone: Zone, focus: readonly string[], prefer: ReadonlyMap<string, Point>, stay?: string): boolean {
+    const { area, members } = zone;
     const start = this.document;
-    if (stay) {
-      this.clampInto(stay, area);
-      if (!boxInside(this.containerBox(stay), area)) {
+    const own = focus.filter(id => members.includes(id));
+    const staying = stay !== undefined && members.includes(stay) ? stay : undefined;
+    if (staying) {
+      this.clampInto(staying, area);
+      if (!boxInside(this.containerBox(staying), area)) {
         this.document = start;
         return false;
       }
     }
-    const movers = focus.filter(id => id !== stay && (prefer.has(id) || !this.placedIn(id, area)));
-    const fixedChanged = focus.filter(id => !movers.includes(id));
-    for (const molecule of this.molecules) {
-      if (focus.includes(molecule.id)) continue;
-      const box = this.containerBox(molecule.id);
-      const covered = fixedChanged.some(id => boxesOverlap(box, this.containerBox(id), PLACEMENT_GAP - EPSILON));
-      if (covered || !boxInside(box, area)) movers.push(molecule.id);
+    const movers = own.filter(id => id !== staying && (prefer.has(id) || !this.placedIn(id, area, members)));
+    const fixedChanged = own.filter(id => !movers.includes(id));
+    for (const id of members) {
+      if (own.includes(id)) continue;
+      const box = this.containerBox(id);
+      const covered = fixedChanged.some(other => boxesOverlap(box, this.containerBox(other), PLACEMENT_GAP - EPSILON));
+      if (covered || !boxInside(box, area)) movers.push(id);
     }
     if (movers.length === 0) return true;
     const size = (id: string) => {
@@ -1194,7 +1380,7 @@ export class FragmentAssembly {
       return (box.maxX - box.minX) * (box.maxY - box.minY);
     };
     const order = [...movers].sort((a, b) => Number(prefer.has(b)) - Number(prefer.has(a)) || size(b) - size(a));
-    const fixed = this.molecules.filter(molecule => !movers.includes(molecule.id)).map(molecule => this.containerBox(molecule.id));
+    const fixed = members.filter(id => !movers.includes(id)).map(id => this.containerBox(id));
     const offsets = placeAround(order.map(id => ({ box: this.containerBox(id), target: prefer.get(id) })), fixed, area);
     if (!offsets) {
       this.document = start;
@@ -1205,33 +1391,55 @@ export class FragmentAssembly {
   }
 
   /**
-   * Every cluster in rows wholly inside `area` (rowsInside) in rowOrder: the current piece first, the rest top to
-   * bottom, then left to right. Returns false, moving nothing, when they do not fit.
+   * A zone's clusters in rows wholly inside it (rowsInside) in rowOrder: the current piece first, the rest top to
+   * bottom, then left to right; the build area's one card moved only as far as it needs (clampInto). Returns false,
+   * moving nothing, when they do not fit.
    */
-  private arrangeInRows(area: Box): boolean {
-    const cards = this.rowOrder();
-    const corners = rowsInside(cards.map(({ box }) => ({ width: box.maxX - box.minX, height: box.maxY - box.minY })), area);
+  private arrangeInRows(zone: Zone): boolean {
+    if (zone.keep) return this.clampedInside(zone);
+    const cards = this.rowOrder(zone.members);
+    const corners = rowsInside(cards.map(({ box }) => ({ width: box.maxX - box.minX, height: box.maxY - box.minY })), zone.area);
     if (!corners) return false;
     cards.forEach(({ id, box }, index) => this.translateMolecule(id, corners[index].x - box.minX, corners[index].y - box.minY));
     return true;
   }
 
+  /** The build area's card (Zone `keep`) moved by the least that puts it wholly inside; false, moving nothing, when it does not fit. */
+  private clampedInside(zone: Zone): boolean {
+    const start = this.document;
+    if (zone.members.every(id => {
+      this.clampInto(id, zone.area);
+      return boxInside(this.containerBox(id), zone.area);
+    })) return true;
+    this.document = start;
+    return false;
+  }
+
   /**
-   * Settle's last resort, at SCALE_FLOOR: the current piece at the world's top-left corner (WORLD_MARGIN in), where
-   * the viewport shows it unscrolled, and the rest in rows below it, as wide as the viewport (or the widest card);
-   * the world grows to hold them and the viewport scrolls over it.
+   * Settle's last resort in one zone, at SCALE_FLOOR: the current piece at the zone's top-left corner (on today's
+   * board the world's, WORLD_MARGIN in, where the viewport shows it unscrolled), and the rest in rows below it, as
+   * wide as the zone (or the widest card); the world grows to hold them and the viewport scrolls over it. The build
+   * area's card goes to the top of its zone, moved sideways only as far as the zone needs (clampInto): never left
+   * lower, where a drag dropped it, to grow the world.
    */
-  private stackFromOrigin(view: FragmentView): void {
-    const cards = this.rowOrder();
+  private stackFromOrigin(zone: Zone): void {
+    if (zone.keep) {
+      for (const id of zone.members) {
+        this.translateMolecule(id, 0, zone.area.minY - this.containerBox(id).minY);
+        this.clampInto(id, zone.area);
+      }
+      return;
+    }
+    const cards = this.rowOrder(zone.members);
     const first = this.currentObject();
-    let top = WORLD_MARGIN;
+    let top = zone.area.minY;
     if (cards.length > 0 && cards[0].id === first) {
       const { id, box } = cards.shift()!;
-      this.translateMolecule(id, WORLD_MARGIN - box.minX, WORLD_MARGIN - box.minY);
-      top = WORLD_MARGIN + box.maxY - box.minY + PLACEMENT_GAP;
+      this.translateMolecule(id, zone.area.minX - box.minX, zone.area.minY - box.minY);
+      top = zone.area.minY + box.maxY - box.minY + PLACEMENT_GAP;
     }
     const widest = Math.max(0, ...cards.map(({ box }) => box.maxX - box.minX));
-    const area = { minX: WORLD_MARGIN, minY: top, maxX: Math.max(view.width - WORLD_MARGIN, WORLD_MARGIN + widest), maxY: Infinity };
+    const area = { minX: zone.area.minX, minY: top, maxX: Math.max(zone.area.maxX, zone.area.minX + widest), maxY: Infinity };
     const corners = rowsInside(cards.map(({ box }) => ({ width: box.maxX - box.minX, height: box.maxY - box.minY })), area) ?? [];
     cards.forEach(({ id, box }, index) => this.translateMolecule(id, corners[index].x - box.minX, corners[index].y - box.minY));
   }
@@ -1250,25 +1458,49 @@ export class FragmentAssembly {
   /**
    * Deal every cluster afresh (fragmentDeal.ts): all of them together, centred in the viewport, none
    * overlapping, all inside the viewport; when they do not all fit at full size the world's scale goes down
-   * until they do.
+   * until they do. In build mode the tray's cards are dealt so in the tray, and the build piece is centred in the
+   * build area, at the largest scale at which both fit; should the tray's deal not fit even so, settle places them.
    */
   private deal(view: FragmentView): void {
+    this.view = view;
     this.scale = 1;
     const order = [...new Set(this.fragments.map(fragment => this.objectOfFragment(fragment.id)).filter((id): id is string => !!id))];
-    const sizes = order.map(id => {
+    const sizeOf = (id: string) => {
       const box = this.containerBox(id);
       return { width: box.maxX - box.minX, height: box.maxY - box.minY };
-    });
-    // Whole pixels, downwards: the page sizes the viewport element to rounded pixels, and a deal a fraction
-    // wider than its client area would give the world a scrollbar.
-    const dealt = dealCards(sizes, Math.floor(view.width), Math.floor(view.height));
-    this.scale = dealt.scale;
-    order.forEach((id, index) => {
+    };
+    const centreAt = (id: string, centre: Point) => {
       const box = this.containerBox(id);
-      const centre = dealt.centres[index];
       this.translateMolecule(id, centre.x - (box.minX + box.maxX) / 2, centre.y - (box.minY + box.maxY) / 2);
-    });
+    };
+    const build = this.buildObject();
+    if (build === undefined) {
+      const floored = this.flooredView(view);
+      const dealt = dealCards(order.map(sizeOf), floored.width, floored.height);
+      this.scale = dealt.scale;
+      order.forEach((id, index) => centreAt(id, dealt.centres[index]));
+      this.untouched = true;
+      return;
+    }
+    const zones = buildZones(this.flooredView(view));
+    const piece = sizeOf(build);
+    const fit = Math.max(SCALE_FLOOR, Math.min(1,
+      piece.width > 0 ? (zones.build.maxX - zones.build.minX) / piece.width : 1,
+      piece.height > 0 ? (zones.build.maxY - zones.build.minY) / piece.height : 1));
+    const tray = order.filter(id => id !== build);
+    // The tray dealt as a viewport of its own, its margin outside the zone.
+    const dealt = dealCards(tray.map(sizeOf), zones.tray.maxX - zones.tray.minX + 2 * DEAL_MARGIN, zones.tray.maxY - zones.tray.minY + 2 * DEAL_MARGIN, fit);
+    const trayDealt = dealt.scale <= fit;
+    this.scale = trayDealt ? dealt.scale : fit;
+    centreAt(build, { x: (zones.build.minX + zones.build.maxX) / 2, y: (zones.build.minY + zones.build.maxY) / 2 });
+    if (trayDealt) {
+      tray.forEach((id, index) => centreAt(id, {
+        x: dealt.centres[index].x + zones.tray.minX - DEAL_MARGIN, y: dealt.centres[index].y + zones.tray.minY - DEAL_MARGIN
+      }));
+    }
     this.untouched = true;
+    const zoned = this.zonesFor(view);
+    if (!trayDealt || !zoned.every(zone => zone.members.every(id => boxInside(this.containerBox(id), zone.area)))) this.settle([], view);
   }
 
   /**
@@ -1282,16 +1514,78 @@ export class FragmentAssembly {
   }
 
   /**
-   * The world's size: the viewport's, grown to hold every cluster box with WORLD_MARGIN to spare. The page
-   * scrolls the viewport over it.
+   * Switch the board in play between today's board (`startCard` null) and build mode (`startCard`: the start card,
+   * suggestedStart.ts buildAreaStart). Nothing joined is lost and no undo step is taken or dropped. On: when the
+   * current piece has a join, the anchor is its largest usable card (most atoms; the first of those), so the piece the
+   * player was building stays in the build area; `usable` are the cards an answer can use (suggestedStart.ts
+   * buildAreaUsable), by default every card but a bare hydrogen. Without such a card the anchor is the start card,
+   * and the current piece goes to the tray whole. Off: while the player has done nothing in build mode
+   * (awaitingFirstAction), `current` goes back to what it was when the build area was switched on, or null after a
+   * deal in build mode; after an action it stays if its piece has a join or no open valence, else it becomes null. A
+   * deal nobody has touched is dealt again in the new mode; otherwise the cards are settled into it. Does nothing
+   * (returns false) when the board is in that mode already. The page does not switch a solved board: it applies the
+   * setting at the next deal, or once an undo makes the problem unsolved.
+   */
+  setBuildArea(startCard: number | null, view: FragmentView = this.view, usable?: Iterable<number>): boolean {
+    if (startCard === null) {
+      if (this.buildAnchor === null) return false;
+      this.buildAnchor = null;
+      if (this.awaitingFirstAction) {
+        // Nothing done in build mode: no piece the player never chose stays current.
+        this.current = this.currentBeforeBuild !== null && this.fragment(this.currentBeforeBuild) ? this.currentBeforeBuild : null;
+        this.awaitingFirstAction = false;
+      } else this.fixCurrent(true);
+    } else {
+      if (this.buildAnchor !== null || !this.fragment(startCard)) return false;
+      const allowed = new Set(usable ?? this.fragments.filter(fragment => !this.bareHydrogen([fragment.id])).map(fragment => fragment.id));
+      const piece = this.currentHasJoin() ? [...this.currentCluster()!].filter(id => allowed.has(id)).sort((a, b) => a - b) : [];
+      const size = (id: number) => this.fragment(id)!.template.atoms.filter(atom => atom.element !== OPEN_VALENCE).length;
+      const anchor = piece.length > 0 ? piece.reduce((best, id) => (size(id) > size(best) ? id : best), piece[0]) : startCard;
+      this.currentBeforeBuild = this.current;
+      this.buildAnchor = anchor;
+      this.awaitingFirstAction = true;
+      this.fixCurrent();
+    }
+    if (this.untouched) this.deal(view);
+    else this.settle([], view);
+    return true;
+  }
+
+  /**
+   * The end of a drag of the cluster holding `fragmentId`. On today's board nothing happens. In build mode a tray card
+   * that is not wholly in the tray, or whose box overlaps another card's, goes to the nearest free place in it (the
+   * card it lay on does not move), and the build piece back into the build area by the least move (settle); a tray
+   * card dropped with its centre in the build area's panel as painted (buildAreaZones) sets `notice` to
+   * BUILD_AREA_DROP_HINT (else it is cleared). Returns whether anything moved or the scale changed.
+   */
+  endDrag(fragmentId: number, view: FragmentView = this.view): boolean {
+    const objectId = this.objectOfFragment(fragmentId);
+    if (this.buildAnchor === null || !objectId) return false;
+    this.view = view;
+    const build = objectId === this.buildObject();
+    const zone = this.zonesFor(view).find(entry => entry.members.includes(objectId))!;
+    const box = this.containerBox(objectId);
+    const centre = { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 };
+    this.notice = !build && pointInBox(centre, this.buildAreaZones(view)!.panel) ? BUILD_AREA_DROP_HINT : null;
+    if (boxInside(box, zone.area) && !this.boxesExcept(objectId).some(other => boxesOverlap(box, other))) return false;
+    const before = { document: this.document, scale: this.scale };
+    this.settle([objectId], view, new Map(), build ? objectId : undefined);
+    return this.document !== before.document || this.scale !== before.scale;
+  }
+
+  /**
+   * The world's size: the viewport's, grown to hold every cluster box with WORLD_MARGIN to spare (the build piece's
+   * with the room the build area's panel keeps under and beside it). The page scrolls the viewport over it.
    */
   worldSize(view: FragmentView = DEFAULT_VIEW): { width: number; height: number } {
     let width = view.width;
     let height = view.height;
+    const build = this.buildObject();
     for (const molecule of this.molecules) {
       const box = this.containerBox(molecule.id);
-      width = Math.max(width, box.maxX + WORLD_MARGIN);
-      height = Math.max(height, box.maxY + WORLD_MARGIN);
+      const margin = molecule.id === build ? BUILD_ZONE_BOTTOM_INSET : WORLD_MARGIN;
+      width = Math.max(width, box.maxX + margin);
+      height = Math.max(height, box.maxY + margin);
     }
     // Whole pixels, up, but never for floating-point error: a box edge at 165.00000000000003 in a 169 px
     // viewport fits it exactly and must not grow the world by a pixel (and give it a scrollbar).
@@ -1520,9 +1814,11 @@ export class FragmentAssembly {
    * a hydrogen). Like his, the fill is no undo step of its own: undo goes back to before the join that
    * completed the match. All or nothing: if ChemDraft cannot lay a join out, nothing is filled. Nothing is
    * filled either after a break, until the player's next join or undo (fillHeld): a broken bond to a hydrogen
-   * stays broken. Returns whether it filled.
+   * stays broken. A fill that fails puts the state before it back whole (awaitingFirstAction, untouched and
+   * the viewport placed for included). Without a view, see viewFor. Returns whether it filled.
    */
-  fillOpenValencesWithHydrogens(view: FragmentView = DEFAULT_VIEW): boolean {
+  fillOpenValencesWithHydrogens(givenView?: FragmentView): boolean {
+    const view = this.viewFor(givenView);
     const piece = this.currentCluster();
     if (!piece || this.fillHeld) return false;
     const open: PortRef[] = [];

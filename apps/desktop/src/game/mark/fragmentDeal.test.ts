@@ -319,3 +319,18 @@ describe("a fresh deal in the fragment world", () => {
     expect(empty.refit(narrow)).toBe(false);
   });
 });
+
+describe("a deal capped at a scale (the build area's tray)", () => {
+  it("never deals above the cap, and deals as before without one", () => {
+    const cards: DealSize[] = [{ width: 80, height: 60 }, { width: 60, height: 60 }, { width: 100, height: 40 }];
+    expect(dealCards(cards, 800, 400)).toEqual(dealCards(cards, 800, 400, 1));
+    expect(dealCards(cards, 800, 400).scale).toBe(1);
+    const capped = dealCards(cards, 800, 400, 0.5);
+    expect(capped.scale).toBeLessThanOrEqual(0.5);
+    expect(capped.scale).toBeGreaterThan(0.45);
+    for (let i = 0; i < capped.boxes.length; i++) {
+      for (let j = i + 1; j < capped.boxes.length; j++) expect(overlap(capped.boxes[i], capped.boxes[j])).toBe(false);
+    }
+    expect(dealCards([], 800, 400, 0.5).scale).toBe(0.5);
+  });
+});

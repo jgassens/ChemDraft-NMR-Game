@@ -1,8 +1,9 @@
 /**
  * Adapter from the ChemDraft predictor's ¹H peaks to the multiplets Mark Elliott's spectrum renderer
  * draws. The shifts, proton counts, multiplicity labels and first-order couplings (with partner counts)
- * are the predictor's; only the stick construction (his successive 1:1 doublet convolution, 400 MHz) is
- * his. Nothing here predicts anything.
+ * are the predictor's; only the stick construction (his successive 1:1 doublet convolution, 400 MHz by
+ * default) is his. The options menu's field strength rebuilds the sticks at another field from the same
+ * shift, integration and J list (multipletsAtField), first order at every field. Nothing here predicts anything.
  */
 import {
   isRuleEstimatedResonance, MULTIPLET_LABEL, multiplicityPartners, resonanceToPeak, usableMultipletPartners,
@@ -40,12 +41,24 @@ export interface MarkMultiplet {
 
 export const SPECTROMETER_MHZ = 400;
 
+/**
+ * A width in ppm given at SPECTROMETER_MHZ, at `fieldMhz`: the same width in Hz. Exactly `ppmAt400` at
+ * SPECTROMETER_MHZ, so the default field draws what it always drew.
+ */
+export function fieldScaledPpm(ppmAt400: number, fieldMhz: number): number {
+  return fieldMhz === SPECTROMETER_MHZ ? ppmAt400 : ppmAt400 * SPECTROMETER_MHZ / fieldMhz;
+}
+
+/** Sticks closer than this (ppm at SPECTROMETER_MHZ, so 0.48 Hz) merge into one. */
+export const STICK_MERGE_PPM = 0.0012;
+
 /** Above this many coupled partners the peak is drawn as one line rather than 2^n sticks. */
 const MAX_COUPLED_PARTNERS = 11;
 
 /**
- * Mark's generateMultipletSticks: successive 1:1 doublet convolution of every coupling, sticks within
- * 0.0012 ppm merged, optional second-order roofing, total area normalised to the proton count.
+ * Mark's generateMultipletSticks: successive 1:1 doublet convolution of every coupling (J / field ppm apart),
+ * sticks within STICK_MERGE_PPM at 400 MHz (the same Hz at another field) merged, optional roofing, total area
+ * normalised to the proton count.
  */
 export function generateMultipletSticks(
   centerPpm: number, integrationH: number, jCouplingsHz: readonly number[], spectFreqMHz = SPECTROMETER_MHZ, roofDirection = 0
@@ -62,10 +75,11 @@ export function generateMultipletSticks(
     sticks = nextSticks;
   }
   sticks.sort((a, b) => a.offsetPpm - b.offsetPpm);
+  const mergePpm = fieldScaledPpm(STICK_MERGE_PPM, spectFreqMHz);
   const merged: typeof sticks = [];
   for (const stick of sticks) {
     const previous = merged[merged.length - 1];
-    if (previous && Math.abs(stick.offsetPpm - previous.offsetPpm) < 0.0012) {
+    if (previous && Math.abs(stick.offsetPpm - previous.offsetPpm) < mergePpm) {
       const totalInt = previous.relInt + stick.relInt;
       previous.offsetPpm = (previous.offsetPpm * previous.relInt + stick.offsetPpm * stick.relInt) / totalInt;
       previous.relInt = totalInt;
@@ -122,6 +136,28 @@ export function peakToMultiplet(peak: SpectrumPeak, source: PeakSource, atoms: n
       ? [{ ppm: peak.ppm, intensity: integration }]
       : generateMultipletSticks(peak.ppm, integration, jCouplings)
   };
+}
+
+/** One multiplet's sticks at `fieldMhz`, from its shift, integration and J list; a ¹³C or broad line has one stick at any field. */
+export function multipletAtField(multiplet: MarkMultiplet, fieldMhz: number): MarkMultiplet {
+  if (multiplet.nucleus === "13C" || multiplet.isExchangeable || multiplet.jCouplings.length === 0) return multiplet;
+  return { ...multiplet, sticks: generateMultipletSticks(multiplet.shift, multiplet.integration, multiplet.jCouplings, fieldMhz) };
+}
+
+const atFieldCache = new WeakMap<readonly MarkMultiplet[], Map<number, readonly MarkMultiplet[]>>();
+
+/**
+ * Multiplets as peakToMultiplet built them (at SPECTROMETER_MHZ), drawn at `fieldMhz`: the same array at
+ * SPECTROMETER_MHZ, otherwise one rebuilt array per field, kept while `multiplets` lives so that redrawing at
+ * one field never rebuilds it (and the renderer's per-array trace maximum stays cached).
+ */
+export function multipletsAtField(multiplets: readonly MarkMultiplet[], fieldMhz: number): readonly MarkMultiplet[] {
+  if (fieldMhz === SPECTROMETER_MHZ || multiplets.length === 0) return multiplets;
+  let byField = atFieldCache.get(multiplets);
+  if (!byField) atFieldCache.set(multiplets, byField = new Map());
+  let rebuilt = byField.get(fieldMhz);
+  if (!rebuilt) byField.set(fieldMhz, rebuilt = multiplets.map(multiplet => multipletAtField(multiplet, fieldMhz)));
+  return rebuilt;
 }
 
 /**

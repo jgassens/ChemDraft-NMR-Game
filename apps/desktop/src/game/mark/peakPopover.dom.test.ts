@@ -28,3 +28,23 @@ it("labels the dialog and returns keyboard focus on close", () => {
   expect(document.activeElement).toBe(origin);
   popover.dispose(); origin.remove();
 });
+it("leaves focus where the click that closed it put it (the options panel it opened), and returns it from nowhere", () => {
+  const origin = document.createElement("button"); document.body.append(origin); origin.focus();
+  const other = document.createElement("section"); other.tabIndex = -1; document.body.append(other);
+  const opener = document.createElement("button"); document.body.append(opener);
+  opener.addEventListener("click", () => other.focus());
+  const popover = createPeakPopover(document, () => {});
+  const box = () => document.querySelector<HTMLElement>('[aria-labelledby="peak-explanation-heading"]')!;
+  popover.show({ header: "Predicted Ha", protons: "H", shift: "shift", splitting: "splitting" }, 10, 10, true);
+  opener.click();
+  expect(box().hidden).toBe(true);
+  expect(document.activeElement).toBe(other);
+  // A click on nothing focusable: focus is on the body, and goes back.
+  origin.focus();
+  popover.show({ header: "Predicted Ha", protons: "H", shift: "shift", splitting: "splitting" }, 10, 10, true);
+  (document.activeElement as HTMLElement).blur();
+  document.body.click();
+  expect(box().hidden).toBe(true);
+  expect(document.activeElement).toBe(origin);
+  popover.dispose(); origin.remove(); other.remove(); opener.remove();
+});

@@ -26,7 +26,10 @@ const PHONE_STEREO_PILL = `
  * #fragment-overlay above it), a question bank notice (#bank-notice: entries a loaded bank left out or
  * flagged), the layer over the spectrum canvas for v17.7's solved-structure card (#spectrum-structure), and a
  * link to the tutors' Problem Setter (/builder/) on the splash screen and, so that it stays reachable once the
- * splash has gone, in the header beside How to play at every size (an icon, labelled from 1536px).
+ * splash has gone, in the header beside How to play (an icon, labelled from 1536px; on phones and from 1024 to
+ * 1179px a row at the foot of the options panel instead), and the options gear, the header's last item (from 640
+ * to 1023px shown at the first row's right end, after the Problem Setter link), with its panel (#options-panel,
+ * optionsPanel.ts: the magnet field strength and the build area).
  * In Fragments mode the
  * page places the viewport, the toolbar, the mode switch, the notices, the congratulations card and the
  * spectrum panel so that none of them covers the fragments (fragmentLayout.ts); the toolbar, its loaded
@@ -57,9 +60,10 @@ export const MARK_BODY_HTML = `
     @media (max-width: 640px) { #btn-how-to-play { padding: 5px 7px; font-size: 12px; } #btn-how-to-play .how-label { display: none; } .tutorial-card { padding: 18px; } }
     /* Header bar (no page-level horizontal scroll). From 1024px the bar is one row and its lower-priority items give way:
        the level select truncates first (capped only from 1024px to 1279px, natural width above), the problem hint keeps a
-       220px floor (a hover title carries the full text if it is cut off), the match pill keeps its text, and the "Drawn:"
-       pill shows only from 1440px, the "How to play" label from 1280px, the subtitle badge from 1536px. Below 1024px the
-       bar and its groups wrap, so every control stays visible. No text is made smaller. */
+       220px floor from 1180px (a hover title carries the full text if it is cut off), the match pill gives way below
+       1180px and is capped at 9.5rem from 1180px to 1599px (its title keeps the whole text), and the "Drawn:" pill shows only from
+       1536px, the "How to play" label from 1280px, the subtitle badge from 1800px. Below 1024px the bar and its groups
+       wrap, so every control stays visible. No text is made smaller. */
     .hdr-bar { flex-wrap: wrap; row-gap: 6px; min-width: 0; max-width: 100%; box-sizing: border-box; }
     .hdr-bar > * { min-width: 0; max-width: 100%; }
     .hdr-brand { flex: 0 0 auto; }
@@ -79,7 +83,6 @@ export const MARK_BODY_HTML = `
     @media (min-width: 1024px) {
       .hdr-bar { flex-wrap: nowrap; }
       .hdr-problem, .hdr-status { flex-wrap: nowrap; }
-      .hdr-status { flex-shrink: 0; }
       .hdr-bar .hdr-drawn { display: none; }
       #btn-how-to-play .how-label { display: none; }
       .hdr-problem .hdr-level { max-width: 9rem; }
@@ -90,8 +93,13 @@ export const MARK_BODY_HTML = `
       #btn-how-to-play .how-label { display: inline; }
       .hdr-problem .hdr-level { max-width: none; }
     }
-    @media (min-width: 1440px) { .hdr-bar .hdr-drawn { display: flex; } }
-    @media (min-width: 1536px) { .hdr-brand .hdr-badge { display: inline-flex; } }
+    /* From 1180px the status group keeps its width, so no shorter status ("In Progress", "Tap to check") is drawn over
+       #btn-next-problem; up to 1599px the match pill is capped at 9.5rem, which cuts only the timed-out text
+       ("Time's Up (Solve for 500 pts)"). Below 1180px the group shrinks, its match pill giving way down to 5rem. */
+    @media (min-width: 1180px) { .hdr-status { flex-shrink: 0; } }
+    @media (min-width: 1180px) and (max-width: 1599.98px) { .hdr-status > #match-pill { max-width: 9.5rem; } }
+    @media (min-width: 1536px) { .hdr-bar .hdr-drawn { display: flex; } }
+    @media (min-width: 1800px) { .hdr-brand .hdr-badge { display: inline-flex; } }
     /* The tutors' Problem Setter (/builder/): a link on the splash screen, and one beside How to play at every size, so it
        stays reachable (and keyboard reachable) once the splash has gone: a 32px icon, labelled from 1536px. */
     .builder-link { align-items: center; min-height: 24px; text-decoration: underline; text-underline-offset: 3px; }
@@ -103,6 +111,62 @@ export const MARK_BODY_HTML = `
     .hdr-setter-link svg { width: 16px; height: 16px; flex-shrink: 0; }
     .hdr-setter-link .setter-label { display: none; }
     @media (min-width: 1536px) { .hdr-setter-link .setter-label { display: inline; } }
+    /* The options gear: the header's last item, never shrunk. Painted over anything a shrunk group before it lets
+       overflow, so the one-row phone headers (overflow: hidden) never clip it: the groups before it shrink to make
+       its room. The panel is placed by optionsPanel.ts, clear of the spectrum, and scrolls inside. */
+    .hdr-bar .hdr-options { position: relative; z-index: 1; display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; box-sizing: border-box; width: 32px; min-width: 32px; height: 32px; padding: 0; border: 1px solid #cbd5e1; border-radius: 9999px; background: white; color: #475569; cursor: pointer; }
+    .hdr-options svg { width: 18px; height: 18px; }
+    .hdr-options:hover, .hdr-options[aria-expanded="true"] { border-color: #a5b4fc; background: #eef2ff; color: #4338ca; }
+    .hdr-options:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+    .options-panel { position: fixed; top: 60px; right: 8px; z-index: 45; box-sizing: border-box; width: 300px; max-width: calc(100vw - 16px); overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px; border: 1px solid #e2e8f0; border-radius: 12px; background: white; color: #1e293b; box-shadow: 0 12px 32px rgba(15, 23, 42, .18); font-size: 13px; line-height: 1.4; }
+    .options-panel[hidden] { display: none; }
+    .options-panel:focus { outline: none; }
+    .options-panel:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+    .options-panel h2 { margin: 0 0 8px; font-size: 14px; font-weight: 700; }
+    .options-row { padding: 8px 0; border-top: 1px solid #f1f5f9; }
+    .options-row[hidden] { display: none; }
+    .options-row label, .options-switch-label { font-weight: 600; }
+    .options-field-line, .options-switch-line { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+    .options-field-line input { flex: 1 1 auto; min-width: 0; height: 32px; margin: 0; accent-color: #4f46e5; cursor: pointer; }
+    .options-field-line output { flex: 0 0 auto; min-width: 4.5em; text-align: right; font: 600 12px 'JetBrains Mono', monospace; color: #3730a3; }
+    .options-switch-line { justify-content: space-between; }
+    .options-help { margin: 2px 0 0; color: #64748b; font-size: 12px; }
+    .options-note { margin: 4px 0 0; color: #92400e; font-size: 12px; }
+    .options-note[hidden] { display: none; }
+    .options-switch { position: relative; flex: 0 0 auto; box-sizing: border-box; width: 44px; height: 26px; padding: 0; border: 1px solid #94a3b8; border-radius: 9999px; background: #e2e8f0; cursor: pointer; }
+    .options-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: white; box-shadow: 0 1px 2px rgba(15, 23, 42, .3); transition: left .15s; }
+    .options-switch[aria-checked="true"] { border-color: #4338ca; background: #4f46e5; }
+    .options-switch[aria-checked="true"]::after { left: 21px; }
+    .options-switch:disabled { opacity: .45; cursor: default; }
+    .options-switch:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+    /* Only where the Problem Setter link leaves the header for the gear's room: on phones (the phone blocks) and
+       from 1024 to 1179px (below). Every block that hides the one shows the other. */
+    .options-panel .options-setter-row { display: none; align-items: center; gap: 6px; min-height: 32px; margin-top: 4px; padding-top: 8px; border-top: 1px solid #f1f5f9; color: #4338ca; font-weight: 600; }
+    .options-setter-row svg { width: 16px; height: 16px; flex-shrink: 0; }
+    /* From 1024px the header is one row, and up to 1179px the gear (32px and an 8px gap) leaves the problem group
+       40px short of its least width, and a solved problem's status group ("Spectrum Matched!", "Grace 7s", a five
+       digit score) more. As on phones the Problem Setter link leaves for the panel (its 32px and the 4px gap before
+       it), and the bar's side padding goes from 20px to 16px: 44px. The status group shrinks below 1180px (above),
+       and the problem group gives up the hint's floor down to 150px, so the status group never covers it. */
+    @media (min-width: 1024px) and (max-width: 1179.98px) {
+      .hdr-bar { padding-left: 16px; padding-right: 16px; }
+      .hdr-bar .hdr-setter-link { display: none; }
+      .options-panel .options-setter-row { display: flex; }
+      .hdr-problem .hdr-problem-info { min-width: 150px; }
+      .hdr-problem #problem-hint-label { min-width: 0; }
+    }
+    /* From 640 to 1023px the header wraps: brand at the left of the first row, How to play, the Problem Setter link
+       and the gear at its right, the problem and status groups on the rows below. A zero-height item ends the first
+       row; with no row gap, a top margin keeps the 6px between rows that its empty row would otherwise double. Not
+       on a sideways phone, whose header is one row. */
+    @media (min-width: 640px) and (max-width: 1023.98px) {
+      @media not all and ${LANDSCAPE_PHONE_MEDIA_QUERY} {
+        .hdr-bar { row-gap: 0; }
+        .hdr-bar::after { content: ""; order: 1; flex: 0 0 100%; height: 0; }
+        .hdr-help { margin-left: auto; }
+        .hdr-problem, .hdr-status { order: 2; margin-top: 6px; }
+      }
+    }
     /* Every tool is a compact circular icon; its accessible name and tooltip keep the written label. */
     #draw-toolbar, #fragment-toolbar { flex-direction: row; align-items: center; gap: 4px; padding: 4px; border-radius: 9999px; }
     #draw-toolbar > .grid, #fragment-toolbar > .grid { display: contents; }
@@ -138,6 +202,10 @@ export const MARK_BODY_HTML = `
       #match-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       #btn-how-to-play { width: 40px; height: 40px; padding: 0; }
       #btn-how-to-play .how-label { display: none; }
+      /* The gear takes the Problem Setter link's place; the link is a row at the foot of the options panel. */
+      .hdr-bar .hdr-setter-link { display: none; }
+      .options-panel .options-setter-row { display: flex; }
+      .hdr-bar .hdr-options { width: 40px; min-width: 40px; height: 40px; }
       #workspace-container { flex: 1 1 0%; height: auto; min-height: 0; overflow: hidden; }
       #mode-switch { box-sizing: border-box; left: 62px; top: 12px; height: 50px; transform: none; padding: 2px; border-radius: 8px; }
       .mode-btn { height: 40px; padding: 2px 6px; font-size: 10px; border-radius: 6px; }
@@ -248,6 +316,9 @@ export const MARK_BODY_HTML = `
       #match-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       #btn-how-to-play { width: 32px; height: 32px; padding: 0; }
       #btn-how-to-play .how-label { display: none; }
+      /* As on a sideways phone: the gear in the Problem Setter link's place, the link in the options panel. */
+      .hdr-bar .hdr-setter-link { display: none; }
+      .options-panel .options-setter-row { display: flex; }
       #mode-switch { box-sizing: border-box; top: 12px; height: 50px; padding: 2px; }
       #workspace-container:has(#draw-toolbar:not(.hidden)) #mode-switch { left: auto; right: 12px; transform: none; }
       .mode-btn { height: 40px; padding: 2px 6px; font-size: 10px; }
@@ -350,7 +421,7 @@ export const MARK_BODY_HTML = `
           <div id="splash-bar-fill" class="h-full bg-gradient-to-r from-blue-500 via-indigo-400 to-emerald-400 rounded-full transition-[width] duration-300 ease-out" style="width: 0%"></div>
         </div>
         <div class="flex items-center justify-between mt-2 text-[11px] font-mono-code text-slate-400">
-          <span>Calibrating 400 MHz magnet...</span>
+          <span>Calibrating <span data-field-mhz>400</span> MHz magnet...</span>
           <span class="text-emerald-400">CDCl₃</span>
         </div>
         <div id="splash-model-status" class="mt-1.5 text-left text-[10px] font-mono-code text-slate-500">Loading ChemDraft NMR predictor...</div>
@@ -465,7 +536,33 @@ export const MARK_BODY_HTML = `
         <span id="match-text">In Progress</span>
       </div>
     </div>
+
+    <!-- Options (optionsPanel.ts): the header's last item, drawn at the first row's right end from 640 to 1023px. -->
+    <button id="btn-options" class="hdr-options" type="button" aria-label="Options" title="Options" aria-haspopup="dialog" aria-expanded="false" aria-controls="options-panel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M19.1 9.2 L21.8 10.0 L21.8 14.0 L19.1 14.8 L19.0 15.0 L20.3 17.6 L17.6 20.3 L15.0 19.0 L14.8 19.1 L14.0 21.8 L10.0 21.8 L9.2 19.1 L9.0 19.0 L6.4 20.3 L3.7 17.6 L5.0 15.0 L4.9 14.8 L2.2 14.0 L2.2 10.0 L4.9 9.2 L5.0 9.0 L3.7 6.4 L6.4 3.7 L9.0 5.0 L9.2 4.9 L10.0 2.2 L14.0 2.2 L14.8 4.9 L15.0 5.0 L17.6 3.7 L20.3 6.4 L19.0 9.0Z"/><circle cx="12" cy="12" r="3.2"/></svg></button>
   </header>
+
+  <!-- The options panel: non-modal, under the gear (desktop, tablet), under the header (upright phone) or over the
+       board (sideways phone), never over the spectrum (optionsPanel.ts places it). -->
+  <section id="options-panel" class="options-panel" role="dialog" aria-labelledby="options-title" tabindex="-1" hidden>
+    <h2 id="options-title">Options</h2>
+    <div class="options-row">
+      <label for="options-field">Magnet field strength</label>
+      <div class="options-field-line">
+        <input id="options-field" type="range" min="100" max="1000" step="50" value="400" aria-valuetext="400 MHz" aria-describedby="options-field-help" />
+        <output id="options-field-value" for="options-field" aria-hidden="true">400 MHz</output>
+      </div>
+      <p id="options-field-help" class="options-help">A lower field spreads the splitting out. A higher field pulls it in.</p>
+    </div>
+    <div id="options-build-row" class="options-row" hidden>
+      <div class="options-switch-line">
+        <span id="options-build-label" class="options-switch-label">Build area</span>
+        <button id="options-build" class="options-switch" type="button" role="switch" aria-checked="false" aria-labelledby="options-build-label" aria-describedby="options-build-help"></button>
+      </div>
+      <p id="options-build-help" class="options-help">Build in a space of its own, from the starting fragment.</p>
+      <p id="options-build-note" class="options-note" hidden></p>
+    </div>
+    <a id="options-setter-link" class="builder-link options-setter-row" href="/builder/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>Problem Setter</a>
+  </section>
 
   <!-- ===================================================================== -->
   <!-- MAIN UNIFIED DRAWING & SPECTRUM WORKSPACE                             -->
