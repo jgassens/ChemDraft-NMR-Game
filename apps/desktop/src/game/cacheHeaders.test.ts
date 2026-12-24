@@ -13,3 +13,8 @@ it("revalidates every path so a deploy-time 404 cannot be cached for a year", ()
     expect(maxAge === null || Number(maxAge[1]) <= 0, rule).toBe(true);
   }
 });
+
+it("revalidates the game page's start guard, whose name has no hash", () => {
+  const headers = readFileSync(new URL("../../public/_headers", import.meta.url), "utf8");
+  expect(headers).toMatch(/^\/start-guard\.js\n {2}Cache-Control: no-cache$/m);
+});

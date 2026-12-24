@@ -1728,6 +1728,13 @@ edit, and names no commercial drawing program anywhere.
   multiplet (about 1.6 ppm wide) at 100 and at 1000 MHz: its label stands above its highest line, never across
   it. Escape closes the panel and focus goes back to the gear; a click outside closes it and focus stays where
   you clicked.
+- Start guard (the game at `/`): in the browser's network tools block one `/assets/` file the page loads (say
+  `main-*.js`), then load `/`: "Part of the game didn't load. Trying again…", one reload 3 s later, then the
+  message with a Reload button, no Start Now and no further automatic reload. Unblock it and press Reload: it
+  reads "Reloading…", the start files are asked for again (network tools), and the game starts. Do this step in
+  Safari (macOS or iOS) as well, since only Safari keeps the failure: let the file answer 404 once, then 200,
+  and the automatic reload must start the game. At 375 px wide and in a 390 px high window the message and
+  button fit and are usable.
 - Build area (the game at `/`): its switch shows on a computer only, never on an iPad or a phone. Under
   1200 px wide the board is the ordinary one; widen the window and the build area comes back. Switch it on and
   off mid-problem, with a join made: nothing joined is lost, and the score and timer are untouched. Try a join

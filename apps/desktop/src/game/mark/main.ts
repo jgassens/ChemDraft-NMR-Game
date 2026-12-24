@@ -5,6 +5,8 @@
  * the page has rendered its first problem and painted, and only for Draw mode (deferredSurface.ts), the
  * editor and its MainWindow at once. The page's browser-shortcut guard is on from the start (app.ts). A
  * structures.js beside the page is loaded as the question bank (fetchBankText), as Mark's v17.7 page meant to.
+ * Once the game is mounted it dispatches GAME_STARTED_EVENT; the start guard (startGuard.js) then ignores
+ * later load failures.
  */
 import "./styles/fonts.css";
 import "./styles/tailwind.css";
@@ -13,6 +15,7 @@ import { detectShortcutPlatform } from "@chemdraft/shortcut-engine";
 import { fetchBankText, mountMarkGame } from "./app";
 import { createDeferredDrawSurface } from "./deferredSurface";
 import { MARK_BODY_CLASS, MARK_BODY_HTML } from "./markup";
+import { GAME_STARTED_EVENT } from "./startGuardSignal";
 
 if (!document.getElementById("splash-screen")) {
   document.body.className = MARK_BODY_CLASS;
@@ -28,3 +31,4 @@ mountMarkGame(document, {
     return editorHost => surface.createChemDraftSurface(editorHost);
   })
 });
+window.dispatchEvent(new Event(GAME_STARTED_EVENT));
