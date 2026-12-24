@@ -95,7 +95,10 @@ deploy both have it, and `pnpm dev:game` serves it at the same URL; `_headers` r
 module script or stylesheet of the site fails before the game has started (main.ts dispatches
 `spectrumMatch.started`), it reloads once per tab after 3 s (flag `spectrumMatch.startReload.v1` in
 sessionStorage); a second failure, offline, or storage it cannot use shows a message with a Reload button
-instead. The flag clears only when the game starts in a load without a failure. It is a separate file, not an
+instead. Before every reload, automatic or the button's, it asks for each start file of the page again
+(`fetch` with `cache: "no-cache"`, bodies read in full) and reloads once all have settled or 8 s have passed:
+Safari otherwise answers the reload from its memory of the failed file. The flag clears only when the game
+starts in a load without a failure. It is a separate file, not an
 inline script, so the policy above is unchanged; `/builder/` and `/classic/` do not load it.
 
 ## The Problem Setter (`/builder/`)

@@ -1,7 +1,8 @@
 /*
  * NMR Match start guard, served as /start-guard.js (docs/DEPLOY.md). It runs before the page's entry module.
  * If the entry module, one of its imports or a stylesheet of this site fails to load before the game has
- * started, it reloads the page once per tab, then asks the player to reload. main.ts dispatches the started
+ * started, it reloads the page once per tab, then asks the player to reload; every reload first asks for the
+ * start files again. main.ts dispatches the started
  * event (startGuardSignal.ts); the flag is cleared only by a start in a load without a failure.
  */
 (function () {
@@ -9,6 +10,15 @@
   var STARTED_EVENT = "spectrumMatch.started";
   var started = false;
   var failed = false;
+  var reloading = false;
+
+  function sameOrigin(url) {
+    try {
+      return new URL(url, location.href).origin === location.origin;
+    } catch (error) {
+      return false;
+    }
+  }
 
   function startFile(el) {
     if (!el || !el.tagName) return false;
@@ -16,11 +26,34 @@
     var url = "";
     if (tag === "SCRIPT" && el.getAttribute("type") === "module") url = el.src;
     else if (tag === "LINK" && /(^|\s)stylesheet(\s|$)/i.test(el.getAttribute("rel") || "")) url = el.href;
-    if (!url) return false;
+    return !!url && sameOrigin(url);
+  }
+
+  // WebKit answers a reload from its memory of the failed answer, so every start file is asked for again first,
+  // bodies read to the end. Reload once all have settled, at the latest after 8 s, at once without fetch.
+  function reloadFresh() {
+    if (reloading) return;
+    reloading = true;
+    var done = false;
+    function go() {
+      if (done) return;
+      done = true;
+      location.reload();
+    }
     try {
-      return new URL(url, location.href).origin === location.origin;
+      var els = document.querySelectorAll("script[type=module][src],link[rel~=modulepreload],link[rel~=stylesheet]");
+      var asks = [];
+      for (var i = 0; i < els.length; i++) {
+        var url = els[i].getAttribute(els[i].tagName.toUpperCase() === "SCRIPT" ? "src" : "href");
+        if (!url || !sameOrigin(url)) continue;
+        asks.push(fetch(new URL(url, location.href).href, { cache: "no-cache" })
+          .then(function (response) { return response.arrayBuffer(); })
+          .then(null, function () {}));
+      }
+      setTimeout(go, 8000);
+      Promise.all(asks).then(go, go);
     } catch (error) {
-      return false;
+      go();
     }
   }
 
@@ -64,7 +97,12 @@
         "border-radius:10px;background:#2563eb;color:#fff;font:inherit;font-weight:600;cursor:pointer;";
       button.addEventListener("focus", function () { button.style.outline = "3px solid #93c5fd"; button.style.outlineOffset = "2px"; });
       button.addEventListener("blur", function () { button.style.outline = ""; });
-      button.addEventListener("click", function () { location.reload(); });
+      button.addEventListener("click", function () {
+        if (button.disabled) return;
+        button.disabled = true;
+        button.textContent = "Reloading…";
+        reloadFresh();
+      });
       box.appendChild(button);
     }
     document.body.appendChild(box);
@@ -81,7 +119,7 @@
     failed = true;
     var retrying = navigator.onLine !== false && claimReload();
     whenBody(function () { showNotice(retrying); });
-    if (retrying) setTimeout(function () { location.reload(); }, 3000);
+    if (retrying) setTimeout(reloadFresh, 3000);
   }, true);
 
   window.addEventListener(STARTED_EVENT, function () {

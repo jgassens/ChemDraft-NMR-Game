@@ -27,8 +27,16 @@ const throwing = (): FakeStorage => {
   return { getItem: blocked, setItem: blocked, removeItem: blocked };
 };
 
-/** One page load: the guard's own text run in a fresh document, with a fake location, navigator and storage. */
-function load(storage: FakeStorage | undefined, { onLine = true as boolean | undefined, withBody = true } = {}) {
+type FakeFetch = (url: string, init?: RequestInit) => Promise<{ arrayBuffer: () => Promise<ArrayBuffer> }>;
+
+/** Answers at once with an empty body, like a file that is back. */
+const answering = (): FakeFetch => vi.fn(() => Promise.resolve({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)) }));
+
+/** One page load: the guard's own text run in a fresh document, with a fake location, navigator, storage and fetch. */
+function load(
+  storage: FakeStorage | undefined,
+  { onLine = true as boolean | undefined, withBody = true, fetch = answering() as FakeFetch | undefined } = {}
+) {
   const { window } = new JSDOM(
     `<!doctype html><html><head><title>t</title></head><body><div id="splash-screen"><button id="btn-skip-splash">Start Now</button></div></body></html>`,
     { url: `${ORIGIN}/` }
@@ -37,8 +45,8 @@ function load(storage: FakeStorage | undefined, { onLine = true as boolean | und
   if (!withBody) document.body.remove();
   const reload = vi.fn();
   const location = { href: `${ORIGIN}/`, origin: ORIGIN, reload };
-  new Function("window", "document", "navigator", "location", "sessionStorage", "setTimeout", GUARD)(
-    window, document, { onLine }, location, storage, setTimeout
+  new Function("window", "document", "navigator", "location", "sessionStorage", "setTimeout", "fetch", GUARD)(
+    window, document, { onLine }, location, storage, setTimeout, fetch
   );
   const fail = (tag: "script" | "link" | "img", attrs: Record<string, string>) => {
     const element = document.createElement(tag);
@@ -63,10 +71,10 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe("the shipped file", () => {
-  it("is one plain IIFE without imports, well under 120 lines, and listens for the started event's name", () => {
+  it("is one plain IIFE without imports, well under 150 lines, and listens for the started event's name", () => {
     expect(GUARD).not.toMatch(/^\s*(import|export)\b/m);
     expect(GUARD.trim()).toMatch(/^\/\*[\s\S]*?\*\/\s*\(function \(\) \{[\s\S]*\}\)\(\);$/);
-    expect(GUARD.split("\n").length).toBeLessThan(120);
+    expect(GUARD.split("\n").length).toBeLessThan(150);
     expect(GUARD).toContain(JSON.stringify(GAME_STARTED_EVENT));
     expect(GUARD).toContain(JSON.stringify(FLAG));
   });
@@ -82,45 +90,45 @@ describe("which failures count", () => {
     expect(other.alertText()).toBe(RETRYING);
   });
 
-  it("ignores a failed modulepreload, classic script, image, and another origin's module or stylesheet", () => {
+  it("ignores a failed modulepreload, classic script, image, and another origin's module or stylesheet", async () => {
     const page = load(memoryStorage());
     page.fail("link", { rel: "modulepreload", href: "/assets/dep.js" });
     page.fail("script", { src: "/assets/classic.js" });
     page.fail("img", { src: "/assets/picture.png" });
     page.failModule("https://cdn.example/main.js");
     page.failStyle("https://cdn.example/main.css");
-    vi.advanceTimersByTime(10_000);
+    await vi.advanceTimersByTimeAsync(10_000);
     expect(page.notice()).toBeNull();
     expect(page.reload).not.toHaveBeenCalled();
     expect(page.skipHidden()).toBe(false);
   });
 
-  it("ignores failures once the game has started", () => {
+  it("ignores failures once the game has started", async () => {
     const storage = memoryStorage();
     const page = load(storage);
     page.start();
     page.failModule("/assets/drawSurface-c3.js");
     page.failStyle("/assets/drawSurface-d4.css");
-    vi.advanceTimersByTime(10_000);
+    await vi.advanceTimersByTimeAsync(10_000);
     expect(page.notice()).toBeNull();
     expect(page.reload).not.toHaveBeenCalled();
     expect(storage.data.has(FLAG)).toBe(false);
   });
 
-  it("counts several failures in one load as one", () => {
+  it("counts several failures in one load as one", async () => {
     const page = load(memoryStorage());
     page.failStyle();
     page.failModule();
     page.failModule("/assets/other-e5.js");
     expect(page.document.querySelectorAll("#start-guard-notice")).toHaveLength(1);
-    vi.advanceTimersByTime(10_000);
+    await vi.advanceTimersByTimeAsync(10_000);
     expect(page.reload).toHaveBeenCalledTimes(1);
     expect(page.skipHidden()).toBe(true);
   });
 });
 
 describe("the first failure of a load", () => {
-  it("says it is trying again, sets the flag and reloads once after 3 seconds", () => {
+  it("says it is trying again, sets the flag and reloads once after 3 seconds", async () => {
     const storage = memoryStorage();
     const page = load(storage);
     page.failModule();
@@ -128,23 +136,24 @@ describe("the first failure of a load", () => {
     expect(page.button()).toBeNull();
     expect(storage.data.get(FLAG)).toBe("1");
     expect(page.skipHidden()).toBe(true);
-    vi.advanceTimersByTime(2_999);
+    await vi.advanceTimersByTimeAsync(2_999);
     expect(page.reload).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1);
+    await vi.advanceTimersByTimeAsync(1);
     expect(page.reload).toHaveBeenCalledTimes(1);
-    vi.advanceTimersByTime(60_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(page.reload).toHaveBeenCalledTimes(1);
   });
 
-  it("asks for a reload at once when the flag is already there; Reload keeps the flag", () => {
+  it("asks for a reload at once when the flag is already there; Reload keeps the flag", async () => {
     const storage = memoryStorage();
     storage.setItem(FLAG, "1");
     const page = load(storage);
     page.failModule();
     expect(page.alertText()).toBe(GIVE_UP);
-    vi.advanceTimersByTime(60_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(page.reload).not.toHaveBeenCalled();
     page.button()!.click();
+    await vi.advanceTimersByTimeAsync(0);
     expect(page.reload).toHaveBeenCalledTimes(1);
     expect(storage.data.get(FLAG)).toBe("1");
     const again = load(storage);
@@ -152,12 +161,12 @@ describe("the first failure of a load", () => {
     expect(again.alertText()).toBe(GIVE_UP);
   });
 
-  it("asks for a reload when the browser says it is offline, without setting the flag", () => {
+  it("asks for a reload when the browser says it is offline, without setting the flag", async () => {
     const storage = memoryStorage();
     const page = load(storage, { onLine: false });
     page.failModule();
     expect(page.alertText()).toBe(GIVE_UP);
-    vi.advanceTimersByTime(60_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(page.reload).not.toHaveBeenCalled();
     expect(storage.data.has(FLAG)).toBe(false);
     // navigator.onLine missing is not "false".
@@ -171,12 +180,12 @@ describe("the first failure of a load", () => {
     ["is missing", undefined],
     ["does not read back", { getItem: () => null, setItem: () => undefined, removeItem: () => undefined }],
     ["throws on write only", { ...memoryStorage(), setItem: () => { throw new Error("QuotaExceededError"); } }]
-  ] as const)("never reloads by itself when storage %s", (_name, storage) => {
+  ] as const)("never reloads by itself when storage %s", async (_name, storage) => {
     for (let i = 0; i < 4; i++) {
       const page = load(storage as FakeStorage | undefined);
       page.failModule();
       expect(page.alertText()).toBe(GIVE_UP);
-      vi.advanceTimersByTime(60_000);
+      await vi.advanceTimersByTimeAsync(60_000);
       expect(page.reload).not.toHaveBeenCalled();
       page.start();
     }
@@ -184,40 +193,40 @@ describe("the first failure of a load", () => {
 });
 
 describe("no endless reload", () => {
-  it("reloads once while the module keeps failing, then waits for the player", () => {
+  it("reloads once while the module keeps failing, then waits for the player", async () => {
     const storage = memoryStorage();
     let automatic = 0;
     for (let i = 0; i < 5; i++) {
       const page = load(storage);
       page.failModule();
-      vi.advanceTimersByTime(60_000);
+      await vi.advanceTimersByTimeAsync(60_000);
       automatic += page.reload.mock.calls.length;
       page.button()?.click();
     }
     expect(automatic).toBe(1);
   });
 
-  it("reloads once when only a stylesheet keeps failing while the game starts", () => {
+  it("reloads once when only a stylesheet keeps failing while the game starts", async () => {
     const storage = memoryStorage();
     const first = load(storage);
     first.failStyle();
     first.start();
     expect(first.skipHidden()).toBe(false);
-    vi.advanceTimersByTime(3_000);
+    await vi.advanceTimersByTimeAsync(3_000);
     expect(first.reload).toHaveBeenCalledTimes(1);
     expect(storage.data.get(FLAG)).toBe("1");
     for (let i = 0; i < 4; i++) {
       const next = load(storage);
       next.failStyle();
       next.start();
-      vi.advanceTimersByTime(60_000);
+      await vi.advanceTimersByTimeAsync(60_000);
       expect(next.alertText()).toBe(GIVE_UP);
       expect(next.reload).not.toHaveBeenCalled();
       expect(storage.data.get(FLAG)).toBe("1");
     }
   });
 
-  it("clears the flag only after a start in a load without failures, which allows one retry again", () => {
+  it("clears the flag only after a start in a load without failures, which allows one retry again", async () => {
     const storage = memoryStorage();
     storage.setItem(FLAG, "1");
     const clean = load(storage);
@@ -225,7 +234,7 @@ describe("no endless reload", () => {
     expect(storage.data.has(FLAG)).toBe(false);
     const failing = load(storage);
     failing.failModule();
-    vi.advanceTimersByTime(3_000);
+    await vi.advanceTimersByTimeAsync(3_000);
     expect(failing.reload).toHaveBeenCalledTimes(1);
   });
 
@@ -236,7 +245,7 @@ describe("no endless reload", () => {
 });
 
 describe("the notice", () => {
-  it("waits for the body when the error comes before it is parsed", () => {
+  it("waits for the body when the error comes before it is parsed", async () => {
     const page = load(memoryStorage(), { withBody: false });
     expect(() => page.failModule()).not.toThrow();
     expect(page.notice()).toBeNull();
@@ -246,7 +255,7 @@ describe("the notice", () => {
     page.document.dispatchEvent(new page.window.Event("DOMContentLoaded"));
     expect(page.alertText()).toBe(RETRYING);
     expect(page.skipHidden()).toBe(true);
-    vi.advanceTimersByTime(3_000);
+    await vi.advanceTimersByTimeAsync(3_000);
     expect(page.reload).toHaveBeenCalledTimes(1);
   });
 
@@ -295,4 +304,148 @@ describe("the notice", () => {
     page.failStyle();
     expect(page.skipHidden()).toBe(false);
   });
+});
+
+describe("asking for the start files again before a reload", () => {
+  const NO_CACHE = { cache: "no-cache" };
+
+  function withStartFiles(page: ReturnType<typeof load>) {
+    page.document.head.insertAdjacentHTML("beforeend", [
+      `<link rel="modulepreload" href="/assets/dep-f6.js">`,
+      `<link rel="stylesheet" href="/assets/main-b2.css">`,
+      `<link rel="stylesheet" href="https://cdn.example/font.css">`,
+      `<link rel="icon" href="/favicon.ico">`,
+      `<script type="module" src="https://cdn.example/other.js"></script>`,
+      `<script src="/start-guard.js"></script>`
+    ].join(""));
+    return page;
+  }
+
+  const ASKED = [`${ORIGIN}/assets/dep-f6.js`, `${ORIGIN}/assets/main-b2.css`, `${ORIGIN}/assets/main-a1.js`];
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+    return { promise, resolve, reject };
+  }
+
+  it("asks for every start file of this origin with no-cache after the 3 seconds, then reloads", async () => {
+    const fetch = answering();
+    const page = withStartFiles(load(memoryStorage(), { fetch }));
+    page.failModule();
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(fetch).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => url).sort()).toEqual([...ASKED].sort());
+    for (const [, init] of vi.mocked(fetch).mock.calls) expect(init).toEqual(NO_CACHE);
+    expect(page.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("does the same for the Reload button, which reads Reloading… and is disabled until the page goes", async () => {
+    const storage = memoryStorage();
+    storage.setItem(FLAG, "1");
+    const fetch = answering();
+    const page = withStartFiles(load(storage, { fetch }));
+    page.failModule();
+    const button = page.button()!;
+    button.click();
+    expect(button.disabled).toBe(true);
+    expect(button.textContent).toBe("Reloading…");
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => url).sort()).toEqual([...ASKED].sort());
+    for (const [, init] of vi.mocked(fetch).mock.calls) expect(init).toEqual(NO_CACHE);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(page.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing on a second press", async () => {
+    const storage = memoryStorage();
+    storage.setItem(FLAG, "1");
+    const fetch = answering();
+    const page = withStartFiles(load(storage, { fetch }));
+    page.failModule();
+    const button = page.button()!;
+    button.click();
+    button.dispatchEvent(new page.window.MouseEvent("click"));
+    button.disabled = false;
+    button.click();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetch).toHaveBeenCalledTimes(ASKED.length);
+    expect(page.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits until every body has been read to its end", async () => {
+    const bodies = [deferred<ArrayBuffer>(), deferred<ArrayBuffer>()];
+    let next = 0;
+    const fetch: FakeFetch = vi.fn(() => {
+      const body = bodies[next++]!;
+      return Promise.resolve({ arrayBuffer: () => body.promise });
+    });
+    const page = load(memoryStorage(), { fetch });
+    page.failStyle();
+    page.failModule();
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    bodies[0]!.resolve(new ArrayBuffer(0));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(page.reload).not.toHaveBeenCalled();
+    bodies[1]!.reject(new Error("body cut off"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(page.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("reloads after a rejected fetch as after an answer", async () => {
+    const fetch: FakeFetch = vi.fn(() => Promise.reject(new TypeError("Load failed")));
+    const page = load(memoryStorage(), { fetch });
+    page.failModule();
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(page.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["is missing", undefined],
+    ["throws", (() => { throw new TypeError("blocked"); }) as unknown as FakeFetch]
+  ] as const)("reloads at once when fetch %s", async (_name, fetch) => {
+    const page = load(memoryStorage(), { fetch });
+    page.failModule();
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(page.reload).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(page.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("reloads 8 seconds after asking when an answer hangs", async () => {
+    const fetch: FakeFetch = vi.fn(() => new Promise<never>(() => {}));
+    const page = load(memoryStorage(), { fetch });
+    page.failModule();
+    await vi.advanceTimersByTimeAsync(3_000 + 7_999);
+    expect(page.reload).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(page.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["limit first", "answers first"] as const)("reloads once when both the limit and the answers come (%s)",
+    async order => {
+      const answer = deferred<{ arrayBuffer: () => Promise<ArrayBuffer> }>();
+      const fetch: FakeFetch = vi.fn(() => answer.promise);
+      const page = load(memoryStorage(), { fetch });
+      page.failModule();
+      await vi.advanceTimersByTimeAsync(3_000);
+      const answerNow = async () => {
+        answer.resolve({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)) });
+        await vi.advanceTimersByTimeAsync(0);
+      };
+      if (order === "limit first") {
+        await vi.advanceTimersByTimeAsync(8_000);
+        await answerNow();
+      } else {
+        await answerNow();
+        await vi.advanceTimersByTimeAsync(8_000);
+      }
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(page.reload).toHaveBeenCalledTimes(1);
+    });
 });
