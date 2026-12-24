@@ -61,7 +61,7 @@ export const MARK_BODY_HTML = `
     /* Header bar (no page-level horizontal scroll). From 1024px the bar is one row and its lower-priority items give way:
        the level select truncates first (capped only from 1024px to 1279px, natural width above), the problem hint keeps a
        220px floor from 1180px (a hover title carries the full text if it is cut off), the match pill gives way below
-       1440px (its title keeps the whole text) and keeps its text from 1440px, and the "Drawn:" pill shows only from
+       1180px and is capped at 9.5rem from 1180px to 1599px (its title keeps the whole text), and the "Drawn:" pill shows only from
        1536px, the "How to play" label from 1280px, the subtitle badge from 1800px. Below 1024px the bar and its groups
        wrap, so every control stays visible. No text is made smaller. */
     .hdr-bar { flex-wrap: wrap; row-gap: 6px; min-width: 0; max-width: 100%; box-sizing: border-box; }
@@ -93,9 +93,11 @@ export const MARK_BODY_HTML = `
       #btn-how-to-play .how-label { display: inline; }
       .hdr-problem .hdr-level { max-width: none; }
     }
-    /* Below 1440px a solved or timed-out status group ("Time's Up (Solve for 500 pts)", a five digit score) needs more
-       than its room: it shrinks, its match pill giving way down to 5rem, so it never covers #btn-next-problem. */
-    @media (min-width: 1440px) { .hdr-status { flex-shrink: 0; } }
+    /* From 1180px the status group keeps its width, so no shorter status ("In Progress", "Tap to check") is drawn over
+       #btn-next-problem; up to 1599px the match pill is capped at 9.5rem, which cuts only the timed-out text
+       ("Time's Up (Solve for 500 pts)"). Below 1180px the group shrinks, its match pill giving way down to 5rem. */
+    @media (min-width: 1180px) { .hdr-status { flex-shrink: 0; } }
+    @media (min-width: 1180px) and (max-width: 1599.98px) { .hdr-status > #match-pill { max-width: 9.5rem; } }
     @media (min-width: 1536px) { .hdr-bar .hdr-drawn { display: flex; } }
     @media (min-width: 1800px) { .hdr-brand .hdr-badge { display: inline-flex; } }
     /* The tutors' Problem Setter (/builder/): a link on the splash screen, and one beside How to play at every size, so it
@@ -144,7 +146,7 @@ export const MARK_BODY_HTML = `
     /* From 1024px the header is one row, and up to 1179px the gear (32px and an 8px gap) leaves the problem group
        40px short of its least width, and a solved problem's status group ("Spectrum Matched!", "Grace 7s", a five
        digit score) more. As on phones the Problem Setter link leaves for the panel (its 32px and the 4px gap before
-       it), and the bar's side padding goes from 20px to 16px: 44px. The status group shrinks as up to 1439px (above),
+       it), and the bar's side padding goes from 20px to 16px: 44px. The status group shrinks below 1180px (above),
        and the problem group gives up the hint's floor down to 150px, so the status group never covers it. */
     @media (min-width: 1024px) and (max-width: 1179.98px) {
       .hdr-bar { padding-left: 16px; padding-right: 16px; }

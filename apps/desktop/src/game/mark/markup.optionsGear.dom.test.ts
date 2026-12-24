@@ -101,11 +101,13 @@ describe("the one-row header from 1024 to 1179 px", () => {
     const block = media("(min-width: 1024px) and (max-width: 1179.98px)");
     expect(block).toContain(".hdr-bar .hdr-setter-link { display: none; }");
     expect(block).toContain(".options-panel .options-setter-row { display: flex; }");
-    // The status group is fixed only from 1440 px, so here a solved problem's longer status group (the match text,
+    // The status group is fixed only from 1180 px, so here a solved problem's longer status group (the match text,
     // the grace time, the score) shrinks instead of being drawn over the problem group.
     expect(rule(style(), ".hdr-status")).toMatch(/flex: 0 1 auto/);
     expect(media("(min-width: 1024px)")).not.toMatch(/\.hdr-status \{[^}]*flex-shrink/);
-    expect(media("(min-width: 1440px)")).toContain(".hdr-status { flex-shrink: 0; }");
+    expect(media("(min-width: 1180px)")).toContain(".hdr-status { flex-shrink: 0; }");
+    expect(media("(min-width: 1180px) and (max-width: 1599.98px)")).toContain(".hdr-status > #match-pill { max-width: 9.5rem; }");
+    expect(style()).not.toContain("(min-width: 1440px) { .hdr-status");
     // Only the match pill gives way, down to 5rem, its text cut with an ellipsis (its title keeps it whole).
     expect(rule(style(), ".hdr-status > #match-pill")).toMatch(/flex-shrink: 1; min-width: 5rem/);
     expect(rule(style(), ".hdr-status > *")).toMatch(/flex-shrink: 0/);
