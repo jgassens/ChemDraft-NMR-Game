@@ -14,7 +14,8 @@
   var STARTED_EVENT = "spectrumMatch.started";
   var started = false;
   var failed = false;
-  var reloading = false;
+  var reloading = false; // "auto" while an automatic reload asks, true once the Reload button has
+  var pending = false; // an automatic reload is scheduled or asking, and not called off
 
   function sameOrigin(url) {
     try {
@@ -35,12 +36,12 @@
 
   // WebKit answers a reload from its memory of the failed answer, so every start file is asked for again first,
   // bodies read to the end. Reload once all have settled, at the latest after 8 s, at once without fetch.
-  function reloadFresh() {
-    if (reloading) return;
-    reloading = true;
+  function reloadFresh(manual) {
+    if (reloading === true || (!manual && (reloading || !pending))) return;
+    reloading = manual || "auto";
     var done = false;
     function go() {
-      if (done) return;
+      if (done || (!manual && !pending)) return;
       done = true;
       location.reload();
     }
@@ -106,11 +107,12 @@
         if (button.disabled) return;
         button.disabled = true;
         button.textContent = "Reloading…";
-        reloadFresh();
+        reloadFresh(true);
       });
       box.appendChild(button);
     }
-    document.body.appendChild(box);
+    var old = document.getElementById("start-guard-notice");
+    if (old) old.parentNode.replaceChild(box, old); else document.body.appendChild(box);
     text.textContent = retrying
       ? "Part of " + WHAT + " didn't load. Trying again…"
       : "Part of " + WHAT + " didn't load. Check your connection, then reload the page.";
@@ -122,13 +124,17 @@
     if (el.tagName.toUpperCase() === "SCRIPT") whenBody(hideStartControl);
     if (failed) return;
     failed = true;
-    var retrying = navigator.onLine !== false && claimReload();
+    var retrying = pending = navigator.onLine !== false && claimReload();
     whenBody(function () { showNotice(retrying); });
     if (retrying) setTimeout(reloadFresh, 3000);
   }, true);
 
   window.addEventListener(STARTED_EVENT, function () {
     started = true;
+    // What the tutor does from now on is not saved yet: a reload would lose it, so the Reload button takes over.
+    if (builder && pending) ["pointerdown", "keydown", "paste", "drop"].forEach(function (type) {
+      document.addEventListener(type, function () { if (pending) { pending = false; showNotice(false); } }, true);
+    });
     if (failed) return;
     try {
       sessionStorage.removeItem(FLAG);

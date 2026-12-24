@@ -532,6 +532,103 @@ describe("the Problem Setter's tag (data-page=\"builder\")", () => {
       expect(page.reload).toHaveBeenCalledTimes(1);
     });
 
+  describe("input on a started page while an automatic reload is pending", () => {
+    type Input = "pointerdown" | "keydown" | "paste" | "drop";
+    const INPUTS: Input[] = ["pointerdown", "keydown", "paste", "drop"];
+
+    /** Dispatches the input on the body; returns whether the page's own bubbling listener saw it, not cancelled. */
+    function input(page: ReturnType<typeof load>, type: Input) {
+      const target = page.document.getElementById("builder-root")!;
+      let seen = false;
+      page.document.body.addEventListener(type, event => { seen = !event.defaultPrevented; }, { once: true });
+      const event = type === "keydown"
+        ? new page.window.KeyboardEvent(type, { key: "C", bubbles: true, cancelable: true })
+        : new page.window.Event(type, { bubbles: true, cancelable: true });
+      target.dispatchEvent(event);
+      return seen;
+    }
+
+    it.each(INPUTS)("%s calls the reload off for good, shows Reload once, and reaches the page", async type => {
+      const page = builder(memoryStorage());
+      page.failStyle("/assets/builder-b2.css");
+      page.start();
+      expect(input(page, type)).toBe(true);
+      expect(page.document.querySelectorAll("#start-guard-notice")).toHaveLength(1);
+      expect(page.alertText()).toBe(BUILDER_GIVE_UP);
+      expect(page.button()!.textContent).toBe("Reload");
+      for (const other of INPUTS) expect(input(page, other)).toBe(true);
+      expect(page.document.querySelectorAll("#start-guard-notice")).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(page.reload).not.toHaveBeenCalled();
+    });
+
+    it("changes nothing before the start: the reload goes ahead", async () => {
+      const page = builder(memoryStorage());
+      page.failStyle("/assets/builder-b2.css");
+      for (const type of INPUTS) expect(input(page, type)).toBe(true);
+      expect(page.alertText()).toBe(BUILDER_RETRYING);
+      page.start();
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(page.reload).toHaveBeenCalledTimes(1);
+    });
+
+    it("calls it off after the files were asked for, before they settled and before the 8 second limit", async () => {
+      const fetch: FakeFetch = vi.fn(() => new Promise<never>(() => {}));
+      const page = load(memoryStorage(), { page: "builder", fetch });
+      page.failStyle("/assets/builder-b2.css");
+      page.start();
+      await vi.advanceTimersByTimeAsync(3_000 + 4_000);
+      expect(fetch).toHaveBeenCalled();
+      expect(page.alertText()).toBe(BUILDER_RETRYING);
+      input(page, "keydown");
+      expect(page.alertText()).toBe(BUILDER_GIVE_UP);
+      expect(page.document.querySelectorAll("#start-guard-notice")).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(page.reload).not.toHaveBeenCalled();
+    });
+
+    it("lets the reload go ahead on a started page without input", async () => {
+      const page = builder(memoryStorage());
+      page.failStyle("/assets/builder-b2.css");
+      page.start();
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(page.reload).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves the game page's reload alone", async () => {
+      const page = load(memoryStorage());
+      page.failStyle();
+      page.start();
+      for (const type of INPUTS) expect(input(page, type)).toBe(true);
+      expect(page.alertText()).toBe(RETRYING);
+      expect(page.button()).toBeNull();
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(page.reload).toHaveBeenCalledTimes(1);
+    });
+
+    it("still reloads from the Reload button after the reload was called off, also while files were being asked for", async () => {
+      for (const wait of [0, 3_000]) {
+        const fetch = vi.fn(answering());
+        const hanging = wait > 0;
+        const page = load(memoryStorage(), {
+          page: "builder",
+          fetch: hanging ? vi.fn(() => new Promise<never>(() => {})) : fetch
+        });
+        page.failStyle("/assets/builder-b2.css");
+        page.start();
+        await vi.advanceTimersByTimeAsync(wait);
+        input(page, "pointerdown");
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(page.reload).not.toHaveBeenCalled();
+        const button = page.button()!;
+        button.click();
+        expect(button.textContent).toBe("Reloading…");
+        await vi.advanceTimersByTimeAsync(hanging ? 8_000 : 0);
+        expect(page.reload).toHaveBeenCalledTimes(1);
+      }
+    });
+  });
+
   it("reads the attribute from document.currentScript while it runs in a real page", () => {
     vi.useRealTimers();
     const run = (attribute: string) => {

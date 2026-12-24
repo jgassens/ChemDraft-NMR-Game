@@ -102,7 +102,9 @@ starts in a load without a failure. It is a separate file, not an
 inline script, so the policy above is unchanged. `/builder/` loads the same file the same way, its tag marked
 `data-page="builder"`: its own wording, its loading line hidden when the entry fails, and its own flag
 (`spectrumMatch.builderStartReload.v1`); its entry dispatches the same `spectrumMatch.started` once the page is
-mounted. `/classic/` does not load it.
+mounted. On the Problem Setter only, the first pointerdown, keydown, paste or drop after that start calls a
+pending automatic reload off for good in that load, even while it is asking for the start files, and shows the
+message with the Reload button instead, so unsaved input is not lost. `/classic/` does not load it.
 
 ## The Problem Setter (`/builder/`)
 

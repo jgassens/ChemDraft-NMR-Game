@@ -1735,7 +1735,9 @@ edit, and names no commercial drawing program anywhere.
   Safari (macOS or iOS) as well, since only Safari keeps the failure: let the file answer 404 once, then 200,
   and the automatic reload must start the game. At 375 px wide and in a 390 px high window the message and
   button fit and are usable. Repeat at `/builder/` (block `builder-*.js`): the same steps, the message names the
-  Problem Setter, "Loading the Problem Setter…" goes, and a saved draft is back once it starts.
+  Problem Setter, "Loading the Problem Setter…" goes, and a saved draft is back once it starts. Then block only
+  its `builder-*.css`: the page starts with "Trying again…"; type a key in the paste box within 3 s and the
+  notice turns into the Reload message at once, the key lands, and no automatic reload follows.
 - Build area (the game at `/`): its switch shows on a computer only, never on an iPad or a phone. Under
   1200 px wide the board is the ordinary one; widen the window and the build area comes back. Switch it on and
   off mid-problem, with a join made: nothing joined is lost, and the score and timer are untouched. Try a join
