@@ -1,12 +1,15 @@
 /**
  * Entry of the Problem Setter page (/builder/, builder/index.html). The page itself is light; ChemDraft's
  * editor (with MainWindow) is fetched after it has painted, and the name index only when a name is looked up.
+ * Once the page is mounted it dispatches the game's started event; the start guard (startGuard.js) then ignores
+ * later load failures, and the canvas's own are retried (chunkReload.ts).
  */
 import "../../mark/styles/fonts.css";
 import "./builder.css";
 import { appSmilesPasteDeps } from "../core/importStructures";
 import { createNameLookup } from "../core/nameLookup";
 import { afterFirstPaint } from "../../mark/deferredSurface";
+import { GAME_STARTED_EVENT } from "../../mark/startGuardSignal";
 import { pageStorage } from "./draft";
 import { mountBuilder } from "./page";
 
@@ -47,3 +50,4 @@ mountBuilder(root, {
   download: downloadText,
   confirm: message => window.confirm(message)
 });
+window.dispatchEvent(new Event(GAME_STARTED_EVENT));
