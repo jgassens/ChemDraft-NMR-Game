@@ -51,8 +51,9 @@ describe("the built page, checked after the game build (scripts/check-builder-di
   afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
   const run = (dist: string) => spawnSync(process.execPath, [script, "--dist", dist], { encoding: "utf8" });
   const goodHeaders = "/builder/\n  Cache-Control: no-cache\n/builder/index.html\n  Cache-Control: no-cache\n/builder/name-index.json\n  Cache-Control: no-cache\n";
-  const goodPage = '<!doctype html><html><head><title>Problem Setter — NMR Match</title><script type="module" crossorigin src="/assets/builder-abc.js"></script></head><body></body></html>';
-  const made = (page = goodPage, headers = goodHeaders, index = '{"format":"chemdraft-builder-name-index.v1","entries":{"x":"ethanol"}}') => {
+  const guardTag = '<script src="/start-guard.js" data-page="builder"></script>';
+  const goodPage = `<!doctype html><html><head><title>Problem Setter — NMR Match</title>${guardTag}<script type="module" crossorigin src="/assets/builder-abc.js"></script><link rel="modulepreload" crossorigin href="/assets/dep-d1.js"><link rel="stylesheet" crossorigin href="/assets/builder-c2.css"></head><body></body></html>`;
+  const made = (page = goodPage, headers = goodHeaders, index = '{"format":"chemdraft-builder-name-index.v1","entries":{"x":"ethanol"}}', guard = true) => {
     const dist = mkdtempSync(join(tmpdir(), "builder-dist-"));
     dirs.push(dist);
     mkdirSync(join(dist, "builder"));
@@ -61,6 +62,7 @@ describe("the built page, checked after the game build (scripts/check-builder-di
     writeFileSync(join(dist, "builder", "name-index.json"), index);
     writeFileSync(join(dist, "assets", "builder-abc.js"), "export {};");
     writeFileSync(join(dist, "_headers"), headers);
+    if (guard) writeFileSync(join(dist, "start-guard.js"), "(function () {})();\n");
     return dist;
   };
 
@@ -90,6 +92,28 @@ describe("the built page, checked after the game build (scripts/check-builder-di
     const cached = run(made(goodPage, "/builder/\n  Cache-Control: max-age=3600\n"));
     expect(cached.status).toBe(1);
     expect(cached.stderr).toContain("does not revalidate /builder/ ");
+  });
+
+  it("fails a build whose page does not load the start guard first in its head, or that has no start-guard.js", () => {
+    const missing = run(made(goodPage.replace(guardTag, "")));
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toContain("does not load the start guard in its head");
+    const unmarked = run(made(goodPage.replace(guardTag, '<script src="/start-guard.js"></script>')));
+    expect(unmarked.status).toBe(1);
+    expect(unmarked.stderr).toContain("does not load the start guard in its head");
+    const inBody = run(made(goodPage.replace(guardTag, "").replace("<body>", `<body>${guardTag}`)));
+    expect(inBody.status).toBe(1);
+    expect(inBody.stderr).toContain("does not load the start guard in its head");
+    // The guard just after one start file: after the module, the modulepreload or the stylesheet.
+    for (const startFile of ["</script>", 'dep-d1.js">', 'builder-c2.css">']) {
+      const at = goodPage.indexOf(startFile, goodPage.indexOf(guardTag) + guardTag.length) + startFile.length;
+      const late = run(made(goodPage.slice(0, at).replace(guardTag, "") + guardTag + goodPage.slice(at)));
+      expect(late.status, startFile).toBe(1);
+      expect(late.stderr).toContain("loads the start guard after its module, a modulepreload or a stylesheet");
+    }
+    const noFile = run(made(goodPage, goodHeaders, undefined, false));
+    expect(noFile.status).toBe(1);
+    expect(noFile.stderr).toContain("The start guard is missing from the build");
   });
 });
 
