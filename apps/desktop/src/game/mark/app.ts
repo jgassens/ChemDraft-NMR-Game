@@ -24,7 +24,7 @@ import { installGameBrowserGuard } from "../browserShortcuts";
 import { readAssembledGraph } from "./assembledStructure";
 import { assignmentReadout, type PeakAssignment } from "./assignments";
 import { DEFAULT_VIEW, FragmentAssembly, type Box as WorldBox, type FragmentView, type JoinedBondRef, type PortRef } from "./assembly";
-import { BUILD_AREA_CHECK_PROMPT, BUILD_AREA_JOIN_NOTICE, buildAreaLine } from "./buildArea";
+import { BUILD_AREA_CHECK_PILL, BUILD_AREA_CHECK_PROMPT, BUILD_AREA_JOIN_NOTICE, boardBuildAreaLine } from "./buildArea";
 import { renderDrawBackdrop } from "./drawBackdrop";
 import { DRAW_COVER_ATTRIBUTE, markToolForKey, type DrawSurface, type DrawSurfaceFactory, type DrawTool } from "./drawSurface";
 import { renderFragmentCanvas, renderFragmentOverlay } from "./fragmentCanvas";
@@ -428,8 +428,11 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   // The spectrum panel lies over Draw's canvas: the carried structure is centred clear of it (viewCentre).
   spectrumPanel.setAttribute(DRAW_COVER_ATTRIBUTE, "");
   // Only a structure the player has built is carried: the current piece, once it holds a join. A card as dealt
-  // (Fragments is the starting mode) is not drawn on Draw's page.
-  const fragmentCarry = createFragmentCarry(doc, { surface, structure: () => (assembly.currentHasJoin() ? assembly.structureGraph() : null) });
+  // (Fragments is the starting mode) is not drawn on Draw's page, nor a build piece before the player's first action
+  // on the board (assembly.ts awaitingFirstAction), which Draw would score.
+  const fragmentCarry = createFragmentCarry(doc, {
+    surface, structure: () => (assembly.currentHasJoin() && !assembly.awaitingFirstAction ? assembly.structureGraph() : null)
+  });
   cleanup.push(() => fragmentCarry.dispose());
   let assemblyProblem: MarkProblem | null = null;
   /** Why the current problem has no fragments to assemble (shown in Fragments mode), or null. */
@@ -570,7 +573,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     liveAbort = undefined;
     if (liveTimer !== undefined) clearTimeout(liveTimer);
     const revision = ++liveRevision;
-    if (drawnRead.status === "empty") {
+    if (drawnRead.status === "empty" || buildPieceWithheld()) {
       predicted = [];
       liveState = "empty";
       liveKey = "";
@@ -691,12 +694,17 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       fragmentViewport.removeAttribute("aria-label");
       return;
     }
-    const line = buildAreaLine({
-      pieceHasJoin: assembly.currentHasJoin(), pieceHasOpenValence: assembly.openValencesOnCurrent() > 0,
-      answerWaiting: assembly.awaitingFirstAction && buildPieceIsAnswer
-    });
+    const line = boardBuildAreaLine(assembly, { solved: isMatched, buildPieceIsAnswer });
     fragmentViewport.setAttribute("role", "group");
     fragmentViewport.setAttribute("aria-label", `Fragments on the left; the build area on the right holds the piece you build.${line ? ` ${line}` : ""}`);
+  }
+
+  /**
+   * Build mode before the player's first action: a build piece with no join in it is not predicted (as today's board
+   * predicts nothing before a join), though it is read and checked as ever (evaluateMatchDiagnostics).
+   */
+  function buildPieceWithheld(): boolean {
+    return mode === "fragments" && assembly.buildAnchor !== null && assembly.awaitingFirstAction && !assembly.currentHasJoin();
   }
 
   function predictedEmptyText(): string {
@@ -705,6 +713,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     // A finished prediction with no lines of this nucleus (water on ¹³C): said so, not taken for an empty canvas.
     if (liveState === "ready") return noPeaksText(nucleus, elementCounts(drawnMolecule), mode === "draw" ? "your drawing" : "your assembly");
     if (mode === "draw") return `Draw a molecule above to see live ${nucleusLabel(nucleus)} NMR prediction`;
+    if (buildPieceWithheld()) return JOIN_TO_PREDICT_TEXT;
     if (assembly.buildAnchor !== null) return BUILD_AREA_PREDICT_TEXT;
     // A finished card can start the prediction with a tap, before any join (assembly.ts makeCurrent).
     const finished = assembly.current === null && assembly.fragments.some(fragment => assembly.closedPiece(fragment.id));
@@ -1038,10 +1047,11 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     return solveFor500 ? "Time's Up (Solve for 500 pts)" : "Time's Up (500 pts)";
   }
 
-  function setMatchText(text: string): void {
+  /** The match pill's text, and its title and accessible name (`label`: the whole of a shortened text). */
+  function setMatchText(text: string, label = text): void {
     $("match-text").textContent = text;
-    $("match-text").title = text;
-    $("match-pill").setAttribute("aria-label", text);
+    $("match-text").title = label;
+    $("match-pill").setAttribute("aria-label", label);
   }
 
   function recomputeAndRenderAll(): void {
@@ -1100,7 +1110,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
         // The build piece already is the answer: a tap on it scores it.
         matchPill.className = "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 transition-colors";
         matchDot.className = "w-2 h-2 rounded-full bg-indigo-500";
-        setMatchText(BUILD_AREA_CHECK_PROMPT);
+        setMatchText(BUILD_AREA_CHECK_PILL, BUILD_AREA_CHECK_PROMPT);
       } else if (isTimeExpired) {
         matchPill.className = "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-300 transition-colors";
         matchDot.className = "w-2 h-2 rounded-full bg-amber-500";
@@ -1158,8 +1168,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
    *           view; the fewest open valences covered (by the part of their click reach the viewport shows), then
    *           the fewest cards.
    * It never moves a card or the viewport, and never takes a click (pointer-events: none). Called again whenever
-   * the fragments are drawn or the workspace scrolls, so nothing slides under it. A press normally clears it, but
-   * a second finger can raise a new one during a drag, and it is then placed again as the drag redraws.
+   * the fragments are drawn or the workspace scrolls, so nothing slides under it. A press clears it, and the end of a
+   * drag may raise a new one.
    */
   function placeClickNotice(): void {
     const page = fragmentPage;
@@ -1250,6 +1260,11 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
    */
   function deadEnd(): boolean {
     return !isMatched && !buildPieceIsAnswer && !assembly.hasJoinedBonds() && assembly.undoStack.length === 0 && !assembly.canJoinAny();
+  }
+
+  /** The dead end's notice for the board shown. */
+  function deadEndNotice(): string {
+    return assembly.buildAnchor !== null ? BUILD_AREA_DEAD_END_NOTICE : DEAD_END_NOTICE;
   }
 
   /** The start of a player action: the click notice answered the previous one, so it goes (see clickNoticeText). */
@@ -2039,8 +2054,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
    * nothing joined lost and the score and the timer untouched (assembly.ts setBuildArea). Only while Fragments' page is
    * shown (the game's mode or the tutorial's preview), never during a drag (endFragmentDrag follows it up), and never
    * while the board holds a solved problem: it then follows at the next deal (dealFragments), or once the problem is
-   * unsolved again (recomputeAndRenderAll, after an undo or a break). A selected valence and Break a Bond are dropped.
-   * Returns whether the board switched; the caller draws it.
+   * unsolved again (recomputeAndRenderAll, after an undo or a break). A selected valence, Break a Bond and the click
+   * notice are dropped. Returns whether the board switched; the caller draws it.
    */
   function switchBoardToSetting(): boolean {
     const problem = assemblyProblem;
@@ -2060,6 +2075,9 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     fragmentViewport.scrollTop = 0;
     revealPending = true;
     buildPieceIsAnswer = !!boardDiagnostics().waiting;
+    // The click notice answered the other board; a dead end said there is worked out again for this one.
+    const deadEndShown = clickNoticeText === DEAD_END_NOTICE || clickNoticeText === BUILD_AREA_DEAD_END_NOTICE;
+    clickNoticeText = deadEndShown && deadEnd() ? deadEndNotice() : null;
     return true;
   }
 
@@ -2071,7 +2089,10 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   function followBuildArea(): void {
     if (!switchBoardToSetting()) return;
     if (mode === "fragments") recomputeAndRenderAll();
-    else renderDrawing();
+    else {
+      updateFragmentNotice();
+      renderDrawing();
+    }
     if (tutorialOpen) tutorial.refresh();
   }
 
@@ -2154,6 +2175,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     } else {
       clearFragmentLayout();
       applyDrawSpectrumHeight();
+      // Draw's page has no build piece waiting for its tap (the preview of Fragments may have left one).
+      buildPieceIsAnswer = false;
     }
     if (target as TargetState | undefined) {
       updateRemainingFormulaHUD();
@@ -2610,6 +2633,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const mouse = !e.pointerType || e.pointerType === "mouse";
     const macContextClick = e.ctrlKey && shortcutPlatform === "macos" && mouse;
     if (mode !== "fragments" || (mouse && e.button !== undefined && e.button !== 0) || macContextClick) return;
+    // A second pointer's press during a drag does nothing: the drag ends with its own pointer's release.
+    if (fragmentDrag && e.pointerId !== fragmentDrag.pointerId) return;
     const { x: mx, y: my } = fragmentPointer(e);
     const startPan = () => {
       const at = { x: e.clientX, y: e.clientY };
@@ -2667,7 +2692,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const again = !!selectedPort && selectedPort.fragmentId === hit.fragmentId && selectedPort.portId === hit.portId;
     if (!again && deadEnd()) {
       selectedPort = hit;
-      showClickNotice(assembly.buildAnchor !== null ? BUILD_AREA_DEAD_END_NOTICE : DEAD_END_NOTICE);
+      showClickNotice(deadEndNotice());
       renderDrawing();
       return;
     }
@@ -2755,6 +2780,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   listen(win, "pointermove", moveFragmentDrag);
   listen(win, "pointerup", endFragmentDrag);
   listen(win, "pointercancel", endFragmentDrag);
+  listen(fragmentViewport, "lostpointercapture", (e: PointerEvent) => endFragmentDrag(e, false));
   // The canvases under and over the viewport follow its scroll.
   listen(fragmentViewport, "scroll", () => {
     if (shownMode() === "fragments") renderDrawing();

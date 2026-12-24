@@ -7,13 +7,14 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
-import { BUILD_AREA_DEAD_END_NOTICE, mountMarkGame, type MarkGame } from "./app";
+import { BUILD_AREA_DEAD_END_NOTICE, DEAD_END_NOTICE, JOIN_TO_PREDICT_TEXT, mountMarkGame, type MarkGame } from "./app";
 import type { Box } from "./assembly";
-import { BUILD_AREA_CHECK_PROMPT, BUILD_AREA_DROP_HINT, BUILD_AREA_JOIN_NOTICE } from "./buildArea";
+import { BUILD_AREA_CHECK_PROMPT, BUILD_AREA_DROP_HINT, BUILD_AREA_FIRST_STEP, BUILD_AREA_JOIN_NOTICE } from "./buildArea";
 import { CARRY_UNDO_LABEL } from "./fragmentsToDraw";
 import { MARK_BODY_CLASS, MARK_BODY_HTML } from "./markup";
 import { BUILD_AREA_STORAGE_KEY } from "./options";
 import type { MarkPredictor } from "./predictor";
+import { fakeContext2d } from "./testContext2d";
 import { FakeDrawSurface } from "./testSurface";
 import { BUILD_AREA_STEP_TEXT, FRAGMENTS_STEP_TEXT, TUTORIAL_SEEN_KEY } from "./tutorial";
 
@@ -31,6 +32,22 @@ const BANK = JSON.stringify({ defaultTimeLimit: 60, levels: [{ title: "L", probl
   { name: "Ethanol", smiles: "CCO", hint: "an alcohol", fragments: [{ smiles: "C*" }, { smiles: "*C*" }, { smiles: "O*" }] },
   { name: "Methanol", smiles: "CO", hint: "one card", fragments: [{ smiles: "CO" }] }
 ] }] });
+/** Methanol from *C* and O*, dealt with a spare pentyl card the answer does not use. */
+const SPARE_BANK = JSON.stringify({ defaultTimeLimit: 60, levels: [{ title: "L", problems: [
+  { name: "Methanol", smiles: "CO", hint: "an alcohol", fragments: [{ smiles: "*C*" }, { smiles: "O*" }, { smiles: "CCCCC*" }] }
+] }] });
+/** Methanol dealt as one CO* card. */
+const ONE_CARD_BANK = JSON.stringify({ defaultTimeLimit: 60, levels: [{ title: "L", problems: [
+  { name: "Methanol", smiles: "CO", hint: "an alcohol", fragments: [{ smiles: "CO*" }] }
+] }] });
+/** Ethane dealt as CC with a lone O*: nothing can join on either board; in build mode CC waits for its tap. */
+const DEAD_BANK = JSON.stringify({ defaultTimeLimit: 60, levels: [{ title: "L", problems: [
+  { name: "Ethane", smiles: "CC", hint: "an alkane", fragments: [{ smiles: "CC" }, { smiles: "O*" }] }
+] }] });
+/** The board's accessible description in build mode, without the line under the build area's title. */
+const BOARD_DESCRIPTION = "Fragments on the left; the build area on the right holds the piece you build.";
+/** The match pill while the build piece already is the answer: short, with the whole sentence as its title. */
+const CHECK_PILL = "Tap to check";
 
 const element = (id: string) => document.getElementById(id)!;
 const text = (id: string) => element(id).textContent?.trim();
@@ -58,32 +75,35 @@ describe("the build area on the page", () => {
   let game: MarkGame | undefined;
   let surface: FakeDrawSurface;
   let requests: number;
+  /** Predictions of the board's structure (the target's carry no atom ids). */
+  let livePredictions: number;
   const size = { width: window.innerWidth, height: window.innerHeight };
 
-  const mount = async (on: boolean) => {
+  const mount = async (on: boolean, bank = BANK) => {
     if (on) localStorage.setItem(BUILD_AREA_STORAGE_KEY, "on");
     surface = new FakeDrawSurface();
     const predictor: MarkPredictor = {
-      predict: async () => {
+      predict: async (_structure, atomIds) => {
         requests++;
+        if (atomIds.length > 0) livePredictions++;
         return { result: fakeResult([]), atomIds: [] };
       },
       close: () => undefined
     };
     game = mountMarkGame(document, {
-      createDrawSurface: () => surface, createPredictor: () => predictor, debounceMs: 0, autoDismissSplash: false, loadBankText: async () => BANK
+      createDrawSurface: () => surface, createPredictor: () => predictor, debounceMs: 0, autoDismissSplash: false, loadBankText: async () => bank
     });
     await game.bankLoaded;
     game.dismissSplashScreen();
     game.setMode("fragments");
-    expect(text("problem-hint-label")).toBe("an alcohol");
+    expect(text("problem-hint-label")).toBe(JSON.parse(bank).levels[0].problems[0].hint);
     return game;
   };
 
-  const pointer = (target: EventTarget, type: string, point: { x: number; y: number }) => {
+  const pointer = (target: EventTarget, type: string, point: { x: number; y: number }, pointerId = 1) => {
     const Ctor = (window as unknown as { PointerEvent?: typeof MouseEvent }).PointerEvent ?? MouseEvent;
     const event = new Ctor(type, { clientX: point.x, clientY: point.y, bubbles: true, cancelable: true });
-    Object.defineProperty(event, "pointerId", { value: 1 });
+    Object.defineProperty(event, "pointerId", { value: pointerId });
     target.dispatchEvent(event);
   };
   const viewport = () => element("fragment-viewport");
@@ -92,8 +112,8 @@ describe("the build area on the page", () => {
     pointer(viewport(), "pointerdown", game!.assembly.portPosition({ fragmentId, portId: fragment.ports[index].id })!);
     pointer(window, "pointerup", game!.assembly.portPosition({ fragmentId, portId: fragment.ports[index].id }) ?? { x: 0, y: 0 });
   };
-  /** A press on a card away from its open valences, and its release: a tap, or a drag to `to`. */
-  const pressCard = (fragmentId: number, to?: { x: number; y: number }) => {
+  /** A point on a card away from every open valence. */
+  const cardSpot = (fragmentId: number) => {
     const { assembly } = game!;
     const box = assembly.cardBox(assembly.cluster(fragmentId));
     const ports = assembly.fragments.flatMap(fragment => fragment.ports.filter(port => !port.connectedTo)
@@ -101,6 +121,11 @@ describe("the build area on the page", () => {
     const spots = [centre(box), { x: box.minX + 6, y: box.minY + 6 }, { x: box.maxX - 6, y: box.maxY - 6 }, { x: box.minX + 6, y: box.maxY - 6 }];
     const at = spots.find(spot => ports.every(port => Math.hypot(port.x - spot.x, port.y - spot.y) > 24) && assembly.hitTestCluster(spot.x, spot.y) === fragmentId)!;
     expect(at).toBeDefined();
+    return at;
+  };
+  /** A press on a card away from its open valences, and its release: a tap, or a drag to `to`. */
+  const pressCard = (fragmentId: number, to?: { x: number; y: number }) => {
+    const at = cardSpot(fragmentId);
     pointer(viewport(), "pointerdown", at);
     if (to) pointer(window, "pointermove", to);
     pointer(window, "pointerup", to ?? at);
@@ -109,6 +134,7 @@ describe("the build area on the page", () => {
   beforeEach(() => {
     localStorage.setItem(TUTORIAL_SEEN_KEY, "1");
     requests = 0;
+    livePredictions = 0;
     Object.assign(window, { innerWidth: 1280, innerHeight: 800 });
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance", "Date", "requestAnimationFrame", "cancelAnimationFrame"] });
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
@@ -126,7 +152,7 @@ describe("the build area on the page", () => {
     Object.assign(window, { innerWidth: size.width, innerHeight: size.height });
   });
 
-  it("is on from the deal when chosen: the start card is the build piece, current and predicted, and nothing is scored", async () => {
+  it("is on from the deal when chosen: the start card is the build piece and current, and nothing is scored", async () => {
     const { assembly } = await mount(true);
     expect(game!.buildAreaWanted()).toBe(true);
     expect(assembly.buildAnchor).toBe(0);
@@ -134,10 +160,58 @@ describe("the build area on the page", () => {
     expect(assembly.awaitingFirstAction).toBe(true);
     expect(assembly.buildAreaZones()).not.toBeNull();
     expect(text("match-text")).toBe("In Progress");
-    expect(viewport().getAttribute("aria-label")).toContain("Click a red * here, then a red * on a fragment.");
+    expect(viewport().getAttribute("aria-label")).toBe(`${BOARD_DESCRIPTION} ${BUILD_AREA_FIRST_STEP}`);
     await vi.advanceTimersByTimeAsync(0);
-    // The build piece is predicted from the deal on.
-    expect(requests).toBeGreaterThan(1);
+    // The target is predicted; the build piece, with no join, waits for the player's first action.
+    expect(requests).toBeGreaterThan(0);
+    expect(livePredictions).toBe(0);
+  });
+
+  it("draws no predicted spectrum for a build piece with no join before the first action, and says to join", async () => {
+    const canvas2d = fakeContext2d();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(canvas2d.context as never);
+    // Every canvas has a size to draw in (jsdom lays nothing out).
+    vi.spyOn(HTMLCanvasElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({ left: 0, top: 0, width: 600, height: 300, right: 600, bottom: 300, x: 0, y: 0, toJSON: () => ({}) });
+    const shownTexts = () => canvas2d.calls.filter(call => call.name === "fillText").map(call => String(call.args[0]));
+    const { assembly } = await mount(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(livePredictions).toBe(0);
+    expect(shownTexts()).toContain(JOIN_TO_PREDICT_TEXT);
+    // The first action, a press on the build piece: it is predicted now.
+    pressCard(0);
+    expect(assembly.awaitingFirstAction).toBe(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(livePredictions).toBe(1);
+    // A build piece that already is the answer, with no join: no spectrum, and the tap is still asked for.
+    click("btn-next-problem");
+    canvas2d.reset();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(livePredictions).toBe(1);
+    expect(shownTexts()).toContain(JOIN_TO_PREDICT_TEXT);
+    // The canvas line keeps the whole sentence; the match pill says it short.
+    expect(shownTexts()).toContain(BUILD_AREA_CHECK_PROMPT);
+    expect(text("match-text")).toBe(CHECK_PILL);
+    // Switched on mid-problem with a join: that piece is predicted as ever, before any action.
+    click("btn-prev-problem");
+    toggleBuildArea();
+    clickPort(1, 0);
+    clickPort(0, 0);
+    await vi.advanceTimersByTimeAsync(0);
+    const joined = livePredictions;
+    toggleBuildArea();
+    expect(assembly.awaitingFirstAction).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(livePredictions).toBeGreaterThan(joined);
+  });
+
+  it("asks for no join that cannot be made: none with no other card left, nor once solved", async () => {
+    const { assembly } = await mount(true, ONE_CARD_BANK);
+    expect(assembly.fragments).toHaveLength(1);
+    expect(viewport().getAttribute("aria-label")).toBe(`${BOARD_DESCRIPTION} ${BUILD_AREA_CHECK_PROMPT}`);
+    pressCard(0);
+    expect(text("match-text")).toBe("Spectrum Matched!");
+    expect(viewport().getAttribute("aria-label")).toBe(BOARD_DESCRIPTION);
   });
 
   it("solves a whole problem by pointer, after a refused tray join and a click on the build piece that joins, and scores it once", async () => {
@@ -172,7 +246,8 @@ describe("the build area on the page", () => {
     click("btn-next-problem");
     expect(text("problem-hint-label")).toBe("one card");
     expect(assembly.buildAnchor).toBe(0);
-    expect(text("match-text")).toBe(BUILD_AREA_CHECK_PROMPT);
+    expect(text("match-text")).toBe(CHECK_PILL);
+    expect(element("match-text").title).toBe(BUILD_AREA_CHECK_PROMPT);
     expect(element("match-pill").getAttribute("aria-label")).toBe(BUILD_AREA_CHECK_PROMPT);
     expect(viewport().getAttribute("aria-label")).toContain(BUILD_AREA_CHECK_PROMPT);
     vi.advanceTimersByTime(3_000);
@@ -181,7 +256,7 @@ describe("the build area on the page", () => {
     expect(notice()).toBeNull();
     // A Reset deals it again, still unscored.
     click("btn-frag-reset");
-    expect(text("match-text")).toBe(BUILD_AREA_CHECK_PROMPT);
+    expect(text("match-text")).toBe(CHECK_PILL);
     expect(score()).toBe(0);
     pressCard(0);
     expect(text("match-text")).toBe("Spectrum Matched!");
@@ -333,6 +408,40 @@ describe("the build area on the page", () => {
     expect(assembly.buildAnchor).toBeNull();
   });
 
+  it("ignores a second pointer's press during a drag: the first pointer's release ends the drag", async () => {
+    const { assembly } = await mount(true);
+    const zones = assembly.buildAreaZones()!;
+    const port = (fragmentId: number) => assembly.portPosition({ fragmentId, portId: assembly.fragments[fragmentId].ports[0].id })!;
+    pointer(viewport(), "pointerdown", cardSpot(2));
+    pointer(window, "pointermove", centre(zones.build));
+    // A second finger on the build piece's valence, then on a tray card: no selection, no first action, no drag.
+    pointer(viewport(), "pointerdown", port(0), 2);
+    pointer(window, "pointerup", port(0), 2);
+    pointer(viewport(), "pointerdown", cardSpot(1), 2);
+    pointer(window, "pointermove", centre(zones.panel), 2);
+    pointer(window, "pointerup", centre(zones.panel), 2);
+    expect(assembly.awaitingFirstAction).toBe(true);
+    pointer(window, "pointerup", centre(zones.build));
+    expect(notice()).toBe(BUILD_AREA_DROP_HINT);
+    for (const id of [1, 2]) expect(assembly.cardBox(assembly.cluster(id)).maxX).toBeLessThanOrEqual(zones.tray.maxX + 0.001);
+    // Nothing was selected by the second finger: a click on *C* selects it, and joins nothing.
+    clickPort(1, 0);
+    expect(assembly.hasJoinedBonds()).toBe(false);
+  });
+
+  it.each(["pointercancel", "lostpointercapture"])("ends a drag on %s", async type => {
+    const { assembly } = await mount(true);
+    const zones = assembly.buildAreaZones()!;
+    pointer(viewport(), "pointerdown", cardSpot(2));
+    pointer(window, "pointermove", centre(zones.build));
+    pointer(type === "pointercancel" ? window : viewport(), type, centre(zones.build));
+    expect(assembly.cardBox(assembly.cluster(2)).maxX).toBeLessThanOrEqual(zones.tray.maxX + 0.001);
+    // A new press starts afresh.
+    clickPort(1, 0);
+    clickPort(0, 0);
+    expect(assembly.cluster(0)).toEqual(new Set([0, 1]));
+  });
+
   it("undoes and resets in build mode", async () => {
     const { assembly } = await mount(true);
     clickPort(0, 0);
@@ -359,6 +468,69 @@ describe("the build area on the page", () => {
     expect(assembly.currentHasJoin()).toBe(true);
     game!.setMode("draw");
     expect(surface.replaced).toEqual([CARRY_UNDO_LABEL]);
+  });
+
+  it("carries and scores nothing through Draw before the first action, when a joined build piece already is the answer", async () => {
+    const { assembly } = await mount(false, SPARE_BANK);
+    // Pentyl-C-O, then the pentyl part broken off: it stays, current and unjoined; *C-O* (methanol) is not current.
+    clickPort(2, 0);
+    clickPort(0, 0);
+    clickPort(1, 0);
+    clickPort(0, 1);
+    click("btn-break-bond");
+    const bond = assembly.joinedBonds().find(({ fragment, other }) => [fragment.id, other.id].sort().join() === "0,2")!;
+    const a = assembly.atomPosition(bond.port.hostAtomId)!;
+    const b = assembly.atomPosition(bond.otherPort.hostAtomId)!;
+    pointer(viewport(), "pointerdown", { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    pointer(window, "pointerup", { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    expect(assembly.currentCluster()).toEqual(new Set([2]));
+    expect(score()).toBe(0);
+    toggleBuildArea();
+    expect(assembly.cluster(assembly.buildAnchor!)).toEqual(new Set([0, 1]));
+    expect(text("match-text")).toBe(CHECK_PILL);
+    game!.setMode("draw");
+    expect(surface.replaced).toEqual([]);
+    expect(score()).toBe(0);
+    // After the first action the build piece is carried as ever.
+    game!.setMode("fragments");
+    pressCard(0);
+    const earned = score();
+    expect(earned).toBeGreaterThan(500);
+    game!.setMode("draw");
+    expect(surface.replaced).toEqual([CARRY_UNDO_LABEL]);
+  });
+
+  it("hides the click notice when the board switches, and works the dead end out again for the board now shown", async () => {
+    const { assembly } = await mount(true);
+    clickPort(2, 0);
+    clickPort(1, 0);
+    expect(notice()).toBe(BUILD_AREA_JOIN_NOTICE);
+    resize(1100);
+    expect(assembly.buildAnchor).toBeNull();
+    expect(notice()).toBeNull();
+    game!.dispose();
+    document.body.innerHTML = MARK_BODY_HTML;
+    // A dead end on today's board is none in build mode, where the build piece waits for its tap.
+    const dead = (await mount(true, DEAD_BANK)).assembly;
+    expect(dead.buildAnchor).toBeNull();
+    clickPort(1, 0);
+    expect(notice()).toBe(DEAD_END_NOTICE);
+    resize(1300);
+    expect(dead.buildAnchor).toBe(0);
+    expect(text("match-text")).toBe(CHECK_PILL);
+    expect(notice()).toBeNull();
+  });
+
+  it("has no build piece waiting for its tap once the tutorial's preview of Fragments ends with Draw behind it", async () => {
+    await mount(true, ONE_CARD_BANK);
+    expect(text("match-text")).toBe(CHECK_PILL);
+    game!.setMode("draw");
+    expect(text("match-text")).toBe("Ready");
+    tutorialStep(6);
+    click("tutorial-skip");
+    // Draw's time runs out: it says so.
+    vi.advanceTimersByTime(120_000);
+    expect(text("match-text")).toMatch(/^Time's Up/);
   });
 
   it("names the build area in the dead end, which a valence the build piece can take is not", async () => {

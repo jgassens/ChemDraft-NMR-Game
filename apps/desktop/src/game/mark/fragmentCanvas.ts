@@ -12,7 +12,7 @@
  * and clipped to it, so it moves with the world when the player scrolls or drags it.
  */
 import { type Box, type FragmentAssembly, type JoinedBondRef, type PortRef, SCISSORS_RADIUS } from "./assembly";
-import { BUILD_AREA_TITLE, buildAreaLine, type BuildZones, TRAY_TITLE } from "./buildArea";
+import { BUILD_AREA_TITLE, boardBuildAreaLine, type BuildZones, TRAY_TITLE } from "./buildArea";
 import { prepareCanvas } from "./canvasSetup";
 import type { Point } from "./molecule";
 
@@ -84,11 +84,7 @@ function paintBuildArea(ctx: CanvasRenderingContext2D, assembly: FragmentAssembl
   const inside = Math.max(0, buildTitle.maxX - buildTitle.minX - 24);
   ctx.fillStyle = "#4338ca";
   ctx.fillText(BUILD_AREA_TITLE, buildTitle.minX + 12, buildTitle.minY + 13, inside);
-  const line = buildAreaLine({
-    pieceHasJoin: assembly.currentHasJoin(),
-    pieceHasOpenValence: assembly.openValencesOnCurrent() > 0,
-    answerWaiting: assembly.awaitingFirstAction && !!state.buildPieceIsAnswer
-  });
+  const line = boardBuildAreaLine(assembly, { solved: state.problemSolved, buildPieceIsAnswer: state.buildPieceIsAnswer });
   if (line) {
     ctx.font = LINE_FONT;
     ctx.fillStyle = "#475569";

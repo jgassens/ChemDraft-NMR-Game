@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  BUILD_AREA_CHECK_PROMPT, BUILD_AREA_DROP_HINT, BUILD_AREA_FIRST_STEP, BUILD_AREA_GAP, BUILD_AREA_JOIN_NOTICE,
-  BUILD_AREA_TITLE, BUILD_MARGIN, buildAreaLine, buildZones, pointInBox, TRAY_TITLE
+  BUILD_AREA_CHECK_PILL, BUILD_AREA_CHECK_PROMPT, BUILD_AREA_DROP_HINT, BUILD_AREA_FIRST_STEP, BUILD_AREA_GAP,
+  BUILD_AREA_JOIN_NOTICE, BUILD_AREA_TITLE, BUILD_MARGIN, buildAreaLine, buildZones, pointInBox, TRAY_TITLE
 } from "./buildArea";
 import type { Box } from "./assembly";
 
@@ -57,10 +57,18 @@ describe("the build area's texts", () => {
   });
 
   it("shows the first step until the build piece has a join, and asks for a tap while it already is the answer", () => {
-    expect(buildAreaLine({ pieceHasJoin: false, pieceHasOpenValence: true })).toBe(BUILD_AREA_FIRST_STEP);
-    expect(buildAreaLine({ pieceHasJoin: true, pieceHasOpenValence: true })).toBeNull();
-    expect(buildAreaLine({ pieceHasJoin: false, pieceHasOpenValence: false })).toBeNull();
-    expect(buildAreaLine({ pieceHasJoin: false, pieceHasOpenValence: false, answerWaiting: true })).toBe(BUILD_AREA_CHECK_PROMPT);
-    expect(buildAreaLine({ pieceHasJoin: true, pieceHasOpenValence: false, answerWaiting: true })).toBe(BUILD_AREA_CHECK_PROMPT);
+    const tray = { trayHasOpenValence: true };
+    expect(buildAreaLine({ pieceHasJoin: false, pieceHasOpenValence: true, ...tray })).toBe(BUILD_AREA_FIRST_STEP);
+    expect(buildAreaLine({ pieceHasJoin: true, pieceHasOpenValence: true, ...tray })).toBeNull();
+    expect(buildAreaLine({ pieceHasJoin: false, pieceHasOpenValence: false, ...tray })).toBeNull();
+    expect(buildAreaLine({ pieceHasJoin: false, pieceHasOpenValence: false, answerWaiting: true, ...tray })).toBe(BUILD_AREA_CHECK_PROMPT);
+    expect(buildAreaLine({ pieceHasJoin: true, pieceHasOpenValence: false, answerWaiting: true, ...tray })).toBe(BUILD_AREA_CHECK_PROMPT);
+    expect(BUILD_AREA_CHECK_PILL).toBe("Tap to check");
+  });
+
+  it("asks for no join that cannot be made: none with no open valence in the tray, nor once the problem is solved", () => {
+    expect(buildAreaLine({ pieceHasJoin: false, pieceHasOpenValence: true, trayHasOpenValence: false })).toBeNull();
+    expect(buildAreaLine({ pieceHasJoin: false, pieceHasOpenValence: true, trayHasOpenValence: true, solved: true })).toBeNull();
+    expect(buildAreaLine({ pieceHasJoin: false, pieceHasOpenValence: false, trayHasOpenValence: false, answerWaiting: true })).toBe(BUILD_AREA_CHECK_PROMPT);
   });
 });

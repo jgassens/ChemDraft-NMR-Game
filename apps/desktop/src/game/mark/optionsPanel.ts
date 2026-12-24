@@ -118,6 +118,8 @@ export function createOptionsPanel(doc: Document, hooks: OptionsPanelHooks): Opt
     buildSwitch.disabled = offer !== "offered";
     buildSwitch.setAttribute("aria-checked", String(hooks.buildArea()));
     buildNote.hidden = offer !== "needs-wider-window";
+    // The note describes the switch only while it is shown.
+    buildSwitch.setAttribute("aria-describedby", buildNote.hidden ? "options-build-help" : "options-build-help options-build-note");
   };
   const place = () => {
     const spectrum = hooks.spectrum();

@@ -61,7 +61,7 @@ export const MARK_BODY_HTML = `
     /* Header bar (no page-level horizontal scroll). From 1024px the bar is one row and its lower-priority items give way:
        the level select truncates first (capped only from 1024px to 1279px, natural width above), the problem hint keeps a
        220px floor (a hover title carries the full text if it is cut off), the match pill keeps its text, and the "Drawn:"
-       pill shows only from 1440px, the "How to play" label from 1280px, the subtitle badge from 1536px. Below 1024px the
+       pill shows only from 1536px, the "How to play" label from 1280px, the subtitle badge from 1800px. Below 1024px the
        bar and its groups wrap, so every control stays visible. No text is made smaller. */
     .hdr-bar { flex-wrap: wrap; row-gap: 6px; min-width: 0; max-width: 100%; box-sizing: border-box; }
     .hdr-bar > * { min-width: 0; max-width: 100%; }
@@ -93,8 +93,8 @@ export const MARK_BODY_HTML = `
       #btn-how-to-play .how-label { display: inline; }
       .hdr-problem .hdr-level { max-width: none; }
     }
-    @media (min-width: 1440px) { .hdr-bar .hdr-drawn { display: flex; } }
-    @media (min-width: 1536px) { .hdr-brand .hdr-badge { display: inline-flex; } }
+    @media (min-width: 1536px) { .hdr-bar .hdr-drawn { display: flex; } }
+    @media (min-width: 1800px) { .hdr-brand .hdr-badge { display: inline-flex; } }
     /* The tutors' Problem Setter (/builder/): a link on the splash screen, and one beside How to play at every size, so it
        stays reachable (and keyboard reachable) once the splash has gone: a 32px icon, labelled from 1536px. */
     .builder-link { align-items: center; min-height: 24px; text-decoration: underline; text-underline-offset: 3px; }
@@ -142,12 +142,15 @@ export const MARK_BODY_HTML = `
        40px short of its least width, and a solved problem's status group ("Spectrum Matched!", "Grace 7s", a five
        digit score) more. As on phones the Problem Setter link leaves for the panel (its 32px and the 4px gap before
        it), and the bar's side padding goes from 20px to 16px: 44px. The status group may shrink here, its match pill
-       giving way down to 5rem (its title keeps the whole text), so it never covers the problem group. */
+       giving way down to 5rem (its title keeps the whole text), and the problem group gives up the hint's floor down to
+       150px, so the status group never covers it. */
     @media (min-width: 1024px) and (max-width: 1179.98px) {
       .hdr-bar { padding-left: 16px; padding-right: 16px; }
       .hdr-bar .hdr-setter-link { display: none; }
       .options-panel .options-setter-row { display: flex; }
       .hdr-bar .hdr-status { flex-shrink: 1; }
+      .hdr-problem .hdr-problem-info { min-width: 150px; }
+      .hdr-problem #problem-hint-label { min-width: 0; }
     }
     /* From 640 to 1023px the header wraps: brand at the left of the first row, How to play, the Problem Setter link
        and the gear at its right, the problem and status groups on the rows below. A zero-height item ends the first
@@ -550,9 +553,9 @@ export const MARK_BODY_HTML = `
     <div id="options-build-row" class="options-row" hidden>
       <div class="options-switch-line">
         <span id="options-build-label" class="options-switch-label">Build area</span>
-        <button id="options-build" class="options-switch" type="button" role="switch" aria-checked="false" aria-labelledby="options-build-label" aria-describedby="options-build-help options-build-note"></button>
+        <button id="options-build" class="options-switch" type="button" role="switch" aria-checked="false" aria-labelledby="options-build-label" aria-describedby="options-build-help"></button>
       </div>
-      <p id="options-build-help" class="options-help">Build in a space of its own, starting from the first fragment.</p>
+      <p id="options-build-help" class="options-help">Build in a space of its own, from the starting fragment.</p>
       <p id="options-build-note" class="options-note" hidden></p>
     </div>
     <a id="options-setter-link" class="builder-link options-setter-row" href="/builder/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>Problem Setter</a>

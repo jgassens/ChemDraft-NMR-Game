@@ -275,9 +275,11 @@ describe("the options panel", () => {
       expect(row().hidden).toBe(false);
       expect(buildSwitch().getAttribute("role")).toBe("switch");
       expect(byId(buildSwitch().getAttribute("aria-labelledby")!).textContent).toBe("Build area");
-      expect(byId("options-build-help").textContent).toBe("Build in a space of its own, starting from the first fragment.");
+      expect(byId("options-build-help").textContent).toBe("Build in a space of its own, from the starting fragment.");
       expect(buildSwitch().disabled).toBe(false);
       expect(note().hidden).toBe(true);
+      // The hidden note is not part of the description.
+      expect(buildSwitch().getAttribute("aria-describedby")).toBe("options-build-help");
       expect(buildSwitch().getAttribute("aria-checked")).toBe("false");
       buildSwitch().click();
       expect(buildSwitch().getAttribute("aria-checked")).toBe("true");
@@ -297,13 +299,14 @@ describe("the options panel", () => {
       expect(buildSwitch().getAttribute("aria-checked")).toBe("true");
       expect(note().hidden).toBe(false);
       expect(note().textContent).toBe("Needs a window at least 1200 px wide");
-      expect(buildSwitch().getAttribute("aria-describedby")).toContain("options-build-note");
+      expect(buildSwitch().getAttribute("aria-describedby")).toBe("options-build-help options-build-note");
       buildSwitch().click();
       expect(onBuildArea).not.toHaveBeenCalled();
       offer = "offered";
       panel.refresh();
       expect(buildSwitch().disabled).toBe(false);
       expect(note().hidden).toBe(true);
+      expect(buildSwitch().getAttribute("aria-describedby")).toBe("options-build-help");
       expect(buildSwitch().getAttribute("aria-checked")).toBe("true");
     });
 
