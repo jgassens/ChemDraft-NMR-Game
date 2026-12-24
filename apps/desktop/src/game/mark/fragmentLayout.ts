@@ -25,6 +25,17 @@ export interface Size {
   height: number;
 }
 
+/** The Fragments toolbar's buttons (Break a Bond, Undo, Reset). */
+const TOOLBAR_BUTTONS = 3;
+/** The toolbar's length: its round buttons, the gaps between them, its 4 px padding and 1 px border. */
+const toolbarLength = (button: number, gap: number) => TOOLBAR_BUTTONS * button + (TOOLBAR_BUTTONS - 1) * gap + 2 * (4 + 1);
+/** The Fragments toolbar's natural size (markup.ts), for a page that cannot be measured yet. */
+export const FRAGMENT_TOOLBAR_SIZE: Readonly<Record<"desktop" | "uprightPhone" | "landscapePhone", Size>> = {
+  desktop: { width: toolbarLength(36, 4), height: 46 },
+  uprightPhone: { width: toolbarLength(40, 2), height: 50 },
+  landscapePhone: { width: 50, height: toolbarLength(40, 2) }
+};
+
 export interface FragmentPageInput {
   /** The workspace (the <main> under the header). */
   width: number;

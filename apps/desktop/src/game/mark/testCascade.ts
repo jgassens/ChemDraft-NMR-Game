@@ -19,7 +19,7 @@ export interface StyleRule {
   /** The selector list, split at its top-level commas. */
   selectors: string[];
   declarations: Declaration[];
-  /** The @media query the rule sits in, if any. */
+  /** The @media query the rule sits in, if any; those of nested blocks, outermost first, are joined with " && ". */
   media?: string;
   /** Position in the page's sheets, in source order. */
   order: number;
@@ -85,7 +85,7 @@ export function parseSheet(css: string, firstOrder = 0, media?: string): StyleRu
     const body = text.slice(open + 1, close);
     if (prelude.startsWith("@media")) {
       const query = prelude.slice("@media".length).trim();
-      const inner = parseSheet(body, firstOrder + rules.length, media ? `${media} and ${query}` : query);
+      const inner = parseSheet(body, firstOrder + rules.length, media ? `${media} && ${query}` : query);
       rules.push(...inner);
     } else if (!prelude.startsWith("@") && prelude) {
       rules.push({ selectors: splitTop(prelude, ","), declarations: parseDeclarations(body), media, order: firstOrder + rules.length });
@@ -95,9 +95,12 @@ export function parseSheet(css: string, firstOrder = 0, media?: string): StyleRu
   return rules;
 }
 
-/** Whether a media query list holds at the viewport (width, height, orientation; any other feature fails). */
+/** Whether a media query list, or every one of nested lists, holds at the viewport (width, height, orientation; any other feature fails). */
 export function mediaMatches(query: string, viewport: Viewport): boolean {
+  if (query.includes(" && ")) return query.split(" && ").every(nested => mediaMatches(nested, viewport));
   return splitTop(query, ",").some(single => {
+    const negated = /^not\s+(all\b.*)$/i.exec(single);
+    if (negated) return !mediaMatches(negated[1], viewport);
     const parts = single.split(/\s+and\s+/i).map(part => part.trim());
     return parts.every(part => {
       if (/^(all|screen)$/i.test(part)) return true;

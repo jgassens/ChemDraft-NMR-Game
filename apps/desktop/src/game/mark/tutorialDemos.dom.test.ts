@@ -102,10 +102,7 @@ describe("How to play mini-demos", () => {
     goTo(5);
     element("tutorial-skip").click();
     expect(document.getElementById("tutorial-demo")).toBeNull();
-    // The game enables this button once it is ready; do the same so the click really reopens.
-    const opener = element("btn-how-to-play") as HTMLButtonElement;
-    opener.disabled = false;
-    opener.click();
+    element("btn-how-to-play").click();
     expect(element("tutorial-overlay").hidden).toBe(false);
     expect(element("tutorial-counter").textContent).toBe("Step 1 of 9");
     goTo(6);
@@ -306,7 +303,6 @@ describe("How to play mini-demos", () => {
     expect(motion.listeners.size).toBe(1);
     element("tutorial-skip").click();
     expect(motion.listeners.size).toBe(0);
-    (element("btn-how-to-play") as HTMLButtonElement).disabled = false;
     element("btn-how-to-play").click();
     goTo(5);
     expect(motion.listeners.size).toBe(1);

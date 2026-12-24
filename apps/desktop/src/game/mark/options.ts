@@ -1,20 +1,19 @@
 /**
- * The options menu's two choices (optionsPanel.ts), remembered in localStorage as nucleus.ts remembers the
+ * The options panel's two remembered choices (optionsPanel.ts), kept in localStorage as nucleus.ts remembers the
  * nucleus: the magnet's field strength, which changes only how the spectra are drawn (multiplets.ts,
  * nucleus.ts, spectrumRenderer.ts), and the build area of Fragments mode, and where the build area is offered.
  * Storage that throws or holds junk never breaks the page.
  */
 import { hasCoarsePrimaryPointer } from "./phoneLayout";
-import { SPECTROMETER_MHZ } from "./multiplets";
 
 export const FIELD_STORAGE_KEY = "spectrumMatch.fieldMhz.v1";
 export const BUILD_AREA_STORAGE_KEY = "spectrumMatch.buildArea.v1";
 
-/** The slider: 100 to 1000 MHz in steps of 50; the default is the spectrometer the game always drew. */
+/** The slider: 100 to 1000 MHz in steps of 50; a new player starts at 100, where the splitting is widest. */
 export const FIELD_MIN_MHZ = 100;
 export const FIELD_MAX_MHZ = 1000;
 export const FIELD_STEP_MHZ = 50;
-export const DEFAULT_FIELD_MHZ = SPECTROMETER_MHZ;
+export const DEFAULT_FIELD_MHZ = 100;
 
 /** The build area is offered from this window width, CSS px. */
 export const BUILD_AREA_MIN_WIDTH = 1200;
@@ -27,7 +26,7 @@ export function isFieldMhz(value: unknown): value is number {
     value % FIELD_STEP_MHZ === 0;
 }
 
-/** The field the player chose last time, or 400 MHz. Anything but a field the slider can set counts as absent. */
+/** The field the player chose last time, or DEFAULT_FIELD_MHZ. Anything but a field the slider can set counts as absent. */
 export function loadFieldMhz(win: Window): number {
   try {
     const stored = win.localStorage.getItem(FIELD_STORAGE_KEY);

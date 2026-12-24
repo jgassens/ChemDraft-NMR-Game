@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { MARK_BODY_HTML } from "./markup";
+import { DEFAULT_FIELD_MHZ } from "./options";
 import {
   nucleusFrequencyMhz, renderNucleusTexts, SPECTRUM_AXES, spectrumAxis, spectrumConditions, spectrumMinimumSpan
 } from "./nucleus";
@@ -48,7 +49,9 @@ describe("line widths and texts at a field strength", () => {
   it("writes the field into the conditions line and the splash screen", () => {
     document.body.innerHTML = MARK_BODY_HTML;
     const splash = () => document.getElementById("splash-screen")!.textContent!.replace(/\s+/g, " ");
-    expect(splash()).toContain("Calibrating 400 MHz magnet...");
+    // The page's own text, before any script: a new player's field.
+    expect(splash()).toContain(`Calibrating ${DEFAULT_FIELD_MHZ} MHz magnet...`);
+    expect(document.getElementById("spectrum-conditions")!.textContent).toBe(spectrumConditions("1H", undefined, DEFAULT_FIELD_MHZ));
     renderNucleusTexts(document, "1H", 600);
     expect(splash()).toContain("Calibrating 600 MHz magnet...");
     expect(document.getElementById("spectrum-conditions")!.textContent).toBe("600 MHz • CDCl₃ • 12.0 → 0.0 ppm");

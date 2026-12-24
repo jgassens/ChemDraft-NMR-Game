@@ -189,7 +189,7 @@ describe("step 1: structures", () => {
     const upload = byId("b-step2-upload");
     expect(upload.closest("#b-step2")).not.toBeNull();
     expect(upload.textContent).toBe(
-      "Done downloads a file, structures.js. To play your problem set, open game.chemdraft.ai, press the folder button (Load structures.js) and pick that file."
+      "Done downloads a file, structures.js. To play your problem set, open game.chemdraft.ai, open Options (the gear), press Load structures.js and pick that file."
     );
     const links = upload.querySelectorAll("a");
     expect(links).toHaveLength(1);

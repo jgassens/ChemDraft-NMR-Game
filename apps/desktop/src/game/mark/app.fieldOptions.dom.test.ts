@@ -106,7 +106,31 @@ describe("the options panel on the page", () => {
     document.body.innerHTML = "";
   });
 
-  it("starts at the stored field, or at 400 MHz for junk", async () => {
+  it("starts a new player at 100 MHz, from the first paint on, and stores nothing until the slider moves", async () => {
+    document.body.innerHTML = MARK_BODY_HTML;
+    const shown = () => [
+      byId<HTMLInputElement>("options-field").value, byId("options-field").getAttribute("aria-valuetext"), text("options-field-value"),
+      text("spectrum-conditions"), /Calibrating \d+ MHz/.exec(byId("splash-screen").textContent!.replace(/\s+/g, " "))?.[0]
+    ];
+    const atDefault = ["100", "100 MHz", "100 MHz", "100 MHz • CDCl₃ • 12.0 → 0.0 ppm", "Calibrating 100 MHz"];
+    expect(shown()).toEqual(atDefault);
+    expect(document.body.textContent).not.toContain("400 MHz");
+    mount();
+    expect(shown()).toEqual(atDefault);
+    await settle();
+    expect(shown()).toEqual(atDefault);
+    expect(localStorage.getItem(FIELD_STORAGE_KEY)).toBeNull();
+  });
+
+  it("keeps a stored 400 MHz", async () => {
+    localStorage.setItem(FIELD_STORAGE_KEY, "400");
+    mount();
+    await settle();
+    expect(byId<HTMLInputElement>("options-field").value).toBe("400");
+    expect(text("spectrum-conditions")).toBe("400 MHz • CDCl₃ • 12.0 → 0.0 ppm");
+  });
+
+  it("starts at the stored field, or at 100 MHz for junk", async () => {
     localStorage.setItem(FIELD_STORAGE_KEY, "650");
     mount();
     await settle();
@@ -121,8 +145,8 @@ describe("the options panel on the page", () => {
     localStorage.setItem(FIELD_STORAGE_KEY, "625");
     mount();
     await settle();
-    expect(byId<HTMLInputElement>("options-field").value).toBe("400");
-    expect(text("spectrum-conditions")).toBe("400 MHz • CDCl₃ • 12.0 → 0.0 ppm");
+    expect(byId<HTMLInputElement>("options-field").value).toBe("100");
+    expect(text("spectrum-conditions")).toBe("100 MHz • CDCl₃ • 12.0 → 0.0 ppm");
   });
 
   it("redraws at most once an animation frame while the slider moves, and asks the predictor nothing", async () => {

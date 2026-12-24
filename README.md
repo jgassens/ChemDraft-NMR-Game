@@ -16,11 +16,13 @@ merged back into ChemDraft.
 
 The front end is a port of Mark Elliott's NMR Match page (`free-draw-version.html`) to TypeScript in
 [`apps/desktop/src/game/mark`](apps/desktop/src/game/mark): his layout, colours, fonts, splash screen,
-header (problem n/N, formula, hint, timer bar with its 10 s grace period, score, Debug), level
+header (problem n/N, formula, hint, timer bar with its 10 s grace period, score), level
 navigation, drawing canvas and tools, spectrum renderer (his multiplet sticks and Lorentzian lineshape),
 celebration and confetti, and his 60 problems in five levels (with Diethyl Malonate corrected to
 CCOC(=O)CC(=O)OCC). Additions: a Draw | Fragments mode switch, a timer on/off checkbox in the timer
-pill (on by default; with it off a solve earns the 500 base points), the model download progress on the
+pill (on by default; with it off a solve earns the 500 base points), an options panel (the gear: How to
+play, the magnet's field strength, 100 MHz until the player picks another, the build area, *Load
+structures.js*, the Problem Setter and the debug panel's switch), the model download progress on the
 splash screen, and scoring each problem once (re-solving it, in either mode, earns no more points).
 
 **Fragments mode** is the fragment-assembly game of his v7 page
@@ -48,7 +50,7 @@ from their fragments and checks the identity. Differences from his page: fragmen
 dragged to move them, new fragments are laid out without overlap, two fragments already in one cluster
 can be joined (ring closure, so 1,4-dioxane can be built from one-atom fragments), *Reset* deals the
 fragments again without restarting the timer, and the timer, score and celebration are the Draw page's.
-*Load structures.js* reads a question bank in his format as data (`structuresFile.ts`): the file may
+*Load structures.js*, in the options panel, reads a question bank in his format as data (`structuresFile.ts`): the file may
 contain only comments and `const`/`let`/`var` declarations of object, array, string, number and boolean
 literals; anything else (a function call, an expression, a template string) is rejected with its line and
 column, and nothing in the file is executed.

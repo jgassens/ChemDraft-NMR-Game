@@ -87,7 +87,7 @@ export interface BuilderDeps {
 }
 
 export const DONE_HOW_TO = [
-  "To play it: open NMR Match, press the folder button (Load structures.js) and choose this file.",
+  "To play it: open NMR Match, open Options (the gear), press Load structures.js and choose this file.",
   "On your own hosted copy of the game, save it as structures.js beside the game's index.html instead.",
   "A downloaded file beside this Problem Setter page does nothing."
 ];
