@@ -8,7 +8,8 @@ import { LANDSCAPE_PHONE_MAX_WIDTH, LANDSCAPE_PHONE_MEDIA_QUERY, UPRIGHT_PHONE_M
  * (measured in Chrome at 1440, 1280, 1024, 768 and 375 px): the bar and its groups wrap below 1024px and stay one
  * row from it, the items that give way keep their ids, and the stylesheet that hides them is the one in the markup.
  * A solved problem's status group ("Spectrum Matched!", "Grace 7s", a score of 12500) was measured clear of
- * #btn-next-problem from 1024 to 1799px with the rules pinned here.
+ * #btn-next-problem from 1024 to 1799px; a timed-out one ("Time's Up (Solve for 500 pts)", a five digit score) needs
+ * the status group to shrink below 1440px.
  */
 describe("header layout", () => {
   const byId = (id: string) => document.getElementById(id)!;
@@ -83,9 +84,14 @@ describe("header layout", () => {
     expect(css.replace(media(1024), "").replace(media(1280), "")).not.toMatch(/\.hdr-level \{[^}]*max-width: \d+(?:\.\d+)?(?:px|rem)/);
   });
 
-  it("keeps the match pill's text: the status group does not shrink from 1180px and the Drawn pill waits for 1536px", () => {
-    expect(media(1024)).toMatch(/\.hdr-status \{ flex-shrink: 0; \}/);
-    expect(style()).toMatch(/\.hdr-status > #match-pill \{[^}]*flex-shrink: 1/);
+  it("lets the status group shrink below 1440px, its match pill giving way, and the Drawn pill waits for 1536px", () => {
+    // Below 1440px the base rule's flex: 0 1 auto holds: nothing from 1024px fixes the status group's width.
+    expect(style()).toMatch(/\.hdr-status \{ flex: 0 1 auto;/);
+    expect(media(1024)).not.toMatch(/\.hdr-status \{[^}]*flex-shrink/);
+    expect(block("(min-width: 1024px) and (max-width: 1179.98px)")).not.toMatch(/\.hdr-status \{[^}]*flex-shrink/);
+    expect(media(1280)).not.toMatch(/\.hdr-status/);
+    expect(media(1440)).toMatch(/^ \.hdr-status \{ flex-shrink: 0; \} $/);
+    expect(style()).toMatch(/\.hdr-status > #match-pill \{[^}]*flex-shrink: 1; min-width: 5rem/);
     expect(media(1536)).toMatch(/\.hdr-drawn \{ display: flex; \}/);
     expect(media(1280)).not.toMatch(/\.hdr-drawn/);
     expect(media(1440)).not.toMatch(/\.hdr-drawn/);

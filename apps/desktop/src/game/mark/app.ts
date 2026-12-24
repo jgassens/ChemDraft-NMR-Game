@@ -713,7 +713,8 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     // A finished prediction with no lines of this nucleus (water on ¹³C): said so, not taken for an empty canvas.
     if (liveState === "ready") return noPeaksText(nucleus, elementCounts(drawnMolecule), mode === "draw" ? "your drawing" : "your assembly");
     if (mode === "draw") return `Draw a molecule above to see live ${nucleusLabel(nucleus)} NMR prediction`;
-    if (buildPieceWithheld()) return JOIN_TO_PREDICT_TEXT;
+    // A build piece that already is the answer may leave nothing to join: the tap is asked for instead.
+    if (buildPieceWithheld()) return buildPieceIsAnswer ? BUILD_AREA_CHECK_PROMPT : JOIN_TO_PREDICT_TEXT;
     if (assembly.buildAnchor !== null) return BUILD_AREA_PREDICT_TEXT;
     // A finished card can start the prediction with a tap, before any join (assembly.ts makeCurrent).
     const finished = assembly.current === null && assembly.fragments.some(fragment => assembly.closedPiece(fragment.id));
@@ -1109,7 +1110,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       if (diag.waiting) {
         // The build piece already is the answer: a tap on it scores it.
         matchPill.className = "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 transition-colors";
-        matchDot.className = "w-2 h-2 rounded-full bg-indigo-500";
+        matchDot.className = "w-2 h-2 rounded-full bg-blue-500";
         setMatchText(BUILD_AREA_CHECK_PILL, BUILD_AREA_CHECK_PROMPT);
       } else if (isTimeExpired) {
         matchPill.className = "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-300 transition-colors";
@@ -2780,7 +2781,10 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   listen(win, "pointermove", moveFragmentDrag);
   listen(win, "pointerup", endFragmentDrag);
   listen(win, "pointercancel", endFragmentDrag);
-  listen(fragmentViewport, "lostpointercapture", (e: PointerEvent) => endFragmentDrag(e, false));
+  // Only the viewport's own capture: the event bubbles up from its children too.
+  listen(fragmentViewport, "lostpointercapture", (e: PointerEvent) => {
+    if (e.target === fragmentViewport) endFragmentDrag(e, false);
+  });
   // The canvases under and over the viewport follow its scroll.
   listen(fragmentViewport, "scroll", () => {
     if (shownMode() === "fragments") renderDrawing();

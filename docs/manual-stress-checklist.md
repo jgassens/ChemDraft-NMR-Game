@@ -1721,6 +1721,20 @@ edit, and names no commercial drawing program anywhere.
   followed by a name over 120 characters: the tile's Name holds the first 120, as typing it there would.
 - Console and network: no Content-Security-Policy errors; the checks worker loads from the site;
   `/builder/name-index.json` is fetched by the Problem Setter only (the game at `/` never asks for it).
+- Game options (the game at `/`): the gear is the header's last item at 375 px, sideways, 768, 1024, 1180,
+  1280 and 1440 px, never clipped or covered. Open it: slide the field from 100 to 1000 MHz on a ¹H problem;
+  the multiplets split wider at 100 and narrower at 1000, the conditions line under the spectrum names the field
+  each time, and ¹³C looks the same at every field. Reload: the field is as left. On a phone, pinch into a
+  multiplet (about 1.6 ppm wide) at 100 and at 1000 MHz: its label stands above its highest line, never across
+  it. Escape closes the panel and focus goes back to the gear; a click outside closes it and focus stays where
+  you clicked.
+- Build area (the game at `/`): its switch shows on a computer only, never on an iPad or a phone. Under
+  1200 px wide the board is the ordinary one; widen the window and the build area comes back. Switch it on and
+  off mid-problem, with a join made: nothing joined is lost, and the score and timer are untouched. Try a join
+  between two cards in the tray: refused, with the hint. Break a bond, then Undo: the piece is whole again.
+  Load a tutor's structures.js whose starting card already is the answer: nothing is scored until you tap it
+  ("Tap to check", with its dot visible), and the empty predicted track asks for the tap. Load one with a spare
+  card: it stays in the tray, and the problem solves without it.
 
 ## NMR panel (macOS and Windows)
 

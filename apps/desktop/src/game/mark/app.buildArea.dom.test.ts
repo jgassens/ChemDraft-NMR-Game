@@ -5,6 +5,9 @@
  * as the tutorial shows the board; nothing is scored before the player's first action on the board, and a build piece
  * that already is the answer is scored by a tap. Played through pointer events, as the player plays it.
  */
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
 import { BUILD_AREA_DEAD_END_NOTICE, DEAD_END_NOTICE, JOIN_TO_PREDICT_TEXT, mountMarkGame, type MarkGame } from "./app";
@@ -12,6 +15,7 @@ import type { Box } from "./assembly";
 import { BUILD_AREA_CHECK_PROMPT, BUILD_AREA_DROP_HINT, BUILD_AREA_FIRST_STEP, BUILD_AREA_JOIN_NOTICE } from "./buildArea";
 import { CARRY_UNDO_LABEL } from "./fragmentsToDraw";
 import { MARK_BODY_CLASS, MARK_BODY_HTML } from "./markup";
+import { pageRules } from "./testCascade";
 import { BUILD_AREA_STORAGE_KEY } from "./options";
 import type { MarkPredictor } from "./predictor";
 import { fakeContext2d } from "./testContext2d";
@@ -167,7 +171,7 @@ describe("the build area on the page", () => {
     expect(livePredictions).toBe(0);
   });
 
-  it("draws no predicted spectrum for a build piece with no join before the first action, and says to join", async () => {
+  it("draws no predicted spectrum for a build piece with no join before the first action, and says to join or to tap", async () => {
     const canvas2d = fakeContext2d();
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(canvas2d.context as never);
     // Every canvas has a size to draw in (jsdom lays nothing out).
@@ -188,7 +192,8 @@ describe("the build area on the page", () => {
     canvas2d.reset();
     await vi.advanceTimersByTimeAsync(0);
     expect(livePredictions).toBe(1);
-    expect(shownTexts()).toContain(JOIN_TO_PREDICT_TEXT);
+    // The empty predicted track asks for the tap too: there may be nothing to join.
+    expect(shownTexts()).not.toContain(JOIN_TO_PREDICT_TEXT);
     // The canvas line keeps the whole sentence; the match pill says it short.
     expect(shownTexts()).toContain(BUILD_AREA_CHECK_PROMPT);
     expect(text("match-text")).toBe(CHECK_PILL);
@@ -442,6 +447,18 @@ describe("the build area on the page", () => {
     expect(assembly.cluster(0)).toEqual(new Set([0, 1]));
   });
 
+  it("keeps a drag on when a lostpointercapture bubbles up from inside the viewport", async () => {
+    const { assembly } = await mount(true);
+    const zones = assembly.buildAreaZones()!;
+    pointer(viewport(), "pointerdown", cardSpot(2));
+    pointer(window, "pointermove", centre(zones.build));
+    pointer(element("fragment-world"), "lostpointercapture", centre(zones.build));
+    pointer(window, "pointermove", centre(zones.panel));
+    // Still dragged: the card follows the pointer to the panel's centre.
+    expect(assembly.cardBox(assembly.cluster(2)).minX).toBeGreaterThan(zones.tray.maxX);
+    pointer(window, "pointerup", centre(zones.panel));
+  });
+
   it("undoes and resets in build mode", async () => {
     const { assembly } = await mount(true);
     clickPort(0, 0);
@@ -585,5 +602,19 @@ describe("the build area on phones and tablets", () => {
     expect(game.assembly.buildAreaZones()).toBeNull();
     click("btn-options");
     expect(element("options-build-row").hidden).toBe(true);
+  });
+});
+
+describe("the match pill's dot", () => {
+  it("has a rule on the page for every class app.ts or the markup gives it", () => {
+    const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "app.ts"), "utf8");
+    const given = [...source.matchAll(/(?:matchDot|\$\("match-dot"\))\.className = "([^"]+)"/g)].map(match => match[1]);
+    const markupClass = /id="match-dot" class="([^"]+)"/.exec(MARK_BODY_HTML)![1];
+    expect(given.length).toBeGreaterThan(3);
+    const selectors = pageRules().flatMap(rule => rule.selectors);
+    const classes = [...new Set([...given, markupClass].flatMap(names => names.split(/\s+/)))];
+    for (const name of classes) {
+      expect(selectors.some(selector => new RegExp(`^\\.${name.replace(/[-.]/g, "\\$&")}(?![\\w-])`).test(selector)), name).toBe(true);
+    }
   });
 });
