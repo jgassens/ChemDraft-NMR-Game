@@ -43,7 +43,7 @@ export const SPECTROMETER_MHZ = 400;
 
 /**
  * A width in ppm given at SPECTROMETER_MHZ, at `fieldMhz`: the same width in Hz. Exactly `ppmAt400` at
- * SPECTROMETER_MHZ, so the default field draws what it always drew.
+ * SPECTROMETER_MHZ, so that field draws what it always drew.
  */
 export function fieldScaledPpm(ppmAt400: number, fieldMhz: number): number {
   return fieldMhz === SPECTROMETER_MHZ ? ppmAt400 : ppmAt400 * SPECTROMETER_MHZ / fieldMhz;

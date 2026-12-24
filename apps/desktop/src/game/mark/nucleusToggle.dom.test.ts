@@ -108,7 +108,7 @@ describe("the ¹H | ¹³C toggle", () => {
     const legend = document.getElementById("spectrum-panel")!.textContent!;
     expect(legend).toContain("TARGET ¹H NMR");
     expect(legend).toContain("PREDICTED ¹H NMR (LIVE)");
-    expect(legend).toContain("400 MHz • CDCl₃ • 12.0 → 0.0 ppm");
+    expect(legend).toContain("100 MHz • CDCl₃ • 12.0 → 0.0 ppm");
     expect(requests.map(request => [request.format, request.nucleus])).toEqual([["smiles", "1H"]]);
   });
 
@@ -133,7 +133,7 @@ describe("the ¹H | ¹³C toggle", () => {
     const legend = document.getElementById("spectrum-panel")!.textContent!;
     expect(legend).toContain("TARGET ¹³C NMR");
     expect(legend).toContain("PREDICTED ¹³C NMR (LIVE)");
-    expect(text("spectrum-conditions")).toBe("101 MHz • CDCl₃ • ¹H-decoupled • 220 → 0 ppm");
+    expect(text("spectrum-conditions")).toBe("25 MHz • CDCl₃ • ¹H-decoupled • 220 → 0 ppm");
     await settle();
     // The target (from its SMILES) and the live drawing are both asked again, for ¹³C only.
     expect(requests.slice(before).map(request => [request.format, request.nucleus]).sort()).toEqual([["molfile-v2000", "13C"], ["smiles", "13C"]]);
@@ -144,7 +144,7 @@ describe("the ¹H | ¹³C toggle", () => {
     expect(text("score-display")).toBe(score);
     expect(text("timer-display")).toBe(timer);
     expect((loaded.surface as FakeDrawSurface).document).toBeDefined();
-    (document.getElementById("debug-mode-checkbox") as HTMLInputElement).click();
+    document.getElementById("options-debug")!.click();
     expect(text("debug-drawn-smiles")).toBe("CCOC(C)=O");
     expect(debugLines()).toContain("T: ≈171.1 · rule estimate");
     expect(debugLines()).toContain("D: 60.4 · GNN");
@@ -187,7 +187,7 @@ describe("the ¹H | ¹³C toggle", () => {
 
   it("never shows an answer that arrives for the other nucleus", async () => {
     mount({ hold: true });
-    (document.getElementById("debug-mode-checkbox") as HTMLInputElement).click();
+    document.getElementById("options-debug")!.click();
     await settle();
     const stale = requests[0];
     expect(stale.nucleus).toBe("1H");

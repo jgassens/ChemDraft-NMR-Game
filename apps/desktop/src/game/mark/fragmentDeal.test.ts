@@ -3,7 +3,7 @@ import { moleculeLayoutLabelBoxes } from "@chemdraft/layout-engine";
 import { type Box, FragmentAssembly, LABEL_PAD } from "./assembly";
 import { DEAL_GAP, DEAL_MARGIN, dealCards, type DealSize } from "./fragmentDeal";
 import { fragmentsForProblem, templateFromSmiles } from "./fragments";
-import { fragmentPageLayout } from "./fragmentLayout";
+import { FRAGMENT_TOOLBAR_SIZE, fragmentPageLayout } from "./fragmentLayout";
 import { LEVELS } from "./levels";
 import { pageAt } from "./testMolecules";
 
@@ -179,7 +179,7 @@ describe("a sideways-phone deal", () => {
   it.each([280, 326])("fits and scales every card in the board at 750 x %i", height => {
     const layout = fragmentPageLayout({
       width: 750, height: height - 44, landscapePhone: true,
-      toolbar: { width: 44, height: 126 }, modeSwitch: { width: 142, height: 30 }, hud: { width: 0, height: 0 }, spectrumHeight: 315
+      toolbar: FRAGMENT_TOOLBAR_SIZE.landscapePhone, modeSwitch: { width: 142, height: 30 }, hud: { width: 0, height: 0 }, spectrumHeight: 315
     });
     const width = layout.viewport.maxX - layout.viewport.minX;
     const boardHeight = layout.viewport.maxY - layout.viewport.minY;

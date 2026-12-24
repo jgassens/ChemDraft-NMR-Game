@@ -146,7 +146,7 @@ describe("the spare-card notice", () => {
     expect(game.assembly.join({ fragmentId: 0, portId: "port-0-0" }, { fragmentId: 1, portId: "port-1-0" })).toBe(true);
     game.refresh();
     expect(game.assembly.unusedFragments()).toBe(0);
-    (document.getElementById("debug-mode-checkbox") as HTMLInputElement).click();
+    document.getElementById("options-debug")!.click();
     expect(document.getElementById("debug-match-reason")!.textContent).toBe("100% Match!");
   });
 

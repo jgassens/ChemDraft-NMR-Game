@@ -115,7 +115,7 @@ describe("the current piece on the page", () => {
     expect(text("drawn-formula")).toBe("C4H8O2");
     expect(text("match-text")).toBe("Spectrum Matched!");
     expect(Number(text("score-display")!.replace(/,/g, ""))).toBeGreaterThanOrEqual(500);
-    (document.getElementById("debug-mode-checkbox") as HTMLInputElement).click();
+    document.getElementById("options-debug")!.click();
     expect(text("debug-match-reason")).toBe("100% Match! (1 distractor fragment unused)");
 
     game!.setMode("draw");

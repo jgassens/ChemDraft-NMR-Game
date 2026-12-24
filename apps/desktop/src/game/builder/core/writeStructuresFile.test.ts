@@ -26,7 +26,7 @@ const FIXTURE_SET: BuilderSet = {
 
 /** The complete bank FIXTURE_SET writes, byte for byte. */
 const FIXTURE_TEXT = `// A problem set for NMR Match, made with its Problem Setter.
-// Load it in the game with the folder button (Load structures.js), or, on your own hosted copy of the game,
+// To play it in the game, open Options (the gear) and press Load structures.js, or, on your own hosted copy of the game,
 // save it as structures.js beside the game's index.html.
 window.NMR_STRUCTURES = {
   "defaultTimeLimit": 25,
@@ -126,6 +126,17 @@ window.NMR_STRUCTURES = {
 describe("the written file", () => {
   it("is the complete fixture bank, byte for byte: ethyl acetate with all five pieces, the CO piece first", () => {
     expect(writeStructuresFile(FIXTURE_SET)).toBe(FIXTURE_TEXT);
+  });
+
+  it("is still read when its header comment names the button's earlier place", () => {
+    const header = FIXTURE_TEXT.slice(0, FIXTURE_TEXT.indexOf("window.NMR_STRUCTURES"));
+    const earlier = FIXTURE_TEXT.replace(header, [
+      "// A problem set for NMR Match, made with its Problem Setter.",
+      "// Load it in the game with the folder button (Load structures.js), or, on your own hosted copy of the game,",
+      "// save it as structures.js beside the game's index.html.", ""
+    ].join("\n"));
+    expect(earlier).not.toBe(FIXTURE_TEXT);
+    expect(parseStructuresFile(earlier)).toEqual(parseStructuresFile(FIXTURE_TEXT));
   });
 
   it("is read by the game with no notices, and the game suggests the heaviest piece, written first (none for one card)", () => {

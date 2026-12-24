@@ -7,7 +7,7 @@ import type { NmrPredictionResult } from "@nmr-game/core/predictor";
 import * as OCL from "openchemlib";
 import { readAssembledGraph } from "./assembledStructure";
 import { closestAtomPair, type FragmentAssembly, type FragmentView, type PortRef } from "./assembly";
-import { fragmentPageLayout, type FragmentPageLayout, type Size } from "./fragmentLayout";
+import { FRAGMENT_TOOLBAR_SIZE, fragmentPageLayout, type FragmentPageLayout, type Size } from "./fragmentLayout";
 import { documentBondLength, emptyGameDocument, nativeMolecule, readMolecule } from "./molecule";
 
 export type TestAtom = string | { element: string; charge?: number; mass?: number };
@@ -82,16 +82,15 @@ export function closestAcrossClustersPx(assembly: FragmentAssembly): number {
   return closest;
 }
 
-/** His page's UI at its natural sizes, as measured in Chrome (toolbar, mode switch; notices, Debug panel and congratulations card when shown). */
+/** His page's UI at its natural sizes, as measured in Chrome (the toolbar as fragmentLayout.ts reserves it, mode switch; notices, Debug panel and congratulations card when shown). */
 export const PAGE_UI = {
-  toolbar: { width: 152, height: 136 }, modeSwitch: { width: 142, height: 30 },
+  toolbar: FRAGMENT_TOOLBAR_SIZE.desktop, modeSwitch: { width: 142, height: 30 },
   notice: { width: 320, height: 40 }, debug: { width: 384, height: 258 }, congrats: { width: 448, height: 170 }
 } as const;
 
 /**
  * Fragments mode's page at a window size (the header is 72 px tall, 88 px on a phone where it wraps): its
- * layout, and the view the assembly places clusters in. `toolbar` replaces the toolbar's natural size (a
- * long loaded file name widens it).
+ * layout, and the view the assembly places clusters in. `toolbar` replaces the toolbar's natural size.
  */
 export function pageAt(
   width: number, height: number, shown: { hud?: Size; congrats?: Size; toolbar?: Size } = {}

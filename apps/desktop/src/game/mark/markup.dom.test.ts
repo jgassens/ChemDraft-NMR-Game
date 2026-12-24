@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MARK_BODY_CLASS, MARK_BODY_HTML } from "./markup";
 import { LANDSCAPE_PHONE_MEDIA_QUERY, UPRIGHT_PHONE_MEDIA_QUERY } from "./phoneLayout";
+import { createOptionsPanel, type OptionsPanel } from "./optionsPanel";
+import { cascaded, pageRules } from "./testCascade";
 
 it("sizes the body to the dynamic viewport height, with the static viewport height as fallback", () => {
   document.body.className = MARK_BODY_CLASS;
@@ -49,10 +51,10 @@ describe("the sideways-phone layout", () => {
 
   it("keeps the essential controls in the page and makes the tutorial's buttons independently reachable", () => {
     const compact = compactBlock();
-    for (const id of ["level-select", "btn-prev-problem", "btn-next-problem", "timer-display", "score-display", "match-pill", "btn-how-to-play"])
+    for (const id of ["level-select", "btn-prev-problem", "btn-next-problem", "timer-display", "score-display", "match-pill", "btn-options"])
       expect(document.getElementById(id), id).not.toBeNull();
     expect(document.querySelectorAll(".mode-btn")).toHaveLength(2);
-    expect(compact).toContain(".hdr-brand, .hdr-status > label[for=\"debug-mode-checkbox\"]");
+    expect(compact).toContain(".hdr-brand, .hdr-bar .hdr-drawn { display: none; }");
     expect(compact).toContain(".tutorial-actions { flex-shrink: 0");
     expect(compact).toContain(".tutorial-card { display: flex; flex-direction: column; max-height: calc(100dvh - 16px); overflow: hidden");
   });
@@ -62,7 +64,7 @@ describe("icon-only tools at every size", () => {
   it("keeps the old accessible names and tooltips on circular buttons", () => {
     document.body.innerHTML = MARK_BODY_HTML;
     for (const [id, label] of [
-      ["btn-break-bond", "Break a Bond"], ["btn-frag-undo", "Undo"], ["btn-frag-reset", "Reset"], ["btn-load-structures", "Load structures.js"]
+      ["btn-break-bond", "Break a Bond"], ["btn-frag-undo", "Undo"], ["btn-frag-reset", "Reset"]
     ] as const) {
       const button = document.getElementById(id)!;
       expect(button.getAttribute("aria-label"), id).toBe(label);
@@ -89,7 +91,7 @@ describe("the upright-phone Draw layout", () => {
       "#draw-surface { top: 120px; right: 0; bottom: 226px; left: 0; width: 100%; height: calc(100% - 346px); }",
       "#draw-toolbar { box-sizing: border-box; left: 8px; right: 8px; top: 66px;",
       "#remaining-formula-card { box-sizing: border-box; flex: 0 1 auto; min-width: 24px; max-width: 104px; height: 32px;",
-      "#draw-hint, #debug-panel { display: none !important; }",
+      "#draw-hint, #debug-panel, #options-debug-row { display: none !important; }",
       "#workspace-container:has(#draw-toolbar:not(.hidden)) #hud-right > :is(#bank-notice, #carry-notice):not(.hidden)",
       "#spectrum-panel { left: 8px; right: 8px; bottom: 8px; height: 210px; }"
     ]) expect(css).toContain(rule);
@@ -149,89 +151,74 @@ describe("Draw's App.css page sizing", () => {
 });
 
 describe("the links to the Problem Setter", () => {
-  /** From 1024px the header is one row; up to 1179px the link makes the gear's room (markup.optionsGear.dom.test.ts). */
-  const NARROW_ONE_ROW_QUERY = "(min-width: 1024px) and (max-width: 1179.98px)";
-  /** Every @media block of the stylesheet, with its query. */
-  const mediaBlocks = (css: string) => {
-    const blocks: { query: string; body: string }[] = [];
-    for (let at = css.indexOf("@media"); at !== -1; at = css.indexOf("@media", at + 1)) {
-      const open = css.indexOf("{", at);
-      let depth = 0;
-      let end = open;
-      for (; end < css.length; end++) {
-        if (css[end] === "{") depth++;
-        else if (css[end] === "}" && --depth === 0) break;
-      }
-      blocks.push({ query: css.slice(at + 6, open).trim(), body: css.slice(open + 1, end) });
-    }
-    return blocks;
-  };
+  beforeEach(() => { document.body.innerHTML = MARK_BODY_HTML; });
 
   it("offers the Problem Setter on the splash screen", () => {
-    document.body.innerHTML = MARK_BODY_HTML;
     const splash = document.getElementById("splash-builder-link") as HTMLAnchorElement;
     expect(splash.getAttribute("href")).toBe("/builder/");
     expect(splash.textContent).toBe("Teaching? Try the Problem Setter");
     expect(splash.closest("#splash-screen")).not.toBeNull();
   });
 
-  it("keeps a header link reachable, by keyboard too, once the splash has gone, at laptop widths", () => {
+  it("keeps a link in the options panel, at every width and in the tab order, once the splash has gone", () => {
+    const link = document.getElementById("options-setter-link") as HTMLAnchorElement;
+    expect(link.getAttribute("href")).toBe("/builder/");
+    expect(link.textContent).toBe("Problem Setter");
+    expect(link.closest("#options-panel")).not.toBeNull();
+    expect(document.getElementById(link.getAttribute("aria-describedby")!)!.textContent).toBe("Make a problem set of your own.");
+    expect(link.tabIndex).toBe(0);
+    expect(getComputedStyle(link).display).toBe("inline-flex");
+    expect(getComputedStyle(link).minHeight).toBe("32px");
+    // One rule shows it and no width's rules hide it or its row.
+    expect(document.querySelector("style")!.textContent!.match(/(setter-link|options-row)[^{,]*\{[^}]*display: none/g)).toEqual([expect.stringContaining("options-row[hidden]")]);
+    expect([...document.querySelectorAll('a[href="/builder/"]')].map(element => element.id)).toEqual(["splash-builder-link", "options-setter-link"]);
+  });
+});
+
+describe("the controls in the options panel", () => {
+  const PHONES = [{ width: 375, height: 667 }, { width: 667, height: 375 }];
+  const OTHERS = [{ width: 620, height: 800 }, { width: 768, height: 1024 }, { width: 1100, height: 800 }, { width: 1440, height: 900 }];
+  let panel: OptionsPanel;
+  beforeEach(() => {
     document.body.innerHTML = MARK_BODY_HTML;
-    const css = document.body.querySelector("style")!.textContent!;
     // Dismissed as app.ts dismisses it.
     const splash = document.getElementById("splash-screen")!;
     splash.dataset.dismissed = "true";
     splash.classList.add("opacity-0", "pointer-events-none", "hidden");
-    const link = document.getElementById("hdr-setter-link") as HTMLAnchorElement;
-    expect(link.closest("#splash-screen")).toBeNull();
-    expect(link.closest("header.hdr-bar")).not.toBeNull();
-    expect(link.getAttribute("href")).toBe("/builder/");
-    expect(link.getAttribute("aria-label")).toBe("Problem Setter");
-    expect(link.querySelector(".setter-label")!.textContent).toBe("Problem Setter");
-    // Beside How to play, outside the groups the phone layouts hide (the brand, the problem info).
-    expect(link.parentElement).toBe(document.getElementById("btn-how-to-play")!.parentElement);
-    expect(link.closest(".hdr-brand, .hdr-problem-info, .hdr-status, [hidden], [inert], [aria-hidden=\"true\"]")).toBeNull();
-    // In the tab order: a link with an href, nothing taking it out.
-    expect(link.tabIndex).toBe(0);
-    expect(link.hasAttribute("tabindex")).toBe(false);
-    link.focus();
-    expect(document.activeElement).toBe(link);
-    // Shown by the base rules (every width) and hidden by no width's rules: phones, laptops and wide screens.
-    expect(getComputedStyle(link).display).toBe("inline-flex");
-    expect(css).toMatch(/\.hdr-bar \.hdr-setter-link \{[^}]*min-width: 32px; min-height: 32px;/);
-    // Hidden by no width's rules but the two phone blocks' and the narrowest one-row header's (the next test).
-    const phoneQueries = [LANDSCAPE_PHONE_MEDIA_QUERY, UPRIGHT_PHONE_MEDIA_QUERY];
-    for (const { query, body } of mediaBlocks(css)) {
-      if (![...phoneQueries, NARROW_ONE_ROW_QUERY].includes(query)) expect(body, query).not.toMatch(/(hdr-setter-link|hdr-help|#hdr-setter-link)[^{]*\{[^}]*display: none/);
-      expect(body, query).not.toMatch(/(hdr-help|#hdr-setter-link)[^{]*\{[^}]*display: none/);
-      expect(body, query).not.toMatch(/(^|[\s,}])header[^{]*\{[^}]*display: none/);
-    }
-    for (const query of phoneQueries) expect(css).toContain(`@media ${query}`);
-    // Its words show from 1536px; below that the icon carries the same accessible name.
-    expect(css).toContain("@media (min-width: 1536px) { .hdr-setter-link .setter-label { display: inline; } }");
-    expect(document.querySelector(".hdr-builder-link")).toBeNull();
+    panel = createOptionsPanel(document, {
+      fieldMhz: () => 100, onField: () => undefined, buildArea: () => false, onBuildArea: () => undefined, buildAreaOffer: () => "offered",
+      loadedFile: () => null, debug: () => false, onDebug: () => undefined, layout: () => "desktop", spectrum: () => null
+    });
+    panel.open();
   });
-  it("moves it on phones and from 1024 to 1179px to a row at the foot of the options panel, where the gear takes its place in the header", () => {
-    document.body.innerHTML = MARK_BODY_HTML;
-    const css = document.body.querySelector("style")!.textContent!;
-    const row = document.getElementById("options-setter-link") as HTMLAnchorElement;
-    expect(row.getAttribute("href")).toBe("/builder/");
-    expect(row.textContent).toBe("Problem Setter");
-    expect(row.parentElement).toBe(document.getElementById("options-panel"));
-    expect(row.parentElement!.lastElementChild).toBe(row);
-    // Off by default (computers and tablets keep the header link); on in both phone blocks and the 1024-1179px one,
-    // which hide the header link.
-    expect(getComputedStyle(row).display).toBe("none");
-    expect(css).toMatch(/\.options-panel \.options-setter-row \{ display: none;/);
-    const blocks = mediaBlocks(css);
-    const moved = [LANDSCAPE_PHONE_MEDIA_QUERY, UPRIGHT_PHONE_MEDIA_QUERY, NARROW_ONE_ROW_QUERY];
-    for (const query of moved) {
-      const body = blocks.find(block => block.query === query)!.body;
-      expect(body, query).toContain(".hdr-bar .hdr-setter-link { display: none; }");
-      expect(body, query).toContain(".options-panel .options-setter-row { display: flex; }");
-    }
-    for (const { query, body } of blocks) {
-      if (!moved.includes(query)) expect(body, query).not.toContain("options-setter-row");
+  afterEach(() => {
+    panel.dispose();
+    document.body.innerHTML = "";
+  });
+
+  it.each([
+    ["btn-how-to-play", [...PHONES, ...OTHERS]],
+    ["btn-load-structures", [...PHONES, ...OTHERS]],
+    ["options-setter-link", [...PHONES, ...OTHERS]],
+    // The debug panel it shows is not on phones.
+    ["options-debug", OTHERS]
+  ])("lets #%s be reached and focused once the splash has gone", (id, viewports) => {
+    const control = document.getElementById(id)!;
+    expect(control.closest("#options-panel")).not.toBeNull();
+    expect(control.closest('#splash-screen, [hidden], [inert], [aria-hidden="true"]')).toBeNull();
+    // In the tab order: a button or a link with an href, nothing taking it out.
+    expect(control.matches("button:not(:disabled), a[href]")).toBe(true);
+    expect(control.hasAttribute("tabindex")).toBe(false);
+    control.focus();
+    expect(document.activeElement).toBe(control);
+    // No width's rules hide it or anything it is in.
+    const rules = pageRules();
+    for (const viewport of viewports) {
+      for (let element: Element | null = control; element; element = element.parentElement) {
+        const at = `${element.id || element.className} at ${viewport.width} x ${viewport.height}`;
+        expect(cascaded(element, "display", viewport, rules), at).not.toBe("none");
+        expect(cascaded(element, "visibility", viewport, rules) ?? "visible", at).toBe("visible");
+      }
     }
   });
 });

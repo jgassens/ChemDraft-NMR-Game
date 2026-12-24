@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fragmentPageLayout, MIN_VIEW_HEIGHT, type FragmentPageInput } from "./fragmentLayout";
+import { FRAGMENT_TOOLBAR_SIZE, fragmentPageLayout, MIN_VIEW_HEIGHT, type FragmentPageInput } from "./fragmentLayout";
 import {
   DESKTOP_DRAW_TOOLBAR_RIGHT, drawToolbarOwnLine, isPhoneSize, UPRIGHT_PHONE_SPECTRUM_HEIGHT
 } from "./phoneLayout";
@@ -10,7 +10,7 @@ const overlap = (a: { minX: number; maxX: number; minY: number; maxY: number }, 
 function uprightInput(width: number, height: number, solved = false): FragmentPageInput {
   return {
     width, height: height - 56, uprightPhone: true,
-    toolbar: { width: 176, height: 50 }, modeSwitch: { width: 142, height: 50 }, hud: { width: 0, height: 0 },
+    toolbar: FRAGMENT_TOOLBAR_SIZE.uprightPhone, modeSwitch: { width: 142, height: 50 }, hud: { width: 0, height: 0 },
     spectrumHeight: 290,
     ...(solved ? { congrats: { width: width - 24, height: 48 } } : {})
   };
@@ -19,7 +19,7 @@ function uprightInput(width: number, height: number, solved = false): FragmentPa
 function landscapeInput(width: number, height: number, solved = false): FragmentPageInput {
   return {
     width, height: height - 44, landscapePhone: true,
-    toolbar: { width: 50, height: 176 }, modeSwitch: { width: 142, height: 50 }, hud: { width: 0, height: 0 },
+    toolbar: FRAGMENT_TOOLBAR_SIZE.landscapePhone, modeSwitch: { width: 142, height: 50 }, hud: { width: 0, height: 0 },
     spectrumHeight: 315,
     ...(solved ? { congrats: { width: 320, height: 48 } } : {})
   };

@@ -39,6 +39,8 @@ export function createTutorial(
   const next = get<HTMLButtonElement>("tutorial-next");
   const skip = get<HTMLButtonElement>("tutorial-skip");
   const openButton = get<HTMLButtonElement>("btn-how-to-play");
+  // The options gear: How to play is in its panel, which is closed while the guide is open.
+  const gear = get<HTMLButtonElement>("btn-options");
   // `mode`: the step points at an element only that mode shows, so the game shows that mode's page for the step.
   const steps: { text: string | (() => string); target: string; demo?: TutorialDemoId; mode?: TutorialMode }[] = [
     { text: () => `${isPhoneSize(win.innerWidth, win.innerHeight)
@@ -58,7 +60,7 @@ export function createTutorial(
     { text: () => touchWords(modes?.buildArea?.() ? BUILD_AREA_STEP_TEXT : FRAGMENTS_STEP_TEXT), target: "fragment-toolbar", demo: "fragments", mode: "fragments" },
     { text: () => touchWords("When your structure matches, a Congratulations card appears with points and peak assignments. Click a lettered peak to see why it appears there."), target: "spectrum-panel" },
     { text: "The header checkbox turns the timer on or off. Before time runs out, a solve earns 500 base points plus a speed bonus of up to 500, proportional to time left. During Grace, after Time's Up, or with the timer off, a solve earns 500 points; each problem scores once per session.", target: "timer-pill" },
-    { text: "Use the < and > arrows next to Problem to skip puzzles. The level menu changes level. The ¹H | ¹³C toggle in the spectrum header switches both spectra between ¹H and proton-decoupled ¹³C NMR. Select the ? How to play button to reopen this guide.", target: "problem-counter" }
+    { text: "Use the < and > arrows next to Problem to skip puzzles. The level menu changes level. The ¹H | ¹³C toggle in the spectrum header switches both spectra between ¹H and proton-decoupled ¹³C NMR. To reopen this guide, open Options (the gear) and choose How to play.", target: "problem-counter" }
   ];
   // The mini-demo for cards 3-6 lives in a container of its own after the card text. It is a
   // picture only (see tutorialDemos.ts); the card text stays the accessible description. An
@@ -168,7 +170,7 @@ export function createTutorial(
     endModePreview();
     try { win.localStorage.setItem(TUTORIAL_SEEN_KEY, "1"); } catch { /* Storage may be unavailable. */ }
     onChange(false);
-    openButton.focus();
+    gear.focus();
   }
   function showFirstRun() {
     let seen = false;

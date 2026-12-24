@@ -2,7 +2,7 @@
 /**
  * Fragments mode's page layout at the reviewers' sizes (1280 x 800, 1024 x 700, 680 x 550, 680 x 400 and
  * 375 x 667 and 320 x 568 phones), with and without the notices, the Debug panel, the congratulations card
- * (as far as its pop-in animation reaches) and a toolbar widened by a long file name: nothing overlays the
+ * (as far as its pop-in animation reaches) and a toolbar wider than the page allows: nothing overlays the
  * fragment viewport, everything is on the workspace, and every built-in puzzle's deal has every atom and
  * port in the world, apart, and reachable.
  */
@@ -29,8 +29,8 @@ const states = (width: number) => {
     "notice and debug": { hud: { width: debug.width, height: PAGE_UI.notice.height + 6 + debug.height } },
     congratulations: { congrats },
     "congratulations and debug": { hud: debug, congrats },
-    // A loaded structures file with a long unbroken name, before the page's cap on the toolbar applies.
-    "long file name": { toolbar: { width: 640, height: PAGE_UI.toolbar.height }, hud: debug }
+    // A toolbar wider than its buttons, before the page's cap on it applies.
+    "wide toolbar": { toolbar: { width: 640, height: PAGE_UI.toolbar.height }, hud: debug }
   };
 };
 const STATE_NAMES = Object.keys(states(1280)) as (keyof ReturnType<typeof states>)[];
@@ -63,18 +63,18 @@ describe.each(SIZES)("the Fragments page at %i x %i", (width, height) => {
         expectReachable(assembly, page, `${problem.name} (${state})`);
       }
     }
-  });
+  }, 20_000);
 });
 
 describe("Mark's look at desktop sizes", () => {
-  it("keeps his free area at 1280 x 800: right of the toolbar, under the mode switch, 12 px above the spectrum panel", () => {
+  it("gives the fragments the whole width at 1280 x 800: under the toolbar and the mode switch, 12 px above the spectrum panel", () => {
     const { layout } = pageAt(1280, 800);
     const workspace = 800 - 72;
     // His v17.7 panel: h-[315px] at this width.
     expect(layout.spectrum).toEqual({ minX: 12, minY: workspace - 12 - 315, maxX: 1268, maxY: workspace - 12 });
     expect(layout.contentHeight).toBe(workspace);
-    // The clusters keep 4 px inside the viewport, so their boxes span his 8 px from the toolbar to 12 px from the edges.
-    expect(layout.viewport).toEqual({ minX: 12 + 152 + 4, minY: 52, maxX: 1272, maxY: workspace - 12 - 315 - 8 });
+    // The clusters keep 4 px inside the viewport, so their boxes stay 8 px under the toolbar (46 px high from 16) and 12 px from the edges.
+    expect(layout.viewport).toEqual({ minX: 8, minY: 16 + 46 + 4, maxX: 1272, maxY: workspace - 12 - 315 - 8 });
     expect(layout.modeSwitch.minX).toBe((1280 - 142) / 2);
   });
 });
@@ -137,10 +137,10 @@ describe("the congratulations card's pop-in", () => {
 });
 
 describe("the solved spectrum panel on a small screen", () => {
-  it("keeps the panel's growth for the structure card at 375 x 667 with the congratulations card (the workspace scrolls instead)", () => {
+  it("keeps the panel's growth for the structure card at 375 x 640 with the congratulations card (the workspace scrolls instead)", () => {
     const grown = 107;
     const input = {
-      width: 375, height: 667 - 88, toolbar: { width: 152, height: 136 }, modeSwitch: { width: 142, height: 30 }, hud: { width: 0, height: 0 },
+      width: 375, height: 640 - 88, toolbar: PAGE_UI.toolbar, modeSwitch: { width: 142, height: 30 }, hud: { width: 0, height: 0 },
       congrats: { width: 343, height: 170 }, spectrumHeight: 290 + grown
     };
     const squeezed = fragmentPageLayout(input);

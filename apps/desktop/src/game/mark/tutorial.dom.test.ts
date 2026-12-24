@@ -47,13 +47,21 @@ describe("How to play", () => {
     expect(element("tutorial-content").textContent).toContain("Click a lettered peak to see why it appears there.");
     for (let i = 0; i < 2; i++) click("tutorial-next");
     expect(element("tutorial-next").textContent).toBe("Start playing");
+    expect(element("tutorial-content").textContent).toContain("To reopen this guide, open Options (the gear) and choose How to play.");
     click("tutorial-next");
     expect(localStorage.getItem(TUTORIAL_SEEN_KEY)).toBe("1");
-    expect(document.activeElement).toBe(element("btn-how-to-play"));
+    // How to play is in the closed options panel, so focus goes to the gear, after the first run too.
+    expect(document.activeElement).toBe(element("btn-options"));
+    click("btn-options");
+    expect(element("options-panel").hidden).toBe(false);
     click("btn-how-to-play");
+    expect(element("options-panel").hidden).toBe(true);
     expect(element("tutorial-overlay").hidden).toBe(false);
+    expect(document.activeElement).toBe(element("tutorial-dialog"));
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(element("tutorial-overlay").hidden).toBe(true);
+    expect(element("options-panel").hidden).toBe(true);
+    expect(document.activeElement).toBe(element("btn-options"));
     expect(localStorage.getItem(TUTORIAL_SEEN_KEY)).toBe("1");
   });
   it("does not open automatically when already seen", () => {

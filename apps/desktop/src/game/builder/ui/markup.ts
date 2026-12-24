@@ -20,7 +20,7 @@ export const STEP1_LEAD =
 
 /** Step 2's line on where the downloaded file goes. The link is root-relative, so it opens the game on any host. */
 export const STEP2_UPLOAD_HTML =
-  `Done downloads a file, structures.js. To play your problem set, open <a href="/">game.chemdraft.ai</a>, press the folder button (Load structures.js) and pick that file.`;
+  `Done downloads a file, structures.js. To play your problem set, open <a href="/">game.chemdraft.ai</a>, open Options (the gear), press Load structures.js and pick that file.`;
 
 export const ALKENE_NOTE =
   "A double bond drawn on the canvas states E or Z by its shape. The game's fragments carry no stereo, so such a molecule needs your OK to be played without it.";
