@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { SPECTROMETER_MHZ } from "./multiplets";
 import {
   BUILD_AREA_NARROW_REASON, BUILD_AREA_STORAGE_KEY, buildAreaOffer, DEFAULT_FIELD_MHZ, FIELD_STORAGE_KEY, isFieldMhz, loadBuildArea,
   loadFieldMhz, saveBuildArea, saveFieldMhz
@@ -22,10 +23,12 @@ const brokenStorage = {
 } as unknown as Window;
 
 describe("the field strength's storage", () => {
-  it("defaults to 400 MHz and keeps a stored multiple of 50 from 100 to 1000", () => {
-    expect(DEFAULT_FIELD_MHZ).toBe(400);
-    expect(loadFieldMhz(storageWindow().win)).toBe(400);
-    for (const field of [100, 150, 600, 950, 1000]) {
+  it("defaults to 100 MHz and keeps a stored multiple of 50 from 100 to 1000, 400 included", () => {
+    expect(DEFAULT_FIELD_MHZ).toBe(100);
+    // The line shape is still defined at 400 MHz.
+    expect(SPECTROMETER_MHZ).toBe(400);
+    expect(loadFieldMhz(storageWindow().win)).toBe(100);
+    for (const field of [100, 150, 400, 600, 950, 1000]) {
       const { win, store } = storageWindow();
       saveFieldMhz(win, field);
       expect(store.get(FIELD_STORAGE_KEY)).toBe(String(field));
@@ -35,13 +38,13 @@ describe("the field strength's storage", () => {
 
   it("counts junk as absent", () => {
     for (const junk of ["", "50", "1050", "425", "400.0", " 400", "4e2", "0400", "abc", "NaN", "Infinity", "-400", "1000000"]) {
-      expect(loadFieldMhz(storageWindow({ [FIELD_STORAGE_KEY]: junk }).win), JSON.stringify(junk)).toBe(400);
+      expect(loadFieldMhz(storageWindow({ [FIELD_STORAGE_KEY]: junk }).win), JSON.stringify(junk)).toBe(100);
     }
   });
 
   it("never throws when storage does, and never stores a field the slider cannot set", () => {
-    expect(loadFieldMhz(throwingWindow)).toBe(400);
-    expect(loadFieldMhz(brokenStorage)).toBe(400);
+    expect(loadFieldMhz(throwingWindow)).toBe(100);
+    expect(loadFieldMhz(brokenStorage)).toBe(100);
     expect(() => saveFieldMhz(throwingWindow, 600)).not.toThrow();
     expect(() => saveFieldMhz(brokenStorage, 600)).not.toThrow();
     const { win, store } = storageWindow();

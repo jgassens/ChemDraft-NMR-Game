@@ -69,27 +69,38 @@ describe("the options gear in the header", () => {
     const bar = rule(block, ".hdr-bar");
     expect(bar).toMatch(/flex-wrap: nowrap/);
     expect(bar).toMatch(/overflow: hidden/);
-    // The groups before the gear shrink to nothing if they must (the base rule's min-width: 0), the help group
-    // (How to play, the Problem Setter link) does not: the Setter link leaves the header for the gear's room.
+    // The two groups before the gear shrink (the base rule's min-width: 0), the gear does not.
     expect(rule(style(), ".hdr-bar > *")).toMatch(/min-width: 0/);
     expect(rule(block, ".hdr-problem")).toMatch(/flex: [01] 1 auto/);
     expect(rule(block, ".hdr-status")).toMatch(/flex: 0 1 auto/);
-    expect(rule(style(), ".hdr-help")).toMatch(/flex-shrink: 0/);
-    expect(block).toContain(".hdr-bar .hdr-setter-link { display: none; }");
     expect(block).toMatch(/\.hdr-brand[^{]*\{ display: none; \}/);
-    // What cannot shrink: the bar's padding, How to play, the gear and the gaps between the four shown groups.
+    // What cannot shrink: the bar's padding, the gear and the gaps between the three shown items.
     const padding = Number(/padding: \d+px (\d+)px/.exec(bar)![1]);
     const gap = px(bar, "gap");
-    const howToPlay = px(rule(block, "#btn-how-to-play"), "width");
     const gearRule = rule(block, ".hdr-bar .hdr-options");
     const gear = Number.isNaN(px(gearRule, "width")) ? px(rule(style(), ".hdr-bar .hdr-options"), "width") : px(gearRule, "width");
     expect(gear).toBeGreaterThanOrEqual(32);
-    expect(2 * padding + howToPlay + gear + 3 * gap).toBeLessThanOrEqual(narrowest / 2);
+    expect(2 * padding + gear + 2 * gap).toBeLessThanOrEqual(narrowest / 4);
   });
 
-  it("gives a sideways phone's gear the 40 px of its other header buttons", () => {
+  it("keeps the level menu, the arrows, the longest time and score and the match dot whole at 320 px", () => {
+    const block = media(UPRIGHT_PHONE_MEDIA_QUERY);
+    const narrow = block.slice(block.indexOf("@media (max-width: 359px)"));
+    expect(narrow).toContain(".hdr-status > div:first-child > .w-px { display: none; }");
+    // The problem group's floor holds the menu at its least, two 32px arrows, two gaps, its padding and its border.
+    const least = (css: string) => px(rule(css, "#level-select"), "min-width") + 2 * px(rule(block, "#btn-prev-problem, #btn-next-problem"), "width") + 2 * 2 + 2 * 2 + 2;
+    expect(px(rule(block, ".hdr-problem"), "min-width")).toBe(least(block));
+    expect(px(rule(narrow, ".hdr-problem"), "min-width")).toBe(least(narrow));
+    // The timer pill: padding, border, its 13px checkbox, two 2px gaps, "Grace 10s" and "12,500" in 12px mono (0.6em).
+    const timer = 2 * (4 + 1) + 13 + 2 * 2 + ("Grace 10s".length + "12,500".length) * 0.6 * 12;
+    // The match pill at its least: padding, border, dot and gap.
+    const match = 2 * (4 + 1) + 8 + 6;
+    expect(2 * 4 + least(narrow) + 2 + timer + 2 + match + 2 + 32).toBeLessThanOrEqual(320);
+  });
+
+  it("gives a sideways phone's gear the 40 px of the header's arrows", () => {
     const block = media(LANDSCAPE_PHONE_MEDIA_QUERY);
-    expect(px(rule(block, ".hdr-bar .hdr-options"), "width")).toBe(px(rule(block, "#btn-how-to-play"), "width"));
+    expect(px(rule(block, ".hdr-bar .hdr-options"), "width")).toBe(px(rule(block, "#btn-prev-problem, #btn-next-problem"), "width"));
     expect(px(rule(block, ".hdr-bar .hdr-options"), "height")).toBe(40);
   });
 });
@@ -97,10 +108,7 @@ describe("the options gear in the header", () => {
 describe("the one-row header from 1024 to 1179 px", () => {
   beforeEach(() => { document.body.innerHTML = MARK_BODY_HTML; });
 
-  it("moves the Problem Setter link into the panel and lets the status group shrink, its match pill giving way", () => {
-    const block = media("(min-width: 1024px) and (max-width: 1179.98px)");
-    expect(block).toContain(".hdr-bar .hdr-setter-link { display: none; }");
-    expect(block).toContain(".options-panel .options-setter-row { display: flex; }");
+  it("lets the status group shrink, its match pill giving way", () => {
     // The status group is fixed only from 1180 px, so here a solved problem's longer status group (the match text,
     // the grace time, the score) shrinks instead of being drawn over the problem group.
     expect(rule(style(), ".hdr-status")).toMatch(/flex: 0 1 auto/);
@@ -112,7 +120,5 @@ describe("the one-row header from 1024 to 1179 px", () => {
     expect(rule(style(), ".hdr-status > #match-pill")).toMatch(/flex-shrink: 1; min-width: 5rem/);
     expect(rule(style(), ".hdr-status > *")).toMatch(/flex-shrink: 0/);
     expect(rule(style(), "#match-text")).toMatch(/text-overflow: ellipsis/);
-    // Nowhere else is the link moved for the desktop header.
-    expect(style()).not.toContain("1099.98px");
   });
 });

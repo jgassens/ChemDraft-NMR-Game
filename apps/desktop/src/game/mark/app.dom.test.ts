@@ -98,7 +98,7 @@ describe("NMR Match page", () => {
     const legend = document.getElementById("spectrum-panel")!.textContent!;
     expect(legend).toContain("TARGET ¹H NMR");
     expect(legend).toContain("PREDICTED ¹H NMR (LIVE)");
-    expect(legend).toContain("400 MHz • CDCl₃ • 12.0 → 0.0 ppm");
+    expect(legend).toContain("100 MHz • CDCl₃ • 12.0 → 0.0 ppm");
     expect(document.getElementById("nmr-canvas")).toBeInstanceOf(HTMLCanvasElement);
     expect(document.getElementById("draw-canvas")).toBeInstanceOf(HTMLCanvasElement);
     expect(text("splash-model-status")).toBe("Downloading NMR model 9.5 / 19 MB");
@@ -135,7 +135,7 @@ describe("NMR Match page", () => {
 
     await settle();
     expect(requests).toEqual(["smiles", "molfile-v2000"]);
-    (document.getElementById("debug-mode-checkbox") as HTMLInputElement).click();
+    document.getElementById("options-debug")!.click();
     expect(document.getElementById("debug-panel")!.classList.contains("hidden")).toBe(false);
     expect(text("debug-target-smiles")).toBe("CCOC(C)=O  (Ethyl Acetate)");
     expect(text("debug-drawn-smiles")).toBe("CCOC(C)=O");
@@ -150,7 +150,7 @@ describe("NMR Match page", () => {
 
   it("reports an isomer as a different structure and refreshes both spectra when the GNN arrives", async () => {
     draw(game!, ["C", "C", "C", "O", "O", "C"], [[0, 1, 1], [1, 2, 1], [2, 3, 2], [2, 4, 1], [4, 5, 1]]);
-    (document.getElementById("debug-mode-checkbox") as HTMLInputElement).click();
+    document.getElementById("options-debug")!.click();
     expect(text("debug-match-reason")).toBe("Same formula, different structure");
     expect(text("match-text")).toBe("In Progress");
     await settle();
@@ -278,7 +278,9 @@ describe("NMR Match Fragments mode", () => {
     expect(text("target-formula-badge")).toBe("C4H8O2");
     expect(text("match-text")).toBe("In Progress");
     expect(text("break-bond-label")).toBe("Break a Bond");
-    expect(text("loaded-bank-label")).toBe("Load structures.js");
+    // Load structures.js is in the options panel, not in his toolbar.
+    expect([...document.querySelectorAll("#fragment-toolbar button")].map(button => button.id)).toEqual(["btn-break-bond", "btn-frag-undo", "btn-frag-reset"]);
+    expect(document.getElementById("options-loaded-file")!.hidden).toBe(true);
     expect(document.getElementById("remaining-formula-card")!.classList.contains("hidden")).toBe(true);
     expect(document.getElementById("draw-hint")!.classList.contains("hidden")).toBe(true);
   });
@@ -329,7 +331,7 @@ describe("NMR Match Fragments mode", () => {
     expect(text("congrats-subtitle")).toBe("You assembled Ethyl Acetate and matched its ¹H NMR spectrum!");
     const score = Number(text("score-display")!.replace(/,/g, ""));
     expect(score).toBeGreaterThanOrEqual(500);
-    (document.getElementById("debug-mode-checkbox") as HTMLInputElement).click();
+    document.getElementById("options-debug")!.click();
     expect(text("debug-match-reason")).toBe("100% Match! (1 distractor fragment unused)");
     expect(text("debug-drawn-label")).toBe("Assembled SMILES (per component):");
     expect(text("debug-drawn-smiles")).toContain("CH3 (1 open valency): C* (open * = 0) | CH2 (2 open valencies): C(*)* (open * = 0)");
@@ -540,7 +542,7 @@ describe("NMR Match Fragments mode", () => {
 
     // Debug opens beside the fragments, not over them: the viewport ends left of it.
     const wide = box(viewport);
-    (document.getElementById("debug-mode-checkbox") as HTMLInputElement).click();
+    document.getElementById("options-debug")!.click();
     const narrow = box(viewport);
     expect(narrow.maxX).toBeLessThan(wide.maxX);
     expect(narrow.maxX).toBeLessThanOrEqual(window.innerWidth - 12 - 384 - 4);
@@ -693,9 +695,9 @@ describe("NMR Match Fragments mode", () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 320 });
     Object.defineProperty(window, "innerHeight", { configurable: true, value: 568 });
     window.dispatchEvent(new Event("resize"));
-    (document.getElementById("debug-mode-checkbox") as HTMLInputElement).click();
+    document.getElementById("options-debug")!.click();
     const modeSwitch = document.getElementById("mode-switch")!;
-    // The narrow toolbar scrolls in its own strip; the switch stays beside it and the board keeps full width.
+    // The switch stays beside the toolbar and the board keeps full width.
     expect(modeSwitch.style.top).toBe("12px");
     expect(parseFloat(modeSwitch.style.left)).toBeGreaterThanOrEqual(12);
     expect(parseFloat(modeSwitch.style.left) + 142).toBeLessThanOrEqual(320 - 12);
@@ -712,12 +714,13 @@ describe("NMR Match Fragments mode", () => {
     Object.defineProperty(input, "files", { configurable: true, value: [new File([`const LEVELS = [{ title: "T", problems: [{ name: "Ethanol", smiles: "CCO" }] }];`], name)] });
     input.dispatchEvent(new Event("change"));
     await settle();
-    const label = document.getElementById("loaded-bank-label")!;
-    expect(label.textContent).toBe(name);
+    const label = document.getElementById("options-loaded-file")!;
+    expect(label.hidden).toBe(false);
+    expect(label.textContent).toBe(`Loaded: ${name}`);
     expect(label.title).toBe(name);
-    expect(label.style.textOverflow).toBe("ellipsis");
-    expect(label.style.whiteSpace).toBe("nowrap");
-    expect(label.style.maxWidth).not.toBe("");
+    const style = getComputedStyle(label);
+    expect([style.textOverflow, style.whiteSpace, style.overflow]).toEqual(["ellipsis", "nowrap", "hidden"]);
+    expect(text("btn-load-structures")).toBe("Load structures.js");
   });
 
   it("draws the fragments with ChemDraft, open valences as dashed stubs and O with two open valences as O", () => {
@@ -741,7 +744,7 @@ describe("NMR Match Fragments mode", () => {
     const alert = vi.spyOn(window, "alert").mockImplementation(() => undefined);
     await load(`const LEVELS = [{ title: "Custom", problems: [{ name: "Ethanol", smiles: "CCO", hint: "Target: Alcohol" }] }];`);
     expect(alert).not.toHaveBeenCalled();
-    expect(text("loaded-bank-label")).toBe("structures.js");
+    expect(text("options-loaded-file")).toBe("Loaded: structures.js");
     expect(text("problem-counter")).toBe("Problem 1 / 1");
     expect(text("problem-hint-label")).toBe("Target: Alcohol");
     expect(document.getElementById("problem-hint-label")!.title).toBe("Target: Alcohol");
@@ -991,7 +994,7 @@ describe("NMR Match live peaks", () => {
     });
     game.setMode("draw");
     try {
-      (document.getElementById("debug-mode-checkbox") as HTMLInputElement).click();
+      document.getElementById("options-debug")!.click();
       const live = () => [...document.querySelectorAll("#debug-multiplet-diff div")].map(row => row.textContent ?? "").filter(line => line.startsWith("D:"));
       draw(game, ...ETHYL_ACETATE);
       await settle();
@@ -1053,7 +1056,7 @@ describe("NMR Match after a predictor worker crash", () => {
       const peaks = { result: fakeResult([{ nucleus: "1H", peaks: ETHYL_ACETATE_PEAKS }]), atomIds: [] };
       for (const request of workers[1].requests.splice(0)) request.resolve(peaks);
       await settle();
-      (document.getElementById("debug-mode-checkbox") as HTMLInputElement).click();
+      document.getElementById("options-debug")!.click();
       const lines = [...document.querySelectorAll("#debug-multiplet-diff div")].map(row => row.textContent);
       expect(lines).toContain("T: 2.05 (s, 3H) · GNN");
       expect(lines.some(line => line?.startsWith("D: ") && !line.includes("prediction failed"))).toBe(true);

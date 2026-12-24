@@ -2,7 +2,7 @@
 
 NMR Match (https://game.chemdraft.ai) ships with its own problems. You can give it yours. A set of problems is one
 file, `structures.js`, and the easiest way to make one is the Problem Setter at https://game.chemdraft.ai/builder/
-(the **Problem Setter** link in the game's header). You draw or paste the molecules, decide how each one breaks
+(also linked in the game, under **Options**, the gear at the top right). You draw or paste the molecules, decide how each one breaks
 into pieces, and download the file. You don't have to touch any code.
 
 ## 1. Make a set in the Problem Setter
@@ -88,10 +88,10 @@ each problem marked on its own tile.
 ## 2. Try it in the game
 
 1. Open https://game.chemdraft.ai.
-2. In Fragments mode, press the folder button in the Fragments toolbar at the top left of the board, beside
-   Break a Bond, Undo and Reset. Its label is **Load structures.js**. It takes `.js`, `.json` and `.txt` files.
-3. Pick your file. The game starts on its first problem. The button keeps its **Load structures.js** label. If the game
-   can't use the file, an alert says why and the problems you had stay where they were.
+2. Open **Options** (the gear at the top right) and press **Load structures.js**, under "Play your own problems".
+   It works in Draw and in Fragments, and takes `.js`, `.json` and `.txt` files.
+3. Pick your file. The game starts on its first problem. While your problems are in play, Options shows the file's name
+   under the button. If the game can't use the file, an alert says why and the problems you had stay where they were.
 
 The file is read in your own browser tab and isn't uploaded. It also lasts only as long as that tab: reload the
 page and you're back to the `structures.js` the site hosts, if it has one, or else the built-in problems, so load
@@ -219,7 +219,7 @@ dismissed the notice, load the file again to see it.
   the file isn't where the page looks.
 - The page waits up to 5 seconds for `structures.js`. On a slow connection it may arrive later. Then it's used
   only if no puzzle has started; otherwise a notice says it was found but not loaded, and you can load it with
-  the button.
-- A file chosen with the button takes the place of a `structures.js` on the server.
+  **Load structures.js** in Options (the gear).
+- A file chosen with that button takes the place of a `structures.js` on the server.
 - If the game won't start at all, you probably opened `index.html` from a folder, or put it below the root of the
   site. Serve it as in section 3.

@@ -2,8 +2,8 @@
  * Mark Elliott's NMR Match page logic (free-draw-version.html sections 7-9: header, level navigation,
  * countdown timer with grace period, score, celebration, confetti, debug panel, splash screen), with
  * the fragment-assembly mode of his v7 page (click an open valence, then another, to join; Break a Bond;
- * Undo; Reset; Load structures.js), bound to ChemDraft: Draw mode's canvas is ChemDraft's own editor
- * (chemdraftSurface.tsx: MainWindow in the game configuration, as the classic game runs it; his toolbar
+ * Undo; Reset; Load structures.js, here in the options panel), bound to ChemDraft: Draw mode's canvas is
+ * ChemDraft's own editor (chemdraftSurface.tsx: MainWindow in the game configuration, as the classic game runs it; his toolbar
  * selects its tools), every fragment is a ChemDraft molecule edited with ChemDraft's operations and drawn
  * by ChemDraft (assembly.ts, moleculeLayer.ts), and both are read for the predictor and the answer check
  * as the classic game reads a drawing (molecule.ts readDrawing: readGameDrawing on the active page;
@@ -28,7 +28,7 @@ import { BUILD_AREA_CHECK_PILL, BUILD_AREA_CHECK_PROMPT, BUILD_AREA_JOIN_NOTICE,
 import { renderDrawBackdrop } from "./drawBackdrop";
 import { DRAW_COVER_ATTRIBUTE, markToolForKey, type DrawSurface, type DrawSurfaceFactory, type DrawTool } from "./drawSurface";
 import { renderFragmentCanvas, renderFragmentOverlay } from "./fragmentCanvas";
-import { fragmentPageLayout, isLandscapePhoneSize, MIN_SPECTRUM_HEIGHT, type FragmentPageLayout, type Size } from "./fragmentLayout";
+import { FRAGMENT_TOOLBAR_SIZE, fragmentPageLayout, isLandscapePhoneSize, MIN_SPECTRUM_HEIGHT, type FragmentPageLayout, type Size } from "./fragmentLayout";
 import { hasCoarsePrimaryPointer, isPhoneSize, isUprightPhoneSize, landscapeDrawSwitchLeft, UPRIGHT_PHONE_SPECTRUM_HEIGHT } from "./phoneLayout";
 import { checkBeforeDeal, dealHasSpareCard } from "./fragmentCheck";
 import { fragmentsForProblem, fragmentsSupportTarget } from "./fragments";
@@ -364,6 +364,12 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       followBuildArea();
     },
     buildAreaOffer: () => buildAreaOffer(win),
+    loadedFile: () => bankSource,
+    debug: () => isDebugMode,
+    onDebug: on => {
+      isDebugMode = on;
+      updateDebugPanel();
+    },
     layout: () => (landscapePhone() ? "sideways-phone" : uprightPhone() ? "upright-phone" : "desktop"),
     spectrum: () => spectrumPanel,
     canOpen: () => splashDismissed && !tutorialOpen
@@ -1350,12 +1356,10 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     levels = LEVELS;
     defaultTimeSec = DEFAULT_PROBLEM_TIME_SEC;
     gracePeriodSec = TIMER_GRACE_PERIOD_SEC;
-    const label = $("loaded-bank-label");
-    label.textContent = "Load structures.js";
-    label.title = "";
     showBankNotice(`${source}: none of its problems can be played; the built-in problems are used.`, bankNotices);
     bankSource = null;
     bankNotices = [];
+    optionsPanel.refresh();
     populateLevelDropdown();
   }
 
@@ -1831,7 +1835,7 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     const upright = uprightPhone();
     const measureLayout = () => fragmentPageLayout({
       width, height, landscapePhone: compact, uprightPhone: upright,
-      toolbar: sizeOf(fragmentToolbar, compact ? { width: 50, height: 176 } : upright ? { width: 176, height: 50 } : { width: 164, height: 44 }),
+      toolbar: sizeOf(fragmentToolbar, FRAGMENT_TOOLBAR_SIZE[compact ? "landscapePhone" : upright ? "uprightPhone" : "desktop"]),
       modeSwitch: sizeOf(modeSwitch, { width: 142, height: phone() ? 50 : 30 }),
       hud: hudSize(),
       ...(shownElement(congratsOverlay) && !landscapePhone() && card ? { congrats: sizeOf(card, { width: Math.min(448, width - 32), height: phone() ? 48 : 170 }) } : {}),
@@ -2583,10 +2587,6 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   listen($("btn-next-problem"), "click", advanceToNextProblem);
   listen($("btn-congrats-next"), "click", advanceToNextProblem);
   listen($("level-select"), "change", (e: Event) => loadProblem(0, parseInt((e.target as HTMLSelectElement).value, 10)));
-  listen($("debug-mode-checkbox"), "change", (e: Event) => {
-    isDebugMode = (e.target as HTMLInputElement).checked;
-    updateDebugPanel();
-  });
   listen($("timer-toggle-checkbox"), "change", (e: Event) => {
     timerEnabled = (e.target as HTMLInputElement).checked;
     if (timerEnabled && timerMayRun()) runTimer();
@@ -2833,16 +2833,13 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
   }
 
   /** His applyStructuresBankData: the bank's levels, default time limit and grace period, from its first problem. */
-  function applyBank(bank: StructuresBank, labelText: string, source: string): void {
+  function applyBank(bank: StructuresBank, source: string): void {
     levels = bank.levels;
     defaultTimeSec = bank.defaultTimeSec ?? DEFAULT_PROBLEM_TIME_SEC;
     gracePeriodSec = bank.gracePeriodSec ?? TIMER_GRACE_PERIOD_SEC;
-    // A long name is cut short with an ellipsis (markup.ts); the whole name is its tooltip.
-    const label = $("loaded-bank-label");
-    label.textContent = labelText;
-    label.title = source;
     bankSource = source;
     bankNotices = [...bank.notices];
+    optionsPanel.refresh();
     showBankNotices();
     currentLevelIndex = 0;
     populateLevelDropdown();
@@ -2860,7 +2857,9 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       const bank = parseStructuresFile(await readFileText(file));
       if (disposed) return;
       bankChosen = true;
-      applyBank(bank, file.name, file.name);
+      applyBank(bank, file.name);
+      // The new first problem is in view; focus left in the closed panel goes to the gear.
+      optionsPanel.close($("options-panel").contains(doc.activeElement));
     } catch (err) {
       win.alert(`Failed to load structures file: ${(err as Error).message}`);
     }
@@ -2897,10 +2896,10 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
       return;
     }
     if (puzzleInProgress()) {
-      showBankNotice("structures.js was found but not loaded, so as not to discard the puzzle in progress. Load it with Load structures.js.");
+      showBankNotice("structures.js was found but not loaded, so as not to discard the puzzle in progress. To load it, open Options (the gear) and press Load structures.js.");
       return;
     }
-    applyBank(bank, "structures.js loaded", "structures.js");
+    applyBank(bank, "structures.js");
   }
 
   // In Fragments mode no copy, cut or paste reaches the hidden editor (ChemDraft listens on the window):
@@ -3003,7 +3002,6 @@ export function mountMarkGame(doc: Document, options: MarkGameOptions): MarkGame
     }
     splash.dataset.dismissed = "true";
     splashDismissed = true;
-    ($("btn-how-to-play") as HTMLButtonElement).disabled = false;
     splash.classList.add("opacity-0", "pointer-events-none");
     tutorial.showFirstRun();
     // The first problem's timer starts as the splash screen fades out, or once the editor has loaded.

@@ -96,13 +96,10 @@ describe("phone-only controls and notices", () => {
   it("reserves no Fragments space for Debug on an upright phone", () => {
     mount(390, 699);
     const before = document.getElementById("fragment-viewport")!.style.cssText;
-    const debug = document.getElementById("debug-mode-checkbox") as HTMLInputElement;
-    debug.checked = true;
-    debug.dispatchEvent(new Event("change"));
+    document.getElementById("options-debug")!.click();
     expect(document.getElementById("fragment-viewport")!.style.cssText).toBe(before);
     const css = document.querySelector("style")!.textContent!;
-    expect(css.slice(css.indexOf(`@media ${UPRIGHT_PHONE_MEDIA_QUERY}`))).toContain(".hdr-status > label[for=\"debug-mode-checkbox\"]");
-    expect(css.slice(css.indexOf(`@media ${UPRIGHT_PHONE_MEDIA_QUERY}`))).toContain("#debug-panel { display: none !important; }");
+    expect(css.slice(css.indexOf(`@media ${UPRIGHT_PHONE_MEDIA_QUERY}`))).toContain("#debug-panel, #options-debug-row { display: none !important; }");
   });
 
   it("lays out the upright solved bar at its full height with the board below it", () => {

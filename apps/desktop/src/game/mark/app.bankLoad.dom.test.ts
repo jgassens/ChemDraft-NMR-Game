@@ -97,7 +97,7 @@ describe("loading a bank whose targets are read when dealt", () => {
     const loaded = mount(async () => bankOf([["Radical", "O=[N]=O"], ["Nitrite", "O=[N]=O"]]));
     await loaded.bankLoaded;
     expect(text("problem-counter")).toBe(BUILT_IN_COUNTER);
-    expect(text("loaded-bank-label")).toBe("Load structures.js");
+    expect(document.getElementById("options-loaded-file")!.hidden).toBe(true);
     expect(text("bank-notice-title")).toBe("structures.js: none of its problems can be played; the built-in problems are used.");
     expect(document.querySelectorAll("#bank-notice-list li")).toHaveLength(2 + 1);
   });
@@ -127,7 +127,7 @@ describe("loading a bank whose targets are read when dealt", () => {
     release(bankOf([["Ethane", "CC"]]));
     await loaded.bankLoaded;
     expect(text("problem-counter")).toBe(BUILT_IN_COUNTER);
-    expect(text("loaded-bank-label")).toBe("Load structures.js");
+    expect(document.getElementById("options-loaded-file")!.hidden).toBe(true);
   });
 
   it("puts the button back once structures.js has been read", async () => {

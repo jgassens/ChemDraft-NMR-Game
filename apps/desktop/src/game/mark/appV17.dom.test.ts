@@ -97,7 +97,7 @@ describe("Mark's v17.7 features", () => {
   it("auto-loads his JSON structures.js: levels, per-problem time limit, default time limit and grace period", async () => {
     const loaded = mount(async () => BANK);
     await loaded.bankLoaded;
-    expect(text("loaded-bank-label")).toBe("structures.js loaded");
+    expect(text("options-loaded-file")).toBe("Loaded: structures.js");
     expect([...document.querySelectorAll("#level-select option")].map(option => option.textContent)).toEqual(["Level 1: Esters (3)"]);
     expect(text("problem-counter")).toBe("Problem 1 / 3");
     expect(text("problem-hint-label")).toBe("quartet, singlet, triplet");
@@ -170,7 +170,7 @@ describe("Mark's v17.7 features", () => {
     const none = mount(async () => null);
     await none.bankLoaded;
     expect(text("problem-counter")).toBe("Problem 1 / 12");
-    expect(text("loaded-bank-label")).toBe("Load structures.js");
+    expect(document.getElementById("options-loaded-file")!.hidden).toBe(true);
     expect(hidden("bank-notice")).toBe(true);
     none.dispose();
 
@@ -197,10 +197,10 @@ describe("Mark's v17.7 features", () => {
     const input = document.getElementById("structures-file-input") as HTMLInputElement;
     Object.defineProperty(input, "files", { configurable: true, value: [new File([`const LEVELS = [{ title: "Mine", problems: [{ name: "Ethanol", smiles: "CCO" }] }];`], "mine.js")] });
     input.dispatchEvent(new Event("change"));
-    await vi.waitFor(() => expect(text("loaded-bank-label")).toBe("mine.js"));
+    await vi.waitFor(() => expect(text("options-loaded-file")).toBe("Loaded: mine.js"));
     release(BANK);
     await loaded.bankLoaded;
-    expect(text("loaded-bank-label")).toBe("mine.js");
+    expect(text("options-loaded-file")).toBe("Loaded: mine.js");
     expect(text("problem-counter")).toBe("Problem 1 / 1");
   });
 

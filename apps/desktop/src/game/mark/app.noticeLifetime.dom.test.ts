@@ -242,7 +242,7 @@ describe("the click notice lives until the player's next action", () => {
     const controls = [
       byId("btn-break-bond"), byId("btn-frag-undo"), byId("btn-how-to-play"),
       document.querySelector<HTMLElement>('.nucleus-btn[data-nucleus="13C"]')!,
-      byId("timer-toggle-checkbox"), byId("debug-mode-checkbox"), byId("level-select")
+      byId("timer-toggle-checkbox"), byId("options-debug"), byId("level-select")
     ];
     for (const control of controls) {
       refuse();
@@ -263,7 +263,7 @@ describe("the click notice lives until the player's next action", () => {
       byId("btn-load-structures"),
       document.querySelector<HTMLElement>('.nucleus-btn[data-nucleus="13C"]')!,
       byId("timer-toggle-checkbox"),
-      byId("debug-mode-checkbox"),
+      byId("options-debug"),
       byId("btn-how-to-play")
     ];
     for (const control of controls) {
@@ -301,14 +301,14 @@ describe("the click notice lives until the player's next action", () => {
     };
     const presses: [EventTarget, KeyboardEventInit][] = [
       [byId("timer-toggle-checkbox"), { key: "Escape" }],
-      [byId("debug-mode-checkbox"), { key: "Escape" }],
+      [byId("options-debug"), { key: "Escape" }],
       [document.body, { key: "Escape" }],
       [document.body, { key: "z", ctrlKey: true }],
       [document.body, { key: "Z", metaKey: true }],
       [byId("timer-toggle-checkbox"), { key: "z", ctrlKey: true }],
       [byId("btn-frag-reset"), { key: "Enter" }],
       [byId("btn-load-structures"), { key: " " }],
-      [byId("debug-mode-checkbox"), { key: " " }],
+      [byId("options-debug"), { key: " " }],
       [document.querySelector('.nucleus-btn[data-nucleus="1H"]')!, { key: "Enter" }],
       [byId("level-select"), { key: "Enter" }],
       [byId("level-select"), { key: " " }],
@@ -461,7 +461,7 @@ describe("where the click notice floats", () => {
     game!.loadProblem(0, 0);
     game!.setMode("fragments");
     // The Debug panel open in the notices column: too tall a page for the window, so the workspace scrolls.
-    byId("debug-mode-checkbox").click();
+    byId("options-debug").click();
     clickPort(1, 0);
     clickPort(1, 1);
     expect(shown()).toBe(SAME_ATOM_NOTICE);

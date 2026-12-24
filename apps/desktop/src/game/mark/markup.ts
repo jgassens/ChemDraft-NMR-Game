@@ -13,8 +13,8 @@ const PHONE_STEREO_PILL = `
 
 /**
  * The page body of Mark Elliott's free-draw-version.html, ported as static markup, with the fragment
- * canvas and left toolbar of his v7 fragment-assembly page (Break a Bond, Undo, Reset, Load structures.js)
- * for Fragments mode. Changes from his pages: a Draw | Fragments mode switch (floating at the top of the
+ * canvas and left toolbar of his v7 fragment-assembly page (Break a Bond, Undo, Reset) for Fragments mode.
+ * Changes from his pages: a Draw | Fragments mode switch (floating at the top of the
  * workspace), a timer on/off checkbox in the timer pill, model download status on the splash screen and
  * in the spectrum header, the debug panel's labels (OpenChemLib SMILES, ChemDraft peaks), ids on the
  * labels Fragments mode changes, fragment-toolbar ids that do not clash with the drawing toolbar
@@ -24,16 +24,13 @@ const PHONE_STEREO_PILL = `
  * the grid, the prompt and the stereo rings), and the layer that holds ChemDraft's drawing of the fragments
  * (#fragment-molecules in the fragment world that #fragment-viewport scrolls, with the '*' badges on
  * #fragment-overlay above it), a question bank notice (#bank-notice: entries a loaded bank left out or
- * flagged), the layer over the spectrum canvas for v17.7's solved-structure card (#spectrum-structure), and a
- * link to the tutors' Problem Setter (/builder/) on the splash screen and, so that it stays reachable once the
- * splash has gone, in the header beside How to play (an icon, labelled from 1536px; on phones and from 1024 to
- * 1179px a row at the foot of the options panel instead), and the options gear, the header's last item (from 640
- * to 1023px shown at the first row's right end, after the Problem Setter link), with its panel (#options-panel,
- * optionsPanel.ts: the magnet field strength and the build area).
- * In Fragments mode the
- * page places the viewport, the toolbar, the mode switch, the notices, the congratulations card and the
- * spectrum panel so that none of them covers the fragments (fragmentLayout.ts); the toolbar, its loaded
- * file name and the notices column are capped to the workspace's width. The Vite game build inlines
+ * flagged), the layer over the spectrum canvas for v17.7's solved-structure card (#spectrum-structure), a
+ * link to the tutors' Problem Setter (/builder/) on the splash screen, and the options gear, the header's last item
+ * (from 640 to 1023px at the first row's right end), with its panel (#options-panel, optionsPanel.ts): How to play,
+ * the magnet field strength, the build area, loading a structures.js, the Problem Setter and the debug panel's switch.
+ * In Fragments mode the page places the viewport, the toolbar, the mode switch, the notices, the congratulations card and the
+ * spectrum panel so that none of them covers the fragments (fragmentLayout.ts); the toolbar and the notices
+ * column are capped to the workspace's width. The Vite game build inlines
  * it into index.html (gameVite.ts) so the first paint shows it; tests mount it directly.
  */
 export const MARK_BODY_CLASS = "bg-slate-100 text-slate-800 h-screen w-screen flex flex-col";
@@ -51,19 +48,18 @@ export const MARK_BODY_HTML = `
     .tutorial-card h2 { font-size: 1.3rem; font-weight: 700; margin: 0 0 8px; }
     .tutorial-card p { margin: 12px 0; line-height: 1.5; }
     .tutorial-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
-    .tutorial-actions button, #btn-how-to-play { border: 1px solid #94a3b8; border-radius: 8px; padding: 8px 12px; background: white; color: #1e293b; cursor: pointer; }
-    .tutorial-actions button:focus-visible, #btn-how-to-play:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
-    .tutorial-actions button:disabled, #btn-how-to-play:disabled { opacity: .45; cursor: default; }
+    .tutorial-actions button { border: 1px solid #94a3b8; border-radius: 8px; padding: 8px 12px; background: white; color: #1e293b; cursor: pointer; }
+    .tutorial-actions button:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+    .tutorial-actions button:disabled { opacity: .45; cursor: default; }
     .tutorial-actions #tutorial-next { background: #1d4ed8; color: white; margin-left: auto; }
     .tutorial-ring { position: fixed; pointer-events: none; border: 3px solid #fbbf24; border-radius: 9px; box-shadow: 0 0 0 3px #fff; z-index: 1; }
-    #btn-how-to-play { white-space: nowrap; flex-shrink: 0; border-radius: 9999px; padding: 5px 9px; }
-    @media (max-width: 640px) { #btn-how-to-play { padding: 5px 7px; font-size: 12px; } #btn-how-to-play .how-label { display: none; } .tutorial-card { padding: 18px; } }
+    @media (max-width: 640px) { .tutorial-card { padding: 18px; } }
     /* Header bar (no page-level horizontal scroll). From 1024px the bar is one row and its lower-priority items give way:
-       the level select truncates first (capped only from 1024px to 1279px, natural width above), the problem hint keeps a
-       220px floor from 1180px (a hover title carries the full text if it is cut off), the match pill gives way below
-       1180px and is capped at 9.5rem from 1180px to 1599px (its title keeps the whole text), and the "Drawn:" pill shows only from
-       1536px, the "How to play" label from 1280px, the subtitle badge from 1800px. Below 1024px the bar and its groups
-       wrap, so every control stays visible. No text is made smaller. */
+       the level select truncates first (capped only from 1024px to 1179px, natural width above), the problem hint keeps a
+       220px floor (a hover title carries the full text if it is cut off), the match pill gives way below 1180px and is
+       capped at 9.5rem from 1180px to 1599px (its title keeps the whole text), the "Drawn:" pill shows only from 1440px
+       and the subtitle badge from 1800px. Below 1024px the bar and its groups wrap, so every control stays visible.
+       No text is made smaller. */
     .hdr-bar { flex-wrap: wrap; row-gap: 6px; min-width: 0; max-width: 100%; box-sizing: border-box; }
     .hdr-bar > * { min-width: 0; max-width: 100%; }
     .hdr-brand { flex: 0 0 auto; }
@@ -84,48 +80,45 @@ export const MARK_BODY_HTML = `
       .hdr-bar { flex-wrap: nowrap; }
       .hdr-problem, .hdr-status { flex-wrap: nowrap; }
       .hdr-bar .hdr-drawn { display: none; }
-      #btn-how-to-play .how-label { display: none; }
       .hdr-problem .hdr-level { max-width: 9rem; }
       .hdr-problem .hdr-problem-info { min-width: calc(220px + 1rem); }
       .hdr-problem #problem-hint-label { min-width: 220px; }
     }
-    @media (min-width: 1280px) {
-      #btn-how-to-play .how-label { display: inline; }
-      .hdr-problem .hdr-level { max-width: none; }
-    }
     /* From 1180px the status group keeps its width, so no shorter status ("In Progress", "Tap to check") is drawn over
        #btn-next-problem; up to 1599px the match pill is capped at 9.5rem, which cuts only the timed-out text
        ("Time's Up (Solve for 500 pts)"). Below 1180px the group shrinks, its match pill giving way down to 5rem. */
-    @media (min-width: 1180px) { .hdr-status { flex-shrink: 0; } }
+    @media (min-width: 1180px) { .hdr-status { flex-shrink: 0; } .hdr-problem .hdr-level { max-width: none; } }
     @media (min-width: 1180px) and (max-width: 1599.98px) { .hdr-status > #match-pill { max-width: 9.5rem; } }
-    @media (min-width: 1536px) { .hdr-bar .hdr-drawn { display: flex; } }
+    @media (min-width: 1440px) { .hdr-bar .hdr-drawn { display: flex; } }
     @media (min-width: 1800px) { .hdr-brand .hdr-badge { display: inline-flex; } }
-    /* The tutors' Problem Setter (/builder/): a link on the splash screen, and one beside How to play at every size, so it
-       stays reachable (and keyboard reachable) once the splash has gone: a 32px icon, labelled from 1536px. */
+    /* The links to the tutors' Problem Setter (/builder/): on the splash screen and in the options panel. */
     .builder-link { align-items: center; min-height: 24px; text-decoration: underline; text-underline-offset: 3px; }
     .builder-link:focus-visible { outline: 3px solid #60a5fa; outline-offset: 2px; border-radius: 4px; }
     #splash-builder-link { display: inline-flex; margin-top: 12px; font-size: 12px; color: #cbd5e1; }
-    .hdr-help { display: flex; flex-shrink: 0; align-items: center; gap: 4px; }
-    .hdr-bar .hdr-setter-link { display: inline-flex; flex-shrink: 0; justify-content: center; gap: 4px; box-sizing: border-box; min-width: 32px; min-height: 32px; padding: 0 7px; border: 1px solid #c7d2fe; border-radius: 9999px; background: white; color: #4338ca; font-weight: 600; text-decoration: none; white-space: nowrap; }
-    .hdr-setter-link:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; border-radius: 9999px; }
-    .hdr-setter-link svg { width: 16px; height: 16px; flex-shrink: 0; }
-    .hdr-setter-link .setter-label { display: none; }
-    @media (min-width: 1536px) { .hdr-setter-link .setter-label { display: inline; } }
     /* The options gear: the header's last item, never shrunk. Painted over anything a shrunk group before it lets
        overflow, so the one-row phone headers (overflow: hidden) never clip it: the groups before it shrink to make
-       its room. The panel is placed by optionsPanel.ts, clear of the spectrum, and scrolls inside. */
+       its room. The panel is placed by optionsPanel.ts, clear of the spectrum, and scrolls inside;
+       while more is below, #options-more shows at its foot, over a height of 36px (OPTIONS_MORE_HEIGHT) that the
+       scroll padding keeps clear of a focused row. */
     .hdr-bar .hdr-options { position: relative; z-index: 1; display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; box-sizing: border-box; width: 32px; min-width: 32px; height: 32px; padding: 0; border: 1px solid #cbd5e1; border-radius: 9999px; background: white; color: #475569; cursor: pointer; }
     .hdr-options svg { width: 18px; height: 18px; }
     .hdr-options:hover, .hdr-options[aria-expanded="true"] { border-color: #a5b4fc; background: #eef2ff; color: #4338ca; }
     .hdr-options:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
-    .options-panel { position: fixed; top: 60px; right: 8px; z-index: 45; box-sizing: border-box; width: 300px; max-width: calc(100vw - 16px); overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px; border: 1px solid #e2e8f0; border-radius: 12px; background: white; color: #1e293b; box-shadow: 0 12px 32px rgba(15, 23, 42, .18); font-size: 13px; line-height: 1.4; }
+    .options-panel { position: fixed; top: 60px; right: 8px; z-index: 45; box-sizing: border-box; width: 300px; max-width: calc(100vw - 16px); overflow-y: auto; overscroll-behavior: contain; scroll-padding-bottom: 36px; padding: 12px 14px 0; border: 1px solid #e2e8f0; border-radius: 12px; background: white; color: #1e293b; box-shadow: 0 12px 32px rgba(15, 23, 42, .18); font-size: 13px; line-height: 1.4; }
     .options-panel[hidden] { display: none; }
     .options-panel:focus { outline: none; }
     .options-panel:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+    .options-panel::after { content: ""; display: block; height: 4px; }
     .options-panel h2 { margin: 0 0 8px; font-size: 14px; font-weight: 700; }
     .options-row { padding: 8px 0; border-top: 1px solid #f1f5f9; }
     .options-row[hidden] { display: none; }
-    .options-row label, .options-switch-label { font-weight: 600; }
+    .options-row label, .options-row h3, .options-switch-label { font-size: 13px; font-weight: 600; }
+    .options-button { box-sizing: border-box; min-height: 32px; padding: 4px 12px; border: 1px solid #c7d2fe; border-radius: 8px; background: white; color: #4338ca; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .options-button:hover { background: #eef2ff; }
+    .options-button:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+    .options-help + .options-button { margin-top: 6px; }
+    .options-loaded { margin: 4px 0 0; overflow: hidden; color: #3730a3; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+    .options-loaded[hidden] { display: none; }
     .options-field-line, .options-switch-line { display: flex; align-items: center; gap: 10px; min-height: 32px; }
     .options-field-line input { flex: 1 1 auto; min-width: 0; height: 32px; margin: 0; accent-color: #4f46e5; cursor: pointer; }
     .options-field-line output { flex: 0 0 auto; min-width: 4.5em; text-align: right; font: 600 12px 'JetBrains Mono', monospace; color: #3730a3; }
@@ -139,31 +132,22 @@ export const MARK_BODY_HTML = `
     .options-switch[aria-checked="true"]::after { left: 21px; }
     .options-switch:disabled { opacity: .45; cursor: default; }
     .options-switch:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
-    /* Only where the Problem Setter link leaves the header for the gear's room: on phones (the phone blocks) and
-       from 1024 to 1179px (below). Every block that hides the one shows the other. */
-    .options-panel .options-setter-row { display: none; align-items: center; gap: 6px; min-height: 32px; margin-top: 4px; padding-top: 8px; border-top: 1px solid #f1f5f9; color: #4338ca; font-weight: 600; }
-    .options-setter-row svg { width: 16px; height: 16px; flex-shrink: 0; }
-    /* From 1024px the header is one row, and up to 1179px the gear (32px and an 8px gap) leaves the problem group
-       40px short of its least width, and a solved problem's status group ("Spectrum Matched!", "Grace 7s", a five
-       digit score) more. As on phones the Problem Setter link leaves for the panel (its 32px and the 4px gap before
-       it), and the bar's side padding goes from 20px to 16px: 44px. The status group shrinks below 1180px (above),
-       and the problem group gives up the hint's floor down to 150px, so the status group never covers it. */
-    @media (min-width: 1024px) and (max-width: 1179.98px) {
-      .hdr-bar { padding-left: 16px; padding-right: 16px; }
-      .hdr-bar .hdr-setter-link { display: none; }
-      .options-panel .options-setter-row { display: flex; }
-      .hdr-problem .hdr-problem-info { min-width: 150px; }
-      .hdr-problem #problem-hint-label { min-width: 0; }
-    }
-    /* From 640 to 1023px the header wraps: brand at the left of the first row, How to play, the Problem Setter link
-       and the gear at its right, the problem and status groups on the rows below. A zero-height item ends the first
+    .options-setter-link { display: inline-flex; gap: 6px; min-height: 32px; color: #4338ca; font-weight: 600; }
+    .options-setter-link svg { width: 16px; height: 16px; flex-shrink: 0; }
+    /* The cue takes no height and no pointer: a fade and an arrow over the panel's foot. */
+    .options-more { position: sticky; bottom: 0; z-index: 1; height: 0; pointer-events: none; }
+    .options-more[hidden] { display: none; }
+    .options-more > span { position: absolute; left: -14px; right: -14px; bottom: 0; display: flex; align-items: flex-end; justify-content: center; box-sizing: border-box; height: 36px; padding-bottom: 3px; background: linear-gradient(to bottom, rgba(255, 255, 255, 0), white 65%); color: #4338ca; }
+    .options-more svg { width: 16px; height: 16px; }
+    /* From 640 to 1023px the header wraps: brand at the left of the first row, the gear at its right, the problem
+       and status groups on the rows below. A zero-height item ends the first
        row; with no row gap, a top margin keeps the 6px between rows that its empty row would otherwise double. Not
        on a sideways phone, whose header is one row. */
     @media (min-width: 640px) and (max-width: 1023.98px) {
       @media not all and ${LANDSCAPE_PHONE_MEDIA_QUERY} {
         .hdr-bar { row-gap: 0; }
         .hdr-bar::after { content: ""; order: 1; flex: 0 0 100%; height: 0; }
-        .hdr-help { margin-left: auto; }
+        .hdr-bar .hdr-options { margin-left: auto; }
         .hdr-problem, .hdr-status { order: 2; margin-top: 6px; }
       }
     }
@@ -189,22 +173,17 @@ export const MARK_BODY_HTML = `
     /* Sideways phones: one 44px header, then a 55/45 board/spectrum split with no page scrolling. */
     @media ${LANDSCAPE_PHONE_MEDIA_QUERY} {
       .hdr-bar { box-sizing: border-box; height: 44px; min-height: 44px; max-height: 44px; padding: 2px 6px; flex-wrap: nowrap; gap: 4px; overflow: hidden; }
-      .hdr-brand, .hdr-status > label[for="debug-mode-checkbox"], .hdr-bar .hdr-drawn { display: none; }
+      .hdr-brand, .hdr-bar .hdr-drawn { display: none; }
       .hdr-problem { flex: 1 1 auto; flex-wrap: nowrap; gap: 2px; padding: 2px 4px; border-radius: 8px; }
       .hdr-problem > div:not(.hdr-problem-info) { display: none; }
-      .hdr-problem .hdr-problem-info { flex: 0 1 118px; min-width: 0; padding: 0 2px; }
-      .hdr-problem #problem-hint-label { min-width: 0; max-width: 110px; }
+      .hdr-problem .hdr-problem-info { flex: 1 1 118px; min-width: 0; padding: 0 2px; }
+      .hdr-problem #problem-hint-label { min-width: 0; max-width: 154px; }
       #level-select { width: 112px; min-width: 52px; max-width: 112px; padding: 2px 4px; }
       #btn-prev-problem, #btn-next-problem { width: 40px; height: 40px; flex-basis: 40px; }
       .hdr-status { flex: 0 1 auto; flex-wrap: nowrap; gap: 4px; }
       .hdr-status > div:first-child { gap: 4px; padding: 2px 5px; border-radius: 8px; }
       .hdr-status > #match-pill { min-width: 0; max-width: 112px; padding: 2px 6px; }
       #match-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      #btn-how-to-play { width: 40px; height: 40px; padding: 0; }
-      #btn-how-to-play .how-label { display: none; }
-      /* The gear takes the Problem Setter link's place; the link is a row at the foot of the options panel. */
-      .hdr-bar .hdr-setter-link { display: none; }
-      .options-panel .options-setter-row { display: flex; }
       .hdr-bar .hdr-options { width: 40px; min-width: 40px; height: 40px; }
       #workspace-container { flex: 1 1 0%; height: auto; min-height: 0; overflow: hidden; }
       #mode-switch { box-sizing: border-box; left: 62px; top: 12px; height: 50px; transform: none; padding: 2px; border-radius: 8px; }
@@ -230,7 +209,7 @@ export const MARK_BODY_HTML = `
       #draw-toolbar.hidden { display: none; }
       #draw-toolbar button { box-sizing: border-box; width: 32px; min-width: 32px; height: 32px; min-height: 32px; flex-basis: 32px; justify-self: center; align-self: center; }
       #fragment-toolbar button { width: 40px; height: 40px; flex-basis: 40px; }
-      #draw-hint, #debug-panel { display: none !important; }
+      #draw-hint, #debug-panel, #options-debug-row { display: none !important; }
       #draw-tool-notice { left: 84px; top: 70px; width: calc(55% - 97px); }
       #hud-right { right: calc(45% + 5px); max-width: calc(55% - 72px) !important; gap: 2px; }
       /* In Draw the notices column spans the board's width down to its bottom, where the stereo pill sits. */
@@ -303,22 +282,24 @@ export const MARK_BODY_HTML = `
     /* Upright phones: controls occupy their own strips and the shared-axis spectrum needs less height. */
     @media ${UPRIGHT_PHONE_MEDIA_QUERY} {
       .hdr-bar { box-sizing: border-box; height: 56px; min-height: 56px; max-height: 56px; padding: 2px 4px; flex-wrap: nowrap; gap: 2px; overflow: hidden; }
-      .hdr-brand, .hdr-status > label[for="debug-mode-checkbox"], .hdr-bar .hdr-drawn, .hdr-problem-info { display: none; }
-      .hdr-problem { flex: 0 1 auto; flex-wrap: nowrap; gap: 2px; padding: 2px; border-radius: 8px; }
+      .hdr-brand, .hdr-bar .hdr-drawn, .hdr-problem-info { display: none; }
+      /* 122px: the level menu at its least, the two arrows, the gaps, the padding and the border. */
+      .hdr-problem { flex: 0 1 auto; min-width: 122px; flex-wrap: nowrap; gap: 2px; padding: 2px; border-radius: 8px; }
       .hdr-problem > div:not(.hdr-problem-info) { display: none; }
       #level-select { width: 64px; min-width: 48px; max-width: 64px; padding: 2px; }
       #btn-prev-problem, #btn-next-problem { width: 32px; height: 32px; flex-basis: 32px; }
       .hdr-status { flex: 0 1 auto; flex-wrap: nowrap; gap: 2px; }
       .hdr-status > div:first-child { gap: 2px; padding: 2px 4px; border-radius: 8px; }
       .hdr-status > div:first-child > div:last-child > span:first-child, #timer-pill svg { display: none; }
-      .hdr-status > #match-pill { min-width: 0; max-width: 72px; padding: 2px 4px; }
+      .hdr-status > #match-pill { min-width: 0; max-width: 96px; padding: 2px 4px; }
       #match-dot { flex-shrink: 0; }
       #match-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      #btn-how-to-play { width: 32px; height: 32px; padding: 0; }
-      #btn-how-to-play .how-label { display: none; }
-      /* As on a sideways phone: the gear in the Problem Setter link's place, the link in the options panel. */
-      .hdr-bar .hdr-setter-link { display: none; }
-      .options-panel .options-setter-row { display: flex; }
+      /* The narrowest phones: room for "Grace 10s" beside a five digit score. */
+      @media (max-width: 359px) {
+        .hdr-problem { min-width: 110px; }
+        #level-select { min-width: 36px; }
+        .hdr-status > div:first-child > .w-px { display: none; }
+      }
       #mode-switch { box-sizing: border-box; top: 12px; height: 50px; padding: 2px; }
       #workspace-container:has(#draw-toolbar:not(.hidden)) #mode-switch { left: auto; right: 12px; transform: none; }
       .mode-btn { height: 40px; padding: 2px 6px; font-size: 10px; }
@@ -336,7 +317,7 @@ export const MARK_BODY_HTML = `
       #remaining-formula-card > div:first-child { min-width: 0; gap: 0; }
       #remaining-formula-card > div:first-child > span:first-child, #excess-atoms-warning { display: none; }
       #remaining-formula-display { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 16px; }
-      #draw-hint, #debug-panel { display: none !important; }
+      #draw-hint, #debug-panel, #options-debug-row { display: none !important; }
       #draw-tool-notice { left: 8px; top: 120px; width: calc(100% - 16px); }
       /* Draw's notices overlay the top of the drawing area, below the tools; nothing shown during Draw moves or
          resizes #draw-surface. The notices column reaches the drawing area's bottom, where the stereo pill sits. */
@@ -421,7 +402,7 @@ export const MARK_BODY_HTML = `
           <div id="splash-bar-fill" class="h-full bg-gradient-to-r from-blue-500 via-indigo-400 to-emerald-400 rounded-full transition-[width] duration-300 ease-out" style="width: 0%"></div>
         </div>
         <div class="flex items-center justify-between mt-2 text-[11px] font-mono-code text-slate-400">
-          <span>Calibrating <span data-field-mhz>400</span> MHz magnet...</span>
+          <span>Calibrating <span data-field-mhz>100</span> MHz magnet...</span>
           <span class="text-emerald-400">CDCl₃</span>
         </div>
         <div id="splash-model-status" class="mt-1.5 text-left text-[10px] font-mono-code text-slate-500">Loading ChemDraft NMR predictor...</div>
@@ -457,12 +438,6 @@ export const MARK_BODY_HTML = `
           </span>
         </div>
       </div>
-    </div>
-
-    <div class="hdr-help">
-      <button id="btn-how-to-play" type="button" aria-label="How to play" title="How to play" disabled><span aria-hidden="true">?</span><span class="how-label" aria-hidden="true"> How to play</span></button>
-      <!-- The tutors' Problem Setter (/builder/), reachable at every size once the splash has gone. -->
-      <a id="hdr-setter-link" class="builder-link hdr-setter-link" href="/builder/" aria-label="Problem Setter" title="Problem Setter"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg><span class="setter-label text-xs" aria-hidden="true">Problem Setter</span></a>
     </div>
 
     <!-- Problem Selector & Navigation -->
@@ -520,13 +495,6 @@ export const MARK_BODY_HTML = `
         </div>
       </div>
 
-      <!-- Temporary Debug Mode Checkbox -->
-      <label for="debug-mode-checkbox" title="Toggle SMILES & Match Diagnostics"
-        class="flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium bg-amber-50/80 hover:bg-amber-100/80 text-amber-800 border border-amber-200/90 cursor-pointer transition select-none">
-        <input id="debug-mode-checkbox" type="checkbox" class="rounded border-amber-400 text-amber-600 focus:ring-amber-500 cursor-pointer" />
-        <span>Debug</span>
-      </label>
-
       <div id="drawn-formula-pill" class="hdr-drawn hidden items-center gap-2 bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-1">
         <span id="drawn-formula-label" class="text-xs text-slate-500">Drawn:</span>
         <span id="drawn-formula" class="font-mono-code text-xs font-semibold text-emerald-700">—</span>
@@ -537,7 +505,7 @@ export const MARK_BODY_HTML = `
       </div>
     </div>
 
-    <!-- Options (optionsPanel.ts): the header's last item, drawn at the first row's right end from 640 to 1023px. -->
+    <!-- Options (optionsPanel.ts): the header's last item, at the first row's right end from 640 to 1023px. -->
     <button id="btn-options" class="hdr-options" type="button" aria-label="Options" title="Options" aria-haspopup="dialog" aria-expanded="false" aria-controls="options-panel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M19.1 9.2 L21.8 10.0 L21.8 14.0 L19.1 14.8 L19.0 15.0 L20.3 17.6 L17.6 20.3 L15.0 19.0 L14.8 19.1 L14.0 21.8 L10.0 21.8 L9.2 19.1 L9.0 19.0 L6.4 20.3 L3.7 17.6 L5.0 15.0 L4.9 14.8 L2.2 14.0 L2.2 10.0 L4.9 9.2 L5.0 9.0 L3.7 6.4 L6.4 3.7 L9.0 5.0 L9.2 4.9 L10.0 2.2 L14.0 2.2 L14.8 4.9 L15.0 5.0 L17.6 3.7 L20.3 6.4 L19.0 9.0Z"/><circle cx="12" cy="12" r="3.2"/></svg></button>
   </header>
 
@@ -546,10 +514,13 @@ export const MARK_BODY_HTML = `
   <section id="options-panel" class="options-panel" role="dialog" aria-labelledby="options-title" tabindex="-1" hidden>
     <h2 id="options-title">Options</h2>
     <div class="options-row">
+      <button id="btn-how-to-play" class="options-button" type="button">How to play</button>
+    </div>
+    <div class="options-row">
       <label for="options-field">Magnet field strength</label>
       <div class="options-field-line">
-        <input id="options-field" type="range" min="100" max="1000" step="50" value="400" aria-valuetext="400 MHz" aria-describedby="options-field-help" />
-        <output id="options-field-value" for="options-field" aria-hidden="true">400 MHz</output>
+        <input id="options-field" type="range" min="100" max="1000" step="50" value="100" aria-valuetext="100 MHz" aria-describedby="options-field-help" />
+        <output id="options-field-value" for="options-field" aria-hidden="true">100 MHz</output>
       </div>
       <p id="options-field-help" class="options-help">A lower field spreads the splitting out. A higher field pulls it in.</p>
     </div>
@@ -561,7 +532,27 @@ export const MARK_BODY_HTML = `
       <p id="options-build-help" class="options-help">Build in a space of its own, from the starting fragment.</p>
       <p id="options-build-note" class="options-note" hidden></p>
     </div>
-    <a id="options-setter-link" class="builder-link options-setter-row" href="/builder/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>Problem Setter</a>
+    <!-- A question bank of the player's own, a structures.js / .json file, read as data (structuresFile.ts) -->
+    <div class="options-row" role="group" aria-labelledby="options-bank-title">
+      <h3 id="options-bank-title">Play your own problems</h3>
+      <p id="options-bank-help" class="options-help">Load a structures.js file from your teacher, or one made in the Problem Setter. It replaces the problems here until you reload the page.</p>
+      <button id="btn-load-structures" class="options-button" type="button" aria-describedby="options-bank-help">Load structures.js</button>
+      <p id="options-loaded-file" class="options-loaded" hidden></p>
+      <input id="structures-file-input" type="file" accept=".js,.json,.txt,application/javascript,text/javascript,application/json" class="hidden" />
+    </div>
+    <div class="options-row">
+      <a id="options-setter-link" class="builder-link options-setter-link" href="/builder/" aria-describedby="options-setter-help"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>Problem Setter</a>
+      <p id="options-setter-help" class="options-help">Make a problem set of your own.</p>
+    </div>
+    <div id="options-debug-row" class="options-row">
+      <div class="options-switch-line">
+        <span id="options-debug-label" class="options-switch-label">Debug</span>
+        <button id="options-debug" class="options-switch" type="button" role="switch" aria-checked="false" aria-labelledby="options-debug-label" aria-describedby="options-debug-help"></button>
+      </div>
+      <p id="options-debug-help" class="options-help">Shows the target's SMILES and how your structure compares, so it gives the answer away.</p>
+    </div>
+    <!-- Shown only while the panel has more below (optionsPanel.ts) -->
+    <div id="options-more" class="options-more" aria-hidden="true" hidden><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></div>
   </section>
 
   <!-- ===================================================================== -->
@@ -716,7 +707,7 @@ export const MARK_BODY_HTML = `
         <button id="btn-carry-replace" type="button" aria-label="Replace with Fragments structure" class="hidden mt-1.5 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Replace with Fragments structure</button>
       </div>
 
-      <!-- Temporary Debug Inspector Panel (Visible when Debug checkbox is checked) -->
+      <!-- Temporary Debug Inspector Panel (shown while the options panel's Debug switch is on) -->
       <div id="debug-panel" style="max-width: 100%" class="hidden pointer-events-auto w-80 sm:w-96 max-h-[260px] overflow-y-auto bg-slate-900/95 text-slate-100 backdrop-blur-md border border-slate-700 rounded-2xl p-3 shadow-2xl text-[11px] font-mono-code">
         <div class="flex items-center justify-between border-b border-slate-700/80 pb-1.5 mb-2">
           <span class="font-semibold text-amber-400 uppercase tracking-wider text-[10px]">Debug Inspector (SMILES &amp; Identity)</span>
@@ -816,18 +807,6 @@ export const MARK_BODY_HTML = `
           <span>Reset</span>
         </button>
       </div>
-
-      <div class="h-px bg-slate-200 mx-0.5"></div>
-
-      <!-- Load Custom structures.js / .json -->
-      <button id="btn-load-structures" aria-label="Load structures.js" title="Load structures.js"
-        class="px-2.5 py-1.5 rounded-xl flex items-center justify-center gap-1.5 text-[11px] font-medium text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 transition cursor-pointer">
-        <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
-        </svg>
-        <span id="loaded-bank-label" style="max-width: 6.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Load structures.js</span>
-      </button>
-      <input id="structures-file-input" type="file" accept=".js,.json,.txt,application/javascript,text/javascript,application/json" class="hidden" />
     </aside>
 
     <!-- =================================================================== -->
@@ -862,7 +841,7 @@ export const MARK_BODY_HTML = `
           <span id="hover-ppm-readout" aria-live="polite" aria-atomic="true" class="font-mono-code text-slate-600 font-medium">
             Hover spectrum for δ (ppm)
           </span>
-          <span id="spectrum-conditions" class="text-slate-400 hidden md:inline">400 MHz • CDCl₃ • 12.0 → 0.0 ppm</span>
+          <span id="spectrum-conditions" class="text-slate-400 hidden md:inline">100 MHz • CDCl₃ • 12.0 → 0.0 ppm</span>
         </div>
       </div>
 

@@ -113,8 +113,7 @@ each is cut into fragments, and download a `structures.js` in the format the gam
 (`apps/desktop/src/game/builder/`). Its URL stays `/builder/`. It is the game build's third input
 (`gameBuildInputs()` in `apps/desktop/gameVite.ts`, page `apps/desktop/builder/index.html`, code in
 `src/game/builder/ui/`). The game links to it from the splash screen ("Teaching? Try the Problem Setter")
-and, once the splash has gone, from the header at every size: an icon beside How to play, labelled
-"Problem Setter" from 1536 px.
+and, once the splash has gone, from the options panel (the gear, the header's last item) at every size.
 
 - **Checks run in a worker.** Default cuts, cut taps and Done's exact-text parse run in a module Web Worker
   served from the site itself, within a 2 s budget per target; `worker-src 'self' blob:` covers it.
@@ -143,7 +142,7 @@ and, once the splash has gone, from the header at every size: an icon beside How
   nothing is sent anywhere. A saved drawing the editor cannot reopen unchanged is cleared, with one line
   saying so.
 - **Check after a deploy:** `/builder/` loads with no CSP error in the console, `/builder/name-index.json`
-  returns 200, and a downloaded file loads in the game with the folder button with no notices
+  returns 200, and a downloaded file loads in the game with Load structures.js in Options (the gear) with no notices
   (`docs/manual-stress-checklist.md`, "Problem Setter").
 
 ## Deploying by hand (fallback)

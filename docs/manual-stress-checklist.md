@@ -1592,9 +1592,9 @@ titled "Problem Setter — NMR Match", keeps that title once the drawing canvas 
 edit, and names no commercial drawing program anywhere.
 
 - Links from the game: on `/`, the splash says "Teaching? Try the Problem Setter". After the splash has
-  gone, at 375 px, sideways and at laptop width (1280 and 1440 px), the header shows the Problem Setter icon
-  beside the ? button (with the words from 1536 px); Tab reaches it and Enter opens `/builder/`. Nothing in
-  the header is clipped or pushed off at 375 px or sideways.
+  gone, at 375 px, sideways and at laptop width (1280 and 1440 px), open Options (the gear): the Problem Setter
+  link is there; Tab reaches it and Enter opens `/builder/`. Nothing in the header is clipped or pushed off at
+  320 or 375 px or sideways.
 
 - Instructions and scrollbars: Step 1's lead says "(up to 60)" and that the next page sets each molecule's
   fragments, name and time limit; Step 2 says Done downloads structures.js, and its game.chemdraft.ai link opens
@@ -1693,8 +1693,8 @@ edit, and names no commercial drawing program anywhere.
   and hold a tile's head, then drag it into the other level; a quick swipe on a tile scrolls the page and
   drags nothing. Drag near the bottom edge: the page scrolls. Move a tile with the up, down and to-level
   controls. Retitle a level; remove an empty one.
-- Done: set a hint and a time limit, press Done: structures.js downloads. Load it in the game with the
-  folder button (Load structures.js): no notices. Play a problem in Fragments mode: Start here is the first
+- Done: set a hint and a time limit, press Done: structures.js downloads. Load it in the game with
+  Load structures.js in Options (the gear): no notices. Play a problem in Fragments mode: Start here is the first
   card and it assembles, including a ring-cut problem.
 - Draft: reload the Problem Setter: the drawing, the step, the cuts and every field are back. If a tile's
   saved cuts could not be checked in time, it says "Not checked yet" with Retry and keeps your cuts; Done
@@ -1721,13 +1721,24 @@ edit, and names no commercial drawing program anywhere.
   followed by a name over 120 characters: the tile's Name holds the first 120, as typing it there would.
 - Console and network: no Content-Security-Policy errors; the checks worker loads from the site;
   `/builder/name-index.json` is fetched by the Problem Setter only (the game at `/` never asks for it).
-- Game options (the game at `/`): the gear is the header's last item at 375 px, sideways, 768, 1024, 1180,
-  1280 and 1440 px, never clipped or covered. Open it: slide the field from 100 to 1000 MHz on a ¹H problem;
+- Game options (the game at `/`): the gear is the header's last item at 320 and 375 px, sideways, 768, 1024, 1180,
+  1280, 1440 and 1536 px, never clipped or covered. In a fresh profile the splash, the slider and the conditions
+  line say 100 MHz from the first paint, with no flash of 400. Open the gear: How to play, the field, Build area
+  (a computer only), Play your own problems, the Problem Setter, and Debug (not on a phone, either way up). Slide the field from 100 to 1000 MHz on a ¹H problem;
   the multiplets split wider at 100 and narrower at 1000, the conditions line under the spectrum names the field
   each time, and ¹³C looks the same at every field. Reload: the field is as left. On a phone, pinch into a
   multiplet (about 1.6 ppm wide) at 100 and at 1000 MHz: its label stands above its highest line, never across
   it. Escape closes the panel and focus goes back to the gear; a click outside closes it and focus stays where
   you clicked.
+- Options panel, more below: at 375 px, sideways and at 1280x720 the panel stops above the spectrum and a fade
+  with an arrow at its foot says there is more; it goes at the end and comes back on scrolling up. Scroll by
+  touch (iPhone Safari), by wheel and by Tab: every row can be reached and pressed, and Tab brings each row
+  wholly into view, clear of the fade. A tap or click on the fade acts on what is under it.
+- Options controls: How to play closes the panel and opens the guide; closing the guide, after the first run too,
+  leaves focus on the gear. Load a structures.js in Draw and in Fragments: the panel closes on its first problem,
+  and the gear then says "Loaded:" with the file's name (a long name ends in an ellipsis, whole in its tooltip).
+  Load a file that is not a problem set: an alert says why, and the problems and the open panel stay. Debug
+  shows and hides the debug panel, and is off again after a reload.
 - Start guard (the game at `/`): in the browser's network tools block one `/assets/` file the page loads (say
   `main-*.js`), then load `/`: "Part of the game didn't load. Trying again…", one reload 3 s later, then the
   message with a Reload button, no Start Now and no further automatic reload. Unblock it and press Reload: it

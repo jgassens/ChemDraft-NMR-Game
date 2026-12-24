@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MARK_BODY_HTML } from "./markup";
 import type { BuildAreaOffer } from "./options";
 import {
-  createOptionsPanel, OPTIONS_PANEL_MIN_HEIGHT, optionsPanelPlacement, type OptionsPanel, type OptionsPanelHooks, type PanelRect
+  createOptionsPanel, OPTIONS_MORE_HEIGHT, OPTIONS_PANEL_MIN_HEIGHT, optionsPanelPlacement, type OptionsPanel, type OptionsPanelHooks, type PanelRect
 } from "./optionsPanel";
 
 const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -23,8 +23,11 @@ describe("the options panel", () => {
   let field: number;
   let buildArea: boolean;
   let offer: BuildAreaOffer;
+  let file: string | null;
+  let debug: boolean;
   let onField: ReturnType<typeof vi.fn>;
   let onBuildArea: ReturnType<typeof vi.fn>;
+  let onDebug: ReturnType<typeof vi.fn>;
   /** A game shortcut registered after the panel, as app.ts registers its own. */
   let shortcut: ReturnType<typeof vi.fn>;
 
@@ -36,6 +39,9 @@ describe("the options panel", () => {
       buildArea: () => buildArea,
       onBuildArea: on => { buildArea = on; onBuildArea(on); },
       buildAreaOffer: () => offer,
+      loadedFile: () => file,
+      debug: () => debug,
+      onDebug: on => { debug = on; onDebug(on); },
       layout: () => "desktop",
       spectrum: () => byId("spectrum-panel"),
       ...overrides
@@ -47,8 +53,11 @@ describe("the options panel", () => {
     field = 400;
     buildArea = false;
     offer = "offered";
+    file = null;
+    debug = false;
     onField = vi.fn();
     onBuildArea = vi.fn();
+    onDebug = vi.fn();
     mount();
     shortcut = vi.fn();
     window.addEventListener("keydown", shortcut as EventListener);
@@ -234,12 +243,11 @@ describe("the options panel", () => {
 
   it("closes when told (the tutorial opening), without taking focus", () => {
     gear().click();
-    const how = byId<HTMLButtonElement>("btn-how-to-play");
-    how.disabled = false;
-    how.focus();
+    const level = byId<HTMLSelectElement>("level-select");
+    level.focus();
     panel.close();
     expect(panel.isOpen).toBe(false);
-    expect(document.activeElement).toBe(how);
+    expect(document.activeElement).toBe(level);
   });
 
   it("follows the slider, 100 to 1000 MHz in steps of 50, with its value beside it", () => {
@@ -315,6 +323,169 @@ describe("the options panel", () => {
       mount();
       gear().click();
       expect(row().hidden).toBe(true);
+    });
+  });
+
+  it("holds its rows in order, each control named and described by the text beside it", () => {
+    const controls = [...panelElement().querySelectorAll<HTMLElement>("button, a[href], input:not(.hidden)")];
+    expect(controls.map(control => control.id)).toEqual([
+      "btn-how-to-play", "options-field", "options-build", "btn-load-structures", "options-setter-link", "options-debug"
+    ]);
+    // Each in a row of its own, in the tab order.
+    expect(controls.map(control => [...panelElement().querySelectorAll(".options-row")].indexOf(control.closest(".options-row")!))).toEqual([0, 1, 2, 3, 4, 5]);
+    for (const control of controls) expect(control.tabIndex, control.id).toBe(0);
+    const described = (id: string) => byId(byId(id).getAttribute("aria-describedby")!).textContent;
+    expect(byId("btn-how-to-play").textContent).toBe("How to play");
+    expect(byId("options-bank-title").textContent).toBe("Play your own problems");
+    expect(byId("btn-load-structures").textContent).toBe("Load structures.js");
+    expect(described("btn-load-structures")).toBe("Load a structures.js file from your teacher, or one made in the Problem Setter. It replaces the problems here until you reload the page.");
+    expect(described("options-setter-link")).toBe("Make a problem set of your own.");
+    expect(described("options-debug")).toBe("Shows the target's SMILES and how your structure compares, so it gives the answer away.");
+    // Targets: 32px rows, the switches 26px.
+    for (const id of ["btn-how-to-play", "btn-load-structures", "options-setter-link"]) expect(getComputedStyle(byId(id)).minHeight, id).toBe("32px");
+    expect(getComputedStyle(slider()).height).toBe("32px");
+    expect(getComputedStyle(byId("options-debug")).height).toBe(getComputedStyle(buildSwitch()).height);
+    expect(getComputedStyle(buildSwitch()).height).toBe("26px");
+  });
+
+  it("names the loaded file under the button, whole in the title, and nothing for the built-in problems", () => {
+    const line = byId("options-loaded-file");
+    expect(line.hidden).toBe(true);
+    expect(line.textContent).toBe("");
+    file = "week 3 <esters>.js";
+    panel.refresh();
+    expect(line.hidden).toBe(false);
+    expect(line.textContent).toBe("Loaded: week 3 <esters>.js");
+    expect(line.title).toBe("week 3 <esters>.js");
+    expect(byId("btn-load-structures").textContent).toBe("Load structures.js");
+    file = null;
+    panel.refresh();
+    expect([line.hidden, line.textContent, line.title]).toEqual([true, "", ""]);
+  });
+
+  it("switches the debug panel, off at start", () => {
+    const debugSwitch = byId<HTMLButtonElement>("options-debug");
+    expect(debugSwitch.getAttribute("role")).toBe("switch");
+    expect(byId(debugSwitch.getAttribute("aria-labelledby")!).textContent).toBe("Debug");
+    expect(debugSwitch.className).toBe(buildSwitch().className);
+    expect(debugSwitch.getAttribute("aria-checked")).toBe("false");
+    gear().click();
+    debugSwitch.click();
+    expect(debugSwitch.getAttribute("aria-checked")).toBe("true");
+    expect(onDebug).toHaveBeenLastCalledWith(true);
+    panel.refresh();
+    expect(debugSwitch.getAttribute("aria-checked")).toBe("true");
+    debugSwitch.click();
+    expect(debugSwitch.getAttribute("aria-checked")).toBe("false");
+    expect(onDebug).toHaveBeenLastCalledWith(false);
+    expect(panel.isOpen).toBe(true);
+  });
+
+  describe("scrolling", () => {
+    const more = () => byId("options-more");
+    /** jsdom lays nothing out: the panel's scrolled content and the height it is given. */
+    const size = (content: number, height: number) => {
+      Object.defineProperty(panelElement(), "scrollHeight", { configurable: true, get: () => content });
+      Object.defineProperty(panelElement(), "clientHeight", { configurable: true, get: () => height });
+    };
+    const scrollTo = (top: number) => {
+      panelElement().scrollTop = top;
+      panelElement().dispatchEvent(new Event("scroll"));
+    };
+    /** Rows 80px high, one under the other, moving with the scroll position; each control 32px at its row's top. */
+    const layOut = () => {
+      const rect = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 300, width: 300, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+      panelElement().getBoundingClientRect = () => rect(60, panelElement().clientHeight);
+      [...panelElement().querySelectorAll<HTMLElement>(".options-row")].forEach((row, index) => {
+        const top = () => 60 + index * 80 - panelElement().scrollTop;
+        row.getBoundingClientRect = () => rect(top(), 80);
+        for (const control of row.querySelectorAll<HTMLElement>("button, a, input")) control.getBoundingClientRect = () => rect(top(), 32);
+      });
+    };
+
+    it("shows the cue at the foot only while there is more below", () => {
+      size(480, 200);
+      gear().click();
+      expect(more().hidden).toBe(false);
+      scrollTo(200);
+      expect(more().hidden).toBe(false);
+      scrollTo(280);
+      expect(more().hidden).toBe(true);
+      // A zoomed page can end a fraction of a pixel short.
+      scrollTo(279.4);
+      expect(more().hidden).toBe(true);
+      scrollTo(100);
+      expect(more().hidden).toBe(false);
+      // The room grows (the window, the spectrum): placed again, nothing is left below.
+      size(480, 480);
+      scrollTo(0);
+      panel.reposition();
+      expect(more().hidden).toBe(true);
+      // A line more, the loaded file's, is below.
+      size(500, 480);
+      file = "mine.js";
+      panel.refresh();
+      expect(more().hidden).toBe(false);
+    });
+
+    it("opens at the top, with the cue for what is below", () => {
+      size(480, 200);
+      gear().click();
+      scrollTo(280);
+      gear().click();
+      gear().click();
+      expect(panelElement().scrollTop).toBe(0);
+      expect(more().hidden).toBe(false);
+    });
+
+    it("draws the cue over the foot, taking no pointer, no height and no place in the tab order or the reading order", () => {
+      expect(panelElement().lastElementChild).toBe(more());
+      expect(more().getAttribute("aria-hidden")).toBe("true");
+      expect(more().querySelector("svg")).not.toBeNull();
+      expect(more().querySelector("button, a, [tabindex]")).toBeNull();
+      const css = document.querySelector("style")!.textContent!;
+      expect(css).toContain(".options-more { position: sticky; bottom: 0; z-index: 1; height: 0; pointer-events: none; }");
+      expect(css).toContain(".options-more[hidden] { display: none; }");
+      expect(css).toMatch(new RegExp(`\\.options-more > span \\{[^}]*height: ${OPTIONS_MORE_HEIGHT}px;`));
+      // What the browser itself scrolls to on focus stays clear of it; the foot has no padding for it to float above.
+      expect(css).toMatch(new RegExp(`\\.options-panel \\{[^}]*overflow-y: auto; overscroll-behavior: contain; scroll-padding-bottom: ${OPTIONS_MORE_HEIGHT}px; padding: 12px 14px 0;`));
+    });
+
+    it("scrolls a row reached with the keyboard into view whole, clear of the cue, both ways", () => {
+      size(480, 200);
+      layOut();
+      gear().click();
+      const tabTo = (id: string) => {
+        key(document.activeElement!, "Tab");
+        byId(id).focus();
+        const row = byId(id).closest(".options-row")!.getBoundingClientRect();
+        return { above: 60 - row.top, below: row.bottom - (60 + 200 - (panelElement().scrollTop < 280 ? OPTIONS_MORE_HEIGHT : 0)) };
+      };
+      for (const id of ["btn-how-to-play", "options-field", "options-build", "btn-load-structures", "options-setter-link", "options-debug", "options-field", "btn-how-to-play"]) {
+        // The browser clamps the scroll position; jsdom does not.
+        const shown = tabTo(id);
+        if (panelElement().scrollTop > 280) scrollTo(280);
+        expect(shown.above, id).toBeLessThanOrEqual(0);
+        expect(shown.below, id).toBeLessThanOrEqual(0);
+      }
+      expect(panelElement().scrollTop).toBe(0);
+      // In a panel too short for a whole row, the control itself.
+      size(480, 100);
+      tabTo("options-setter-link");
+      const control = byId("options-setter-link").getBoundingClientRect();
+      expect(control.top).toBeGreaterThanOrEqual(60);
+      expect(control.bottom).toBeLessThanOrEqual(60 + 100 - OPTIONS_MORE_HEIGHT);
+    });
+
+    it("leaves the panel where it is for a press, so the click lands where it was made", () => {
+      size(480, 200);
+      layOut();
+      gear().click();
+      key(panelElement(), "Tab");
+      const button = byId("btn-load-structures");
+      press(button);
+      button.focus();
+      expect(panelElement().scrollTop).toBe(0);
     });
   });
 

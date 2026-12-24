@@ -234,7 +234,7 @@ describe("the sideways solved bar", () => {
     expect(value(summary.firstElementChild!, "display", viewport)).toBeUndefined();
     expect(summary.firstElementChild!.textContent).toBe("✓");
 
-    // The bar's room in the header: the header less its padding, gaps, Help button, timer and match pills, and
+    // The bar's room in the header: the header less its padding, gaps, gear, timer and match pills, and
     // the level menu and arrows beside the bar. The timer pill: 5px padding and a 1px border each side, the
     // timer checkbox (13px and its 3-4px margins), its clock (14px) and "20.0s" (12px mono), a divider and
     // "SCORE 1000"; 4px gaps.
@@ -246,7 +246,7 @@ describe("the sideways solved bar", () => {
     const problem = document.querySelector(".hdr-problem")!;
     const problemGap = px(problem, "gap", viewport);
     const besideBar = px(byId("level-select"), "width", viewport) + px(byId("btn-prev-problem"), "width", viewport) + px(byId("btn-next-problem"), "width", viewport) + 3 * problemGap;
-    const barWidth = viewport.width - 2 * headerPadding - 2 * headerGap - px(byId("btn-how-to-play"), "width", viewport) - status - besideBar;
+    const barWidth = viewport.width - 2 * headerPadding - 2 * headerGap - px(byId("btn-options"), "width", viewport) - status - besideBar;
     const cardPadding = parseFloat(value(card, "padding", viewport)!.split(/\s+/)[1]);
     const content = barWidth - 2 * cardPadding - 2;
     // The summary gives way to nothing but its own cap, which leaves Next its 40px and the gap.

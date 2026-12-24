@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeResult } from "../../../../../games/nmr-game/src/tests/fakePrediction";
 import { mountMarkGame, type MarkGame } from "./app";
-import { fragmentPageLayout } from "./fragmentLayout";
+import { FRAGMENT_TOOLBAR_SIZE, fragmentPageLayout } from "./fragmentLayout";
 import { MARK_BODY_CLASS, MARK_BODY_HTML } from "./markup";
 import { isLandscapePhoneSize, isPhoneSize } from "./phoneLayout";
 import type { MarkPredictor } from "./predictor";
@@ -119,9 +119,7 @@ describe.each([280, 326])("phone rotation with Debug and a solved card at 750 x 
   it("does not reserve the CSS-hidden Debug panel's height", () => {
     mountAt(height);
     const before = box("fragment-viewport");
-    const debug = document.getElementById("debug-mode-checkbox") as HTMLInputElement;
-    debug.checked = true;
-    debug.dispatchEvent(new Event("change"));
+    document.getElementById("options-debug")!.click();
     expect(document.getElementById("debug-panel")!.classList.contains("hidden")).toBe(false);
     expect(box("fragment-viewport")).toEqual(before);
   });
@@ -154,7 +152,7 @@ describe("the pure side-by-side layout", () => {
     const workspaceHeight = height - 44;
     const layout = fragmentPageLayout({
       width: 750, height: workspaceHeight, landscapePhone: true,
-      toolbar: { width: 50, height: 176 }, modeSwitch: { width: 142, height: 50 }, hud: { width: 0, height: 0 }, spectrumHeight: 315
+      toolbar: FRAGMENT_TOOLBAR_SIZE.landscapePhone, modeSwitch: { width: 142, height: 50 }, hud: { width: 0, height: 0 }, spectrumHeight: 315
     });
     expect(layout.contentHeight).toBe(workspaceHeight);
     expect(layout.spectrum.minY).toBe(12);
@@ -167,7 +165,7 @@ describe("the pure side-by-side layout", () => {
   it("keeps the solved card and its pop-in clear of both the board and spectrum", () => {
     const layout = fragmentPageLayout({
       width: 750, height: 326 - 44, landscapePhone: true,
-      toolbar: { width: 50, height: 176 }, modeSwitch: { width: 142, height: 50 }, hud: { width: 0, height: 0 },
+      toolbar: FRAGMENT_TOOLBAR_SIZE.landscapePhone, modeSwitch: { width: 142, height: 50 }, hud: { width: 0, height: 0 },
       congrats: { width: 320, height: 48 }, spectrumHeight: 315
     });
     expect(layout.congrats!.maxX).toBeLessThanOrEqual(layout.spectrum.minX);
