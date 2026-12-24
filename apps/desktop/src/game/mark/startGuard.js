@@ -132,7 +132,7 @@
   window.addEventListener(STARTED_EVENT, function () {
     started = true;
     // What the tutor does from now on is not saved yet: a reload would lose it, so the Reload button takes over.
-    if (builder && pending) ["pointerdown", "keydown", "paste", "drop"].forEach(function (type) {
+    if (builder && pending) ["pointerdown", "keydown", "paste", "drop", "input", "click"].forEach(function (type) {
       document.addEventListener(type, function () { if (pending) { pending = false; showNotice(false); } }, true);
     });
     if (failed) return;

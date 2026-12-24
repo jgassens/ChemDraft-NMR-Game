@@ -533,8 +533,8 @@ describe("the Problem Setter's tag (data-page=\"builder\")", () => {
     });
 
   describe("input on a started page while an automatic reload is pending", () => {
-    type Input = "pointerdown" | "keydown" | "paste" | "drop";
-    const INPUTS: Input[] = ["pointerdown", "keydown", "paste", "drop"];
+    type Input = "pointerdown" | "keydown" | "paste" | "drop" | "input" | "click";
+    const INPUTS: Input[] = ["pointerdown", "keydown", "paste", "drop", "input", "click"];
 
     /** Dispatches the input on the body; returns whether the page's own bubbling listener saw it, not cancelled. */
     function input(page: ReturnType<typeof load>, type: Input) {
