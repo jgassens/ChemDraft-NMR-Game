@@ -168,19 +168,24 @@ describe("the options panel", () => {
     }
   });
 
-  it("keeps keyup and keypress in it from the game", () => {
-    const other = vi.fn();
-    window.addEventListener("keyup", other);
-    window.addEventListener("keypress", other);
+  it("keeps keypress in it from the game, and lets keyup through so a key held in the drawing is let go there", () => {
+    const pressed = vi.fn();
+    const released = vi.fn();
+    window.addEventListener("keypress", pressed);
+    window.addEventListener("keyup", released);
     try {
       gear().click();
-      for (const type of ["keyup", "keypress"]) slider().dispatchEvent(new KeyboardEvent(type, { key: "e", bubbles: true }));
-      expect(other).not.toHaveBeenCalled();
-      for (const type of ["keyup", "keypress"]) document.body.dispatchEvent(new KeyboardEvent(type, { key: "e", bubbles: true }));
-      expect(other).toHaveBeenCalledTimes(2);
+      slider().dispatchEvent(new KeyboardEvent("keypress", { key: "e", bubbles: true }));
+      expect(pressed).not.toHaveBeenCalled();
+      document.body.dispatchEvent(new KeyboardEvent("keypress", { key: "e", bubbles: true }));
+      expect(pressed).toHaveBeenCalledTimes(1);
+      // Shift went down in the drawing, the gear was clicked, and Shift comes up with focus in the panel.
+      panelElement().dispatchEvent(new KeyboardEvent("keyup", { key: "Shift", bubbles: true }));
+      slider().dispatchEvent(new KeyboardEvent("keyup", { key: "Shift", bubbles: true }));
+      expect(released).toHaveBeenCalledTimes(2);
     } finally {
-      window.removeEventListener("keyup", other);
-      window.removeEventListener("keypress", other);
+      window.removeEventListener("keypress", pressed);
+      window.removeEventListener("keyup", released);
     }
   });
 
@@ -264,20 +269,17 @@ describe("the options panel", () => {
     const row = () => byId("options-build-row");
     const note = () => byId("options-build-note");
 
-    it("is not shown until Fragments mode can show the build area", () => {
-      gear().click();
-      expect(row().hidden).toBe(true);
-    });
-
     it("switches the build area where it is offered", () => {
-      mount({ ready: true });
+      mount();
       gear().click();
       expect(row().hidden).toBe(false);
       expect(buildSwitch().getAttribute("role")).toBe("switch");
       expect(byId(buildSwitch().getAttribute("aria-labelledby")!).textContent).toBe("Build area");
-      expect(byId("options-build-help").textContent).toBe("Build in a space of its own, starting from the first fragment.");
+      expect(byId("options-build-help").textContent).toBe("Build in a space of its own, from the starting fragment.");
       expect(buildSwitch().disabled).toBe(false);
       expect(note().hidden).toBe(true);
+      // The hidden note is not part of the description.
+      expect(buildSwitch().getAttribute("aria-describedby")).toBe("options-build-help");
       expect(buildSwitch().getAttribute("aria-checked")).toBe("false");
       buildSwitch().click();
       expect(buildSwitch().getAttribute("aria-checked")).toBe("true");
@@ -290,26 +292,27 @@ describe("the options panel", () => {
     it("is shown disabled, the choice kept, on a computer whose window is too narrow, and follows the window", () => {
       buildArea = true;
       offer = "needs-wider-window";
-      mount({ ready: true });
+      mount();
       gear().click();
       expect(row().hidden).toBe(false);
       expect(buildSwitch().disabled).toBe(true);
       expect(buildSwitch().getAttribute("aria-checked")).toBe("true");
       expect(note().hidden).toBe(false);
       expect(note().textContent).toBe("Needs a window at least 1200 px wide");
-      expect(buildSwitch().getAttribute("aria-describedby")).toContain("options-build-note");
+      expect(buildSwitch().getAttribute("aria-describedby")).toBe("options-build-help options-build-note");
       buildSwitch().click();
       expect(onBuildArea).not.toHaveBeenCalled();
       offer = "offered";
       panel.refresh();
       expect(buildSwitch().disabled).toBe(false);
       expect(note().hidden).toBe(true);
+      expect(buildSwitch().getAttribute("aria-describedby")).toBe("options-build-help");
       expect(buildSwitch().getAttribute("aria-checked")).toBe("true");
     });
 
     it("is not shown at all on phones and tablets", () => {
       offer = "hidden";
-      mount({ ready: true });
+      mount();
       gear().click();
       expect(row().hidden).toBe(true);
     });

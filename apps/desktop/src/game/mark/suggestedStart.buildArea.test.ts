@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { fragmentsForProblem, generateFragments, templateFromSmiles } from "./fragments";
 import { LEVELS, type MarkProblem } from "./levels";
-import { buildAreaStart, suggestedStartFragment, type AnswerChecks } from "./suggestedStart";
+import { buildAreaStart, buildAreaUsable, suggestedStartFragment, type AnswerChecks } from "./suggestedStart";
 
 const cards = (...smiles: string[]) => smiles.map((entry, index) => templateFromSmiles(`card ${index}`, entry));
 const problem = (smiles: string, suggestedStart?: number): MarkProblem =>
@@ -38,19 +38,30 @@ describe("the build area's start card (rule 2)", () => {
     expect(buildAreaStart(problem("CCO", 0), cards("C*", "*C*", "O*", "C*"))).toBe(0);
   });
 
-  it("keeps a spare suggested start that a search made to use it puts in an answer", () => {
-    const checks: AnswerChecks = { confirmedAnswer: () => [0, 1, 2, 3], cardCanBeInAnswer: vi.fn(() => ({ status: "buildable" as const })) };
-    expect(buildAreaStart(problem("CCCC", 4), cards("C*", "*C*", "*C*", "C*", "*CC*"), undefined, checks)).toBe(4);
-    expect(checks.cardCanBeInAnswer).toHaveBeenCalledWith("CCCC", expect.any(Array), 4);
-    // The real search finds that answer too (the answer the check confirmed leaves *CC* out: fragmentCheck.card.test.ts).
-    expect(buildAreaStart(problem("CCCC", 4), cards("C*", "*C*", "*C*", "C*", "*CC*"))).toBe(4);
+  it("takes the answer's largest card when the confirmed answer leaves the start card out, with no search of its own", () => {
+    const checks: AnswerChecks = { confirmedAnswer: vi.fn(() => [0, 1, 2, 3]) };
+    // *CC* could be in another answer, but only the deal's own check counts.
+    expect(buildAreaStart(problem("CCCC", 4), cards("C*", "*C*", "*C*", "C*", "*CC*"), undefined, checks)).toBe(0);
+    expect(checks.confirmedAnswer).toHaveBeenCalledTimes(1);
+    expect(buildAreaStart(problem("CCCC", 4), cards("C*", "*C*", "*C*", "C*", "*CC*"))).toBe(0);
   });
 
-  it("keeps the suggested start when no answer is confirmed (undecided), and when the forced search is undecided takes the answer's largest card", () => {
-    const undecided: AnswerChecks = { confirmedAnswer: () => null, cardCanBeInAnswer: () => ({ status: "undecided" }) };
+  it("keeps the suggested start when no answer is confirmed (undecided)", () => {
+    const undecided: AnswerChecks = { confirmedAnswer: () => null };
     expect(buildAreaStart(problem("CCCO", 4), cards("C*", "*C*", "*C*", "O*", "Cl*"), undefined, undecided)).toBe(4);
-    const unsure: AnswerChecks = { confirmedAnswer: () => [0, 1, 2], cardCanBeInAnswer: () => ({ status: "undecided" }) };
-    expect(buildAreaStart(problem("CCCO", 3), cards("C*", "*C*", "*CC*", "Cl*"), undefined, unsure)).toBe(2);
+    const answer: AnswerChecks = { confirmedAnswer: () => [0, 1, 2] };
+    expect(buildAreaStart(problem("CCCO", 3), cards("C*", "*C*", "*CC*", "Cl*"), undefined, answer)).toBe(2);
+  });
+});
+
+describe("the cards an answer can use (rule 8)", () => {
+  it("are every card but a bare hydrogen without a spare card", () => {
+    expect(buildAreaUsable(problem("CCO"), cards("C*", "[H]*", "*C*", "O*"))).toEqual([0, 2, 3]);
+  });
+
+  it("are the confirmed answer's cards and those interchangeable with one with a spare card, or all but hydrogens undecided", () => {
+    expect(buildAreaUsable(problem("CCO"), cards("C*", "*C*", "O*", "C*", "Cl*", "[H]*"))).toEqual([0, 1, 2, 3]);
+    expect(buildAreaUsable(problem("CCO"), cards("C*", "*C*", "O*", "Cl*", "[H]*"), { confirmedAnswer: () => null })).toEqual([0, 1, 2, 3]);
   });
 });
 
@@ -62,12 +73,12 @@ describe("the build area's start card, cards of one SMILES and the cost of the s
     expect(buildAreaStart(problem("CO", 1), templates)).toBe(0);
   });
 
-  it("searches once for a deal: a second call reads no clock", () => {
+  it("searches once for a deal, the deal's own check: a second call reads no clock", () => {
     const deal = () => cards("C*", "*C*", "*C*", "*C*", "C*", "*CC*");
-    expect(buildAreaStart(problem("CCCCC", 5), deal())).toBe(5);
+    expect(buildAreaStart(problem("CCCCC", 5), deal())).toBe(0);
     const clock = vi.spyOn(performance, "now");
     try {
-      expect(buildAreaStart(problem("CCCCC", 5), deal())).toBe(5);
+      expect(buildAreaStart(problem("CCCCC", 5), deal())).toBe(0);
       expect(clock).not.toHaveBeenCalled();
     } finally {
       clock.mockRestore();

@@ -2,11 +2,11 @@
  * The options gear and its panel (#btn-options, #options-panel in markup.ts): a small non-modal dialog with the
  * magnet field strength and the build area switch (options.ts holds and stores the choices). Opening it moves
  * focus into it; the gear, or Escape wherever focus is, closes it (focus in it goes back to the gear), and a press
- * outside closes it. While focus is in it, no key and no copy, cut or paste reaches the game or the drawing. It is
- * placed clear of the spectrum: under the gear on a computer or tablet, full width under the header on an upright
- * phone, over the board on a sideways phone, and scrolls inside itself when the window is short.
+ * outside closes it. While focus is in it, no key press (a keyup does) and no copy, cut or paste reaches the game or
+ * the drawing. It is placed clear of the spectrum: under the gear on a computer or tablet, full width under the
+ * header on an upright phone, over the board on a sideways phone, and scrolls inside itself when the window is short.
  */
-import { BUILD_AREA_READY, isFieldMhz, type BuildAreaOffer } from "./options";
+import { BUILD_AREA_NARROW_REASON, isFieldMhz, type BuildAreaOffer } from "./options";
 
 export type OptionsPanelLayout = "desktop" | "upright-phone" | "sideways-phone";
 
@@ -66,8 +66,6 @@ export interface OptionsPanelHooks {
   layout(): OptionsPanelLayout;
   /** The spectrum panel the options panel keeps clear of. */
   spectrum(): HTMLElement | null;
-  /** Whether the build area row may show (BUILD_AREA_READY by default). */
-  ready?: boolean;
   /** Whether it may open now: not while the splash screen or the tutorial is up. Always, if absent. */
   canOpen?(): boolean;
 }
@@ -106,7 +104,7 @@ export function createOptionsPanel(doc: Document, hooks: OptionsPanelHooks): Opt
   const buildSwitch = get<HTMLButtonElement>("options-build");
   const buildNote = get<HTMLElement>("options-build-note");
   const header = gear.closest("header") ?? gear;
-  const ready = hooks.ready ?? BUILD_AREA_READY;
+  buildNote.textContent = BUILD_AREA_NARROW_REASON;
   let isOpen = false;
 
   const showField = (fieldMhz: number) => {
@@ -116,10 +114,12 @@ export function createOptionsPanel(doc: Document, hooks: OptionsPanelHooks): Opt
   };
   const showBuildArea = () => {
     const offer = hooks.buildAreaOffer();
-    buildRow.hidden = !ready || offer === "hidden";
+    buildRow.hidden = offer === "hidden";
     buildSwitch.disabled = offer !== "offered";
     buildSwitch.setAttribute("aria-checked", String(hooks.buildArea()));
     buildNote.hidden = offer !== "needs-wider-window";
+    // The note describes the switch only while it is shown.
+    buildSwitch.setAttribute("aria-describedby", buildNote.hidden ? "options-build-help" : "options-build-help options-build-note");
   };
   const place = () => {
     const spectrum = hooks.spectrum();
@@ -167,10 +167,11 @@ export function createOptionsPanel(doc: Document, hooks: OptionsPanelHooks): Opt
     hooks.onBuildArea(next);
   };
   const inPanel = (node: EventTarget | null) => node instanceof win.Node && panel.contains(node);
-  // Registered before the game's key listeners (app.ts creates the panel first): a key whose target is in the
-  // panel reaches none of them. Its default action (moving the slider, pressing a button) still happens. Escape
-  // closes it wherever focus is, before the game sees the key, unless a dialog drawn above it (the peak
-  // explanation, whose listener runs first) has already taken that Escape.
+  // Registered before the game's key listeners (app.ts creates the panel first): a keydown or keypress whose target
+  // is in the panel reaches none of them; a keyup does, so a key held down in the drawing (Shift) is let go there.
+  // Its default action (moving the slider, pressing a button) still happens. Escape closes it wherever focus is,
+  // before the game sees the key, unless a dialog drawn above it (the peak explanation, whose listener runs first)
+  // has already taken that Escape.
   const onKeydown = (event: KeyboardEvent) => {
     if (!isOpen) return;
     if (event.key === "Escape" && !event.defaultPrevented) {
@@ -200,7 +201,6 @@ export function createOptionsPanel(doc: Document, hooks: OptionsPanelHooks): Opt
   slider.addEventListener("change", onSlider);
   buildSwitch.addEventListener("click", onSwitch);
   win.addEventListener("keydown", onKeydown, true);
-  win.addEventListener("keyup", onOtherKey, true);
   win.addEventListener("keypress", onOtherKey, true);
   for (const type of CLIPBOARD_EVENTS) win.addEventListener(type, onClipboard, true);
   doc.addEventListener("pointerdown", onPointerDown, true);
@@ -220,7 +220,6 @@ export function createOptionsPanel(doc: Document, hooks: OptionsPanelHooks): Opt
       slider.removeEventListener("change", onSlider);
       buildSwitch.removeEventListener("click", onSwitch);
       win.removeEventListener("keydown", onKeydown, true);
-      win.removeEventListener("keyup", onOtherKey, true);
       win.removeEventListener("keypress", onOtherKey, true);
       for (const type of CLIPBOARD_EVENTS) win.removeEventListener(type, onClipboard, true);
       doc.removeEventListener("pointerdown", onPointerDown, true);

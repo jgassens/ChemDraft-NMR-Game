@@ -18,9 +18,8 @@ export const DEFAULT_FIELD_MHZ = SPECTROMETER_MHZ;
 
 /** The build area is offered from this window width, CSS px. */
 export const BUILD_AREA_MIN_WIDTH = 1200;
-
-/** Whether Fragments mode can show the build area yet: until it can, the options panel does not show its switch. */
-export const BUILD_AREA_READY = false;
+/** Why the switch is disabled on a computer with a narrower window (optionsPanel.ts shows it). */
+export const BUILD_AREA_NARROW_REASON = `Needs a window at least ${BUILD_AREA_MIN_WIDTH} px wide`;
 
 /** A field the slider can set: a multiple of 50 from 100 to 1000 MHz. */
 export function isFieldMhz(value: unknown): value is number {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  BUILD_AREA_READY, BUILD_AREA_STORAGE_KEY, buildAreaOffer, DEFAULT_FIELD_MHZ, FIELD_STORAGE_KEY, isFieldMhz, loadBuildArea,
+  BUILD_AREA_NARROW_REASON, BUILD_AREA_STORAGE_KEY, buildAreaOffer, DEFAULT_FIELD_MHZ, FIELD_STORAGE_KEY, isFieldMhz, loadBuildArea,
   loadFieldMhz, saveBuildArea, saveFieldMhz
 } from "./options";
 
@@ -71,8 +71,8 @@ describe("the build area's storage", () => {
     expect(() => saveBuildArea(brokenStorage, true)).not.toThrow();
   });
 
-  it("is not shown until Fragments mode can show it", () => {
-    expect(BUILD_AREA_READY).toBe(false);
+  it("says why it is disabled in a narrower window", () => {
+    expect(BUILD_AREA_NARROW_REASON).toBe("Needs a window at least 1200 px wide");
   });
 });
 

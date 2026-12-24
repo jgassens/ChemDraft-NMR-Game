@@ -127,6 +127,16 @@ describe("the spectra at a field strength", () => {
     expect(Number(label.args[2])).toBeCloseTo(BASE_Y - top - 5, 0);
   });
 
+  it.each([[100], [400], [1000]])("puts a quartet's label above its highest line when zoomed to 1.6 ppm at %i MHz", field => {
+    const quartet = peak(4.12, 2, "q", [1]);
+    const window = { ppmMin: 3.3, ppmMax: 4.9 };
+    const calls = draw({ target: [], predicted: [quartet], fieldMhz: field, axisWindow: window });
+    const outer = 1.5 * 7.1 / field;
+    const top = Math.max(...lowerTrace(calls, window).filter(point => Math.abs(point.ppm - 4.12) <= outer + 0.01).map(point => point.height));
+    const label = calls.find(call => call.name === "fillText" && call.args[0] === multipletLabel(quartet))!;
+    expect(Number(label.args[2])).toBeCloseTo(BASE_Y - top - 5, 0);
+  });
+
   it("labels the peaks at every field on both nuclei, ¹³C drawn as at 400 MHz", () => {
     const labels = PEAKS.map(multipletLabel);
     for (const field of [100, 1000]) {

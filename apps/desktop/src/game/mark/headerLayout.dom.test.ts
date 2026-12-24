@@ -7,6 +7,9 @@ import { LANDSCAPE_PHONE_MAX_WIDTH, LANDSCAPE_PHONE_MEDIA_QUERY, UPRIGHT_PHONE_M
  * jsdom cannot measure layout, so these pin the structure the header's no-horizontal-scroll behaviour relies on
  * (measured in Chrome at 1440, 1280, 1024, 768 and 375 px): the bar and its groups wrap below 1024px and stay one
  * row from it, the items that give way keep their ids, and the stylesheet that hides them is the one in the markup.
+ * A solved problem's status group ("Spectrum Matched!", "Grace 7s", a score of 12500) was measured clear of
+ * #btn-next-problem from 1024 to 1920px with the status group fixed from 1180px and its match pill capped at 9.5rem
+ * from 1180 to 1599px, which cuts only a timed-out text ("Time's Up (Solve for 500 pts)").
  */
 describe("header layout", () => {
   const byId = (id: string) => document.getElementById(id)!;
@@ -59,12 +62,16 @@ describe("header layout", () => {
     return "";
   };
 
-  it("gives the problem hint a 220px floor from 1024px and mirrors its text in a title", () => {
+  it("gives the problem hint a 220px floor from 1180px, none from 1024 to 1179px, and mirrors its text in a title", () => {
     const desktop = media(1024);
     expect(desktop).toMatch(/#problem-hint-label \{ min-width: 220px; \}/);
     expect(desktop).toMatch(/\.hdr-problem-info \{ min-width: calc\(220px \+ 1rem\); \}/);
+    // From 1024 to 1179px the problem group gives the solved status group its room: the hint's floor goes, its group keeps 150px.
+    const narrowDesktop = block("(min-width: 1024px) and (max-width: 1179.98px)");
+    expect(narrowDesktop).toContain(".hdr-problem .hdr-problem-info { min-width: 150px; }");
+    expect(narrowDesktop).toContain(".hdr-problem #problem-hint-label { min-width: 0; }");
     const beforeLandscapePhone = style().split("@media (orientation: landscape)")[0];
-    expect(beforeLandscapePhone.replace(desktop, "")).not.toMatch(/#problem-hint-label \{[^}]*min-width/);
+    expect(beforeLandscapePhone.replace(desktop, "").replace(narrowDesktop, "")).not.toMatch(/#problem-hint-label \{[^}]*min-width/);
     const hint = byId("problem-hint-label");
     expect(hint.getAttribute("title")).toBe(hint.textContent!.trim());
   });
@@ -77,19 +84,32 @@ describe("header layout", () => {
     expect(css.replace(media(1024), "").replace(media(1280), "")).not.toMatch(/\.hdr-level \{[^}]*max-width: \d+(?:\.\d+)?(?:px|rem)/);
   });
 
-  it("keeps the match pill's text: the status group does not shrink from 1024px and the Drawn pill waits for 1440px", () => {
-    expect(media(1024)).toMatch(/\.hdr-status \{ flex-shrink: 0; \}/);
-    expect(style()).toMatch(/\.hdr-status > #match-pill \{[^}]*flex-shrink: 1/);
-    expect(media(1440)).toMatch(/\.hdr-drawn \{ display: flex; \}/);
+  it("fixes the status group from 1180px, caps its match pill up to 1599px, and the Drawn pill waits for 1536px", () => {
+    // Below 1180px the base rule's flex: 0 1 auto holds: nothing from 1024px fixes the status group's width.
+    expect(style()).toMatch(/\.hdr-status \{ flex: 0 1 auto;/);
+    expect(media(1024)).not.toMatch(/\.hdr-status \{[^}]*flex-shrink/);
+    expect(block("(min-width: 1024px) and (max-width: 1179.98px)")).not.toMatch(/\.hdr-status \{[^}]*flex-shrink/);
+    expect(media(1280)).not.toMatch(/\.hdr-status/);
+    expect(media(1180)).toMatch(/^ \.hdr-status \{ flex-shrink: 0; \} $/);
+    expect(block("(min-width: 1180px) and (max-width: 1599.98px)")).toMatch(/^ \.hdr-status > #match-pill \{ max-width: 9\.5rem; \} $/);
+    expect(media(1440)).toBe("");
+    expect(media(1600)).toBe("");
+    expect(media(1180) + block("(min-width: 1180px) and (max-width: 1599.98px)")).not.toContain("!important");
+    expect(style()).toMatch(/\.hdr-status > #match-pill \{[^}]*flex-shrink: 1; min-width: 5rem/);
+    expect(media(1536)).toMatch(/\.hdr-drawn \{ display: flex; \}/);
     expect(media(1280)).not.toMatch(/\.hdr-drawn/);
+    expect(media(1440)).not.toMatch(/\.hdr-drawn/);
   });
 
   it("hides the lower-priority items by breakpoint, not by removing them", () => {
     const css = style();
     expect(css).toMatch(/@media \(min-width: 1024px\)[^@]*\.hdr-drawn \{ display: none; \}[^@]*\.how-label \{ display: none; \}/);
     expect(css).toMatch(/@media \(min-width: 1280px\)[^@]*\.how-label \{ display: inline; \}/);
-    expect(css).toMatch(/@media \(min-width: 1440px\) \{ \.hdr-bar \.hdr-drawn \{ display: flex; \} \}/);
-    expect(css).toMatch(/@media \(min-width: 1536px\)[^@]*\.hdr-badge \{ display: inline-flex; \}/);
+    expect(css).toMatch(/@media \(min-width: 1536px\) \{ \.hdr-bar \.hdr-drawn \{ display: flex; \} \}/);
+    expect(css).toMatch(/@media \(min-width: 1800px\) \{ \.hdr-brand \.hdr-badge \{ display: inline-flex; \} \}/);
+    // Neither shows earlier.
+    expect(css).not.toMatch(/@media \(min-width: 1440px\)[^@]*\.hdr-drawn/);
+    expect(css).not.toMatch(/@media \(min-width: 1536px\)[^@]*\.hdr-badge/);
     expect(byId("drawn-formula-pill").classList.contains("hdr-drawn")).toBe(true);
     expect(document.querySelector(".hdr-badge")).not.toBeNull();
     expect(document.querySelector("#btn-how-to-play .how-label")).not.toBeNull();
@@ -109,8 +129,8 @@ describe("header layout", () => {
   };
   const px = (declarations: string, property: string) => Number(new RegExp(`(?:^|[\\s;{])${property}: (\\d+)px`).exec(declarations)?.[1] ?? NaN);
 
-  it("makes the gear's room from 1024 to 1099px as phones do, the Problem Setter link moving to the options panel", () => {
-    const narrowDesktop = block("(min-width: 1024px) and (max-width: 1099.98px)");
+  it("makes the gear's room from 1024 to 1179px as phones do, the Problem Setter link moving to the options panel", () => {
+    const narrowDesktop = block("(min-width: 1024px) and (max-width: 1179.98px)");
     expect(narrowDesktop).toContain(".hdr-bar .hdr-setter-link { display: none; }");
     expect(narrowDesktop).toContain(".options-panel .options-setter-row { display: flex; }");
     // Measured in a browser at 1024px with the gear and the link: the problem group 360px wide, needing 400.
@@ -124,8 +144,8 @@ describe("header layout", () => {
     const freed = link + helpGap + 2 * (20 - padding);
     expect([link, helpGap, padding, freed]).toEqual([32, 4, 16, 44]);
     expect(freed).toBeGreaterThanOrEqual(short);
-    // From 1100px the link is back at 20px padding: 76px more window than at 1024 pays for the 40 and the link's 36.
-    expect(1100 - 1024 - short - (link + helpGap)).toBeGreaterThanOrEqual(0);
+    // From 1180px the link is back at 20px padding: 156px more window than at 1024 pays for the 40 and the link's 36.
+    expect(1180 - 1024 - short - (link + helpGap)).toBeGreaterThanOrEqual(0);
     // Nothing else is hidden there.
     expect(narrowDesktop.replace(".hdr-bar .hdr-setter-link { display: none; }", "")).not.toMatch(/display: none|visibility/);
   });
@@ -149,7 +169,7 @@ describe("header layout", () => {
       expect([body.includes(hideLink), body.includes(showRow)], condition).toEqual([true, true]);
       expect(body.split("hdr-setter-link {").length + body.split("options-setter-row {").length, condition).toBe(4);
     }
-    expect(moving.map(({ condition }) => condition)).toContain("(min-width: 1024px) and (max-width: 1099.98px)");
+    expect(moving.map(({ condition }) => condition)).toContain("(min-width: 1024px) and (max-width: 1179.98px)");
     // Outside every block: the header link shown, the panel's row not.
     expect(outside).toMatch(/\.hdr-bar \.hdr-setter-link \{ display: inline-flex;/);
     expect(outside).toMatch(/\.options-panel \.options-setter-row \{ display: none;/);

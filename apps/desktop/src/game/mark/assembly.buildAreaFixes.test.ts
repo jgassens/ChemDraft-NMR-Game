@@ -104,22 +104,23 @@ describe("the build piece when the world's scale changes", () => {
 });
 
 describe("cards of one SMILES with other fixed hydrogens", () => {
-  it("anchors the start card on a switch, not a card of its SMILES with other hydrogens in the current piece", () => {
-    // [CH2]C cut: C* with 2 hydrogens (card 0) and C* with 3 (card 1); then O*.
+  it("are usable on a switch only as the page says: a spare one in the current piece leaves the start card anchored", () => {
+    // [CH2]C cut: C* with 2 hydrogens (card 0) and C* with 3 (card 1); then O*. For CO only card 1 is usable.
     const templates = [...generateFragments("[CH2]C"), templateFromSmiles("O", "O*")];
     expect(templates[0].smiles).toBe(templates[1].smiles);
-    expect(templates[0].atoms[0].hCount).not.toBe(templates[1].atoms[0].hCount);
+    expect(templates[0].atoms[0].hCount).toBe(2);
     const assembly = new FragmentAssembly();
     assembly.load(templates, area);
-    expect(assembly.join(port(1, 0), port(2, 0), area)).toBe(true);
-    expect(assembly.setBuildArea(0, area)).toBe(true);
-    expect(assembly.buildAnchor).toBe(0);
-    // An interchangeable card in the current piece is still taken.
-    const same = new FragmentAssembly();
-    same.load([templateFromSmiles("CH3", "C*"), templateFromSmiles("CH3", "C*"), templateFromSmiles("O", "O*")], area);
-    expect(same.join(port(1, 0), port(2, 0), area)).toBe(true);
-    expect(same.setBuildArea(0, area)).toBe(true);
-    expect(same.buildAnchor).toBe(1);
+    expect(assembly.join(port(0, 0), port(2, 0), area)).toBe(true);
+    expect(assembly.setBuildArea(1, area, [1, 2])).toBe(true);
+    expect(assembly.buildAnchor).toBe(2);
+    const spare = new FragmentAssembly();
+    spare.load(templates, area);
+    expect(spare.join(port(0, 0), port(2, 0), area)).toBe(true);
+    expect(spare.setBuildArea(1, area, [1])).toBe(true);
+    expect(spare.buildAnchor).toBe(1);
+    expect(spare.cluster(0)).toEqual(new Set([0, 2]));
+    expectZones(spare, area);
   });
 });
 
@@ -131,8 +132,8 @@ describe("switching the build area off before the first action", () => {
     const current = assembly.current;
     expect(current).not.toBeNull();
     expect(assembly.setBuildArea(3, area)).toBe(true);
-    expect(assembly.buildAnchor).toBe(3);
-    expect(assembly.current).toBe(3);
+    expect(assembly.buildAnchor).toBe(0);
+    expect(assembly.current).toBe(0);
     expect(assembly.awaitingFirstAction).toBe(true);
     expect(assembly.setBuildArea(null, area)).toBe(true);
     expect(assembly.current).toBe(current);
@@ -163,6 +164,33 @@ describe("a fill that fails in build mode", () => {
     expect(assembly.awaitingFirstAction).toBe(true);
     expect(assembly.untouched).toBe(true);
     expect(assembly.undoStack).toHaveLength(0);
+  });
+});
+
+describe("a change that fails in build mode", () => {
+  it("puts back the viewport the state was placed for", () => {
+    const assembly = built(cards("C(*)*", "[H]*", "[H]*"), 0, area);
+    const zones = assembly.buildAreaZones();
+    const join = assembly.join.bind(assembly);
+    vi.spyOn(assembly, "join").mockImplementationOnce((a, b, view) => join(a, b, view)).mockImplementationOnce(() => false);
+    expect(assembly.fillOpenValencesWithHydrogens(wide)).toBe(false);
+    expect(assembly.buildAreaZones()).toEqual(zones);
+    expectZones(assembly, area);
+  });
+});
+
+describe("the build piece in the last resort", () => {
+  it("goes to the top of its zone, not where it was dropped", () => {
+    const view = { width: 400, height: 45 };
+    const assembly = built(cards("O*", "C*"), 0, view);
+    const height = assembly.worldSize(view).height;
+    const top = assembly.buildAreaZones(view)!.build.minY;
+    expect(cardOf(assembly, 0).minY).toBeCloseTo(top, 5);
+    assembly.moveCluster(0, 0, 200);
+    assembly.endDrag(0, view);
+    expect(cardOf(assembly, 0).minY).toBeCloseTo(top, 5);
+    expect(assembly.worldSize(view).height).toBe(height);
+    expectZones(assembly, view);
   });
 });
 

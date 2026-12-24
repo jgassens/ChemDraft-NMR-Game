@@ -27,7 +27,7 @@ const PHONE_STEREO_PILL = `
  * flagged), the layer over the spectrum canvas for v17.7's solved-structure card (#spectrum-structure), and a
  * link to the tutors' Problem Setter (/builder/) on the splash screen and, so that it stays reachable once the
  * splash has gone, in the header beside How to play (an icon, labelled from 1536px; on phones and from 1024 to
- * 1099px a row at the foot of the options panel instead), and the options gear, the header's last item (from 640
+ * 1179px a row at the foot of the options panel instead), and the options gear, the header's last item (from 640
  * to 1023px shown at the first row's right end, after the Problem Setter link), with its panel (#options-panel,
  * optionsPanel.ts: the magnet field strength and the build area).
  * In Fragments mode the
@@ -60,9 +60,10 @@ export const MARK_BODY_HTML = `
     @media (max-width: 640px) { #btn-how-to-play { padding: 5px 7px; font-size: 12px; } #btn-how-to-play .how-label { display: none; } .tutorial-card { padding: 18px; } }
     /* Header bar (no page-level horizontal scroll). From 1024px the bar is one row and its lower-priority items give way:
        the level select truncates first (capped only from 1024px to 1279px, natural width above), the problem hint keeps a
-       220px floor (a hover title carries the full text if it is cut off), the match pill keeps its text, and the "Drawn:"
-       pill shows only from 1440px, the "How to play" label from 1280px, the subtitle badge from 1536px. Below 1024px the
-       bar and its groups wrap, so every control stays visible. No text is made smaller. */
+       220px floor from 1180px (a hover title carries the full text if it is cut off), the match pill gives way below
+       1180px and is capped at 9.5rem from 1180px to 1599px (its title keeps the whole text), and the "Drawn:" pill shows only from
+       1536px, the "How to play" label from 1280px, the subtitle badge from 1800px. Below 1024px the bar and its groups
+       wrap, so every control stays visible. No text is made smaller. */
     .hdr-bar { flex-wrap: wrap; row-gap: 6px; min-width: 0; max-width: 100%; box-sizing: border-box; }
     .hdr-bar > * { min-width: 0; max-width: 100%; }
     .hdr-brand { flex: 0 0 auto; }
@@ -82,7 +83,6 @@ export const MARK_BODY_HTML = `
     @media (min-width: 1024px) {
       .hdr-bar { flex-wrap: nowrap; }
       .hdr-problem, .hdr-status { flex-wrap: nowrap; }
-      .hdr-status { flex-shrink: 0; }
       .hdr-bar .hdr-drawn { display: none; }
       #btn-how-to-play .how-label { display: none; }
       .hdr-problem .hdr-level { max-width: 9rem; }
@@ -93,8 +93,13 @@ export const MARK_BODY_HTML = `
       #btn-how-to-play .how-label { display: inline; }
       .hdr-problem .hdr-level { max-width: none; }
     }
-    @media (min-width: 1440px) { .hdr-bar .hdr-drawn { display: flex; } }
-    @media (min-width: 1536px) { .hdr-brand .hdr-badge { display: inline-flex; } }
+    /* From 1180px the status group keeps its width, so no shorter status ("In Progress", "Tap to check") is drawn over
+       #btn-next-problem; up to 1599px the match pill is capped at 9.5rem, which cuts only the timed-out text
+       ("Time's Up (Solve for 500 pts)"). Below 1180px the group shrinks, its match pill giving way down to 5rem. */
+    @media (min-width: 1180px) { .hdr-status { flex-shrink: 0; } }
+    @media (min-width: 1180px) and (max-width: 1599.98px) { .hdr-status > #match-pill { max-width: 9.5rem; } }
+    @media (min-width: 1536px) { .hdr-bar .hdr-drawn { display: flex; } }
+    @media (min-width: 1800px) { .hdr-brand .hdr-badge { display: inline-flex; } }
     /* The tutors' Problem Setter (/builder/): a link on the splash screen, and one beside How to play at every size, so it
        stays reachable (and keyboard reachable) once the splash has gone: a 32px icon, labelled from 1536px. */
     .builder-link { align-items: center; min-height: 24px; text-decoration: underline; text-underline-offset: 3px; }
@@ -135,16 +140,20 @@ export const MARK_BODY_HTML = `
     .options-switch:disabled { opacity: .45; cursor: default; }
     .options-switch:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
     /* Only where the Problem Setter link leaves the header for the gear's room: on phones (the phone blocks) and
-       from 1024 to 1099px (below). Every block that hides the one shows the other. */
+       from 1024 to 1179px (below). Every block that hides the one shows the other. */
     .options-panel .options-setter-row { display: none; align-items: center; gap: 6px; min-height: 32px; margin-top: 4px; padding-top: 8px; border-top: 1px solid #f1f5f9; color: #4338ca; font-weight: 600; }
     .options-setter-row svg { width: 16px; height: 16px; flex-shrink: 0; }
-    /* From 1024px the header is one row, and up to 1099px the gear (32px and an 8px gap) leaves the problem group
-       40px short of its least width. As on phones the Problem Setter link leaves for the panel (its 32px and the 4px
-       gap before it), and the bar's side padding goes from 20px to 16px: 44px. */
-    @media (min-width: 1024px) and (max-width: 1099.98px) {
+    /* From 1024px the header is one row, and up to 1179px the gear (32px and an 8px gap) leaves the problem group
+       40px short of its least width, and a solved problem's status group ("Spectrum Matched!", "Grace 7s", a five
+       digit score) more. As on phones the Problem Setter link leaves for the panel (its 32px and the 4px gap before
+       it), and the bar's side padding goes from 20px to 16px: 44px. The status group shrinks below 1180px (above),
+       and the problem group gives up the hint's floor down to 150px, so the status group never covers it. */
+    @media (min-width: 1024px) and (max-width: 1179.98px) {
       .hdr-bar { padding-left: 16px; padding-right: 16px; }
       .hdr-bar .hdr-setter-link { display: none; }
       .options-panel .options-setter-row { display: flex; }
+      .hdr-problem .hdr-problem-info { min-width: 150px; }
+      .hdr-problem #problem-hint-label { min-width: 0; }
     }
     /* From 640 to 1023px the header wraps: brand at the left of the first row, How to play, the Problem Setter link
        and the gear at its right, the problem and status groups on the rows below. A zero-height item ends the first
@@ -547,10 +556,10 @@ export const MARK_BODY_HTML = `
     <div id="options-build-row" class="options-row" hidden>
       <div class="options-switch-line">
         <span id="options-build-label" class="options-switch-label">Build area</span>
-        <button id="options-build" class="options-switch" type="button" role="switch" aria-checked="false" aria-labelledby="options-build-label" aria-describedby="options-build-help options-build-note"></button>
+        <button id="options-build" class="options-switch" type="button" role="switch" aria-checked="false" aria-labelledby="options-build-label" aria-describedby="options-build-help"></button>
       </div>
-      <p id="options-build-help" class="options-help">Build in a space of its own, starting from the first fragment.</p>
-      <p id="options-build-note" class="options-note" hidden>Needs a window at least 1200 px wide</p>
+      <p id="options-build-help" class="options-help">Build in a space of its own, from the starting fragment.</p>
+      <p id="options-build-note" class="options-note" hidden></p>
     </div>
     <a id="options-setter-link" class="builder-link options-setter-row" href="/builder/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>Problem Setter</a>
   </section>

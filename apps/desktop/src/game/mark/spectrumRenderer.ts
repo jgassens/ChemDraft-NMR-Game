@@ -9,7 +9,7 @@
  * magnet field (options.ts) both traces are drawn from sticks rebuilt at that field with ¹H lines of the same
  * width in Hz; above 400 MHz a line is narrower than the 4,800-point grid, so every stick is sampled exactly
  * there too, in the full view as when zoomed; below 400 MHz a ¹H label looks for its peak's height over a ppm
- * width scaled by 400 / field.
+ * width scaled by 400 / field and, zoomed, at least as wide as its own multiplet.
  */
 import type { PeakAssignment } from "./assignments";
 import { multipletCount, multipletLabel, multipletsAtField, SPECTROMETER_MHZ, type MarkMultiplet } from "./multiplets";
@@ -599,7 +599,9 @@ export function renderDualSpectra(canvas: HTMLCanvasElement, view: SpectrumView)
       const x = ppmToX(m.shift);
       let localMaxVal = 0;
       if (exactSticks) {
-        const radius = labelReach * (ppmMax - ppmMin) / (N - 1);
+        // Zoomed, the search also reaches the multiplet's outermost line, so its label stands above all of them.
+        const spread = zoomed ? Math.max(0, ...m.sticks.map(stick => Math.abs(stick.ppm - m.shift))) : 0;
+        const radius = Math.max(labelReach * (ppmMax - ppmMin) / (N - 1), spread);
         for (let k = 0; k < samples.length; k++) {
           if (Math.abs(samples[k] - m.shift) <= radius && intensities[k] > localMaxVal) localMaxVal = intensities[k];
         }
