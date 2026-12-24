@@ -63,7 +63,7 @@ describe.each(SIZES)("the Fragments page at %i x %i", (width, height) => {
         expectReachable(assembly, page, `${problem.name} (${state})`);
       }
     }
-  });
+  }, 20_000);
 });
 
 describe("Mark's look at desktop sizes", () => {

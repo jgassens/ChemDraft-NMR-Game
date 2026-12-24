@@ -5,6 +5,7 @@ import type { BuildAreaOffer } from "./options";
 import {
   createOptionsPanel, OPTIONS_MORE_HEIGHT, OPTIONS_PANEL_MIN_HEIGHT, optionsPanelPlacement, type OptionsPanel, type OptionsPanelHooks, type PanelRect
 } from "./optionsPanel";
+import { cascaded, pageRules } from "./testCascade";
 
 const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const gear = () => byId<HTMLButtonElement>("btn-options");
@@ -487,6 +488,81 @@ describe("the options panel", () => {
       button.focus();
       expect(panelElement().scrollTop).toBe(0);
     });
+  });
+
+  describe("focus on a control that goes", () => {
+    const debugSwitch = () => byId<HTMLButtonElement>("options-debug");
+
+    it("moves to the panel when a style rule hides its row (Debug, the window now a phone's)", () => {
+      gear().click();
+      debugSwitch().focus();
+      panel.refresh();
+      expect(document.activeElement).toBe(debugSwitch());
+      byId("options-debug-row").style.display = "none";
+      panel.reposition();
+      expect(document.activeElement).toBe(panelElement());
+      // So the next key and paste still stop there.
+      key(document.activeElement!, "1");
+      expect(shortcut).not.toHaveBeenCalled();
+    });
+
+    it("moves to the panel when the browser has already dropped it to the page", () => {
+      gear().click();
+      debugSwitch().focus();
+      byId("options-debug-row").style.display = "none";
+      debugSwitch().blur();
+      expect(document.activeElement).toBe(document.body);
+      panel.refresh();
+      expect(document.activeElement).toBe(panelElement());
+    });
+
+    it.each(["hidden", "needs-wider-window"] as const)("moves to the panel when the build area is no longer offered (%s)", next => {
+      gear().click();
+      buildSwitch().focus();
+      offer = next;
+      panel.refresh();
+      expect(document.activeElement).toBe(panelElement());
+    });
+
+    it("stays where it is outside the panel, and is not taken back once it has left", () => {
+      gear().click();
+      debugSwitch().focus();
+      const level = byId<HTMLSelectElement>("level-select");
+      level.focus();
+      byId("options-debug-row").style.display = "none";
+      panel.refresh();
+      expect(document.activeElement).toBe(level);
+      level.blur();
+      panel.refresh();
+      expect(document.activeElement).toBe(document.body);
+      // Nor by a panel that is closed.
+      buildSwitch().focus();
+      panel.close();
+      offer = "hidden";
+      panel.refresh();
+      expect(document.activeElement).not.toBe(panelElement());
+    });
+  });
+
+  it("fits whole above the spectrum at 375 x 667 without a loaded file's name", () => {
+    const rules = pageRules();
+    const viewport = { width: 375, height: 667 };
+    const value = (element: Element, property: string) => cascaded(element, property, viewport, rules)!;
+    const pxs = (element: Element, property: string) => value(element, property).split(/\s+/).map(parseFloat);
+    const line = (size: number) => size * 1.4;
+    expect(value(panelElement(), "line-height")).toBe("1.4");
+    const [title] = panelElement().getElementsByTagName("h2");
+    const rows = [...panelElement().querySelectorAll<HTMLElement>(".options-row")]
+      .filter(row => row.id !== "options-build-row" && value(row, "display") !== "none");
+    expect(rows).toHaveLength(4);
+    const help = (lines: number) => pxs(byId("options-field-help"), "margin")[0] + lines * line(12);
+    // Measured at this width: the field's help wraps to two lines, the problem file's to three.
+    const contents = 32 + (line(13) + 32 + help(2)) + (line(13) + help(3) + 6 + 32) + (32 + help(1));
+    const height = 2 + pxs(panelElement(), "padding")[0] + line(14) + pxs(title, "margin")[2] +
+      rows.reduce((sum, row) => sum + 1 + 2 * pxs(row, "padding")[0], 0) + contents + 4;
+    const placed = optionsPanelPlacement("upright-phone", viewport,
+      { left: 0, top: 0, right: 375, bottom: 56 }, { left: 339, top: 12, right: 371, bottom: 44 }, { left: 8, top: 449, right: 367, bottom: 659 });
+    expect(height).toBeLessThanOrEqual(placed.maxHeight);
   });
 
   it("is placed by optionsPanelPlacement for the layout, clear of the spectrum", () => {

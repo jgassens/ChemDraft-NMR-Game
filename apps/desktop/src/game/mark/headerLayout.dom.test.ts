@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { LEVELS } from "./levels";
 import { MARK_BODY_HTML } from "./markup";
-import { LANDSCAPE_PHONE_MAX_WIDTH, LANDSCAPE_PHONE_MEDIA_QUERY, UPRIGHT_PHONE_MAX_WIDTH } from "./phoneLayout";
+import { cascaded, cascadedPx, mediaMatches, pageRules, type StyleRule, type Viewport } from "./testCascade";
 
 /**
  * jsdom cannot measure layout, so these pin the structure the header's no-horizontal-scroll behaviour relies on:
@@ -158,22 +158,109 @@ describe("header layout", () => {
     }
   });
 
-  it("puts the gear at the right end of the first row from 640 to 1023px", () => {
-    const wrapping = block("(min-width: 640px) and (max-width: 1023.98px)");
-    const notSideways = block(`not all and ${LANDSCAPE_PHONE_MEDIA_QUERY}`, `@media (min-width: 640px) and (max-width: 1023.98px) {${wrapping}}`);
-    expect(notSideways).not.toBe("");
-    // An upright phone is narrower than 640px; a sideways phone (up to 950px) keeps its one-row header.
-    expect(UPRIGHT_PHONE_MAX_WIDTH).toBeLessThan(640);
-    expect(LANDSCAPE_PHONE_MAX_WIDTH).toBeGreaterThanOrEqual(640);
-    expect(notSideways).toContain('.hdr-bar::after { content: ""; order: 1; flex: 0 0 100%; height: 0; }');
-    expect(notSideways).toContain(".hdr-bar .hdr-options { margin-left: auto; }");
-    expect(notSideways).toContain(".hdr-problem, .hdr-status { order: 2; margin-top: 6px; }");
-    expect(notSideways).toContain(".hdr-bar { row-gap: 0; }");
-    // The order drawn: the header's children by their order (stable), the row's end (order 1) after the gear.
-    const orderOf = (element: Element) => (element.matches(".hdr-problem, .hdr-status") ? 2 : 0);
-    const drawn = [...document.querySelector("header")!.children].map((element, index) => ({ element, index }))
-      .sort((a, b) => orderOf(a.element) - orderOf(b.element) || a.index - b.index).map(({ element }) => element);
-    expect(drawn.map(element => element.id || element.className.split(" ")[0])).toEqual(["hdr-brand", "btn-options", "hdr-problem", "hdr-status"]);
+  /** Each kind of header at a viewport, by the cascade: whether the bar wraps, and where the gear is drawn. */
+  const headerAt = (viewport: Viewport, rules: StyleRule[]) => {
+    const header = document.querySelector("header")!;
+    const orderOf = (element: Element) => Number(cascaded(element, "order", viewport, rules) ?? 0);
+    const rowEnd = rules.find(rule => rule.selectors.includes(".hdr-bar::after"))!;
+    return {
+      wraps: cascaded(header, "flex-wrap", viewport, rules) === "wrap",
+      endsRow: mediaMatches(rowEnd.media!, viewport),
+      gearMargin: cascaded(byId("btn-options"), "margin-left", viewport, rules),
+      drawn: [...header.children].map((element, index) => ({ element, index }))
+        .sort((x, y) => orderOf(x.element) - orderOf(y.element) || x.index - y.index).map(({ element }) => element.id || element.className.split(" ")[0])
+    };
+  };
+
+  it("puts the gear at the right end of the first row wherever the header wraps, with no gap between the ranges", () => {
+    const rules = pageRules();
+    const rowEnd = rules.filter(rule => rule.selectors.includes(".hdr-bar::after"));
+    expect(rowEnd).toHaveLength(1);
+    expect(rowEnd[0].declarations.map(({ property, value }) => `${property}: ${value}`)).toEqual(['content: ""', "order: 1", "flex: 0 0 100%", "height: 0"]);
+    const wrapped = [
+      [600.5, 800], [601, 800], [620, 800], [639, 800], [639.5, 800], [640, 800], [768, 1024], [1023, 700], [1023.98, 700], [1023.99, 700],
+      // Wider than high, so no upright phone, and too high for a sideways one.
+      [590, 520], [600, 500.5], [950.5, 480], [951, 480]
+    ];
+    for (const [width, height] of wrapped) {
+      const at = headerAt({ width, height }, rules);
+      expect(at, `${width} x ${height}`).toEqual({
+        wraps: true, endsRow: true, gearMargin: "auto", drawn: ["hdr-brand", "btn-options", "hdr-problem", "hdr-status"]
+      });
+    }
+    // One row: the gear is last as it stands in the markup.
+    for (const [width, height] of [[375, 667], [600, 800], [568, 320], [667, 375], [950, 500], [1024, 700], [1440, 900]]) {
+      const at = headerAt({ width, height }, rules);
+      expect(at, `${width} x ${height}`).toEqual({
+        wraps: false, endsRow: false, gearMargin: undefined, drawn: ["hdr-brand", "hdr-problem", "hdr-status", "btn-options"]
+      });
+    }
+  });
+
+  describe("on a sideways phone, at the longest texts", () => {
+    const rules = pageRules();
+    const mono = (text: string, size = 12) => text.length * 0.6 * size;
+    /** The widths of the header's items at a viewport, by the page's rules and the fonts' advances (Inter in em, "SCORE" with room for any system font). */
+    const layOut = (width: number, height: number) => {
+      const viewport = { width, height };
+      const of = (element: Element, property: string) => cascadedPx(element, property, viewport, rules);
+      const side = (element: Element) => 2 * parseFloat(cascaded(element, "padding", viewport, rules)!.split(/\s+/)[1]);
+      const header = document.querySelector("header")!;
+      const problem = document.querySelector(".hdr-problem")!;
+      const info = document.querySelector(".hdr-problem-info")!;
+      const timer = document.querySelector(".hdr-status > div")!;
+      const score = byId("score-display").previousElementSibling!;
+      const scoreShown = cascaded(score, "display", viewport, rules) !== "none";
+      const timerGap = of(timer, "gap");
+      const timerWidth = side(timer) + 2 + 13 + timerGap + (14 + 4 + mono("Grace 10s")) + timerGap + 1 + timerGap + (scoreShown ? 38 + 4 : 0) + mono("12,500");
+      const counter = 8.045 * 11 + "PROBLEM 12 / 12".length * 0.05 * 11;
+      const formula = 12 + 2 + mono("C10H12O2");
+      const level = byId("level-select");
+      const fixed = side(problem) + 2 + 3 * of(problem, "gap") + of(byId("btn-prev-problem"), "width") + of(byId("btn-next-problem"), "width") + side(info) + 6 + formula;
+      // The status group is no box of its own: the bar's items are the problem group, its two pills and the gear.
+      let short = fixed + of(level, "width") + counter + timerWidth + of(byId("match-pill"), "min-width") -
+        (width - side(header) - 3 * of(header, "gap") - of(byId("btn-options"), "width"));
+      const matchText = Math.max(0, -short);
+      const levelWidth = of(level, "width") - Math.min(Math.max(0, short), of(level, "width") - of(level, "min-width"));
+      short -= of(level, "width") - levelWidth;
+      return { scoreShown, matchText, levelWidth, counterLeft: counter - Math.max(0, short), counter };
+    };
+
+    it("gives way in order: the match pill's text, SCORE, the level menu, the problem's number; the formula never", () => {
+      // Nothing is left over once each has given what it may, so nothing overlaps.
+      for (const width of [568, 576, 590, 620, 636, 640, 667, 689, 690, 720, 750, 844, 950]) {
+        const at = layOut(width, Math.min(500, Math.round(width * 0.5)));
+        expect(at.counterLeft, `${width}px`).toBeGreaterThan(at.counter * 0.75);
+        if (at.levelWidth < 112) expect([at.matchText, at.scoreShown], `${width}px`).toEqual([0, false]);
+        if (at.counterLeft < at.counter) expect(at.levelWidth, `${width}px`).toBe(52);
+      }
+      expect(layOut(568, 320).scoreShown).toBe(false);
+      expect(layOut(667, 375)).toMatchObject({ scoreShown: false, levelWidth: 112 });
+      expect(layOut(667, 375).counterLeft).toBe(layOut(667, 375).counter);
+      expect(layOut(690, 375)).toMatchObject({ scoreShown: true, levelWidth: 112 });
+      expect(layOut(844, 390).matchText).toBeGreaterThan(65);
+    });
+
+    it("cuts what gives way inside its own box and keeps the arrows, the gear, the clock and the formula", () => {
+      const viewport = { width: 568, height: 320 };
+      const of = (element: Element, property: string) => cascaded(element, property, viewport, rules);
+      const timer = document.querySelector(".hdr-status > div")!;
+      const row = byId("problem-counter").parentElement!;
+      expect(of(document.querySelector(".hdr-status")!, "display")).toBe("contents");
+      expect(of(document.querySelector(".hdr-problem")!, "flex")).toBe("1 1 auto");
+      // Far above the 1 of the item that gives way next, so that takes under a hundredth of a pixel meanwhile.
+      for (const id of ["match-pill", "level-select"]) expect(Number(of(byId(id), "flex-shrink")), id).toBeGreaterThanOrEqual(100_000);
+      for (const element of [timer, byId("btn-prev-problem"), byId("btn-next-problem"), byId("target-formula-badge"), byId("match-dot")]) {
+        expect(of(element, "flex-shrink"), element.id).toBe("0");
+      }
+      expect(of(byId("btn-options"), "flex")).toBe("0 0 auto");
+      for (const id of ["btn-prev-problem", "btn-next-problem", "btn-options"]) expect(of(byId(id), "width"), id).toBe("40px");
+      expect(of(row.parentElement!, "min-width")).toBe("0");
+      expect(of(row.parentElement!.firstElementChild!, "overflow")).toBe("hidden");
+      for (const id of ["problem-counter", "match-text"]) {
+        expect([of(byId(id), "min-width"), of(byId(id), "overflow"), of(byId(id), "text-overflow"), of(byId(id), "white-space")], id).toEqual(["0", "hidden", "ellipsis", "nowrap"]);
+      }
+    });
   });
 
   it("keeps every header id the game and the tutorial use", () => {

@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MARK_BODY_CLASS, MARK_BODY_HTML } from "./markup";
 import { LANDSCAPE_PHONE_MEDIA_QUERY, UPRIGHT_PHONE_MEDIA_QUERY } from "./phoneLayout";
+import { createOptionsPanel, type OptionsPanel } from "./optionsPanel";
+import { cascaded, pageRules } from "./testCascade";
 
 it("sizes the body to the dynamic viewport height, with the static viewport height as fallback", () => {
   document.body.className = MARK_BODY_CLASS;
@@ -170,5 +172,53 @@ describe("the links to the Problem Setter", () => {
     // One rule shows it and no width's rules hide it or its row.
     expect(document.querySelector("style")!.textContent!.match(/(setter-link|options-row)[^{,]*\{[^}]*display: none/g)).toEqual([expect.stringContaining("options-row[hidden]")]);
     expect([...document.querySelectorAll('a[href="/builder/"]')].map(element => element.id)).toEqual(["splash-builder-link", "options-setter-link"]);
+  });
+});
+
+describe("the controls in the options panel", () => {
+  const PHONES = [{ width: 375, height: 667 }, { width: 667, height: 375 }];
+  const OTHERS = [{ width: 620, height: 800 }, { width: 768, height: 1024 }, { width: 1100, height: 800 }, { width: 1440, height: 900 }];
+  let panel: OptionsPanel;
+  beforeEach(() => {
+    document.body.innerHTML = MARK_BODY_HTML;
+    // Dismissed as app.ts dismisses it.
+    const splash = document.getElementById("splash-screen")!;
+    splash.dataset.dismissed = "true";
+    splash.classList.add("opacity-0", "pointer-events-none", "hidden");
+    panel = createOptionsPanel(document, {
+      fieldMhz: () => 100, onField: () => undefined, buildArea: () => false, onBuildArea: () => undefined, buildAreaOffer: () => "offered",
+      loadedFile: () => null, debug: () => false, onDebug: () => undefined, layout: () => "desktop", spectrum: () => null
+    });
+    panel.open();
+  });
+  afterEach(() => {
+    panel.dispose();
+    document.body.innerHTML = "";
+  });
+
+  it.each([
+    ["btn-how-to-play", [...PHONES, ...OTHERS]],
+    ["btn-load-structures", [...PHONES, ...OTHERS]],
+    ["options-setter-link", [...PHONES, ...OTHERS]],
+    // The debug panel it shows is not on phones.
+    ["options-debug", OTHERS]
+  ])("lets #%s be reached and focused once the splash has gone", (id, viewports) => {
+    const control = document.getElementById(id)!;
+    expect(control.closest("#options-panel")).not.toBeNull();
+    expect(control.closest('#splash-screen, [hidden], [inert], [aria-hidden="true"]')).toBeNull();
+    // In the tab order: a button or a link with an href, nothing taking it out.
+    expect(control.matches("button:not(:disabled), a[href]")).toBe(true);
+    expect(control.hasAttribute("tabindex")).toBe(false);
+    control.focus();
+    expect(document.activeElement).toBe(control);
+    // No width's rules hide it or anything it is in.
+    const rules = pageRules();
+    for (const viewport of viewports) {
+      for (let element: Element | null = control; element; element = element.parentElement) {
+        const at = `${element.id || element.className} at ${viewport.width} x ${viewport.height}`;
+        expect(cascaded(element, "display", viewport, rules), at).not.toBe("none");
+        expect(cascaded(element, "visibility", viewport, rules) ?? "visible", at).toBe("visible");
+      }
+    }
   });
 });

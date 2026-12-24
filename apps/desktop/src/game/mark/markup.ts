@@ -26,7 +26,7 @@ const PHONE_STEREO_PILL = `
  * #fragment-overlay above it), a question bank notice (#bank-notice: entries a loaded bank left out or
  * flagged), the layer over the spectrum canvas for v17.7's solved-structure card (#spectrum-structure), a
  * link to the tutors' Problem Setter (/builder/) on the splash screen, and the options gear, the header's last item
- * (from 640 to 1023px at the first row's right end), with its panel (#options-panel, optionsPanel.ts): How to play,
+ * (at the first row's right end wherever the header wraps), with its panel (#options-panel, optionsPanel.ts): How to play,
  * the magnet field strength, the build area, loading a structures.js, the Problem Setter and the debug panel's switch.
  * In Fragments mode the page places the viewport, the toolbar, the mode switch, the notices, the congratulations card and the
  * spectrum panel so that none of them covers the fragments (fragmentLayout.ts); the toolbar and the notices
@@ -109,8 +109,8 @@ export const MARK_BODY_HTML = `
     .options-panel:focus { outline: none; }
     .options-panel:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
     .options-panel::after { content: ""; display: block; height: 4px; }
-    .options-panel h2 { margin: 0 0 8px; font-size: 14px; font-weight: 700; }
-    .options-row { padding: 8px 0; border-top: 1px solid #f1f5f9; }
+    .options-panel h2 { margin: 0 0 6px; font-size: 14px; font-weight: 700; }
+    .options-row { padding: 7px 0; border-top: 1px solid #f1f5f9; }
     .options-row[hidden] { display: none; }
     .options-row label, .options-row h3, .options-switch-label { font-size: 13px; font-weight: 600; }
     .options-button { box-sizing: border-box; min-height: 32px; padding: 4px 12px; border: 1px solid #c7d2fe; border-radius: 8px; background: white; color: #4338ca; font-size: 13px; font-weight: 600; cursor: pointer; }
@@ -139,16 +139,18 @@ export const MARK_BODY_HTML = `
     .options-more[hidden] { display: none; }
     .options-more > span { position: absolute; left: -14px; right: -14px; bottom: 0; display: flex; align-items: flex-end; justify-content: center; box-sizing: border-box; height: 36px; padding-bottom: 3px; background: linear-gradient(to bottom, rgba(255, 255, 255, 0), white 65%); color: #4338ca; }
     .options-more svg { width: 16px; height: 16px; }
-    /* From 640 to 1023px the header wraps: brand at the left of the first row, the gear at its right, the problem
-       and status groups on the rows below. A zero-height item ends the first
-       row; with no row gap, a top margin keeps the 6px between rows that its empty row would otherwise double. Not
-       on a sideways phone, whose header is one row. */
-    @media (min-width: 640px) and (max-width: 1023.98px) {
+    /* Wherever the header wraps, brand at the left of the first row, the gear at its right, the problem and status
+       groups on the rows below. A zero-height item ends the first row; with no row gap, a top margin keeps the 6px
+       between rows that its empty row would otherwise double. The queries are the negations of the three one-row
+       headers' (from 1024px, and a phone either way up), so no width, a fractional one included, falls between them. */
+    @media not all and (min-width: 1024px) {
       @media not all and ${LANDSCAPE_PHONE_MEDIA_QUERY} {
-        .hdr-bar { row-gap: 0; }
-        .hdr-bar::after { content: ""; order: 1; flex: 0 0 100%; height: 0; }
-        .hdr-bar .hdr-options { margin-left: auto; }
-        .hdr-problem, .hdr-status { order: 2; margin-top: 6px; }
+        @media not all and ${UPRIGHT_PHONE_MEDIA_QUERY} {
+          .hdr-bar { row-gap: 0; }
+          .hdr-bar::after { content: ""; order: 1; flex: 0 0 100%; height: 0; }
+          .hdr-bar .hdr-options { margin-left: auto; }
+          .hdr-problem, .hdr-status { order: 2; margin-top: 6px; }
+        }
       }
     }
     /* Every tool is a compact circular icon; its accessible name and tooltip keep the written label. */
@@ -170,19 +172,28 @@ export const MARK_BODY_HTML = `
       /* Draw only: Fragments mode sizes the spectrum panel itself (fragmentLayout.ts). */
       #workspace-container:has(#draw-toolbar:not(.hidden)) #spectrum-panel { height: min(315px, calc(100% - 124px)); max-height: calc(100% - 124px); }
     }
-    /* Sideways phones: one 44px header, then a 55/45 board/spectrum split with no page scrolling. */
+    /* Sideways phones: one 44px header, then a 55/45 board/spectrum split with no page scrolling. When the header's
+       texts are long, its items give way one after the other, each by a shrink factor that leaves the next all but
+       untouched: the match pill's text (down to its dot), the word SCORE (under 690px), the level menu (112 to
+       52px), then the problem's number, cut with an ellipsis. The status group's two pills are items of the bar
+       itself, so that the match pill gives way before the problem group. */
     @media ${LANDSCAPE_PHONE_MEDIA_QUERY} {
       .hdr-bar { box-sizing: border-box; height: 44px; min-height: 44px; max-height: 44px; padding: 2px 6px; flex-wrap: nowrap; gap: 4px; overflow: hidden; }
       .hdr-brand, .hdr-bar .hdr-drawn { display: none; }
       .hdr-problem { flex: 1 1 auto; flex-wrap: nowrap; gap: 2px; padding: 2px 4px; border-radius: 8px; }
       .hdr-problem > div:not(.hdr-problem-info) { display: none; }
-      .hdr-problem .hdr-problem-info { flex: 1 1 118px; min-width: 0; padding: 0 2px; }
+      .hdr-problem .hdr-problem-info { flex: 1 1 auto; min-width: 0; padding: 0 2px; }
+      .hdr-problem-info > div:first-child { overflow: hidden; }
+      #problem-counter { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #target-formula-badge { flex-shrink: 0; }
       .hdr-problem #problem-hint-label { min-width: 0; max-width: 154px; }
-      #level-select { width: 112px; min-width: 52px; max-width: 112px; padding: 2px 4px; }
+      #level-select { flex-shrink: 100000; width: 112px; min-width: 52px; max-width: 112px; padding: 2px 4px; }
       #btn-prev-problem, #btn-next-problem { width: 40px; height: 40px; flex-basis: 40px; }
-      .hdr-status { flex: 0 1 auto; flex-wrap: nowrap; gap: 4px; }
+      .hdr-status { display: contents; }
       .hdr-status > div:first-child { gap: 4px; padding: 2px 5px; border-radius: 8px; }
-      .hdr-status > #match-pill { min-width: 0; max-width: 112px; padding: 2px 6px; }
+      /* 22px: the dot, the padding and the border. */
+      .hdr-status > #match-pill { flex-shrink: 100000; min-width: 22px; max-width: 112px; padding: 2px 6px; }
+      #match-dot { flex-shrink: 0; }
       #match-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .hdr-bar .hdr-options { width: 40px; min-width: 40px; height: 40px; }
       #workspace-container { flex: 1 1 0%; height: auto; min-height: 0; overflow: hidden; }
@@ -263,6 +274,7 @@ export const MARK_BODY_HTML = `
       #tutorial-demo { flex-shrink: 0; max-height: 56px !important; }
       .tutorial-actions { flex-shrink: 0; gap: 6px; margin-top: 8px; }
       .tutorial-actions button { padding: 6px 8px; }
+      @media (max-width: 689px) { .hdr-status > div:first-child > div:last-child > span:first-child { display: none; } }
       /* Under 280px tall: Draw's rail in three columns of five (it fits from 216px), under 216px in four of four. */
       @media (max-height: 279px) {
         #draw-toolbar { width: 106px; max-width: 106px; height: 170px; grid-template-columns: repeat(3, 32px); }
@@ -505,7 +517,7 @@ export const MARK_BODY_HTML = `
       </div>
     </div>
 
-    <!-- Options (optionsPanel.ts): the header's last item, at the first row's right end from 640 to 1023px. -->
+    <!-- Options (optionsPanel.ts): the header's last item, at the first row's right end wherever the header wraps. -->
     <button id="btn-options" class="hdr-options" type="button" aria-label="Options" title="Options" aria-haspopup="dialog" aria-expanded="false" aria-controls="options-panel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M19.1 9.2 L21.8 10.0 L21.8 14.0 L19.1 14.8 L19.0 15.0 L20.3 17.6 L17.6 20.3 L15.0 19.0 L14.8 19.1 L14.0 21.8 L10.0 21.8 L9.2 19.1 L9.0 19.0 L6.4 20.3 L3.7 17.6 L5.0 15.0 L4.9 14.8 L2.2 14.0 L2.2 10.0 L4.9 9.2 L5.0 9.0 L3.7 6.4 L6.4 3.7 L9.0 5.0 L9.2 4.9 L10.0 2.2 L14.0 2.2 L14.8 4.9 L15.0 5.0 L17.6 3.7 L20.3 6.4 L19.0 9.0Z"/><circle cx="12" cy="12" r="3.2"/></svg></button>
   </header>
 

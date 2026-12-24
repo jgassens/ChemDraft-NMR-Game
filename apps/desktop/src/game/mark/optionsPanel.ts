@@ -8,7 +8,8 @@
  * the drawing. It is placed clear of the spectrum: under the gear on a computer or tablet, full width under the
  * header on an upright phone, over the board on a sideways phone, and scrolls inside itself when the window is short:
  * a cue at its foot (#options-more) shows while there is more below, and a row reached with the keyboard is
- * scrolled into view, clear of that cue.
+ * scrolled into view, clear of that cue. Should the control that has focus be hidden or disabled while the panel is
+ * open (the window changed size), the panel itself takes focus.
  */
 import { BUILD_AREA_NARROW_REASON, isFieldMhz, type BuildAreaOffer } from "./options";
 
@@ -121,6 +122,8 @@ export function createOptionsPanel(doc: Document, hooks: OptionsPanelHooks): Opt
   let isOpen = false;
   /** Whether the last key or press on the page was a key: only then does a focused row scroll into view here. */
   let byKeyboard = false;
+  /** What in the panel has focus, or had it when it was last lost to nothing: a browser drops focus from a hidden control. */
+  let focused: HTMLElement | null = null;
 
   const showField = (fieldMhz: number) => {
     slider.value = String(fieldMhz);
@@ -147,6 +150,19 @@ export function createOptionsPanel(doc: Document, hooks: OptionsPanelHooks): Opt
     // A fraction of a pixel may be left at the end of a zoomed page.
     more.hidden = panel.scrollHeight - panel.clientHeight - panel.scrollTop <= 1;
   };
+  /** Whether focus can stay on a control of the panel: neither disabled nor hidden, by an attribute or by a style rule. */
+  const focusable = (control: HTMLElement) => {
+    if (control.matches(":disabled")) return false;
+    for (let element: HTMLElement | null = control; element && element !== panel; element = element.parentElement) {
+      if (win.getComputedStyle(element).display === "none") return false;
+    }
+    return true;
+  };
+  const keepFocus = () => {
+    const active = doc.activeElement;
+    if (!focused || (active && active !== doc.body && active !== focused) || focusable(focused)) return;
+    panel.focus({ preventScroll: true });
+  };
   const place = () => {
     const spectrum = hooks.spectrum();
     const spectrumRect = spectrum && !spectrum.classList.contains("hidden") ? rectOf(spectrum) : null;
@@ -155,6 +171,7 @@ export function createOptionsPanel(doc: Document, hooks: OptionsPanelHooks): Opt
       left: `${where.left}px`, top: `${where.top}px`, right: "auto", width: `${where.width}px`, maxHeight: `${where.maxHeight}px`
     });
     showMore();
+    keepFocus();
   };
   const refresh = () => {
     showField(hooks.fieldMhz());
@@ -178,6 +195,7 @@ export function createOptionsPanel(doc: Document, hooks: OptionsPanelHooks): Opt
   function close(restoreFocus = false): void {
     if (!isOpen) return;
     isOpen = false;
+    focused = null;
     panel.hidden = true;
     gear.setAttribute("aria-expanded", "false");
     if (restoreFocus) gear.focus();
@@ -212,6 +230,9 @@ export function createOptionsPanel(doc: Document, hooks: OptionsPanelHooks): Opt
     showMore();
   };
   const inPanel = (node: EventTarget | null) => node instanceof win.Node && panel.contains(node);
+  const onAnyFocusIn = (event: FocusEvent) => {
+    focused = isOpen && inPanel(event.target) ? event.target as HTMLElement : null;
+  };
   // Registered before the game's key listeners (app.ts creates the panel first): a keydown or keypress whose target
   // is in the panel reaches none of them; a keyup does, so a key held down in the drawing (Shift) is let go there.
   // Its default action (moving the slider, pressing a button) still happens. Escape closes it wherever focus is,
@@ -258,6 +279,7 @@ export function createOptionsPanel(doc: Document, hooks: OptionsPanelHooks): Opt
   win.addEventListener("keypress", onOtherKey, true);
   for (const type of CLIPBOARD_EVENTS) win.addEventListener(type, onClipboard, true);
   doc.addEventListener("pointerdown", onPointerDown, true);
+  doc.addEventListener("focusin", onAnyFocusIn, true);
   refresh();
 
   return {
@@ -281,6 +303,7 @@ export function createOptionsPanel(doc: Document, hooks: OptionsPanelHooks): Opt
       win.removeEventListener("keypress", onOtherKey, true);
       for (const type of CLIPBOARD_EVENTS) win.removeEventListener(type, onClipboard, true);
       doc.removeEventListener("pointerdown", onPointerDown, true);
+      doc.removeEventListener("focusin", onAnyFocusIn, true);
     }
   };
 }

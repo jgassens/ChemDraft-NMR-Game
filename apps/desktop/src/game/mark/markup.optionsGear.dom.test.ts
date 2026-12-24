@@ -72,7 +72,11 @@ describe("the options gear in the header", () => {
     // The two groups before the gear shrink (the base rule's min-width: 0), the gear does not.
     expect(rule(style(), ".hdr-bar > *")).toMatch(/min-width: 0/);
     expect(rule(block, ".hdr-problem")).toMatch(/flex: [01] 1 auto/);
-    expect(rule(block, ".hdr-status")).toMatch(/flex: 0 1 auto/);
+    // Sideways the status group's pills are the bar's own items, and the match pill is the one that shrinks.
+    if (query === LANDSCAPE_PHONE_MEDIA_QUERY) {
+      expect(rule(block, ".hdr-status")).toMatch(/display: contents/);
+      expect(rule(block, ".hdr-status > #match-pill")).toMatch(/flex-shrink: \d+; min-width: 22px/);
+    } else expect(rule(block, ".hdr-status")).toMatch(/flex: 0 1 auto/);
     expect(block).toMatch(/\.hdr-brand[^{]*\{ display: none; \}/);
     // What cannot shrink: the bar's padding, the gear and the gaps between the three shown items.
     const padding = Number(/padding: \d+px (\d+)px/.exec(bar)![1]);
