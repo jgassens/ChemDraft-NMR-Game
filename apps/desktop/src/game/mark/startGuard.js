@@ -1,12 +1,16 @@
 /*
  * NMR Match start guard, served as /start-guard.js (docs/DEPLOY.md). It runs before the page's entry module.
- * If the entry module, one of its imports or a stylesheet of this site fails to load before the game has
+ * If the entry module, one of its imports or a stylesheet of this site fails to load before the page has
  * started, it reloads the page once per tab, then asks the player to reload; every reload first asks for the
- * start files again. main.ts dispatches the started
+ * start files again. The entry module (game or Problem Setter) dispatches the started
  * event (startGuardSignal.ts); the flag is cleared only by a start in a load without a failure.
+ * Its tag's data-page="builder" marks the Problem Setter: its wording, loading line and flag; else the game's.
  */
 (function () {
-  var FLAG = "spectrumMatch.startReload.v1";
+  var script = document.currentScript;
+  var builder = !!script && script.getAttribute("data-page") === "builder";
+  var FLAG = builder ? "spectrumMatch.builderStartReload.v1" : "spectrumMatch.startReload.v1";
+  var WHAT = builder ? "the Problem Setter" : "the game";
   var STARTED_EVENT = "spectrumMatch.started";
   var started = false;
   var failed = false;
@@ -73,9 +77,10 @@
     else document.addEventListener("DOMContentLoaded", run);
   }
 
-  function hideSkipButton() {
-    var skip = document.getElementById("btn-skip-splash");
-    if (skip) skip.style.display = "none";
+  // What would invite a start that cannot come: the game's Start Now, the Problem Setter's loading line.
+  function hideStartControl() {
+    var control = document.querySelector(builder ? ".builder-loading" : "#btn-skip-splash");
+    if (control) control.style.display = "none";
   }
 
   function showNotice(retrying) {
@@ -107,14 +112,14 @@
     }
     document.body.appendChild(box);
     text.textContent = retrying
-      ? "Part of the game didn't load. Trying again…"
-      : "Part of the game didn't load. Check your connection, then reload the page.";
+      ? "Part of " + WHAT + " didn't load. Trying again…"
+      : "Part of " + WHAT + " didn't load. Check your connection, then reload the page.";
   }
 
   document.addEventListener("error", function (event) {
     var el = event.target;
     if (started || !startFile(el)) return;
-    if (el.tagName.toUpperCase() === "SCRIPT") whenBody(hideSkipButton);
+    if (el.tagName.toUpperCase() === "SCRIPT") whenBody(hideStartControl);
     if (failed) return;
     failed = true;
     var retrying = navigator.onLine !== false && claimReload();

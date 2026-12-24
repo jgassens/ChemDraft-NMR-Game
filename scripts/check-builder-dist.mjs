@@ -5,6 +5,8 @@
  * - the game build's dist folder, its builder/index.html and its _headers must exist;
  * - builder/index.html has no inline script and no inline event handler (the deployed Content-Security-Policy
  *   allows scripts from the site only), and loads its one module from /assets/builder-*.js, which exists;
+ * - builder/index.html loads the start guard (`<script src="/start-guard.js" data-page="builder">`, gameVite.ts) in
+ *   its head before its module, modulepreload links and stylesheets, and dist/start-guard.js exists;
  * - builder/name-index.json (scripts/build-name-index.mjs) exists and is a name index with names in it;
  * - _headers revalidates /builder/, /builder/index.html and /builder/name-index.json on every load.
  *
@@ -17,6 +19,8 @@ import { fileURLToPath } from "node:url";
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 /** nameLookup.ts NAME_INDEX_FORMAT. */
 const NAME_INDEX_FORMAT = "chemdraft-builder-name-index.v1";
+/** gameVite.ts, the Problem Setter's start guard tag. */
+const START_GUARD_TAG = '<script src="/start-guard.js" data-page="builder"></script>';
 
 /** Every problem with the built page in `dist`, as plain lines (empty when it passes). */
 export function builderDistProblems(dist) {
@@ -36,6 +40,14 @@ export function builderDistProblems(dist) {
     const module = /<script type="module" crossorigin src="(\/assets\/builder-[^"]+\.js)"><\/script>/.exec(html);
     if (!module) problems.push("builder/index.html does not load its module from /assets/builder-*.js.");
     else if (!existsSync(join(dist, module[1]))) problems.push(`builder/index.html loads ${module[1]}, which is not in the build.`);
+    const guard = html.indexOf(START_GUARD_TAG);
+    const first = Math.min(...[/<script type="module"/, /rel="modulepreload"/, /rel="stylesheet"/]
+      .map(pattern => html.search(pattern)).filter(at => at !== -1));
+    if (guard === -1 || guard > html.indexOf("</head>")) problems.push(`builder/index.html does not load the start guard in its head: ${START_GUARD_TAG}.`);
+    else if (guard > first) problems.push("builder/index.html loads the start guard after its module, a modulepreload or a stylesheet; it must come first.");
+  }
+  if (!existsSync(join(dist, "start-guard.js"))) {
+    problems.push(`The start guard is missing from the build: ${join(dist, "start-guard.js")} (markGamePage in apps/desktop/gameVite.ts emits it).`);
   }
   const indexPath = join(dist, "builder", "name-index.json");
   if (!existsSync(indexPath)) {

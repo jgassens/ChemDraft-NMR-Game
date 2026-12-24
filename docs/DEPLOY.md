@@ -84,7 +84,7 @@ Known effect: the bundle still contains ChemDraft's RDKit-based Spin 3D conforme
 `'unsafe-eval'`, which the policy does not grant, so it logs one console error and falls back to
 OpenChemLib. The game does not use it.
 
-## Start guard (NMR Match)
+## Start guard (NMR Match and the Problem Setter)
 
 NMR Match's splash is static markup, but the game needs its entry module and every static import from
 `/assets/`; one missing file (an asset briefly answering 404 during a deploy) leaves the splash up and Start Now
@@ -99,7 +99,10 @@ instead. Before every reload, automatic or the button's, it asks for each start 
 (`fetch` with `cache: "no-cache"`, bodies read in full) and reloads once all have settled or 8 s have passed:
 Safari otherwise answers the reload from its memory of the failed file. The flag clears only when the game
 starts in a load without a failure. It is a separate file, not an
-inline script, so the policy above is unchanged; `/builder/` and `/classic/` do not load it.
+inline script, so the policy above is unchanged. `/builder/` loads the same file the same way, its tag marked
+`data-page="builder"`: its own wording, its loading line hidden when the entry fails, and its own flag
+(`spectrumMatch.builderStartReload.v1`); its entry dispatches the same `spectrumMatch.started` once the page is
+mounted. `/classic/` does not load it.
 
 ## The Problem Setter (`/builder/`)
 
@@ -118,8 +121,8 @@ and, once the splash has gone, from the header at every size: an icon beside How
   starts it: a pasted SMILES is drawn by OpenChemLib, as the game draws its targets, and refused when what
   lands does not read back as the SMILES. The policy is unchanged.
 
-- **No inline script.** `builder/index.html` loads one module from `/assets/`; the CSP above covers it
-  unchanged. Its styles are a bundled CSS file; the downloaded file is made with a `blob:` URL, which the
+- **No inline script.** `builder/index.html` loads one module from `/assets/`, after the start guard
+  (above); the CSP above covers it unchanged. Its styles are a bundled CSS file; the downloaded file is made with a `blob:` URL, which the
   policy does not restrict for downloads.
 - **Name index.** `pnpm build:game` runs `scripts/build-name-index.mjs` after the Vite build and writes
   `apps/desktop/dist/builder/name-index.json` (about 0.3 MB, 0.1 MB compressed; it is not committed). Only
@@ -130,8 +133,9 @@ and, once the splash has gone, from the header at every size: an icon beside How
 - **Caching.** `/builder/`, `/builder/index.html` and `/builder/name-index.json` are revalidated on every
   load (`Cache-Control: no-cache` in `_headers`), like the other pages.
 - **Checked after the build.** `pnpm check:builder-dist` (`scripts/check-builder-dist.mjs`) runs in CI right
-  after `pnpm build:game`: the built page has no inline script and loads its module from `/assets/`, the name
-  index is there with names in it, and `_headers` revalidates the three paths. With no build it fails; it
+  after `pnpm build:game`: the built page has no inline script, loads the start guard first in its head and its
+  module from `/assets/`, `start-guard.js` is there, the name index is there with names in it, and `_headers`
+  revalidates the three paths. With no build it fails; it
   never skips.
 - **Drafts** are kept in the browser's localStorage on the tutor's device (key `chemdraft-builder-draft`);
   nothing is sent anywhere. A saved drawing the editor cannot reopen unchanged is cleared, with one line

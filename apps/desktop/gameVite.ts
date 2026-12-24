@@ -105,16 +105,23 @@ ${MARK_BODY_HTML}
 export const START_GUARD_URL = "/start-guard.js";
 const startGuardFile = new URL("./src/game/mark/startGuard.js", import.meta.url);
 const startGuardTag = `<script src="${START_GUARD_URL}"></script>`;
+/** The Problem Setter's tag: the attribute gives the guard that page's wording, loading line and flag. */
+const builderStartGuardTag = `<script src="${START_GUARD_URL}" data-page="builder"></script>`;
 
 /**
  * In the game build the root index.html (the desktop app's page in every other mode) becomes the NMR Match
- * page. Pages other than the root one (classic/index.html, builder/index.html) are left alone. The root page
- * also gets the start guard as a classic blocking script in the head, inserted after Vite has added the entry
- * module, its modulepreload links and stylesheets (all before `</head>`), right after the title, so it runs
- * first. The build emits the guard at the root of dist; the dev server serves it at the same URL.
+ * page; the other pages' markup (classic/index.html, builder/index.html) is left alone. The root page and the
+ * Problem Setter (builder/index.html) also get the start guard as a classic blocking script in the head,
+ * inserted after Vite has added the entry module, its modulepreload links and stylesheets (all before
+ * `</head>`), right after the title, so it runs first. /classic/ gets none. The build emits the guard at the
+ * root of dist; the dev server serves it at the same URL.
  */
-export function markGamePage(rootIndex = fileURLToPath(new URL("./index.html", import.meta.url))): Plugin[] {
+export function markGamePage(
+  rootIndex = fileURLToPath(new URL("./index.html", import.meta.url)),
+  builderIndex = fileURLToPath(new URL("./builder/index.html", import.meta.url))
+): Plugin[] {
   const isRoot = (filename: string) => resolve(filename) === resolve(rootIndex);
+  const isBuilder = (filename: string) => resolve(filename) === resolve(builderIndex);
   return [{
     name: "spectrum-match-mark-page",
     transformIndexHtml: {
@@ -137,10 +144,13 @@ export function markGamePage(rootIndex = fileURLToPath(new URL("./index.html", i
     transformIndexHtml: {
       order: "post",
       handler(html, context) {
-        if (!isRoot(context.filename)) return html;
+        const tag = isRoot(context.filename) ? startGuardTag : isBuilder(context.filename) ? builderStartGuardTag : undefined;
+        if (!tag) return html;
         const parts = html.split("</title>\n");
-        if (parts.length !== 2) throw new Error("The NMR Match page needs one title to place the start guard after.");
-        return `${parts[0]}</title>\n  ${startGuardTag}\n${parts[1]}`;
+        if (parts.length !== 2) throw new Error(`${context.filename} needs one title to place the start guard after.`);
+        // Indented like the title's line.
+        const indent = /[ \t]*$/.exec(parts[0]!.slice(0, parts[0]!.lastIndexOf("<title>")))![0];
+        return `${parts[0]}</title>\n${indent}${tag}\n${parts[1]}`;
       }
     }
   }];
