@@ -1981,7 +1981,7 @@ function guardedClipboardPasteDecision(read: ClipboardReadPayload): GuardedClipb
   return { kind: "decided", payload, decision: tableClipboardDecisionBeforePicture(payload) };
 }
 
-const CURRENT_BUILD_STAMP = "12.23.20.15-opus";
+const CURRENT_BUILD_STAMP = "12.24.08.45-opus";
 /** The game build's starting zoom and centring (initialPageView.ts); undefined in every other build. */
 const buildInitialPageView = initialPageViewForProfile(desktopToolbarProfile);
 

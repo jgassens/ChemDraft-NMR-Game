@@ -84,6 +84,20 @@ Known effect: the bundle still contains ChemDraft's RDKit-based Spin 3D conforme
 `'unsafe-eval'`, which the policy does not grant, so it logs one console error and falls back to
 OpenChemLib. The game does not use it.
 
+## Start guard (NMR Match)
+
+NMR Match's splash is static markup, but the game needs its entry module and every static import from
+`/assets/`; one missing file (an asset briefly answering 404 during a deploy) leaves the splash up and Start Now
+dead. So the root page first loads `/start-guard.js` (`apps/desktop/src/game/mark/startGuard.js`), a plain
+classic script placed in the head before the entry module, its modulepreload links and stylesheets.
+`markGamePage()` emits it at the root of `dist` under that fixed name without a hash, so the old and the new
+deploy both have it, and `pnpm dev:game` serves it at the same URL; `_headers` revalidates it like the page. If a
+module script or stylesheet of the site fails before the game has started (main.ts dispatches
+`spectrumMatch.started`), it reloads once per tab after 3 s (flag `spectrumMatch.startReload.v1` in
+sessionStorage); a second failure, offline, or storage it cannot use shows a message with a Reload button
+instead. The flag clears only when the game starts in a load without a failure. It is a separate file, not an
+inline script, so the policy above is unchanged; `/builder/` and `/classic/` do not load it.
+
 ## The Problem Setter (`/builder/`)
 
 The Problem Setter is the tutors' problem-set builder: they draw, paste or upload molecules, choose where

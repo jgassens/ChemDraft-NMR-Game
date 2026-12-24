@@ -1,0 +1,298 @@
+// @vitest-environment node
+import { readFileSync } from "node:fs";
+import { JSDOM } from "jsdom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GAME_STARTED_EVENT } from "./startGuardSignal";
+
+const GUARD = readFileSync(new URL("./startGuard.js", import.meta.url), "utf8");
+const ORIGIN = "https://game.example";
+const FLAG = "spectrumMatch.startReload.v1";
+const RETRYING = "Part of the game didn't load. Trying again…";
+const GIVE_UP = "Part of the game didn't load. Check your connection, then reload the page.";
+
+type FakeStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+function memoryStorage(): FakeStorage & { data: Map<string, string> } {
+  const data = new Map<string, string>();
+  return {
+    data,
+    getItem: key => data.get(key) ?? null,
+    setItem: (key, value) => void data.set(key, String(value)),
+    removeItem: key => void data.delete(key)
+  };
+}
+
+const throwing = (): FakeStorage => {
+  const blocked = () => { throw new Error("SecurityError"); };
+  return { getItem: blocked, setItem: blocked, removeItem: blocked };
+};
+
+/** One page load: the guard's own text run in a fresh document, with a fake location, navigator and storage. */
+function load(storage: FakeStorage | undefined, { onLine = true as boolean | undefined, withBody = true } = {}) {
+  const { window } = new JSDOM(
+    `<!doctype html><html><head><title>t</title></head><body><div id="splash-screen"><button id="btn-skip-splash">Start Now</button></div></body></html>`,
+    { url: `${ORIGIN}/` }
+  );
+  const document = window.document;
+  if (!withBody) document.body.remove();
+  const reload = vi.fn();
+  const location = { href: `${ORIGIN}/`, origin: ORIGIN, reload };
+  new Function("window", "document", "navigator", "location", "sessionStorage", "setTimeout", GUARD)(
+    window, document, { onLine }, location, storage, setTimeout
+  );
+  const fail = (tag: "script" | "link" | "img", attrs: Record<string, string>) => {
+    const element = document.createElement(tag);
+    for (const [name, value] of Object.entries(attrs)) element.setAttribute(name, value);
+    document.head.append(element);
+    element.dispatchEvent(new window.Event("error"));
+  };
+  return {
+    window, document, reload,
+    failModule: (src = "/assets/main-a1.js") => fail("script", { type: "module", src }),
+    failStyle: (href = "/assets/main-b2.css") => fail("link", { rel: "stylesheet", href }),
+    fail,
+    start: () => window.dispatchEvent(new window.Event(GAME_STARTED_EVENT)),
+    notice: () => document.getElementById("start-guard-notice"),
+    alertText: () => document.querySelector("#start-guard-notice [role=alert]")?.textContent,
+    button: () => document.querySelector<HTMLButtonElement>("#start-guard-notice button"),
+    skipHidden: () => document.getElementById("btn-skip-splash")!.style.display === "none"
+  };
+}
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+describe("the shipped file", () => {
+  it("is one plain IIFE without imports, well under 120 lines, and listens for the started event's name", () => {
+    expect(GUARD).not.toMatch(/^\s*(import|export)\b/m);
+    expect(GUARD.trim()).toMatch(/^\/\*[\s\S]*?\*\/\s*\(function \(\) \{[\s\S]*\}\)\(\);$/);
+    expect(GUARD.split("\n").length).toBeLessThan(120);
+    expect(GUARD).toContain(JSON.stringify(GAME_STARTED_EVENT));
+    expect(GUARD).toContain(JSON.stringify(FLAG));
+  });
+});
+
+describe("which failures count", () => {
+  it("acts on a failed module script and a failed stylesheet of this origin", () => {
+    const page = load(memoryStorage());
+    page.failModule();
+    expect(page.alertText()).toBe(RETRYING);
+    const other = load(memoryStorage());
+    other.failStyle();
+    expect(other.alertText()).toBe(RETRYING);
+  });
+
+  it("ignores a failed modulepreload, classic script, image, and another origin's module or stylesheet", () => {
+    const page = load(memoryStorage());
+    page.fail("link", { rel: "modulepreload", href: "/assets/dep.js" });
+    page.fail("script", { src: "/assets/classic.js" });
+    page.fail("img", { src: "/assets/picture.png" });
+    page.failModule("https://cdn.example/main.js");
+    page.failStyle("https://cdn.example/main.css");
+    vi.advanceTimersByTime(10_000);
+    expect(page.notice()).toBeNull();
+    expect(page.reload).not.toHaveBeenCalled();
+    expect(page.skipHidden()).toBe(false);
+  });
+
+  it("ignores failures once the game has started", () => {
+    const storage = memoryStorage();
+    const page = load(storage);
+    page.start();
+    page.failModule("/assets/drawSurface-c3.js");
+    page.failStyle("/assets/drawSurface-d4.css");
+    vi.advanceTimersByTime(10_000);
+    expect(page.notice()).toBeNull();
+    expect(page.reload).not.toHaveBeenCalled();
+    expect(storage.data.has(FLAG)).toBe(false);
+  });
+
+  it("counts several failures in one load as one", () => {
+    const page = load(memoryStorage());
+    page.failStyle();
+    page.failModule();
+    page.failModule("/assets/other-e5.js");
+    expect(page.document.querySelectorAll("#start-guard-notice")).toHaveLength(1);
+    vi.advanceTimersByTime(10_000);
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    expect(page.skipHidden()).toBe(true);
+  });
+});
+
+describe("the first failure of a load", () => {
+  it("says it is trying again, sets the flag and reloads once after 3 seconds", () => {
+    const storage = memoryStorage();
+    const page = load(storage);
+    page.failModule();
+    expect(page.alertText()).toBe(RETRYING);
+    expect(page.button()).toBeNull();
+    expect(storage.data.get(FLAG)).toBe("1");
+    expect(page.skipHidden()).toBe(true);
+    vi.advanceTimersByTime(2_999);
+    expect(page.reload).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(60_000);
+    expect(page.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for a reload at once when the flag is already there; Reload keeps the flag", () => {
+    const storage = memoryStorage();
+    storage.setItem(FLAG, "1");
+    const page = load(storage);
+    page.failModule();
+    expect(page.alertText()).toBe(GIVE_UP);
+    vi.advanceTimersByTime(60_000);
+    expect(page.reload).not.toHaveBeenCalled();
+    page.button()!.click();
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    expect(storage.data.get(FLAG)).toBe("1");
+    const again = load(storage);
+    again.failModule();
+    expect(again.alertText()).toBe(GIVE_UP);
+  });
+
+  it("asks for a reload when the browser says it is offline, without setting the flag", () => {
+    const storage = memoryStorage();
+    const page = load(storage, { onLine: false });
+    page.failModule();
+    expect(page.alertText()).toBe(GIVE_UP);
+    vi.advanceTimersByTime(60_000);
+    expect(page.reload).not.toHaveBeenCalled();
+    expect(storage.data.has(FLAG)).toBe(false);
+    // navigator.onLine missing is not "false".
+    const unknown = load(memoryStorage(), { onLine: undefined });
+    unknown.failModule();
+    expect(unknown.alertText()).toBe(RETRYING);
+  });
+
+  it.each([
+    ["throws", throwing()],
+    ["is missing", undefined],
+    ["does not read back", { getItem: () => null, setItem: () => undefined, removeItem: () => undefined }],
+    ["throws on write only", { ...memoryStorage(), setItem: () => { throw new Error("QuotaExceededError"); } }]
+  ] as const)("never reloads by itself when storage %s", (_name, storage) => {
+    for (let i = 0; i < 4; i++) {
+      const page = load(storage as FakeStorage | undefined);
+      page.failModule();
+      expect(page.alertText()).toBe(GIVE_UP);
+      vi.advanceTimersByTime(60_000);
+      expect(page.reload).not.toHaveBeenCalled();
+      page.start();
+    }
+  });
+});
+
+describe("no endless reload", () => {
+  it("reloads once while the module keeps failing, then waits for the player", () => {
+    const storage = memoryStorage();
+    let automatic = 0;
+    for (let i = 0; i < 5; i++) {
+      const page = load(storage);
+      page.failModule();
+      vi.advanceTimersByTime(60_000);
+      automatic += page.reload.mock.calls.length;
+      page.button()?.click();
+    }
+    expect(automatic).toBe(1);
+  });
+
+  it("reloads once when only a stylesheet keeps failing while the game starts", () => {
+    const storage = memoryStorage();
+    const first = load(storage);
+    first.failStyle();
+    first.start();
+    expect(first.skipHidden()).toBe(false);
+    vi.advanceTimersByTime(3_000);
+    expect(first.reload).toHaveBeenCalledTimes(1);
+    expect(storage.data.get(FLAG)).toBe("1");
+    for (let i = 0; i < 4; i++) {
+      const next = load(storage);
+      next.failStyle();
+      next.start();
+      vi.advanceTimersByTime(60_000);
+      expect(next.alertText()).toBe(GIVE_UP);
+      expect(next.reload).not.toHaveBeenCalled();
+      expect(storage.data.get(FLAG)).toBe("1");
+    }
+  });
+
+  it("clears the flag only after a start in a load without failures, which allows one retry again", () => {
+    const storage = memoryStorage();
+    storage.setItem(FLAG, "1");
+    const clean = load(storage);
+    clean.start();
+    expect(storage.data.has(FLAG)).toBe(false);
+    const failing = load(storage);
+    failing.failModule();
+    vi.advanceTimersByTime(3_000);
+    expect(failing.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears no flag while storage throws, and the start does not throw", () => {
+    const page = load(throwing());
+    expect(() => page.start()).not.toThrow();
+  });
+});
+
+describe("the notice", () => {
+  it("waits for the body when the error comes before it is parsed", () => {
+    const page = load(memoryStorage(), { withBody: false });
+    expect(() => page.failModule()).not.toThrow();
+    expect(page.notice()).toBeNull();
+    const body = page.document.createElement("body");
+    body.innerHTML = `<div id="splash-screen"><button id="btn-skip-splash">Start Now</button></div>`;
+    page.document.documentElement.append(body);
+    page.document.dispatchEvent(new page.window.Event("DOMContentLoaded"));
+    expect(page.alertText()).toBe(RETRYING);
+    expect(page.skipHidden()).toBe(true);
+    vi.advanceTimersByTime(3_000);
+    expect(page.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("is a fixed alert above the splash whose text arrives after it is in the page", async () => {
+    vi.useRealTimers();
+    const storage = memoryStorage();
+    storage.setItem(FLAG, "1");
+    const page = load(storage);
+    const records: MutationRecord[] = [];
+    new page.window.MutationObserver(list => records.push(...list))
+      .observe(page.document.body, { childList: true, subtree: true });
+    page.failModule();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const notice = page.notice()!;
+    const alert = notice.querySelector("[role=alert]")!;
+    const added = records.findIndex(record => [...record.addedNodes].includes(notice));
+    const text = records.findIndex(record => record.target === alert);
+    expect(added).toBeGreaterThanOrEqual(0);
+    expect(text).toBeGreaterThan(added);
+    expect(alert.textContent).toBe(GIVE_UP);
+    expect(notice.style.position).toBe("fixed");
+    expect(Number(notice.style.zIndex)).toBeGreaterThan(50);
+    expect(notice.style.background).not.toBe("");
+    expect(notice.style.color).not.toBe("");
+  });
+
+  it("has a real Reload button, at least 44 px high, with a visible focus ring", () => {
+    const storage = memoryStorage();
+    storage.setItem(FLAG, "1");
+    const page = load(storage);
+    page.failModule();
+    const button = page.button()!;
+    expect(button.tagName).toBe("BUTTON");
+    expect(button.type).toBe("button");
+    expect(button.textContent).toBe("Reload");
+    expect(parseFloat(button.style.minHeight)).toBeGreaterThanOrEqual(44);
+    button.focus();
+    expect(page.document.activeElement).toBe(button);
+    expect(button.style.outline).toContain("solid");
+    button.blur();
+    expect(button.style.outline).toBe("");
+  });
+
+  it("keeps Start Now when only a stylesheet failed", () => {
+    const page = load(memoryStorage());
+    page.failStyle();
+    expect(page.skipHidden()).toBe(false);
+  });
+});

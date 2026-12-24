@@ -101,19 +101,47 @@ ${MARK_BODY_HTML}
 `;
 }
 
+/** The start guard (src/game/mark/startGuard.js): a fixed URL without a hash, so old and new deploys both have it. */
+export const START_GUARD_URL = "/start-guard.js";
+const startGuardFile = new URL("./src/game/mark/startGuard.js", import.meta.url);
+const startGuardTag = `<script src="${START_GUARD_URL}"></script>`;
+
 /**
  * In the game build the root index.html (the desktop app's page in every other mode) becomes the NMR Match
- * page. Pages other than the root one (classic/index.html, builder/index.html) are left alone.
+ * page. Pages other than the root one (classic/index.html, builder/index.html) are left alone. The root page
+ * also gets the start guard as a classic blocking script in the head, inserted after Vite has added the entry
+ * module, its modulepreload links and stylesheets (all before `</head>`), right after the title, so it runs
+ * first. The build emits the guard at the root of dist; the dev server serves it at the same URL.
  */
-export function markGamePage(): Plugin {
-  const rootIndex = resolve(fileURLToPath(new URL("./index.html", import.meta.url)));
-  return {
+export function markGamePage(rootIndex = fileURLToPath(new URL("./index.html", import.meta.url))): Plugin[] {
+  const isRoot = (filename: string) => resolve(filename) === resolve(rootIndex);
+  return [{
     name: "spectrum-match-mark-page",
     transformIndexHtml: {
       order: "pre",
+      handler: (html, context) => isRoot(context.filename) ? markGameHtml() : html
+    },
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        if (request.url?.split("?")[0] !== START_GUARD_URL) return next();
+        response.setHeader("Content-Type", "text/javascript; charset=utf-8");
+        response.setHeader("Cache-Control", "no-cache");
+        response.end(readFileSync(startGuardFile));
+      });
+    },
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName: START_GUARD_URL.slice(1), source: readFileSync(startGuardFile) });
+    }
+  }, {
+    name: "spectrum-match-start-guard-tag",
+    transformIndexHtml: {
+      order: "post",
       handler(html, context) {
-        return resolve(context.filename) === rootIndex ? markGameHtml() : html;
+        if (!isRoot(context.filename)) return html;
+        const parts = html.split("</title>\n");
+        if (parts.length !== 2) throw new Error("The NMR Match page needs one title to place the start guard after.");
+        return `${parts[0]}</title>\n  ${startGuardTag}\n${parts[1]}`;
       }
     }
-  };
+  }];
 }

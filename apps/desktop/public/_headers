@@ -26,6 +26,9 @@
   Cache-Control: no-cache
 /builder/index.html
   Cache-Control: no-cache
+# The game page's start guard (src/game/mark/startGuard.js): a fixed name without a hash, so revalidate it like the page.
+/start-guard.js
+  Cache-Control: no-cache
 # The Problem Setter's name index (built by scripts/build-name-index.mjs), fetched by the Problem Setter only.
 /builder/name-index.json
   Cache-Control: no-cache
